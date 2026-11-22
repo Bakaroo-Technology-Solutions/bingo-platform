@@ -311,11 +311,18 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                                       }.contains(s.state.toUpperCase()),
                                 )
                                 .toList()
-                              ..sort(
-                                (a, b) => a.scheduledStartAt.compareTo(
+                              ..sort((a, b) {
+                                final aUpcoming =
+                                    a.state.toUpperCase() == 'OPEN';
+                                final bUpcoming =
+                                    b.state.toUpperCase() == 'OPEN';
+                                if (aUpcoming != bUpcoming) {
+                                  return aUpcoming ? 1 : -1;
+                                }
+                                return a.scheduledStartAt.compareTo(
                                   b.scheduledStartAt,
-                                ),
-                              ),
+                                );
+                              }),
                         emptyTitle: localizations.noMyGames,
                         emptyBody: localizations.myGamesEmptyBody,
                         onRefresh: _refreshSessions,

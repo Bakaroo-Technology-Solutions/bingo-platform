@@ -22,24 +22,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('My Games shows owned active games ordered by start time', (
-    tester,
-  ) async {
+  testWidgets('My Games puts live games before upcoming games', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1000, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final repository = _LobbyRepository(
       sessions: [
-        _session(1, 'OPEN', 4),
+        _session(1, 'OPEN', 0),
         _session(2, 'DRAWING', 1),
         _session(3, 'OPEN', 2),
         _session(4, 'STARTED', 3),
         _session(5, 'SETTLED', 0),
         _session(6, 'OPEN', 5),
+        _session(7, 'OPEN', 2),
       ],
     );
     final history = _PlayerContentApi([
       [_historyEntry(1), _historyEntry(2), _historyEntry(2)],
-      [_historyEntry(4), _historyEntry(5)],
+      [_historyEntry(4), _historyEntry(5), _historyEntry(7)],
     ]);
     await tester.pumpWidget(_app(repository, history: history));
     await tester.pumpAndSettle();
@@ -49,6 +48,7 @@ void main() {
     expect(find.text('Game 2'), findsOneWidget);
     expect(find.text('Game 4'), findsOneWidget);
     expect(find.text('Game 1'), findsOneWidget);
+    expect(find.text('Game 7'), findsOneWidget);
     expect(find.text('Game 3'), findsNothing);
     expect(find.text('Game 5'), findsNothing);
     expect(find.text('Game 6'), findsNothing);
@@ -59,6 +59,10 @@ void main() {
     expect(
       tester.getTopLeft(find.text('Game 4')).dy,
       lessThan(tester.getTopLeft(find.text('Game 1')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Game 1')).dy,
+      lessThan(tester.getTopLeft(find.text('Game 7')).dy),
     );
     expect(find.byKey(const ValueKey('live-game-1')), findsOneWidget);
     expect(history.pagesRequested, [0, 1]);
