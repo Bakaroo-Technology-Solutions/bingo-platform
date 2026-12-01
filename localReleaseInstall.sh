@@ -119,6 +119,7 @@ if [[ "$install_android" == true ]]; then
 fi
 if [[ "$install_ios" == true ]]; then
   require_command xcrun
+  require_command python3
 fi
 
 if [[ ! -f "$PRODUCTION_CONFIG" ]]; then
@@ -157,7 +158,26 @@ fi
 
 ios_devices=()
 ios_device_count=0
+ios_physical_devices=()
+ios_physical_device_count=0
 if [[ "$install_ios" == true ]]; then
+  # Capture discovery before parsing so Flutter/JSON errors cannot silently look
+  # like an empty device list through process substitution.
+  ios_discovery="$(flutter devices --machine)"
+  ios_physical_identifiers="$(python3 -c '
+import json, sys
+for device in json.load(sys.stdin):
+    if (device.get("targetPlatform") == "ios"
+            and device.get("emulator") is False
+            and device.get("isSupported") is not False):
+        print(device["id"])
+' <<<"$ios_discovery")"
+  while IFS= read -r identifier; do
+    [[ -n "$identifier" ]] || continue
+    ios_physical_devices+=("$identifier")
+    ((ios_physical_device_count += 1))
+  done <<<"$ios_physical_identifiers"
+
   while IFS= read -r identifier; do
     ios_devices+=("$identifier")
     ((ios_device_count += 1))
@@ -175,12 +195,12 @@ if [[ "$install_android" == true && ${#android_unauthorized_devices[@]} -gt 0 ]]
   echo "ERROR: Android device(s) require USB debugging authorization: ${android_unauthorized_devices[*]}. Unlock the phone and accept its USB debugging prompt; no installation was attempted." >&2
   exit 1
 fi
-if [[ "$install_ios" == true && $ios_device_count == 0 ]]; then
-  echo "ERROR: No booted iOS simulators were found." >&2
+if [[ "$install_ios" == true && $ios_device_count == 0 && $ios_physical_device_count == 0 ]]; then
+  echo "ERROR: No booted iOS simulators or attached physical iOS devices were found. Unlock your iPhone, trust this Mac, enable Developer Mode, and check flutter devices." >&2
   exit 1
 fi
 
-echo "Installing for $TARGET_PLATFORM: discovered $android_emulator_count booted Android emulator(s), $android_physical_device_count attached physical Android device(s), and $ios_device_count booted iOS simulator(s)."
+echo "Installing for $TARGET_PLATFORM: discovered $android_emulator_count booted Android emulator(s), $android_physical_device_count attached physical Android device(s), $ios_physical_device_count attached physical iOS device(s), and $ios_device_count booted iOS simulator(s)."
 if [[ "$install_android" == true ]]; then
   for index in "${!android_devices[@]}"; do
     echo "  Android ${android_device_types[$index]}: ${android_devices[$index]}"
@@ -196,9 +216,14 @@ if [[ "$install_android" == true ]]; then
   done
 fi
 if [[ "$install_ios" == true ]]; then
-  for identifier in "${ios_devices[@]}"; do
-    echo "  iOS: $identifier"
+  for identifier in ${ios_devices[@]+"${ios_devices[@]}"}; do
+    echo "  iOS simulator: $identifier"
   done
+  if (( ios_physical_device_count > 0 )); then
+    for identifier in "${ios_physical_devices[@]}"; do
+      echo "  iOS physical device: $identifier"
+    done
+  fi
 fi
 
 cd "$APP_DIR"
@@ -252,13 +277,13 @@ if [[ "$install_android" == true ]]; then
   done
 fi
 
-if [[ "$install_ios" == true ]]; then
+if [[ "$install_ios" == true && $ios_device_count -gt 0 ]]; then
   echo "Building iOS simulator app with https://api.bingo.bakaroo.com..."
   flutter build ios --simulator --debug \
     --dart-define-from-file="$PRODUCTION_CONFIG" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
-  for identifier in "${ios_devices[@]}"; do
+  for identifier in ${ios_devices[@]+"${ios_devices[@]}"}; do
     echo "Installing iOS simulator app on $identifier..."
     if ! xcrun simctl install "$identifier" "$IOS_APP"; then
       failures+=("iOS $identifier: installation failed")
@@ -276,7 +301,24 @@ if [[ "$install_ios" == true ]]; then
   done
 fi
 
-echo "Installed production-configured player builds on $installed_android Android device(s) and $installed_ios iOS simulator(s)."
+if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
+  echo "Building signed iOS release app for physical devices with https://api.bingo.bakaroo.com..."
+  echo "Physical iOS installation requires a development team and valid signing configured in Xcode."
+  flutter build ios --release \
+    --dart-define-from-file="$PRODUCTION_CONFIG" \
+    --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
+
+  for identifier in "${ios_physical_devices[@]}"; do
+    echo "Installing iOS release on physical device $identifier..."
+    if ! flutter install --release --device-id="$identifier"; then
+      failures+=("iOS $identifier: physical device installation failed; check device trust, Developer Mode, and signing")
+      continue
+    fi
+    ((installed_ios += 1))
+  done
+fi
+
+echo "Installed production-configured player builds on $installed_android Android device(s) and $installed_ios iOS device(s) (simulators and physical devices)."
 if (( ${#failures[@]} > 0 )); then
   printf 'ERROR: Installation failed on %d device(s):\n' "${#failures[@]}" >&2
   printf '  - %s\n' "${failures[@]}" >&2
