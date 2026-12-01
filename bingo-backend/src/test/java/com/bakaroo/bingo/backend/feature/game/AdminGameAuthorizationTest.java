@@ -199,7 +199,8 @@ class AdminGameAuthorizationTest {
         @Bean
         BingoGameService bingoGameService(GameSessionRepository sessions, TicketRepository tickets) {
             return new BingoGameService(null, sessions, tickets, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null,
+                    mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class));
         }
 
         @Bean

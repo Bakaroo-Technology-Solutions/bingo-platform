@@ -323,7 +323,7 @@ public class WalletService {
             // MySQL's unique-key upsert recovers concurrent first-wallet creation
             // without poisoning the current transaction after a duplicate insert.
             walletRepository.insertIfMissing(owner.getId(), walletProperties.currency());
-            return walletRepository.findByOwnerId(owner.getId()).orElseThrow(
+            return walletRepository.findByOwnerIdForUpdate(owner.getId()).orElseThrow(
                     () -> new IllegalStateException("Wallet provisioning did not create or recover a wallet"));
         });
     }

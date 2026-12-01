@@ -238,7 +238,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
 
         current.migrate();
         assertDoesNotThrow(current::validate);
-        assertEquals("57", current.info().current().getVersion().getVersion());
+        assertEquals("58", current.info().current().getVersion().getVersion());
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records
                 where actor_id=? and idempotency_key=? and operation_id=?
@@ -368,7 +368,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         }
 
         assertDoesNotThrow(flyway::validate);
-        assertEquals("57", flyway.info().current().getVersion().getVersion());
+        assertEquals("58", flyway.info().current().getVersion().getVersion());
         assertEquals(before, dumpRestoreCounts(jdbc));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records

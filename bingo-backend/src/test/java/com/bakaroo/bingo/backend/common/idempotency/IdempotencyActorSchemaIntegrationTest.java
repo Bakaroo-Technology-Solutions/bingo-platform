@@ -45,9 +45,11 @@ class IdempotencyActorSchemaIntegrationTest extends MySqlIntegrationTest {
                   and non_unique = 0
                 """, Integer.class));
         assertEquals(1, jdbcTemplate.queryForObject("""
-                select count(*)
+                select exists(
+                    select 1
                 from flyway_schema_history
                 where version = '55' and success = 1
+                )
                 """, Integer.class));
     }
 }

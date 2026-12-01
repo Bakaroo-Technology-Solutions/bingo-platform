@@ -46,7 +46,7 @@ public class IdempotencyService {
                 .orElseThrow(() -> new IllegalStateException("Idempotency actor does not exist"));
 
         IdempotencyRecord existing = idempotencyRecordRepository
-                .findByActorIdAndIdempotencyKeyForUpdate(actorId, idempotencyKey)
+                .findByActorIdAndIdempotencyKey(actorId, idempotencyKey)
                 .orElse(null);
         if (existing != null) {
             if (!existing.getRequestHash().equals(requestHash)) {

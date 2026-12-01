@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
@@ -67,6 +68,7 @@ import java.util.HashSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -115,6 +117,7 @@ public class BingoGameService {
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final AuditLogService auditLogService;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
             GameSessionRepository gameSessionRepository,
@@ -135,7 +138,8 @@ public class BingoGameService {
             com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess,
             GameFundingService funding, GameWinnerService winners, GameRefundService refunds,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            RoomSessionCadenceService roomSessionCadence) {
+            RoomSessionCadenceService roomSessionCadence,
+            AuditLogService auditLogService) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -159,6 +163,7 @@ public class BingoGameService {
         this.requestHashService = requestHashService;
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
+        this.auditLogService = auditLogService;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -491,6 +496,10 @@ public class BingoGameService {
 
     @Transactional
     public GameSessionResponse updateSessionState(Long sessionId, GameSessionStateUpdateRequest request) {
+        return updateSessionState(sessionId, request, null);
+    }
+
+    private GameSessionResponse updateSessionState(Long sessionId, GameSessionStateUpdateRequest request, User actor) {
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         GameSessionState current = session.getState();
@@ -542,6 +551,10 @@ public class BingoGameService {
         }
         applicationEventPublisher.publishEvent(
                 new GameSessionStateChangedEvent(sessionId, session.getState()));
+        if (actor != null) {
+            auditLogService.record(actor, "UPDATE_SESSION_STATE", "GAME_SESSION", sessionId, null, null,
+                    Map.of("fromState", current.name(), "toState", next.name(), "outcome", "SUCCESS"));
+        }
         return toSessionResponse(session);
     }
 
@@ -549,7 +562,7 @@ public class BingoGameService {
     public GameSessionResponse updateSessionStateForAdmin(BingoUserPrincipal principal, Long sessionId,
             GameSessionStateUpdateRequest request) {
         requireAdmin(principal);
-        return updateSessionState(sessionId, request);
+        return updateSessionState(sessionId, request, principal.getUser());
     }
 
     @Transactional

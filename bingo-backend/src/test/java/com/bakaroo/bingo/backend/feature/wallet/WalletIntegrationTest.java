@@ -933,6 +933,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 String supportToken = jwtService.generateToken(supportVerifier);
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/verify", supportDepositId)
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "four-eyes-support-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new DepositVerificationRequest("TBR-FOUR-EYES-SUPPORT"))))
@@ -992,6 +993,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 String playerToken = loginToken("0911000102", "123456");
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/verify", depositId)
                                 .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "unauthorized-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new DepositVerificationRequest("TBR-UNAUTHORIZED-REVIEW"))))
