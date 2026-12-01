@@ -27,7 +27,7 @@ class IdempotencyActorSchemaIntegrationTest extends MySqlIntegrationTest {
                   and column_name = 'actor_id'
                 """, Integer.class));
         assertEquals(1, jdbcTemplate.queryForObject("""
-                select count(distinct index_name)
+                select count(*)
                 from information_schema.key_column_usage
                 where table_schema = database()
                   and table_name = 'idempotency_records'
@@ -37,7 +37,7 @@ class IdempotencyActorSchemaIntegrationTest extends MySqlIntegrationTest {
                   and referenced_column_name = 'id'
                 """, Integer.class));
         assertEquals(1, jdbcTemplate.queryForObject("""
-                select count(*)
+                select count(distinct index_name)
                 from information_schema.statistics
                 where table_schema = database()
                   and table_name = 'idempotency_records'
