@@ -322,7 +322,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         flyway.clean();
         flyway.migrate();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         String phone = String.format(java.util.Locale.ROOT, "09%09d",
                 new java.security.SecureRandom().nextInt(1_000_000_000));
         jdbc.update("""
@@ -412,6 +412,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
     private static long insertCompletedWithdrawal(JdbcTemplate jdbc, Long playerId, Long reviewerId,
             String reference, String normalizedReference, String destinationType, String bankName,
             String providerKey) {
+        String operationId = UUID.randomUUID().toString();
         jdbc.update("""
                 insert into wallet_withdrawal_requests
                     (player_id, operation_id, amount, currency, destination_type, account_name,
@@ -420,11 +421,12 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                      transfer_provider_key, payment_evidence)
                 values (?, ?, 25.00, 'ETB', ?, 'Legacy recipient', ?, ?, ?, 'COMPLETED', now(6), ?,
                         now(6), ?, 'Historical completion', ?, ?, null)
-                """, playerId, UUID.randomUUID().toString(), destinationType,
+                """, playerId, operationId, destinationType,
                 "TELEBIRR".equals(destinationType) ? "251911000101" : null,
                 bankName, "BANK".equals(destinationType) ? "legacy-account" : null,
                 reviewerId, reference, normalizedReference, providerKey);
-        return jdbc.queryForObject("select last_insert_id()", Long.class);
+        return jdbc.queryForObject(
+                "select id from wallet_withdrawal_requests where operation_id=?", Long.class, operationId);
     }
 
     @Test
