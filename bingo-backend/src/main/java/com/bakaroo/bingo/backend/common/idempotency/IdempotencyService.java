@@ -41,13 +41,36 @@ public class IdempotencyService {
             int successStatus,
             Class<T> responseType,
             Supplier<T> supplier) {
+        return execute(actorId, idempotencyKey, requestHash, operationId, successStatus, responseType, supplier, true);
+    }
+
+    @Transactional
+    public <T> IdempotentResult<T> executeWithoutRecordLock(Long actorId,
+            String idempotencyKey,
+            String requestHash,
+            String operationId,
+            int successStatus,
+            Class<T> responseType,
+            Supplier<T> supplier) {
+        return execute(actorId, idempotencyKey, requestHash, operationId, successStatus, responseType, supplier, false);
+    }
+
+    private <T> IdempotentResult<T> execute(Long actorId,
+            String idempotencyKey,
+            String requestHash,
+            String operationId,
+            int successStatus,
+            Class<T> responseType,
+            Supplier<T> supplier,
+            boolean lockRecord) {
         Objects.requireNonNull(actorId, "actorId must not be null");
         userRepository.findByIdForUpdate(actorId)
                 .orElseThrow(() -> new IllegalStateException("Idempotency actor does not exist"));
 
-        IdempotencyRecord existing = idempotencyRecordRepository
-                .findByActorIdAndIdempotencyKey(actorId, idempotencyKey)
-                .orElse(null);
+        IdempotencyRecord existing = (lockRecord
+                ? idempotencyRecordRepository.findByActorIdAndIdempotencyKeyForUpdate(actorId, idempotencyKey)
+                : idempotencyRecordRepository.findByActorIdAndIdempotencyKey(actorId, idempotencyKey))
+                        .orElse(null);
         if (existing != null) {
             if (!existing.getRequestHash().equals(requestHash)) {
                 log.atWarn()

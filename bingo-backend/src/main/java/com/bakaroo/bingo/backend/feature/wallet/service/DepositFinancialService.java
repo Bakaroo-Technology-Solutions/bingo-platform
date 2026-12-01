@@ -110,6 +110,8 @@ public class DepositFinancialService {
     public IdempotentResult<DepositVerificationResponse> verify(Long depositId, BingoUserPrincipal principal,
             DepositVerificationRequest input, String idempotencyKey) {
         User verifier = requireFinanceStaff(principal.getUser());
+        claims.findByIdForUpdate(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
         return idempotencyService.execute(verifier.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -194,6 +196,8 @@ public class DepositFinancialService {
     public IdempotentResult<DepositClaimResponse> approve(Long depositId, BingoUserPrincipal principal,
             String reviewNote, String idempotencyKey) {
         User approver = requireFinanceStaff(principal.getUser());
+        claims.findByIdForUpdate(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         DepositReviewPayload payload = new DepositReviewPayload(reviewNote);
         String requestHash = requestHashService.hash("POST",
                 "/api/v1/admin/deposits/" + depositId + "/approve", payload);

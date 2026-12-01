@@ -184,7 +184,8 @@ public class WalletService {
         String operationId = UUID.randomUUID().toString();
 
         try {
-            return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, operationId,
+            return idempotencyService.executeWithoutRecordLock(
+                    player.getId(), idempotencyKey, requestHash, operationId,
                     HttpStatus.CREATED.value(), DepositClaimResponse.class, () -> {
                     if (submittedAmount.compareTo(walletProperties.depositMaximumAmount()) > 0) {
                         throw new BadRequestException("DEPOSIT_AMOUNT_ABOVE_MAXIMUM",
@@ -259,6 +260,8 @@ public class WalletService {
             throw new BadRequestException("INVALID_DEPOSIT_REJECTION_REASON",
                     "Choose a supported reason for rejecting the deposit");
         }
+        depositClaimRepository.findByIdForUpdate(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String requestHash = requestHashService.hash("POST", "/api/v1/admin/deposits/" + depositId + "/reject",
                 request);
         String operationId = UUID.randomUUID().toString();

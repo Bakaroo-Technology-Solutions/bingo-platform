@@ -27,7 +27,7 @@ class IdempotencyActorSchemaIntegrationTest extends MySqlIntegrationTest {
                   and column_name = 'actor_id'
                 """, Integer.class));
         assertEquals(1, jdbcTemplate.queryForObject("""
-                select count(*)
+                select count(distinct index_name)
                 from information_schema.key_column_usage
                 where table_schema = database()
                   and table_name = 'idempotency_records'
@@ -47,8 +47,8 @@ class IdempotencyActorSchemaIntegrationTest extends MySqlIntegrationTest {
         assertEquals(1, jdbcTemplate.queryForObject("""
                 select exists(
                     select 1
-                from flyway_schema_history
-                where version = '55' and success = 1
+                    from flyway_schema_history
+                    where version = '55' and success = 1
                 )
                 """, Integer.class));
     }
