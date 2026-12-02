@@ -131,6 +131,20 @@ describe("SessionsPage", () => {
     );
   });
 
+  it("closes room information from the close button", async () => {
+    const user = userEvent.setup();
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("button", { name: "Evening Room" }));
+    expect(await screen.findByRole("dialog", { name: "Evening Room" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Evening Room" })).not.toBeInTheDocument(),
+    );
+  });
+
   it("restores safe filters and pagination while keeping free-text search private", async () => {
     window.sessionStorage.setItem("admin-list-search:sessions", "Friday");
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

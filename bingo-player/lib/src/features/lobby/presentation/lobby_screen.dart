@@ -21,6 +21,7 @@ import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final lobbyRoomsProvider = FutureProvider.autoDispose<List<BingoRoom>>((ref) {
@@ -429,6 +430,18 @@ class _SessionList extends StatelessWidget {
                                 '${localizations.prizeLabel}: ${session.configuredPrizes.isEmpty ? '—' : session.configuredPrizes.map((prize) => '${prize.prizeType.replaceAll('_', ' ')} ${prize.amount} ${session.currency}').join(' · ')}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
+                              if (session.configuredPrizes.any(
+                                (prize) => prize.settlementPath == 'AGENT_CASH',
+                              ))
+                                Text(
+                                  localizations.prizeCashUnresolved,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                ),
                             ],
                           ],
                         ),
@@ -534,48 +547,90 @@ Future<void> _buyTickets(
     return;
   }
   if (!context.mounted) return;
-  var quantity = 1;
+  var quantityInput = '1';
   final selected = await showDialog<int>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(localizations.purchaseTicketTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DropdownButton<int>(
-              value: quantity,
-              items: [
-                for (var i = 1; i <= maxQuantity; i++)
-                  DropdownMenuItem(
-                    value: i,
-                    child: Text(localizations.purchaseQuantityLabel(i)),
+      builder: (context, setState) {
+        final quantity = int.tryParse(quantityInput);
+        final isQuantityValid =
+            quantity != null && quantity >= 1 && quantity <= maxQuantity;
+        final colors = Theme.of(context).colorScheme;
+
+        return AlertDialog(
+          title: Text(localizations.purchaseTicketTitle),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(localizations.purchaseQuantityMaximum(maxQuantity)),
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const ValueKey('ticket-quantity-input'),
+                  initialValue: quantityInput,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: localizations.ticketCountLabel,
+                    prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                    border: const OutlineInputBorder(),
+                    errorText: isQuantityValid
+                        ? null
+                        : localizations.purchaseQuantityInvalid(maxQuantity),
                   ),
+                  onChanged: (value) => setState(() => quantityInput = value),
+                ),
+                if (isQuantityValid) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            localizations.purchaseTotalLabel(
+                              (session.ticketPrice * quantity).toStringAsFixed(
+                                2,
+                              ),
+                              session.currency,
+                            ),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
-              onChanged: (value) {
-                if (value != null) setState(() => quantity = value);
-              },
             ),
-            Text(
-              localizations.purchaseTotalLabel(
-                (session.ticketPrice * quantity).toStringAsFixed(2),
-                session.currency,
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(localizations.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-ticket-purchase'),
+              onPressed: isQuantityValid
+                  ? () => Navigator.pop(dialogContext, quantity)
+                  : null,
+              child: Text(localizations.buyTicketsButton),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(localizations.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, quantity),
-            child: Text(localizations.buyTicketsButton),
-          ),
-        ],
-      ),
+        );
+      },
     ),
   );
   if (selected == null || !context.mounted) return;

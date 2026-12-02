@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
@@ -67,6 +68,7 @@ import java.util.HashSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -115,6 +117,7 @@ public class BingoGameService {
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final AuditLogService auditLogService;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
             GameSessionRepository gameSessionRepository,
@@ -135,7 +138,8 @@ public class BingoGameService {
             com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess,
             GameFundingService funding, GameWinnerService winners, GameRefundService refunds,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            RoomSessionCadenceService roomSessionCadence) {
+            RoomSessionCadenceService roomSessionCadence,
+            AuditLogService auditLogService) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -159,6 +163,7 @@ public class BingoGameService {
         this.requestHashService = requestHashService;
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
+        this.auditLogService = auditLogService;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -374,6 +379,13 @@ public class BingoGameService {
         return toRoomResponse(savedRoom);
     }
 
+    /** Admin-only entry point used by the Admin API. Scheduler-created sessions bypass this API intentionally. */
+    @Transactional
+    public BingoRoomResponse createRoomForAdmin(BingoUserPrincipal principal, BingoRoomRequest request) {
+        requireAdmin(principal);
+        return createRoom(request);
+    }
+
     @Transactional
     public BingoRoomResponse updateRoom(Long roomId, BingoRoomRequest request) {
         validateRoomPrizeConfiguration(request);
@@ -406,6 +418,12 @@ public class BingoGameService {
         bingoRoomRepository.saveAndFlush(room);
         if (!wasActive && room.isActive()) roomSessionCadence.ensureNextSession(roomId);
         return toRoomResponse(room);
+    }
+
+    @Transactional
+    public BingoRoomResponse updateRoomForAdmin(BingoUserPrincipal principal, Long roomId, BingoRoomRequest request) {
+        requireAdmin(principal);
+        return updateRoom(roomId, request);
     }
 
     @Transactional
@@ -470,7 +488,18 @@ public class BingoGameService {
     }
 
     @Transactional
+    public GameSessionResponse createSessionForAdmin(BingoUserPrincipal principal, Long roomId,
+            GameSessionRequest request) {
+        requireAdmin(principal);
+        return createSession(roomId, request);
+    }
+
+    @Transactional
     public GameSessionResponse updateSessionState(Long sessionId, GameSessionStateUpdateRequest request) {
+        return updateSessionState(sessionId, request, null);
+    }
+
+    private GameSessionResponse updateSessionState(Long sessionId, GameSessionStateUpdateRequest request, User actor) {
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         GameSessionState current = session.getState();
@@ -522,7 +551,18 @@ public class BingoGameService {
         }
         applicationEventPublisher.publishEvent(
                 new GameSessionStateChangedEvent(sessionId, session.getState()));
+        if (actor != null) {
+            auditLogService.record(actor, "UPDATE_SESSION_STATE", "GAME_SESSION", sessionId, null, null,
+                    Map.of("fromState", current.name(), "toState", next.name(), "outcome", "SUCCESS"));
+        }
         return toSessionResponse(session);
+    }
+
+    @Transactional
+    public GameSessionResponse updateSessionStateForAdmin(BingoUserPrincipal principal, Long sessionId,
+            GameSessionStateUpdateRequest request) {
+        requireAdmin(principal);
+        return updateSessionState(sessionId, request, principal.getUser());
     }
 
     @Transactional
@@ -549,6 +589,13 @@ public class BingoGameService {
             validateSessionPrizeConfiguration(session);
         }
         return toSessionResponse(gameSessionRepository.saveAndFlush(session));
+    }
+
+    @Transactional
+    public GameSessionResponse updateSessionForAdmin(BingoUserPrincipal principal, Long sessionId,
+            GameSessionUpdateRequest request) {
+        requireAdmin(principal);
+        return updateSession(sessionId, request);
     }
 
     @Transactional
@@ -666,7 +713,7 @@ public class BingoGameService {
     }
 
     public DrawEventResponse triggerAutomaticDraw(Long sessionId, BingoUserPrincipal principal) {
-        User operator = requireDrawOperator(principal);
+        User operator = requireAdmin(principal);
         return gameLiveDrawService.triggerAutomaticDraw(sessionId, Instant.now(), operator);
     }
 
@@ -848,6 +895,13 @@ public class BingoGameService {
         return toPrizeEntitlementResponse(prizeEntitlementRepository.save(entitlement));
     }
 
+    @Transactional(readOnly = true)
+    public PrizeEntitlementResponse getPrizeEntitlement(Long entitlementId) {
+        PrizeEntitlement entitlement = prizeEntitlementRepository.findById(entitlementId)
+                .orElseThrow(() -> new NotFoundException("ENTITLEMENT_NOT_FOUND", "Prize entitlement not found"));
+        return toPrizeEntitlementResponse(entitlement);
+    }
+
     public void validatePrizeForPayment(Long entitlementId) {
         requirePayoutsEnabled();
         PrizeEntitlement reference = prizeEntitlementRepository.findById(entitlementId)
@@ -946,19 +1000,11 @@ public class BingoGameService {
     }
 
     private User requireAdmin(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!user.hasRole(UserRole.ADMIN)) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin accounts only");
+        if (principal == null || !principal.isEnabled() || !principal.getUser().isActive()
+                || !principal.getUser().hasRole(UserRole.ADMIN)) {
+            throw new AccessDeniedException("An active admin account is required");
         }
-        return user;
-    }
-
-    private User requireDrawOperator(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
-            throw new AccessDeniedException("An active admin or support account is required to operate game draws");
-        }
-        return user;
+        return principal.getUser();
     }
 
     private Wallet ensureWallet(User owner) {
@@ -1015,6 +1061,7 @@ public class BingoGameService {
                     || prize.amount().signum() <= 0 || prize.settlementPath() == null) {
                 throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Each pattern requires one valid prize");
             }
+            CashPrizeConfigurationGuard.requireAvailable(prize.settlementPath());
         }
         if (!selected.equals(configured)) {
             throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Prizes must match the selected patterns");
@@ -1046,6 +1093,7 @@ public class BingoGameService {
                 throw new BadRequestException("DUPLICATE_ROOM_PRIZE_PATTERN",
                         "Only one prize configuration is allowed for each pattern");
             }
+            CashPrizeConfigurationGuard.requireAvailable(prize.settlementPath());
         }
         if (!selectedPatterns.equals(prizePatterns)) {
             throw new BadRequestException("ROOM_PRIZES_MUST_MATCH_PATTERNS",
@@ -1135,6 +1183,7 @@ public class BingoGameService {
                 entitlement == null ? null : entitlement.getPrizeAmount(),
                 entitlement == null ? null : entitlement.getCurrency(),
                 entitlement == null ? null : entitlement.getStatus(),
+                entitlement == null ? null : entitlement.getSettlementPath(),
                 ownerView && policy.payoutsEnabled() && entitlement != null
                         && entitlement.getStatus() == PrizeEntitlementStatus.PENDING
                         && entitlement.getSettlementPath() == PrizeSettlementPath.AGENT_CASH

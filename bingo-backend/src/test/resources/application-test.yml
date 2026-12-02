@@ -12,6 +12,16 @@ spring:
     clean-disabled: true
     validate-on-migrate: true
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,env,beans
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
+
 app:
   game:
     draw-scheduler-enabled: false

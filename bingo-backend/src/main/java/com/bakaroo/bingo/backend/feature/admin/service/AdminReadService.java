@@ -22,6 +22,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicketStatus;
+import com.bakaroo.bingo.backend.feature.support.entity.SupportTicket;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportLinkedEntityType;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -29,7 +30,9 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalStatus;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalRequestRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
@@ -53,6 +56,7 @@ public class AdminReadService {
         private final WalletRepository walletRepository;
         private final WalletTransactionRepository walletTransactionRepository;
         private final DepositClaimRepository depositClaimRepository;
+        private final WithdrawalRequestRepository withdrawalRequestRepository;
         private final TicketRepository ticketRepository;
         private final DrawEventRepository drawEventRepository;
         private final GameSessionRepository gameSessionRepository;
@@ -72,6 +76,7 @@ public class AdminReadService {
                         WalletRepository walletRepository,
                         WalletTransactionRepository walletTransactionRepository,
                         DepositClaimRepository depositClaimRepository,
+                        WithdrawalRequestRepository withdrawalRequestRepository,
                         TicketRepository ticketRepository,
                         DrawEventRepository drawEventRepository,
                         GameSessionRepository gameSessionRepository,
@@ -90,6 +95,7 @@ public class AdminReadService {
                 this.walletRepository = walletRepository;
                 this.walletTransactionRepository = walletTransactionRepository;
                 this.depositClaimRepository = depositClaimRepository;
+                this.withdrawalRequestRepository = withdrawalRequestRepository;
                 this.ticketRepository = ticketRepository;
                 this.drawEventRepository = drawEventRepository;
                 this.gameSessionRepository = gameSessionRepository;
@@ -116,16 +122,22 @@ public class AdminReadService {
                 BigDecimal agentClearing = agentFloatRepository.findAll().stream()
                                 .map(floatRow -> floatRow.getClearingBalance())
                                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+                List<SupportTicket> supportTickets = supportTicketRepository.findAll();
+                long openSupportTickets = supportTickets.stream()
+                                .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
+                                                || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS
+                                                || ticket.getStatus() == SupportTicketStatus.WAITING_FOR_CUSTOMER)
+                                .count();
+                long supportTicketsNeedingResponse = supportTickets.stream()
+                                .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
+                                                || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS)
+                                .count();
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
                                 userRepository.findAll().stream()
                                                 .filter(user -> user.hasRole(UserRole.PLAYER) && user.isActive()).count(),
                                 agentRepository.countByStatus(
                                                 com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus.APPROVED),
-                                supportTicketRepository.findAll().stream()
-                                                .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
-                                                                || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS
-                                                                || ticket.getStatus() == SupportTicketStatus.WAITING_FOR_CUSTOMER)
-                                                .count(),
+                                openSupportTickets,
                                 depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged())
                                                 .getTotalElements(),
                                 floatTopUpRequestRepository.findByStatusOrderByCreatedAtDesc(
@@ -139,7 +151,9 @@ public class AdminReadService {
                                                                 List.of(GameSessionState.STARTED,
                                                                                 GameSessionState.DRAWING))
                                                 .size(),
-                                playerBalance, agentAvailable, agentClearing);
+                                playerBalance, agentAvailable, agentClearing,
+                                withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING),
+                                supportTicketsNeedingResponse);
         }
 
         public AdminDashboardTrendsResponse dashboardTrends(int days) {

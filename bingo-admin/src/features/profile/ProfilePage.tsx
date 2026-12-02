@@ -24,7 +24,11 @@ import { FormEvent, useMemo, useState } from "react";
 import { readSession, useSession, writeSession } from "../../api/session";
 import { updateMyPreferences, updateMyProfile } from "../../api/admin";
 import { useTranslation } from "react-i18next";
-import { resolvePreferredLanguage, type SupportedLanguage } from "../../i18n";
+import {
+  applyLanguage,
+  resolvePreferredLanguage,
+  type SupportedLanguage,
+} from "../../i18n";
 
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -328,14 +332,15 @@ export function ProfilePage() {
                     id="profile-language-select"
                     value={selectedLanguage}
                     label={t("language.label")}
-                    onChange={(event) =>
-                      setSelectedLanguage(
-                        resolvePreferredLanguage(event.target.value),
-                      )
-                    }
+                    onChange={(event) => {
+                      const language = resolvePreferredLanguage(event.target.value);
+                      setSelectedLanguage(language);
+                      applyLanguage(language);
+                    }}
                   >
                     <MenuItem value="en">English</MenuItem>
                     <MenuItem value="am">አማርኛ</MenuItem>
+                    <MenuItem value="ti">ትግርኛ</MenuItem>
                   </Select>
                   <FormHelperText>{t("language.helper")}</FormHelperText>
                 </FormControl>

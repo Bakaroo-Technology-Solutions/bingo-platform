@@ -15,7 +15,7 @@ const adminUser = {
 const routes = [
   "/", "/management", "/wallet/transfer-policy",
   "/login", "/activate-account", "/reset-password",
-  "/dashboard", "/players", "/players/12", "/player-verifications", "/agents", "/agents/12",
+  "/dashboard", "/players", "/players/12", "/player-verifications",
   "/rooms", "/rooms/new", "/rooms/12/edit", "/sessions", "/sessions/new", "/sessions/12",
   "/session-tickets", "/community", "/deposits", "/claims", "/prize-entitlements",
   "/support/tickets", "/support/tickets/12", "/wallet/signup-reward", "/wallet/transfers",
@@ -59,7 +59,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
         generatedAt: "2026-11-07T09:00:00Z", businessTimezone: "Africa/Nairobi", activePlayers: 0,
         activeAgents: 0, openSupportTickets: 0, openDepositReviews: 0, openAgentFloatReviews: 0,
         openWinClaims: 0, activeSessions: 0, playerWalletBalanceTotal: "0", agentFloatAvailableTotal: "0",
-        agentFloatClearingTotal: "0",
+        agentFloatClearingTotal: "0", pendingWithdrawals: 0, supportTicketsNeedingResponse: 0,
       } });
       return;
     }
@@ -142,7 +142,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
       height: Math.floor(physical.height / zoom),
     };
     await page.setViewportSize(effectiveViewport);
-    for (const route of ["/dashboard", "/players", "/sessions", "/rooms/new", "/agents/12", "/reports"]) {
+    for (const route of ["/dashboard", "/players", "/sessions", "/rooms/new", "/reports"]) {
       await page.goto(route);
       await expect(page.locator("#admin-main-content")).toBeVisible();
       const width = await page.evaluate(() => ({

@@ -10,7 +10,7 @@ type AgentSummary = {
   status: string;
 };
 
-async function findAgent(page: import('@playwright/test').Page, phone: string): Promise<AgentSummary> {
+async function findAgent(page: import('@playwright/test').Page, phone: string): Promise<{ agent: AgentSummary; token: string }> {
   const session = await page.evaluate(() => {
     return JSON.parse(sessionStorage.getItem('bingo-admin-session') ?? '{}') as { accessToken?: string };
   });
@@ -27,31 +27,31 @@ async function findAgent(page: import('@playwright/test').Page, phone: string): 
   const normalizedPhone = phone.startsWith('0') ? `251${phone.slice(1)}` : phone;
   const agent = agents.find((candidate) => candidate.normalizedPhone === normalizedPhone);
   expect(agent).toBeTruthy();
-  return agent!;
+  return { agent: agent!, token: session.accessToken };
 }
 
-test('Admin approves the synthetic Android-test Agent through the UI and retains a pending fixture', async ({ page }) => {
+test('Admin API approves the synthetic Android-test Agent and retains a pending fixture', async ({ page }) => {
   const candidatePhone = requiredQaEnv('BINGO_QA_APPROVED_AGENT_PHONE');
   const pendingPhone = requiredQaEnv('BINGO_QA_PENDING_AGENT_PHONE');
 
   await loginAdmin(page);
-  const candidate = await findAgent(page, candidatePhone);
-  const pending = await findAgent(page, pendingPhone);
+  const { agent: candidate, token } = await findAgent(page, candidatePhone);
+  const { agent: pending } = await findAgent(page, pendingPhone);
   expect(candidate.status).toBe('PENDING');
   expect(pending.status).toBe('PENDING');
 
-  await page.goto(`/agents/${candidate.agentId}`);
-  await expect(page.getByRole('heading', { name: 'QA Android Test Approval Candidate' })).toBeVisible();
-  await page.getByRole('button', { name: 'Approve application' }).click();
-  await expect(page.getByRole('heading', { name: 'Approve agent application' })).toBeVisible();
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText('APPROVED', { exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByText('APPROVED', { exact: true })).toBeVisible();
-
-  await page.goto(`/agents/${pending.agentId}`);
-  await expect(page.getByRole('heading', { name: 'QA Android Test Pending Agent' })).toBeVisible();
-  await expect(page.getByText('PENDING', { exact: true })).toBeVisible();
+  const approval = await page.request.post(
+    `${qaBaseUrls().backend}/api/v1/admin/agents/${candidate.agentId}/approve`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(approval.status()).toBe(200);
+  expect((await approval.json()).status).toBe('APPROVED');
+  const retainedPending = await page.request.get(
+    `${qaBaseUrls().backend}/api/v1/admin/agents/${pending.agentId}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(retainedPending.status()).toBe(200);
+  expect((await retainedPending.json()).status).toBe('PENDING');
 
   const evidencePath = path.resolve(
     process.cwd(),

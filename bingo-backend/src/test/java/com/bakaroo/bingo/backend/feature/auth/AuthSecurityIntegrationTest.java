@@ -259,7 +259,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isNoContent());
                 mockMvc.perform(get("/api/v1/auth/me")
                                 .header("Authorization", "Bearer " + registrationToken))
-                                .andExpect(status().isUnauthorized());
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
                 String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -643,6 +644,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-missing-deposit-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());
@@ -650,6 +652,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isOk());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-missing-deposit-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());

@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import {
   Alert,
   Box,
-  Chip,
   MenuItem,
   Stack,
   Table,
@@ -23,6 +22,7 @@ import {
 } from "react-router-dom";
 import { searchPlayers } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -162,11 +162,10 @@ export function PlayersPage() {
                   </TableCell>
                   <TableCell>{player.normalizedPhone}</TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={player.status}
                       label={translateAdminStatus(player.status, t)}
                       size="small"
-                      color={player.status === "ACTIVE" ? "success" : "default"}
-                      variant="outlined"
                     />
                   </TableCell>
                   <TableCell align="right">

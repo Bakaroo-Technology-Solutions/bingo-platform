@@ -52,8 +52,10 @@ import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalRequestRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
@@ -84,6 +86,8 @@ class AdminReadServiceTest {
         WalletTransactionRepository walletTransactionRepository;
     @Mock
     DepositClaimRepository depositClaimRepository;
+    @Mock
+    WithdrawalRequestRepository withdrawalRequestRepository;
     @Mock
     TicketRepository ticketRepository;
     @Mock
@@ -121,11 +125,12 @@ class AdminReadServiceTest {
     AgentFloat agentFloat;
     GameSession session;
     SupportTicket supportTicket;
+    SupportTicket waitingSupportTicket;
 
     @BeforeEach
     void setUp() {
         service = new AdminReadService(userRepository, walletRepository, walletTransactionRepository,
-                depositClaimRepository, ticketRepository,
+                depositClaimRepository, withdrawalRequestRepository, ticketRepository,
                 drawEventRepository, gameSessionRepository, agentRepository, agentFloatRepository,
                 agentFloatTransactionRepository, floatTopUpRequestRepository, payoutVerificationRecordRepository,
                 winClaimRepository, prizeEntitlementRepository, supportTicketRepository, auditLogRepository,
@@ -172,6 +177,10 @@ class AdminReadServiceTest {
         ReflectionTestUtils.setField(supportTicket, "id", 71L);
         supportTicket.setStatus(SupportTicketStatus.OPEN);
         supportTicket.setAssignedTo(adminUser);
+        waitingSupportTicket = SupportTicket.create(player, "Waiting for customer", "Body",
+                SupportTicketCategory.WALLET, SupportTicketPriority.NORMAL, null, null, null,
+                UUID.randomUUID().toString());
+        waitingSupportTicket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
     }
 
     @Test
@@ -180,9 +189,10 @@ class AdminReadServiceTest {
         when(agentFloatRepository.findAll()).thenReturn(List.of(agentFloat));
         when(userRepository.findAll()).thenReturn(List.of(player, pendingPlayer, adminUser));
         when(agentRepository.countByStatus(AgentStatus.APPROVED)).thenReturn(1L);
-        when(supportTicketRepository.findAll()).thenReturn(List.of(supportTicket));
+        when(supportTicketRepository.findAll()).thenReturn(List.of(supportTicket, waitingSupportTicket));
         when(depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged()))
                 .thenReturn(new PageImpl<>(List.of()));
+        when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING)).thenReturn(3L);
         when(floatTopUpRequestRepository.findByStatusOrderByCreatedAtDesc(FloatTopUpRequestStatus.PENDING))
                 .thenReturn(List.of());
         when(winClaimRepository.findAll()).thenReturn(List.of());
@@ -193,7 +203,9 @@ class AdminReadServiceTest {
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
         assertThat(metrics.activeAgents()).isEqualTo(1L);
-        assertThat(metrics.openSupportTickets()).isEqualTo(1L);
+        assertThat(metrics.openSupportTickets()).isEqualTo(2L);
+        assertThat(metrics.supportTicketsNeedingResponse()).isEqualTo(1L);
+        assertThat(metrics.pendingWithdrawals()).isEqualTo(3L);
         assertThat(metrics.playerWalletBalanceTotal()).isEqualTo(new BigDecimal("50.00"));
 
         Pageable playersPage = PageRequest.of(0, 20);

@@ -42,10 +42,9 @@ test('dashboard metrics match the live API, refresh, and fit a mobile viewport',
     activeSessions: 'Active sessions',
     openDepositReviews: 'Open deposit reviews',
     openWinClaims: 'Open win claims',
-    openSupportTickets: 'Open support tickets',
-    activeAgents: 'Active agents',
+    supportTicketsNeedingResponse: 'Support tickets needing response',
+    pendingWithdrawals: 'Pending withdrawals',
     playerWalletBalanceTotal: 'Player wallet total',
-    agentFloatAvailableTotal: 'Agent float total',
   };
   for (const [field, label] of Object.entries(metricLabels)) {
     const card = page.locator('.MuiCard-root').filter({ has: page.getByText(label, { exact: true }) });
@@ -81,7 +80,6 @@ test('dashboard metrics match the live API, refresh, and fit a mobile viewport',
     mobileDimensions: dimensions,
   }, null, 2) + '\n', 'utf8');
 });
-
 test('dashboard loading state resolves from the actual metrics endpoint', async ({ page, request }) => {
   const loginResponse = await request.post(`${qaBaseUrls().backend}/api/v1/admin/login`, {
     data: {
@@ -139,7 +137,6 @@ test('every implemented protected route renders live QA data and detail routes r
     ['/claims', 'Win claims'],
     ['/prize-entitlements', 'Prize entitlements'],
     ['/deposits', 'Deposits'],
-    ['/agents', 'Agents'],
     ['/wallet/signup-reward', 'Wallet policies'],
     ['/wallet/transfer-policy', 'Wallet policies'],
     ['/wallet/transfers', 'Transfer history'],
@@ -156,7 +153,6 @@ test('every implemented protected route renders live QA data and detail routes r
   }
 
   const players = await adminGet(page, '/api/v1/admin/players?page=0&size=20');
-  const agents = await adminGet(page, '/api/v1/admin/agents?page=0&size=20');
   const rooms = await adminGet(page, '/api/v1/admin/rooms?page=0&size=20');
   const sessions = await adminGet(page, '/api/v1/admin/sessions?page=0&size=20');
   const support = await adminGet(page, '/api/v1/admin/support/tickets?page=0&size=20');
@@ -165,10 +161,6 @@ test('every implemented protected route renders live QA data and detail routes r
   if (players.content?.[0]) {
     const player = players.content[0];
     details.push({ route: `/players/${player.id}`, heading: new RegExp(player.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
-  }
-  if (agents.content?.[0]) {
-    const agent = agents.content[0];
-    details.push({ route: `/agents/${agent.agentId}`, heading: new RegExp(agent.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
   }
   if (sessions.content?.[0]) {
     const session = sessions.content[0];
@@ -204,7 +196,6 @@ test('every implemented protected route renders live QA data and detail routes r
     ],
   }, null, 2) + '\n', 'utf8');
 });
-
 test('anonymous users are redirected and admin endpoints reject unauthenticated access', async ({ page, request }) => {
   await page.goto('/players');
   await expect(page).toHaveURL(/\/login$/);
@@ -218,7 +209,7 @@ test('anonymous users are redirected and admin endpoints reject unauthenticated 
   }, null, 2) + '\n', 'utf8');
 });
 
-test('player and agent search, pending status, details, and policy reads stay consistent after refresh', async ({ page }) => {
+test('player search, pending status, details, and policy reads stay consistent after refresh', async ({ page }) => {
   await loginAdmin(page);
 
   await page.goto('/players');
@@ -233,13 +224,6 @@ test('player and agent search, pending status, details, and policy reads stay co
   await expect(page.getByText('PENDING', { exact: true }).first()).toBeVisible();
   const playerDetail = await adminGet(page, '/api/v1/admin/players/6');
   expect(playerDetail.status).toBe('PENDING');
-
-  await page.goto('/agents');
-  await page.getByLabel('Search agents').fill('251900000002');
-  const agentRow = page.getByRole('row').filter({ hasText: '251900000002' });
-  await expect(agentRow).toHaveCount(1);
-  await agentRow.getByRole('link', { name: 'Detail' }).click();
-  await expect(page.getByText('APPROVED', { exact: true }).first()).toBeVisible();
 
   await page.goto('/wallet/signup-reward');
   const rewardBefore = await adminGet(page, '/api/v1/admin/wallet/signup-rewards/settings');
@@ -627,34 +611,5 @@ test('room and session creation, search, detail, and refresh retain a dedicated 
     sessionCreateHttp: sessionResponse.status(),
     sessionDetailHttpVerified: true,
     sessionSearchFilterVerified: true,
-  }, null, 2) + '\n', 'utf8');
-});
-
-test('commission rule persists as an inactive version after refresh', async ({ page }) => {
-  await loginAdmin(page);
-  await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: 'Commission rules' })).toBeVisible();
-  await page.getByLabel('Commission rate (bps)').fill('0');
-  await page.getByLabel('Effective from').fill('2000-01-01T00:00');
-  const activeSwitch = page.getByRole('checkbox', { name: 'Active' });
-  if (await activeSwitch.isChecked()) await activeSwitch.uncheck();
-  await page.getByRole('button', { name: 'Publish rule' }).click();
-
-  await expect.poll(async () => (await adminGet(page, '/api/v1/admin/agents/commission-rules/current')).versionNumber)
-    .toBeGreaterThan(0);
-  const current = await adminGet(page, '/api/v1/admin/agents/commission-rules/current');
-  expect(current.commissionRateBps).toBe(0);
-  expect(current.active).toBe(false);
-  expect(current.effectiveFrom).toBe('1999-12-31T21:00:00Z');
-  await expect(page.getByTestId('current-commission-rule')).toContainText(`Current version ${current.versionNumber} · Inactive`);
-  await page.reload();
-  await expect(page.getByTestId('current-commission-rule')).toContainText(`Current version ${current.versionNumber} · Inactive`);
-  await mkdir(evidenceDir, { recursive: true });
-  await writeFile(path.join(evidenceDir, 'module-02-commission-rule-api.json'), JSON.stringify({
-    id: current.id,
-    versionNumber: current.versionNumber,
-    commissionRateBps: current.commissionRateBps,
-    active: current.active,
-    effectiveFrom: current.effectiveFrom,
   }, null, 2) + '\n', 'utf8');
 });

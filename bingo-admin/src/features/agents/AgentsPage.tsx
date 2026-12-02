@@ -366,6 +366,7 @@ export function AgentsPage() {
         }
         confirmLabel={t("Suspend")}
         cancelLabel={t("Back")}
+        destructive
         confirming={suspendMutation.isPending}
         error={decisionError ? t(decisionError) : undefined}
         onCancel={() => { setSuspendConfirmOpen(false); setDecisionError(null); }}

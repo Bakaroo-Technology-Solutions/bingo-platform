@@ -29,6 +29,7 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
@@ -235,9 +236,9 @@ export function SessionDetailPage() {
           </Typography>
         </div>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-          <Chip
+          <AdminStatusChip
+            status={session.state}
             label={translateAdminStatus(session.state, t)}
-            color="primary"
           />
           <Button
             component={RouterLink}
@@ -549,6 +550,7 @@ export function SessionDetailPage() {
         }
         confirmLabel={t("Confirm")}
         cancelLabel={t("Back")}
+        destructive={pendingState === "CANCELLED"}
         confirming={stateMutation.isPending}
         error={stateError ? t(stateError) : undefined}
         onCancel={() => {

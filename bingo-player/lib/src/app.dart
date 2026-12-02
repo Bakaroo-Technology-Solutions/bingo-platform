@@ -49,12 +49,12 @@ class _BingoAppView extends ConsumerWidget {
         );
       }
       final language = next.session?.user.preferredLanguage;
-      if ((language == 'en' || language == 'am' || language == 'ti') &&
+      if (language != null &&
           language != previous?.session?.user.preferredLanguage) {
         unawaited(
           ref
               .read(appLocaleControllerProvider.notifier)
-              .setLocale(Locale(language!)),
+              .setLocale(AppLocaleController.localeFor(language)),
         );
       }
     });
