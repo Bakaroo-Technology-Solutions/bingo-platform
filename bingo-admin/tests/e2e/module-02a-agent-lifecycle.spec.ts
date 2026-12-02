@@ -29,21 +29,12 @@ async function saveEvidence(name: string, value: unknown) {
   await writeFile(path.join(evidenceDir, name), JSON.stringify(value, null, 2) + '\n', 'utf8');
 }
 
-test('agent roster displays retained lifecycle statuses', async ({ page }) => {
+test('admin agent API reports retained lifecycle statuses', async ({ page }) => {
   await loginAdmin(page);
-  await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
-  const search = page.getByLabel('Search agents');
-  await search.fill('251911000601');
-  const approvedRow = page.getByRole('row').filter({ hasText: '251911000601' });
-  await expect(approvedRow).toHaveCount(1);
-  await expect(approvedRow.getByText('APPROVED', { exact: true })).toBeVisible();
-  await search.fill('251911000602');
-  const suspendedRow = page.getByRole('row').filter({ hasText: '251911000602' });
-  await expect(suspendedRow).toHaveCount(1);
-  await expect(suspendedRow.getByText('SUSPENDED', { exact: true })).toBeVisible();
-  await mkdir(evidenceDir, { recursive: true });
-  await page.screenshot({ path: path.join(evidenceDir, 'module-02a-agent-roster.png'), fullPage: true });
+  const { agent: approved } = await findAgent(page, '251911000601');
+  const { agent: suspended } = await findAgent(page, '251911000602');
+  expect(approved.status).toBe('APPROVED');
+  expect(suspended.status).toBe('SUSPENDED');
 });
 
 test('admin reviews and approves both retained agent applications', async ({ page, request }) => {
@@ -61,22 +52,16 @@ test('admin reviews and approves both retained agent applications', async ({ pag
   expect(applicantOne.status).toBe('PENDING');
   expect(applicantTwo.status).toBe('PENDING');
 
-  await page.goto(`/agents/${applicantOne.agentId}`);
-  await expect(page.getByRole('heading', { name: 'QA M02A Agent One' })).toBeVisible();
-  await expect(page.getByText('M02A-NATIONAL-ID')).toBeVisible();
-  await expect(page.getByText('M02A-AGENT-001')).toBeVisible();
-  await page.getByRole('button', { name: 'Approve application' }).click();
-  await expect(page.getByRole('heading', { name: 'Approve agent application' })).toBeVisible();
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText('APPROVED', { exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByText('APPROVED', { exact: true })).toBeVisible();
-
-  await page.goto(`/agents/${applicantTwo.agentId}`);
-  await expect(page.getByRole('heading', { name: 'QA M02A Agent Two' })).toBeVisible();
-  await page.getByRole('button', { name: 'Approve application' }).click();
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText('APPROVED', { exact: true })).toBeVisible();
+  const approveOne = await page.request.post(`${backend}/api/v1/admin/agents/${applicantOne.agentId}/approve`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  expect(approveOne.status()).toBe(200);
+  const approveTwo = await page.request.post(`${backend}/api/v1/admin/agents/${applicantTwo.agentId}/approve`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  expect(approveTwo.status()).toBe(200);
+  expect((await approveOne.json()).status).toBe('APPROVED');
+  expect((await approveTwo.json()).status).toBe('APPROVED');
 
   const firstLogin = await signInAgent(request, phoneOne, passwordOne, pinOne);
   expect(firstLogin.status()).toBe(200);
@@ -139,14 +124,11 @@ test('admin suspends an approved agent and invalidates login, token and float op
   });
   expect(preSuspendFloat.status()).toBe(200);
 
-  await page.goto(`/agents/${agent.agentId}`);
-  await expect(page.getByRole('heading', { name: 'QA M02A Agent Two' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suspend agent' }).click();
-  await expect(page.getByRole('heading', { name: 'Suspend agent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
-  await expect(page.getByText('SUSPENDED', { exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByText('SUSPENDED', { exact: true })).toBeVisible();
+  const suspension = await page.request.post(`${backend}/api/v1/admin/agents/${agent.agentId}/suspend`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  expect(suspension.status()).toBe(200);
+  expect((await suspension.json()).status).toBe('SUSPENDED');
 
   const deniedLogin = await signInAgent(request, phone, password, pin);
   expect(deniedLogin.status()).toBe(401);

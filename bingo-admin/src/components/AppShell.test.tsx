@@ -101,10 +101,10 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("button", { name: /admin tester/i })[0]).toBeInTheDocument();
     expect(screen.getAllByText("Operations")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Reviews & Support")[0]).toBeInTheDocument();
-    expect(screen.getAllByText("Players & Agents")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Player management")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Finance")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Administration")[0]).toBeInTheDocument();
-    for (const group of ["Operations", "Reviews & Support", "Players & Agents", "Finance", "Administration"]) {
+    for (const group of ["Operations", "Reviews & Support", "Player management", "Finance", "Administration"]) {
       const toggle = screen.getAllByRole("button", { name: new RegExp(group) })[0];
       if (toggle.getAttribute("aria-expanded") !== "true") {
         fireEvent.click(toggle);
@@ -122,7 +122,7 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Prize entitlements" })[0]).toHaveAttribute("href", "/prize-entitlements");
     expect(screen.getAllByRole("link", { name: "Players" })[0]).toHaveAttribute("href", "/players");
     expect(screen.getAllByRole("link", { name: "Player verification" })[0]).toHaveAttribute("href", "/player-verifications");
-    expect(screen.getAllByRole("link", { name: "Agents" })[0]).toHaveAttribute("href", "/agents");
+    expect(screen.queryByRole("link", { name: "Agents" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Promotional rewards" })[0]).toHaveAttribute("href", "/wallet/promotional-reward");
     expect(screen.getAllByRole("link", { name: "Transfer policy" })[0]).toHaveAttribute("href", "/wallet/transfer-policy");
     expect(screen.getAllByRole("link", { name: "Transfer history" })[0]).toHaveAttribute("href", "/wallet/transfers");
@@ -193,7 +193,7 @@ describe("AppShell", () => {
       </QueryClientProvider>,
     );
 
-    for (const group of ["Operations", "Reviews & Support", "Players & Agents", "Finance", "Administration"]) {
+    for (const group of ["Operations", "Reviews & Support", "Player management", "Finance", "Administration"]) {
       const toggle = screen.getAllByRole("button", { name: new RegExp(group) })[0];
       if (toggle.getAttribute("aria-expanded") !== "true") {
         fireEvent.click(toggle);
@@ -204,7 +204,7 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Sessions" })[0]).toHaveAttribute("href", "/sessions");
     expect(screen.getAllByRole("link", { name: "Deposits" })[0]).toHaveAttribute("href", "/deposits");
     expect(screen.getAllByRole("link", { name: "Players" })[0]).toHaveAttribute("href", "/players");
-    expect(screen.getAllByRole("link", { name: "Agents" })[0]).toHaveAttribute("href", "/agents");
+    expect(screen.queryByRole("link", { name: "Agents" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Transfer history" })[0]).toHaveAttribute("href", "/wallet/transfers");
     expect(screen.queryByRole("link", { name: "Audit logs" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Rooms" })).not.toBeInTheDocument();
@@ -369,7 +369,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Rooms" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Finance/ }));
     expect(screen.getByRole("link", { name: "Transfer history" })).toHaveAttribute("href", "/wallet/transfers");
-    fireEvent.click(screen.getByRole("button", { name: /Players & Agents/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Player management/ }));
     expect(screen.getByRole("link", { name: "Player verification" })).toHaveAttribute("href", "/player-verifications");
     expect(screen.getByText("Support content")).toBeInTheDocument();
   });

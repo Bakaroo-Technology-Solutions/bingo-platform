@@ -115,6 +115,8 @@ export interface AdminDashboardMetricsResponse {
   playerWalletBalanceTotal: string;
   agentFloatAvailableTotal: string;
   agentFloatClearingTotal: string;
+  pendingWithdrawals: number;
+  supportTicketsNeedingResponse: number;
 }
 
 export interface DailyTrendPoint {

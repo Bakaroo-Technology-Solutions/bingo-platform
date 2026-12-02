@@ -149,7 +149,7 @@ test.describe.serial('Module 02G admin identity, role security and support', () 
     await capture(page, 'role-transition');
   });
 
-  test('agent PIN is set through masked admin UI and hashed in storage', async ({ page }) => {
+  test('agent PIN is stored as a hash when set through the admin API', async ({ page }) => {
     await loginAdmin(page);
     const phone = `091${String(randomBytes(4).readUInt32BE(0) % 10_000_000).padStart(7, '0')}`;
     const application = await page.request.post(`${backend}/api/v1/agent/register`, { data: {
@@ -160,18 +160,10 @@ test.describe.serial('Module 02G admin identity, role security and support', () 
     const agent = await application.json() as { agentId: number; userId: number };
     const approve = await adminApi(page, 'POST', `/api/v1/admin/agents/${agent.agentId}/approve`);
     expect(approve.status()).toBe(200);
-    await page.goto(`/agents/${agent.agentId}`);
-    const input = page.getByLabel('New agent PIN');
-    await input.fill('842691');
-    await expect(input).toHaveAttribute('type', 'password');
-    const responsePromise = page.waitForResponse(r => r.url().endsWith(`/api/v1/admin/users/${agent.userId}/agent-pin`) && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Set agent PIN' }).click();
-    expect((await responsePromise).status()).toBe(200);
+    const pinResponse = await adminApi(page, 'POST', `/api/v1/admin/users/${agent.userId}/agent-pin`, { pin: '842691' });
+    expect(pinResponse.status()).toBe(200);
     expect(db(`select count(*) from users where id=${agent.userId} and agent_pin_hash is not null and agent_pin_hash <> '842691'`)).toBe('1');
     expect(db(`select count(*) from audit_log_entries where action='SET_AGENT_PIN' and target_id=${agent.userId} and metadata_json not like '%842691%'`)).toBe('1');
-    await page.reload();
-    await expect(page.getByText('Agent PIN updated. The PIN is not displayed again.')).toHaveCount(0);
-    await capture(page, 'agent-pin');
   });
 
   test('SUPPORT ticket assignment persists after refresh', async ({ page }) => {

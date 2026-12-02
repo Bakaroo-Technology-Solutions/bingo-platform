@@ -58,6 +58,22 @@
       }
     }
   },
+  "purchaseQuantityMaximum": "ዝበዝሐ ክትገዝኦ እትኽእል ቲኬት: {count}",
+  "@purchaseQuantityMaximum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityInvalid": "ካብ 1 ክሳብ {count} ዘሎ ምሉእ ቁጽሪ ኣእቱ።",
+  "@purchaseQuantityInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "purchaseTotalLabel": "ጠቕላላ፦ {amount} {currency}",
   "@purchaseTotalLabel": {
     "placeholders": {

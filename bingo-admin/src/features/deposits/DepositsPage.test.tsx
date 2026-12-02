@@ -137,6 +137,19 @@ describe("DepositsPage", () => {
     expect(screen.getByTestId("deposit-reject-32")).toBeInTheDocument();
   });
 
+  it("uses a filled destructive confirmation when support rejects a deposit", async () => {
+    writeSessionWithRoles(["SUPPORT"]);
+    const user = userEvent.setup();
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByTestId("deposit-details-32"));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
+
+    await screen.findByRole("dialog");
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveClass("MuiButton-containedError");
+    expect(screen.getByRole("button", { name: "Cancel" })).not.toHaveClass("MuiButton-containedError");
+  });
+
   it("lets support approve only a deposit verified by another user", async () => {
     writeSessionWithRoles(["SUPPORT"]);
     depositsMock.mockResolvedValue({

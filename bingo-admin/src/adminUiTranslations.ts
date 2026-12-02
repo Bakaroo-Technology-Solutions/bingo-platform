@@ -305,6 +305,8 @@ export const adminUiTranslations = {
   "Open support tickets": "ክፍት የድጋፍ ቲኬቶች",
   "Open win claims": "ያልተገመገሙ የሽልማት ጥያቄዎች",
   Operations: "ክዋኔዎች",
+  "Pending withdrawals": "በመጠባበቅ ላይ ያሉ የገንዘብ ማውጣት ጥያቄዎች",
+  "Support tickets needing response": "ምላሽ የሚፈልጉ የድጋፍ ቲኬቶች",
   "Current games": "አሁን የሚካሄዱ ጨዋታዎች",
   "Latest audit entries": "የቅርብ ጊዜ የኦዲት መዝገቦች",
   "Recent activity": "የቅርብ ጊዜ እንቅስቃሴ",

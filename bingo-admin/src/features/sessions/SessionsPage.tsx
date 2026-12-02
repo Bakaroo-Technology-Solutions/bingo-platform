@@ -10,15 +10,16 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
-  Chip,
   Dialog,
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   Link,
   MenuItem,
   Paper,
   Stack,
+  SvgIcon,
   Table,
   TableBody,
   TableCell,
@@ -37,6 +38,7 @@ import {
 import { listRooms, listSessions, updateSessionState } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -292,7 +294,7 @@ export function SessionsPage() {
           <TableContainer component={Paper} variant="outlined">
             <Table
               size="small"
-              sx={{ minWidth: 1150 }}
+              sx={{ minWidth: 1500 }}
               aria-label={t("Sessions")}
             >
               <TableHead>
@@ -313,7 +315,7 @@ export function SessionsPage() {
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id} hover>
-                    <TableCell component="th" scope="row">
+                    <TableCell component="th" scope="row" sx={{ whiteSpace: "nowrap" }}>
                       <Link
                         component={RouterLink}
                         to={`/sessions/${session.id}${location.search}`}
@@ -322,7 +324,7 @@ export function SessionsPage() {
                         {session.sessionName}
                       </Link>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ whiteSpace: "nowrap" }}>
                       <Link
                         component="button"
                         type="button"
@@ -356,9 +358,9 @@ export function SessionsPage() {
                       </Stack>
                     </TableCell>
                     <TableCell>
-                      <Chip
+                      <AdminStatusChip
+                        status={session.state}
                         label={translateAdminStatus(session.state, t)}
-                        color="primary"
                         size="small"
                       />
                     </TableCell>
@@ -478,8 +480,20 @@ export function SessionsPage() {
           maxWidth="sm"
           aria-labelledby="session-room-dialog-title"
         >
-          <DialogTitle id="session-room-dialog-title">
+          <DialogTitle
+            id="session-room-dialog-title"
+            sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}
+          >
             {selectedRoom?.name ?? t("Room information")}
+            <IconButton
+              aria-label={t("Close")}
+              onClick={() => setSelectedRoomId(null)}
+              size="small"
+            >
+              <SvgIcon fontSize="small" aria-hidden="true">
+                <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+              </SvgIcon>
+            </IconButton>
           </DialogTitle>
           <DialogContent dividers>
             {selectedRoom ? (
@@ -556,6 +570,7 @@ export function SessionsPage() {
           })}
           confirmLabel={t("Confirm")}
           cancelLabel={t("Back")}
+          destructive={pendingTransition?.nextState === "CANCELLED"}
           confirming={transitionMutation.isPending}
           error={transitionError ? t(transitionError) : undefined}
           onCancel={() => {

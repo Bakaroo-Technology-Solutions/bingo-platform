@@ -138,6 +138,6 @@ export function SessionEditPage() {
         </Stack>
       </Box>
     </Paper>
-    <ConfirmDialog open={cancelOpen} title={t("Cancel session?")} description={t("The session will be cancelled. Any eligible ticket refunds will be processed.")} confirmLabel={t("Cancel session")} cancelLabel={t("Keep session")} confirming={cancelMutation.isPending} error={cancelError ?? undefined} onCancel={() => setCancelOpen(false)} onConfirm={() => cancelMutation.mutate()} />
+    <ConfirmDialog open={cancelOpen} title={t("Cancel session?")} description={t("The session will be cancelled. Any eligible ticket refunds will be processed.")} confirmLabel={t("Cancel session")} cancelLabel={t("Keep session")} destructive confirming={cancelMutation.isPending} error={cancelError ?? undefined} onCancel={() => setCancelOpen(false)} onConfirm={() => cancelMutation.mutate()} />
   </Stack>;
 }

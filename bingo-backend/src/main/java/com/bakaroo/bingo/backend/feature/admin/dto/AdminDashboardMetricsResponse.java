@@ -15,5 +15,7 @@ public record AdminDashboardMetricsResponse(
         long activeSessions,
         BigDecimal playerWalletBalanceTotal,
         BigDecimal agentFloatAvailableTotal,
-        BigDecimal agentFloatClearingTotal) {
+        BigDecimal agentFloatClearingTotal,
+        long pendingWithdrawals,
+        long supportTicketsNeedingResponse) {
 }

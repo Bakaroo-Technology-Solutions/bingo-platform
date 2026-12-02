@@ -674,6 +674,7 @@ export function AgentDetailPage() {
         )}
         confirmLabel={t("Suspend")}
         cancelLabel={t("Cancel")}
+        destructive
         confirming={suspendMutation.isPending}
         onCancel={() => setSuspendConfirmOpen(false)}
         onConfirm={() => suspendMutation.mutate()}
@@ -685,6 +686,7 @@ export function AgentDetailPage() {
         description={t("Reject request {{id}}?", { id: requestId })}
         confirmLabel={t("Confirm")}
         cancelLabel={t("Back")}
+        destructive
         confirming={reviewMutation.isPending}
         onCancel={() => setReviewConfirmOpen(false)}
         onConfirm={() => reviewMutation.mutate()}

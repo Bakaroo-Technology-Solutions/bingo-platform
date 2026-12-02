@@ -11,6 +11,9 @@ import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/features/game/data/game_api.dart';
+import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
@@ -109,6 +112,58 @@ void main() {
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
     expect(find.text('Game patterns: LINE'), findsOneWidget);
     expect(find.text('Prize: LINE 100 ETB'), findsOneWidget);
+  });
+
+  testWidgets('ticket purchase input shows and enforces the remaining limit', (
+    tester,
+  ) async {
+    final repository = _LobbyRepository(
+      sessions: [_session(12, 'OPEN', 1, maxTicketsPerPlayer: 3)],
+    );
+    await tester.pumpWidget(
+      _app(
+        repository,
+        enableTicketPurchases: true,
+        gameRepository: _FakeGameRepository(ownedTicketCount: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    await tester.tap(find.byKey(const ValueKey('buy-tickets-12')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DropdownButton<int>), findsNothing);
+    expect(find.text('Maximum tickets you can buy: 2'), findsOneWidget);
+    expect(find.text('Total: 1.00 ETB'), findsOneWidget);
+
+    final quantityInput = find.byKey(const ValueKey('ticket-quantity-input'));
+    await tester.enterText(quantityInput, '3');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a whole number from 1 to 2.'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('confirm-ticket-purchase')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(quantityInput, '2');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a whole number from 1 to 2.'), findsNothing);
+    expect(find.text('Total: 2.00 ETB'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('confirm-ticket-purchase')),
+          )
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('drawing sessions provide a live-game entry action', (
@@ -386,7 +441,9 @@ Widget _app(
   NavigatorObserver? navigatorObserver,
   Widget home = const LobbyScreen(),
   bool authenticated = false,
+  bool enableTicketPurchases = false,
   LobbySessionUpdatesTransport? sessionUpdatesTransport,
+  GameRepository? gameRepository,
   _PlayerContentApi? history,
 }) => ProviderScope(
   overrides: [
@@ -398,9 +455,10 @@ Widget _app(
           ]),
     ),
     appConfigProvider.overrideWithValue(
-      const AppConfig(
+      AppConfig(
         apiBaseUrl: 'http://localhost:8080',
         apiBaseUrlLabel: 'test',
+        playerTicketPurchasesEnabled: enableTicketPurchases,
       ),
     ),
     if (authenticated)
@@ -411,6 +469,8 @@ Widget _app(
       lobbySessionUpdatesTransportProvider.overrideWithValue(
         sessionUpdatesTransport,
       ),
+    if (gameRepository != null)
+      gameRepositoryProvider.overrideWithValue(gameRepository),
   ],
   child: MaterialApp(
     navigatorObservers: [if (navigatorObserver != null) navigatorObserver],
@@ -501,7 +561,12 @@ class _LobbyRepository extends LobbyRepository {
   ];
 }
 
-GameSession _session(int id, String state, int day) => GameSession(
+GameSession _session(
+  int id,
+  String state,
+  int day, {
+  int? maxTicketsPerPlayer,
+}) => GameSession(
   id: id,
   roomId: 6,
   roomName: 'Room',
@@ -510,12 +575,34 @@ GameSession _session(int id, String state, int day) => GameSession(
   scheduledStartAt: DateTime.utc(2030, 1, day + 1),
   ticketPrice: 1,
   currency: 'ETB',
+  maxTicketsPerPlayer: maxTicketsPerPlayer,
   sessionCapacity: 30,
   ticketCount: 1,
   drawCount: 0,
   createdAt: DateTime.utc(2029),
   updatedAt: DateTime.utc(2029),
 );
+
+class _FakeGameRepository extends GameRepository {
+  _FakeGameRepository({required this.ownedTicketCount}) : super(GameApi(Dio()));
+
+  final int ownedTicketCount;
+
+  @override
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: const [],
+    page: page,
+    size: size,
+    totalElements: ownedTicketCount,
+    totalPages: 1,
+    first: page == 0,
+    last: true,
+  );
+}
 
 PlayerGameHistoryItem _historyEntry(int sessionId) => PlayerGameHistoryItem(
   ticketId: sessionId,

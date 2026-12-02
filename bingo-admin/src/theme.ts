@@ -1,24 +1,25 @@
 import { createTheme, alpha } from "@mui/material/styles";
 
 const ink = "#17243b";
-const primary = "#2857a4";
-const border = "#e1e7ef";
+const primary = "#b74616";
+const border = "#dfe5ec";
+const canvas = "#f5f7fa";
 
 export const adminTheme = createTheme({
   palette: {
     mode: "light",
-    primary: { main: primary, dark: "#1d4382", light: "#e8effb", contrastText: "#fff" },
-    secondary: { main: "#197d75", dark: "#12655f", light: "#e6f4f1", contrastText: "#fff" },
-    success: { main: "#168257", light: "#e8f5ee" },
-    warning: { main: "#a66314", light: "#fff4df" },
-    error: { main: "#b34242", light: "#fceded" },
+    primary: { main: primary, dark: "#94380f", light: "#ffede4", contrastText: "#fff" },
+    secondary: { main: "#276168", dark: "#1b4c52", light: "#e8f2f2", contrastText: "#fff" },
+    success: { main: "#176b48", light: "#e8f5ee" },
+    warning: { main: "#985f13", light: "#fff2dc" },
+    error: { main: "#b33d3d", light: "#fceded" },
     info: { main: "#286ca5", light: "#eaf3fb" },
-    text: { primary: ink, secondary: "#59677c", disabled: "#8c98a9" },
+    text: { primary: ink, secondary: "#566276", disabled: "#8c98a9" },
     divider: border,
-    background: { default: "#f4f6fa", paper: "#ffffff" },
-    action: { selected: "#eaf0fa", hover: "#f4f7fb", focus: alpha(primary, 0.14) },
+    background: { default: canvas, paper: "#ffffff" },
+    action: { selected: alpha(primary, 0.09), hover: "#eef2f7", focus: alpha("#f07835", 0.2) },
   },
-  shape: { borderRadius: 4 },
+  shape: { borderRadius: 10 },
   spacing: 8,
   typography: {
     fontFamily: [
@@ -44,7 +45,7 @@ export const adminTheme = createTheme({
     MuiCssBaseline: {
       styleOverrides: {
         html: { minWidth: 320, scrollBehavior: "smooth" },
-        body: { minHeight: "100dvh", color: ink, backgroundColor: "#f4f6fa" },
+        body: { minHeight: "100dvh", color: ink, backgroundColor: canvas },
         ".admin-page-content": { minWidth: 0, width: "100%" },
         ".admin-page-content > .MuiStack-root, .admin-page-content > .admin-table-page > .MuiStack-root": {
           minWidth: 0,
@@ -70,28 +71,105 @@ export const adminTheme = createTheme({
         },
         ".admin-table-page .MuiTableContainer-root": { flex: "1 1 auto", minHeight: 0 },
         "*": { boxSizing: "border-box" },
-        "*:focus-visible": { outline: `3px solid ${alpha(primary, 0.65)}`, outlineOffset: 2 },
+        "*:focus-visible": { outline: `3px solid ${alpha("#e76a2f", 0.8)}`, outlineOffset: 2 },
         "::selection": { color: "#173460", backgroundColor: "#cddcf4" },
+        "@media (prefers-reduced-motion: reduce)": {
+          html: { scrollBehavior: "auto" },
+          "*, *::before, *::after": {
+            scrollBehavior: "auto !important",
+            transitionDuration: "0.01ms !important",
+            animationDuration: "0.01ms !important",
+            animationIterationCount: "1 !important",
+          },
+        },
       },
     },
     MuiAppBar: {
       styleOverrides: {
-        root: { color: ink, backgroundColor: "#fff", backgroundImage: "none", boxShadow: "0 1px 0 #e5eaf1" },
+        root: { color: ink, backgroundColor: "#fff", backgroundImage: "none", boxShadow: "0 1px 0 #e1e6ed" },
       },
     },
     MuiToolbar: { styleOverrides: { root: { minHeight: "60px !important" } } },
     MuiDrawer: {
       styleOverrides: {
-        paper: { color: ink, backgroundColor: "#fff", backgroundImage: "none", borderRight: `1px solid ${border}` },
+        paper: { color: "#e8edf5", backgroundColor: "#142033", backgroundImage: "linear-gradient(180deg, #1a2b47 0%, #142033 44%, #111d31 100%)", borderRight: "1px solid #293b56" },
       },
     },
     MuiButton: {
       defaultProps: { disableElevation: true, size: "medium" },
       styleOverrides: {
-        root: { minHeight: 40, borderRadius: 10, paddingInline: 16, whiteSpace: "nowrap", transition: "background-color 120ms ease, border-color 120ms ease" },
-        sizeSmall: { minHeight: 34, borderRadius: 9, paddingInline: 12 },
-        containedPrimary: { boxShadow: "none", "&:hover": { boxShadow: "none" } },
-        outlined: { borderColor: "#cfd8e5", "&:hover": { borderColor: "#9aabc1", backgroundColor: "#f7f9fc" } },
+        root: {
+          minHeight: 40,
+          borderRadius: 9,
+          paddingInline: 16,
+          whiteSpace: "nowrap",
+          transition: "background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease",
+          "&:active:not(.Mui-disabled)": { transform: "translateY(1px)" },
+          "&.Mui-focusVisible": { outline: "3px solid #94380f", outlineOffset: 2 },
+          "&[aria-busy='true']": { cursor: "progress" },
+          "&.Mui-disabled": { cursor: "not-allowed" },
+        },
+        sizeSmall: { minHeight: 34, borderRadius: 8, paddingInline: 12 },
+        containedPrimary: {
+          color: "#ffffff",
+          backgroundColor: primary,
+          boxShadow: "none",
+          "&:hover": { backgroundColor: "#94380f", boxShadow: "none" },
+          "&:active": { backgroundColor: "#7d2f0d" },
+          "&.Mui-disabled": { color: "#687486", backgroundColor: "#e4e9ef" },
+        },
+        containedError: {
+          color: "#ffffff",
+          backgroundColor: "#b33d3d",
+          "&:hover": { backgroundColor: "#963232" },
+          "&:active": { backgroundColor: "#802b2b" },
+          "&.Mui-disabled": { color: "#687486", backgroundColor: "#e4e9ef" },
+        },
+        text: {
+          color: ink,
+          "&:hover": { backgroundColor: alpha(ink, 0.06) },
+          "&:active": { backgroundColor: alpha(ink, 0.12) },
+          "&.Mui-disabled": { color: "#8c98a9" },
+        },
+        textPrimary: {
+          color: ink,
+          "&:hover": { backgroundColor: alpha(ink, 0.06) },
+          "&:active": { backgroundColor: alpha(ink, 0.12) },
+          "&.Mui-disabled": { color: "#8c98a9" },
+        },
+        textInherit: {
+          color: ink,
+          "&:hover": { backgroundColor: alpha(ink, 0.06) },
+          "&:active": { backgroundColor: alpha(ink, 0.12) },
+          "&.Mui-disabled": { color: "#8c98a9" },
+        },
+        textError: {
+          color: "#a83232",
+          "&:hover": { backgroundColor: alpha("#b33d3d", 0.08) },
+          "&:active": { backgroundColor: alpha("#b33d3d", 0.14) },
+          "&.Mui-disabled": { color: "#8c98a9" },
+        },
+        outlined: {
+          color: ink,
+          borderColor: "#8a97a8",
+          "&:hover": { borderColor: "#566276", backgroundColor: "#f4f6f9" },
+          "&:active": { backgroundColor: "#e8edf3" },
+          "&.Mui-disabled": { borderColor: "#dfe5ec", color: "#8c98a9" },
+        },
+        outlinedPrimary: {
+          color: ink,
+          borderColor: "#8a97a8",
+          "&:hover": { borderColor: "#566276", backgroundColor: "#f4f6f9" },
+          "&:active": { backgroundColor: "#e8edf3" },
+          "&.Mui-disabled": { borderColor: "#dfe5ec", color: "#8c98a9" },
+        },
+        outlinedError: {
+          color: "#a83232",
+          borderColor: alpha("#b33d3d", 0.5),
+          "&:hover": { borderColor: "#b33d3d", backgroundColor: alpha("#b33d3d", 0.06) },
+          "&:active": { backgroundColor: alpha("#b33d3d", 0.12) },
+          "&.Mui-disabled": { borderColor: "#dfe5ec", color: "#8c98a9" },
+        },
       },
     },
     MuiIconButton: { styleOverrides: { root: { borderRadius: 10 } } },
@@ -101,7 +179,7 @@ export const adminTheme = createTheme({
     },
     MuiCard: {
       styleOverrides: {
-        root: { border: `1px solid ${border}`, borderRadius: 14, backgroundImage: "none", boxShadow: "0 1px 2px rgba(23,36,59,0.025)" },
+        root: { border: `1px solid ${border}`, borderRadius: 14, backgroundImage: "none", boxShadow: "0 1px 3px rgba(23,36,59,0.045)" },
       },
     },
     MuiCardContent: { styleOverrides: { root: { padding: 16, "&:last-child": { paddingBottom: 16 }, "@media (max-width: 600px)": { padding: 14, "&:last-child": { paddingBottom: 14 } } } } },
@@ -121,15 +199,15 @@ export const adminTheme = createTheme({
     MuiTable: { defaultProps: { size: "small", stickyHeader: true } },
     MuiTableCell: {
       styleOverrides: {
-        root: { borderColor: "#e9edf3", padding: "8px 12px", verticalAlign: "middle" },
-        head: { color: "#5d6b7f", backgroundColor: "#f7f9fc", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.045em", textTransform: "uppercase", whiteSpace: "nowrap", borderBottom: `1px solid ${border}` },
+        root: { borderColor: "#e9edf3", padding: "7px 12px", verticalAlign: "middle", "&[align='right']": { fontVariantNumeric: "tabular-nums" } },
+        head: { color: "#566276", backgroundColor: "#f3f6f9", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.045em", textTransform: "uppercase", whiteSpace: "nowrap", borderBottom: `1px solid ${border}` },
         body: { fontSize: "0.82rem" },
       },
     },
     MuiTableRow: { styleOverrides: { root: { "&:last-child td, &:last-child th": { borderBottom: 0 }, "&:hover": { backgroundColor: "#f8faff" } } } },
     MuiTablePagination: {
       styleOverrides: {
-        root: { color: "#59677c", borderTop: `1px solid ${border}`, minHeight: 48 },
+        root: { color: "#566276", borderTop: `1px solid ${border}`, minHeight: 48 },
         toolbar: { minHeight: "48px !important", paddingInline: 8 },
         selectLabel: { fontSize: "0.76rem" },
         displayedRows: { fontSize: "0.76rem" },
@@ -140,7 +218,7 @@ export const adminTheme = createTheme({
         root: { minHeight: 25, borderRadius: 7, fontWeight: 650, backgroundColor: "#f0f3f7" },
         sizeSmall: { minHeight: 23 },
         label: { paddingInline: 9, fontSize: "0.74rem" },
-        colorPrimary: { color: "#244e8e", backgroundColor: "#e9effa" },
+        colorPrimary: { color: "#94380f", backgroundColor: "#ffede4" },
         colorSuccess: { color: "#176543", backgroundColor: "#e8f5ee" },
         colorWarning: { color: "#86500e", backgroundColor: "#fff2dc" },
         colorError: { color: "#963737", backgroundColor: "#fbeaea" },

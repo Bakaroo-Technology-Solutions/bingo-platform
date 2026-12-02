@@ -26,6 +26,7 @@ import {
 import { keepPreviousData } from "@tanstack/react-query";
 import { approveWinClaim, rejectWinClaim, winClaims } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -377,7 +378,8 @@ export function ClaimsPage() {
                     {translateAdminValue(claim.claimedPattern, t)}
                   </TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={claim.status}
                       label={translateAdminStatus(claim.status, t)}
                       size="small"
                     />
@@ -441,6 +443,7 @@ export function ClaimsPage() {
                       <Button
                         data-testid={`claim-reject-${claim.id}`}
                         size="small"
+                        color="error"
                         variant="outlined"
                         disabled={
                           !claim.serverValidationPassed ||
@@ -538,6 +541,7 @@ export function ClaimsPage() {
               {t("Cancel")}
             </Button>
             <Button
+              color={mode === "REJECT" ? "error" : "primary"}
               variant="contained"
               onClick={() => actionMutation.mutate()}
               disabled={!reason.trim() || actionMutation.isPending}

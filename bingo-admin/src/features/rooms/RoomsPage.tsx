@@ -1164,6 +1164,7 @@ export function RoomsPage() {
           description={t("Your changes have not been saved. Discard them?")}
           confirmLabel={t("Discard")}
           cancelLabel={t("Keep editing")}
+          destructive
           onCancel={() => setDiscardOpen(false)}
           onConfirm={() => navigate(`/rooms${location.search}`)}
         />

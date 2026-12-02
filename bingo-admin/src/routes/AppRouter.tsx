@@ -86,12 +86,6 @@ const DepositDetailPage = lazy(() =>
 const AuditLogsPage = lazy(() =>
   import("../features/audit/AuditLogsPage").then((module) => ({ default: module.AuditLogsPage })),
 );
-const AgentsPage = lazy(() =>
-  import("../features/agents/AgentsPage").then((module) => ({ default: module.AgentsPage })),
-);
-const AgentDetailPage = lazy(() =>
-  import("../features/agents/AgentDetailPage").then((module) => ({ default: module.AgentDetailPage })),
-);
 const SupportTicketsPage = lazy(() =>
   import("../features/support/SupportTicketsPage").then((module) => ({ default: module.SupportTicketsPage })),
 );
@@ -165,8 +159,8 @@ export function AppRouter() {
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
-              <Route path="agents" element={<AgentsPage />} />
-              <Route path="agents/:agentId" element={<AgentDetailPage />} />
+              <Route path="agents" element={<Navigate to="/players" replace />} />
+              <Route path="agents/:agentId" element={<Navigate to="/players" replace />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransfersPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />

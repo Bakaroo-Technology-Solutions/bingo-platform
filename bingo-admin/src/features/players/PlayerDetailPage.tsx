@@ -9,7 +9,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -30,6 +29,7 @@ import {
   walletAdjustmentHistory,
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
@@ -292,18 +292,10 @@ export function PlayerDetailPage() {
             flexWrap="wrap"
           >
             <Typography variant="h4">{player.displayName}</Typography>
-            <Chip
+            <AdminStatusChip
+              status={player.status}
               label={translateAdminStatus(player.status, t)}
               size="small"
-              color={
-                player.status === "ACTIVE"
-                  ? "success"
-                  : player.status === "PENDING"
-                    ? "warning"
-                    : player.status === "SUSPENDED"
-                      ? "error"
-                      : "default"
-              }
             />
           </Stack>
           <Typography color="text.secondary">

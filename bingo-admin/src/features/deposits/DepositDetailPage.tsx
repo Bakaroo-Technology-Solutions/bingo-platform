@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Alert, Box, Button, Chip, Divider, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import { approveDeposit, deposit, rejectDeposit, verifyDeposit } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { StatusState } from "../../components/StatusState";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -97,7 +98,7 @@ export function DepositDetailPage() {
       <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
           <Typography variant="h6">{t("Deposit details")}</Typography>
-          <Chip label={d.status} size="small" color={d.status === "PENDING" ? "warning" : d.status === "APPROVED" ? "success" : "default"} />
+          <AdminStatusChip status={d.status} label={d.status} size="small" />
         </Stack>
         <Divider sx={{ mb: 2 }} />
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75 }}>

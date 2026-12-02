@@ -25,6 +25,8 @@ const metrics = {
   playerWalletBalanceTotal: "1234.50",
   agentFloatAvailableTotal: "500.00",
   agentFloatClearingTotal: "20.25",
+  pendingWithdrawals: 5,
+  supportTicketsNeedingResponse: 2,
 };
 
 const pageResponse = {
@@ -43,7 +45,6 @@ async function mockAdminApi(
     metrics?: typeof metrics;
     metricsUnavailable?: () => boolean;
     liveSessions?: unknown[];
-    auditLogs?: typeof pageResponse & { content: unknown[] };
   } = {},
 ) {
   const accountState = { preferredLanguage: "en" };
@@ -79,25 +80,6 @@ async function mockAdminApi(
           winClaimCount: 0,
           supportTicketCount: 0,
         }],
-      });
-    } else if (url.pathname === "/api/v1/admin/audit-logs") {
-      await route.fulfill({
-        json: options.auditLogs ?? {
-          ...pageResponse,
-          content: [{
-            id: 12,
-            actorUserId: 1,
-            action: "UPDATE_SESSION_STATE",
-            targetType: "SESSION",
-            targetId: 101,
-            reason: "QA visual fixture",
-            operationId: "qa-dashboard-fixture",
-            createdAt: "2026-11-03T10:00:00Z",
-          }],
-          totalElements: 12,
-          totalPages: 3,
-          last: false,
-        },
       });
     } else if (url.pathname === "/api/v1/admin/deposits" || url.pathname === "/api/v1/admin/win-claims") {
       await route.fulfill({ json: { ...pageResponse, size: 20 } });
@@ -161,6 +143,17 @@ async function dashboardLayout(page: import("@playwright/test").Page) {
 }
 
 test("renders mocked dashboard data and responsive navigation in English and Amharic", async ({ page }, testInfo) => {
+  const auditLogRequests: string[] = [];
+  const trendRequests: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === "/api/v1/admin/audit-logs") {
+      auditLogRequests.push(request.url());
+    }
+    if (pathname === "/api/v1/admin/dashboard/trends") {
+      trendRequests.push(request.url());
+    }
+  });
   await mockAdminApi(page);
   await page.addInitScript(({ user }) => {
     sessionStorage.setItem("bingo-admin-session", JSON.stringify({
@@ -175,7 +168,24 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
   await expect(page.getByText("QA live session")).toBeVisible();
-  await expect(page.getByText("Update session state")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Pending withdrawals/ })).toContainText("5");
+  await expect(page.getByRole("link", { name: /Support tickets needing response/ })).toContainText("2");
+  await expect(page.getByText("Active agents")).toHaveCount(0);
+  await expect(page.getByText("Agent float available")).toHaveCount(0);
+  await expect(page.getByText("Agent float clearing")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recent trends" })).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(auditLogRequests).toEqual([]);
+  expect(trendRequests).toEqual([]);
+  const shortcutColor = await page.getByRole("link", { name: "View sessions" }).evaluate(
+    (element) => window.getComputedStyle(element).color,
+  );
+  expect(shortcutColor).toBe("rgb(86, 98, 118)");
+  const refreshBorder = await page.getByRole("button", { name: "Refresh dashboard" }).evaluate(
+    (element) => window.getComputedStyle(element).borderColor,
+  );
+  expect(refreshBorder).toBe("rgb(138, 151, 168)");
 
   const dashboardLink = page.getByRole("link", { name: "Dashboard" });
   await expect(dashboardLink).toHaveAttribute("aria-current", "page");
@@ -243,14 +253,14 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
 
       const operationsSection = page.locator('[aria-labelledby="operations-title"]');
       const operationLinks = operationsSection.getByRole("link");
-      await expect(operationLinks).toHaveCount(6);
+      await expect(operationLinks).toHaveCount(2);
       const operationBoxes = await operationLinks.evaluateAll((links) => links.map((link) => {
         const { x, y } = link.getBoundingClientRect();
         return { x, y };
       }));
-      const columns = viewport.width >= 1200 ? 6 : viewport.width >= 900 ? 3 : viewport.width >= 600 ? 2 : 1;
+      const columns = viewport.width >= 600 ? 2 : 1;
       const rows = new Set(operationBoxes.map(({ y }) => Math.round(y)));
-      expect(rows.size, `${language} ${viewport.name} operations rows`).toBe(Math.ceil(6 / columns));
+      expect(rows.size, `${language} ${viewport.name} operations rows`).toBe(Math.ceil(2 / columns));
 
       await captureScreenshot(page, testInfo, `dashboard-${language}-${viewport.name}-expanded.png`);
     }
@@ -293,13 +303,14 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
         activeSessions: 0,
         openDepositReviews: 0,
         openSupportTickets: 0,
+        pendingWithdrawals: 0,
+        supportTicketsNeedingResponse: 0,
         openWinClaims: 0,
         playerWalletBalanceTotal: "0.00",
         agentFloatAvailableTotal: "0.00",
         agentFloatClearingTotal: "0.00",
     },
     liveSessions: [],
-    auditLogs: pageResponse,
   });
   await page.addInitScript(({ user }) => {
     sessionStorage.setItem("bingo-admin-session", JSON.stringify({
@@ -312,7 +323,7 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/dashboard");
   await expect(page.getByText("No active sessions right now.")).toBeVisible();
-  await expect(page.getByText("No audit history.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
   await expect(page.getByText("ETB 0.00").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "dashboard-empty-1440x900.png");
 });
@@ -342,8 +353,6 @@ test("keeps long ETB totals readable without page overflow (mocked)", async ({ p
     metrics: {
       ...metrics,
       playerWalletBalanceTotal: "123456789012.99",
-      agentFloatAvailableTotal: "9876543210.50",
-      agentFloatClearingTotal: "7654321098.25",
     },
   });
   await page.addInitScript(({ user }) => {
@@ -357,7 +366,6 @@ test("keeps long ETB totals readable without page overflow (mocked)", async ({ p
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/dashboard");
   await expect(page.getByText("ETB 123,456,789,012.99")).toBeVisible();
-  await expect(page.getByText("ETB 9,876,543,210.50")).toBeVisible();
   expect((await dashboardLayout(page)).documentWidth).toBe(1440);
   await captureScreenshot(page, testInfo, "dashboard-long-amounts-1440x900.png");
 

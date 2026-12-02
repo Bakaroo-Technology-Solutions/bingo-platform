@@ -6,7 +6,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Link,
   Paper,
   Stack,
@@ -27,6 +26,7 @@ import {
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import {
   ListRefreshButton,
   ListRefreshError,
@@ -223,7 +223,8 @@ export function SessionTicketsPage() {
                   </TableCell>
                   <TableCell>{item.roomName}</TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={item.state}
                       label={translateAdminStatus(item.state, t)}
                       size="small"
                     />

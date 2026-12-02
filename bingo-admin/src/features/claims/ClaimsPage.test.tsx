@@ -91,6 +91,8 @@ describe("ClaimsPage", () => {
     expect(screen.getByText("Ticket 81")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(screen.getByTestId("claim-approve-21")).toHaveClass("MuiButton-containedPrimary");
+    expect(screen.getByTestId("claim-reject-21")).toHaveClass("MuiButton-outlinedError");
     expect(winClaimsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
   });
 
@@ -208,6 +210,18 @@ describe("ClaimsPage", () => {
       alert.textContent?.includes("You don’t have permission to perform this action."),
     )).toBe(true));
     expect(approveWinClaimMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a filled destructive confirmation when rejecting a claim", async () => {
+    const user = userEvent.setup();
+    render(<ClaimsPage />, { wrapper: createWrapper });
+    await screen.findByTestId("claim-row-21");
+
+    await user.click(screen.getByTestId("claim-reject-21"));
+    await user.type(screen.getByRole("textbox", { name: "Rejection reason" }), "Duplicate claim");
+
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveClass("MuiButton-containedError");
+    expect(screen.getByRole("button", { name: "Cancel" })).not.toHaveClass("MuiButton-containedError");
   });
 
   it("prevents duplicate claim approval while the server request is pending", async () => {

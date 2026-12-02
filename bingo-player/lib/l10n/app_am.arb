@@ -87,6 +87,22 @@
       }
     }
   },
+  "purchaseQuantityMaximum": "ከፍተኛ የሚገዙት ቲኬቶች: {count}",
+  "@purchaseQuantityMaximum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityInvalid": "ከ1 እስከ {count} ያለ ሙሉ ቁጥር ያስገቡ።",
+  "@purchaseQuantityInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "purchaseTotalLabel": "ጠቅላላ፦ {amount} {currency}",
   "@purchaseTotalLabel": {
     "placeholders": {

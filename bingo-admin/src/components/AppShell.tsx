@@ -32,6 +32,9 @@ const expandedDrawerWidth = 248;
 const collapsedDrawerWidth = 72;
 const idleTimeoutMs = 15 * 60 * 1000;
 const activityEvents = ["click", "keydown", "mousemove", "mousedown", "scroll", "touchstart", "pointerdown"];
+const selectedNavigationColor = "#ffc098";
+const selectedNavigationBackground = "rgba(231,106,47,0.16)";
+const navigationIndicatorColor = "#ed7436";
 const navGroupAccents: Record<string, { color: string; background: string }> = {
   "nav.overview": { color: "#8fc5ff", background: "rgba(80, 153, 255, 0.18)" },
   "nav.operations": { color: "#62dec5", background: "rgba(47, 201, 168, 0.16)" },
@@ -71,7 +74,6 @@ const navGroups = [
     items: [
       { to: "/players", label: "nav.players", icon: "players" },
       { to: "/player-verifications", label: "nav.verification", icon: "verification" },
-      { to: "/agents", label: "nav.agents", icon: "agents" },
     ],
   },
   {
@@ -117,7 +119,6 @@ type NavIconName =
   | "entitlements"
   | "players"
   | "verification"
-  | "agents"
   | "wallet"
   | "transfers"
   | "adminUsers"
@@ -137,7 +138,6 @@ const navIconPaths: Record<NavIconName, string[]> = {
   entitlements: ["M12 3v18", "M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"],
   players: ["M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M20 8v6", "M17 11h6"],
   verification: ["M12 3 4 6v5c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6z", "m9 12 2 2 4-4"],
-  agents: ["M12 2 4 6v6c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6z", "m9 12 2 2 4-4"],
   wallet: ["M4 6h16v14H4z", "M4 6V4h13", "M16 12h4", "M16 12a2 2 0 1 0 0 4h4v-4z"],
   transfers: ["M7 7h14", "m17 3 4 4-4 4", "M17 17H3", "m7 13-4 4 4 4"],
   adminUsers: ["M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M19 8v6", "M16 11h6"],
@@ -185,8 +185,6 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/rooms$/, title: "nav.rooms" },
   { match: /^\/players\/[^/]+$/, title: "Player details", parent: "nav.players", parentTo: "/players" },
   { match: /^\/players$/, title: "nav.players" },
-  { match: /^\/agents\/[^/]+$/, title: "Agent details", parent: "nav.agents", parentTo: "/agents" },
-  { match: /^\/agents$/, title: "nav.agents" },
   { match: /^\/support\/tickets\/[^/]+$/, title: "Ticket details", parent: "nav.support", parentTo: "/support/tickets" },
   { match: /^\/support\/tickets$/, title: "nav.support" },
   { match: /^\/change-password$/, title: "Change password", parent: "Profile", parentTo: "/profile" },
@@ -356,7 +354,7 @@ export function AppShell() {
           ) : null}
           <Box
             aria-hidden="true"
-            sx={{ width: 34, height: 34, display: "grid", placeItems: "center", borderRadius: 2.25, bgcolor: "primary.main", color: "#fff", fontSize: 17, fontWeight: 800, letterSpacing: "-0.06em", flexShrink: 0 }}
+            sx={{ width: 34, height: 34, display: "grid", placeItems: "center", borderRadius: "12px 12px 12px 2px", bgcolor: "primary.main", color: "#fff", fontSize: 17, fontWeight: 800, letterSpacing: "-0.06em", flexShrink: 0 }}
           >S</Box>
           <Stack spacing={0} sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" noWrap sx={{ color: "text.primary", fontWeight: 750, lineHeight: 1.2 }}>
@@ -439,10 +437,10 @@ export function AppShell() {
             width: drawerWidth,
             boxSizing: "border-box",
             overflowX: "hidden",
-            color: "#e7eefb",
-            backgroundColor: "#111d36",
-            backgroundImage: "linear-gradient(180deg, #172746 0%, #111d36 38%, #101a31 100%)",
-            borderRight: "1px solid #263858",
+            color: "#e8edf5",
+            backgroundColor: "#142033",
+            backgroundImage: "linear-gradient(180deg, #1a2b47 0%, #142033 44%, #111d31 100%)",
+            borderRight: "1px solid #293b56",
             transition: (theme: Theme) => theme.transitions.create("width"),
             "& .MuiIconButton-root": {
               color: "#a9bad4",
@@ -515,12 +513,12 @@ export function AppShell() {
                         mb: 0.75,
                         px: navigationCollapsed ? 1.5 : 1,
                         justifyContent: navigationCollapsed ? "center" : "flex-start",
-                        color: active ? accent.color : "#d5deed",
-                        transition: "background-color 140ms ease, color 140ms ease",
+                        color: active ? selectedNavigationColor : "#d5deed",
+                        transition: "background-color 160ms ease, color 160ms ease",
                         "&:hover": { bgcolor: "rgba(255,255,255,0.07)" },
                         "&.Mui-selected": {
-                          color: accent.color,
-                          bgcolor: accent.background,
+                          color: selectedNavigationColor,
+                          bgcolor: selectedNavigationBackground,
                           "&::before": {
                             content: '""',
                             position: "absolute",
@@ -529,7 +527,7 @@ export function AppShell() {
                             bottom: 9,
                             width: 3,
                             borderRadius: "0 4px 4px 0",
-                            bgcolor: accent.color,
+                            bgcolor: navigationIndicatorColor,
                           },
                         },
                       }}
@@ -563,8 +561,8 @@ export function AppShell() {
                         mb: 0.5,
                         px: navigationCollapsed ? 1.5 : 1.25,
                         justifyContent: navigationCollapsed ? "center" : "flex-start",
-                        color: activeGroup ? accent.color : "#d5deed",
-                        transition: "background-color 140ms ease, color 140ms ease",
+                        color: activeGroup ? selectedNavigationColor : "#d5deed",
+                        transition: "background-color 160ms ease, color 160ms ease",
                         "&:hover": {
                           bgcolor: "rgba(255,255,255,0.06)",
                         },
@@ -638,12 +636,12 @@ export function AppShell() {
                                 mb: 0.25,
                                 px: navigationCollapsed ? 1.5 : 0.75,
                                 justifyContent: navigationCollapsed ? "center" : "flex-start",
-                                color: active ? accent.color : "#bac8dc",
-                                transition: "background-color 140ms ease, color 140ms ease",
+                                color: active ? selectedNavigationColor : "#bac8dc",
+                                transition: "background-color 160ms ease, color 160ms ease",
                                 "&:hover": { bgcolor: "rgba(255,255,255,0.07)" },
                                 "&.Mui-selected": {
-                                  color: accent.color,
-                                  bgcolor: accent.background,
+                                  color: selectedNavigationColor,
+                                  bgcolor: selectedNavigationBackground,
                                   "&::before": {
                                     content: '""',
                                     position: "absolute",
@@ -652,7 +650,7 @@ export function AppShell() {
                                     bottom: 8,
                                     width: 3,
                                     borderRadius: "0 4px 4px 0",
-                                    bgcolor: accent.color,
+                                    bgcolor: navigationIndicatorColor,
                                   },
                                 },
                               }}
@@ -660,7 +658,7 @@ export function AppShell() {
                               <ListItemIcon
                                 sx={{
                                   minWidth: navigationCollapsed ? 0 : 34,
-                                  color: active ? accent.color : "#91a3bd",
+                                  color: active ? selectedNavigationColor : "#91a3bd",
                                   justifyContent: "center",
                                 }}
                               >

@@ -19,19 +19,15 @@ import {
 } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import {
-  auditLogs,
   dashboardMetrics,
-  dashboardTrends,
   liveSessions,
-  type DailyTrendPoint,
 } from "../../api/admin";
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { ListRefreshButton } from "../../components/ListRefreshButton";
-import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { translateAdminStatus } from "../../i18n";
 import {
-  formatEthiopianDate,
   formatEthiopianDateTime,
 } from "../../utils/ethiopianDateTime";
 
@@ -51,10 +47,22 @@ const attentionItems = [
       metrics.openWinClaims,
   },
   {
-    label: "Open support tickets",
+    label: "Active sessions",
+    to: "/sessions",
+    value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
+      metrics.activeSessions,
+  },
+  {
+    label: "Support tickets needing response",
     to: "/support/tickets",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
-      metrics.openSupportTickets,
+      metrics.supportTicketsNeedingResponse,
+  },
+  {
+    label: "Pending withdrawals",
+    to: "/wallet/withdrawals",
+    value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
+      metrics.pendingWithdrawals,
   },
 ] as const;
 
@@ -100,10 +108,12 @@ function MetricCard({
   label,
   value,
   to,
+  priority = false,
 }: {
   label: string;
   value: string | number;
   to: string;
+  priority?: boolean;
 }) {
   return (
     <Card
@@ -113,7 +123,16 @@ function MetricCard({
         minWidth: 0,
         border: "1px solid",
         borderColor: "divider",
-        borderRadius: "12px",
+        borderLeftWidth: priority ? 3 : 1,
+        borderLeftColor: priority ? "primary.main" : "divider",
+        borderRadius: 3,
+        boxShadow: "0 1px 3px rgba(23,36,59,0.045)",
+        transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+        "&:hover": {
+          borderColor: "primary.main",
+          boxShadow: "0 5px 16px rgba(23,36,59,0.08)",
+          transform: "translateY(-1px)",
+        },
       }}
     >
       <CardActionArea
@@ -131,144 +150,16 @@ function MetricCard({
               {label}
             </Typography>
             <Typography
-              variant="h6"
+              variant="h4"
               fontWeight={700}
               lineHeight={1.15}
-              sx={{ overflowWrap: "anywhere" }}
+              sx={{ overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}
             >
               {value}
             </Typography>
           </Stack>
         </CardContent>
       </CardActionArea>
-    </Card>
-  );
-}
-
-function TrendCard({
-  title,
-  points,
-  locale,
-  t,
-}: {
-  title: string;
-  points: DailyTrendPoint[];
-  locale: string;
-  t: TFunction;
-}) {
-  const width = 640;
-  const height = 190;
-  const padX = 24;
-  const padY = 18;
-  const max = Math.max(1, ...points.map((point) => point.count));
-  const plotted = points.map((point, index) => ({
-    ...point,
-    x:
-      padX +
-      (points.length < 2
-        ? 0
-        : (index * (width - padX * 2)) / (points.length - 1)),
-    y: height - padY - (point.count / max) * (height - padY * 2),
-  }));
-  const line = plotted.map((point) => `${point.x},${point.y}`).join(" ");
-  const area = plotted.length
-    ? `${padX},${height - padY} ${line} ${plotted[plotted.length - 1].x},${height - padY}`
-    : "";
-  const labelIndexes = [
-    ...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]),
-  ];
-
-  return (
-    <Card
-      elevation={0}
-      sx={{
-        minWidth: 0,
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: "12px",
-      }}
-    >
-      <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-        <Stack spacing={1}>
-          <Typography variant="subtitle1" fontWeight={700}>
-            {title}
-          </Typography>
-          {points.length ? (
-            <Box sx={{ minWidth: 0 }}>
-              <Box
-                component="svg"
-                viewBox={`0 0 ${width} ${height}`}
-                role="img"
-                aria-label={title}
-                sx={{
-                  width: "100%",
-                  height: 180,
-                  overflow: "visible",
-                  color: "primary.main",
-                }}
-              >
-                <title>{title}</title>
-                {[0, 1, 2].map((lineIndex) => {
-                  const y = padY + lineIndex * ((height - padY * 2) / 2);
-                  return (
-                    <line
-                      key={lineIndex}
-                      x1={padX}
-                      x2={width - padX}
-                      y1={y}
-                      y2={y}
-                      stroke="currentColor"
-                      opacity="0.12"
-                    />
-                  );
-                })}
-                <polygon points={area} fill="currentColor" opacity="0.08" />
-                <polyline
-                  points={line}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-                {plotted.map((point) => (
-                  <circle
-                    key={point.date}
-                    cx={point.x}
-                    cy={point.y}
-                    r="3.5"
-                    fill="currentColor"
-                  >
-                    <title>{`${point.date}: ${point.count}`}</title>
-                  </circle>
-                ))}
-              </Box>
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                color="text.secondary"
-              >
-                {labelIndexes.map((index) => (
-                  <Typography key={index} variant="caption">
-                    {formatEthiopianDate(`${points[index].date}T12:00:00Z`)}
-                  </Typography>
-                ))}
-              </Stack>
-            </Box>
-          ) : (
-            <Typography color="text.secondary" variant="body2">
-              {t("No activity in this period.")}
-            </Typography>
-          )}
-          <Typography variant="caption" color="text.secondary">
-            {t("{{count}} total over the last 14 days", {
-              count: points
-                .reduce((total, point) => total + point.count, 0)
-                .toLocaleString(locale),
-            })}
-          </Typography>
-        </Stack>
-      </CardContent>
     </Card>
   );
 }
@@ -320,21 +211,6 @@ export function DashboardPage() {
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
-  const trendsQuery = useQuery({
-    queryKey: ["dashboard", "trends", 14],
-    queryFn: () => dashboardTrends(14),
-    retry: false,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-  });
-  const logsQuery = useQuery({
-    queryKey: ["dashboard", "audit-logs"],
-    queryFn: () => auditLogs(0, 3),
-    retry: false,
-    staleTime: 30_000,
-    enabled: isAdmin,
-  });
-
   if (metricsQuery.isPending && !metricsQuery.data) {
     return (
       <StatusState
@@ -375,11 +251,8 @@ export function DashboardPage() {
     !Number.isFinite(generatedAt) || Date.now() - generatedAt > staleAfterMs;
   const refreshing =
     metricsQuery.isFetching ||
-    sessionsQuery.isFetching ||
-    trendsQuery.isFetching ||
-    logsQuery.isFetching;
+    sessionsQuery.isFetching;
   const visibleSessions = sessionsQuery.data?.slice(0, 3) ?? [];
-  const visibleActivity = logsQuery.data?.content.slice(0, 3) ?? [];
   const visibleAttentionItems = isAdmin
     ? attentionItems
     : attentionItems.filter(
@@ -399,14 +272,9 @@ export function DashboardPage() {
           alignItems={{ xs: "flex-start", sm: "center" }}
           gap={1}
         >
-          <Stack spacing={0.25}>
-            <Typography variant="h4" fontWeight={700} lineHeight={1.15}>
-              {t("Dashboard")}
-            </Typography>
-            <Typography color="text.secondary">
-              {t("A clear view of today’s operations.")}
-            </Typography>
-          </Stack>
+          <Typography variant="h4" fontWeight={700} lineHeight={1.15}>
+            {t("Dashboard")}
+          </Typography>
           <Stack
             direction={{ xs: "column", sm: "row" }}
             spacing={1}
@@ -424,8 +292,6 @@ export function DashboardPage() {
                 Promise.all([
                   metricsQuery.refetch(),
                   sessionsQuery.refetch(),
-                  trendsQuery.refetch(),
-                  ...(isAdmin ? [logsQuery.refetch()] : []),
                 ])
               }
             />
@@ -457,7 +323,8 @@ export function DashboardPage() {
               gridTemplateColumns: {
                 xs: "minmax(0, 1fr)",
                 sm: "repeat(2, minmax(0, 1fr))",
-                md: "repeat(3, minmax(0, 1fr))",
+                md: "repeat(2, minmax(0, 1fr))",
+                lg: `repeat(${visibleAttentionItems.length}, minmax(0, 1fr))`,
               },
               gap: 1.5,
               minWidth: 0,
@@ -469,6 +336,7 @@ export function DashboardPage() {
                   label={t(item.label)}
                   value={formatCount(item.value(metrics), locale, unavailable)}
                   to={item.to}
+                  priority
                 />
               </Box>
             ))}
@@ -487,8 +355,8 @@ export function DashboardPage() {
               gridTemplateColumns: {
                 xs: "minmax(0, 1fr)",
                 sm: "repeat(2, minmax(0, 1fr))",
-                md: "repeat(3, minmax(0, 1fr))",
-                lg: "repeat(6, minmax(0, 1fr))",
+                md: "repeat(2, minmax(0, 1fr))",
+                lg: "repeat(2, minmax(0, 1fr))",
               },
               gap: 1.5,
               minWidth: 0,
@@ -500,16 +368,6 @@ export function DashboardPage() {
               to="/players"
             />
             <MetricCard
-              label={t("Active agents")}
-              value={formatCount(metrics.activeAgents, locale, unavailable)}
-              to="/agents"
-            />
-            <MetricCard
-              label={t("Active sessions")}
-              value={formatCount(metrics.activeSessions, locale, unavailable)}
-              to="/sessions"
-            />
-            <MetricCard
               label={t("Player wallet total")}
               value={formatAmount(
                 metrics.playerWalletBalanceTotal,
@@ -518,78 +376,14 @@ export function DashboardPage() {
               )}
               to="/players"
             />
-            <MetricCard
-              label={t("Agent float available")}
-              value={formatAmount(
-                metrics.agentFloatAvailableTotal,
-                locale,
-                unavailable,
-              )}
-              to="/agents"
-            />
-            <MetricCard
-              label={t("Agent float clearing")}
-              value={formatAmount(
-                metrics.agentFloatClearingTotal,
-                locale,
-                unavailable,
-              )}
-              to="/agents"
-            />
           </Box>
         </Stack>
       </Box>
 
-      {trendsQuery.data ? (
-        <Box
-          component="section"
-          aria-label={t("Recent trends")}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "minmax(0, 1fr)",
-              lg: "repeat(2, minmax(0, 1fr))",
-            },
-            gap: 1.5,
-          }}
-        >
-          <TrendCard
-            title={t("New player registrations")}
-            points={trendsQuery.data.playerRegistrations}
-            locale={locale}
-            t={t}
-          />
-          <TrendCard
-            title={t("Support tickets created")}
-            points={trendsQuery.data.supportTicketsCreated}
-            locale={locale}
-            t={t}
-          />
-        </Box>
-      ) : trendsQuery.isError ? (
-        <Alert
-          severity="warning"
-          action={
-            <Button
-              size="small"
-              color="inherit"
-              onClick={() => trendsQuery.refetch()}
-            >
-              {t("Retry")}
-            </Button>
-          }
-        >
-          {t("Dashboard trends are unavailable right now.")}
-        </Alert>
-      ) : null}
-
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: {
-            xs: "minmax(0, 1fr)",
-            lg: "repeat(2, minmax(0, 1fr))",
-          },
+          gridTemplateColumns: "minmax(0, 1fr)",
           gap: 1.5,
           minWidth: 0,
           alignItems: "start",
@@ -631,6 +425,7 @@ export function DashboardPage() {
                   to="/sessions"
                   underline="hover"
                   variant="body2"
+                  color="text.secondary"
                 >
                   {t("View sessions")}
                 </Link>
@@ -699,6 +494,7 @@ export function DashboardPage() {
                               component={RouterLink}
                               to={`/sessions/${session.id}`}
                               underline="hover"
+                              color="text.primary"
                             >
                               {session.sessionName || unavailable}
                             </Link>
@@ -737,134 +533,6 @@ export function DashboardPage() {
             </Stack>
           </CardContent>
         </Card>
-        {isAdmin ? (
-          <Card
-            component="section"
-            aria-labelledby="recent-activity-title"
-            elevation={0}
-            sx={{
-              minWidth: 0,
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: "12px",
-            }}
-          >
-            <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-              <Stack spacing={1}>
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="flex-start"
-                  gap={1}
-                >
-                  <Box>
-                    <Typography
-                      id="recent-activity-title"
-                      variant="h6"
-                      fontWeight={700}
-                    >
-                      {t("Recent activity")}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {t("Latest audit entries")}
-                    </Typography>
-                  </Box>
-                  <Link
-                    component={RouterLink}
-                    to="/audit-logs"
-                    underline="hover"
-                    variant="body2"
-                  >
-                    {t("View audit logs")}
-                  </Link>
-                </Stack>
-                {logsQuery.isError && !logsQuery.data ? (
-                  <QueryError
-                    title="Unable to load recent activity"
-                    error={logsQuery.error}
-                    retry={() => logsQuery.refetch()}
-                    t={t}
-                  />
-                ) : null}
-                {logsQuery.isPending ? (
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <CircularProgress size={18} />
-                    <Typography variant="body2">
-                      {t("Loading recent activity")}
-                    </Typography>
-                  </Stack>
-                ) : null}
-                {logsQuery.data && logsQuery.data.content.length === 0 ? (
-                  <Alert
-                    severity="info"
-                    sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                  >
-                    {t("No audit history.")}
-                  </Alert>
-                ) : null}
-                {logsQuery.data && logsQuery.data.content.length > 0 ? (
-                  <>
-                    {logsQuery.data.totalElements > visibleActivity.length ? (
-                      <Typography variant="caption" color="text.secondary">
-                        {t("Showing {{shown}} of {{total}} entries", {
-                          shown: visibleActivity.length,
-                          total: logsQuery.data.totalElements,
-                        })}
-                      </Typography>
-                    ) : null}
-                    <List dense disablePadding>
-                      {visibleActivity.map((entry) => (
-                        <ListItem
-                          key={entry.id}
-                          divider
-                          disableGutters
-                          alignItems="flex-start"
-                        >
-                          <ListItemText
-                            primary={
-                              entry.action
-                                ? translateAdminValue(entry.action, t)
-                                : unavailable
-                            }
-                            secondary={formatTimestamp(
-                              entry.createdAt,
-                              unavailable,
-                            )}
-                            slotProps={{
-                              primary: {
-                                component: "div",
-                                variant: "body2",
-                                fontWeight: 600,
-                              },
-                              secondary: {
-                                component: "div",
-                                variant: "caption",
-                              },
-                            }}
-                          />
-                        </ListItem>
-                      ))}
-                    </List>
-                  </>
-                ) : null}
-                {logsQuery.isError && logsQuery.data ? (
-                  <Alert
-                    severity="warning"
-                    sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                  >
-                    {t("Showing the last available data. Could not refresh.")}
-                  </Alert>
-                ) : null}
-              </Stack>
-            </CardContent>
-          </Card>
-        ) : null}
       </Box>
     </Stack>
   );

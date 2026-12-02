@@ -12,7 +12,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -35,6 +34,7 @@ import {
   rejectDeposit,
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -50,7 +50,6 @@ const statusOptions = [
   "REJECTED",
 ] as const;
 const finalDepositStatuses = new Set(["APPROVED", "REJECTED"]);
-const pendingDepositStatuses = new Set(["PENDING"]);
 
 function displayedDepositStatus(status: string): string {
   return status === "APPROVED" || status === "REJECTED" ? status : "PENDING";
@@ -301,15 +300,9 @@ export function DepositsPage() {
                     {deposit.calculatedCreditAmount}
                   </TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={deposit.status}
                       label={displayedDepositStatus(deposit.status)}
-                      color={
-                        pendingDepositStatuses.has(deposit.status)
-                          ? "warning"
-                          : deposit.status === "APPROVED"
-                            ? "success"
-                            : "default"
-                      }
                       size="small"
                     />
                     {deposit.status === "PENDING" && deposit.verifiedBy == null ? (
@@ -591,7 +584,7 @@ export function DepositsPage() {
             {detailsDeposit &&
             canVerifyDeposit(detailsDeposit, isAdmin, isSupport) ? (
               <Button
-                variant="contained"
+                variant="outlined"
                 onClick={() => {
                   const depositId = detailsDeposit.id;
                   setDetailsDeposit(null);
@@ -650,6 +643,7 @@ export function DepositsPage() {
               {t("Cancel")}
             </Button>
             <Button
+              color={mode === "REJECT" ? "error" : "primary"}
               variant="contained"
               onClick={() => actionMutation.mutate()}
               disabled={!comment.trim() || actionMutation.isPending}

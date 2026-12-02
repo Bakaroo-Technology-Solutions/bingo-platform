@@ -87,6 +87,22 @@
       }
     }
   },
+  "purchaseQuantityMaximum": "Maximum tickets you can buy: {count}",
+  "@purchaseQuantityMaximum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityInvalid": "Enter a whole number from 1 to {count}.",
+  "@purchaseQuantityInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "purchaseTotalLabel": "Total: {amount} {currency}",
   "@purchaseTotalLabel": {
     "placeholders": {
