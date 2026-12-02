@@ -132,19 +132,6 @@ describe('api types helpers', () => {
     expect(read.message).toBe('We couldn’t reach the server right now. Check your connection or try again in a moment.');
   });
 
-  it('recognizes agent float top-up mutations as financial actions', () => {
-    const error = parseApiError({
-      isAxiosError: true,
-      code: 'ERR_NETWORK',
-      config: { url: '/api/v1/agent/float-top-up-requests', method: 'post' },
-    });
-
-    expect(error.outcomeUnknown).toBe(true);
-    expect(error.message).toBe(
-      'We couldn’t confirm the transaction status. Check your transaction history before trying again.',
-    );
-  });
-
   it('does not report normal cancellation as an error', () => {
     const error = parseApiError({ code: 'ERR_CANCELED', name: 'CanceledError' });
 

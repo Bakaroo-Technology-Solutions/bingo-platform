@@ -346,8 +346,7 @@ export function SessionDetailPage() {
                     {t("Cash-backed sales:")}{" "}
                     {session.funding.cashBackedRevenue} {session.currency}
                     <br />
-                    {t("Prize pools:")} {session.funding.prizeLiability} ·{" "}
-                    {t("Commissions:")} {session.funding.commissionLiability}
+                    {t("Prize pools:")} {session.funding.prizeLiability}
                     <br />
                     {t("Cost reserve:")} {session.funding.costReserve} ·{" "}
                     {t("Required house retention:")}{" "}
@@ -542,7 +541,7 @@ export function SessionDetailPage() {
         description={
           pendingState === "CANCELLED" && session.ticketCount > 0
             ? t(
-                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance. Agent ticket refunds go to the player’s wallet.",
+                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
               )
             : t("Transition the session to {{status}}?", {
                 status: translateAdminStatus(pendingState ?? "", t),

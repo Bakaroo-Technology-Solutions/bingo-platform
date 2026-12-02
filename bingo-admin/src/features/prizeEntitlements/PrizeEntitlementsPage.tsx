@@ -136,20 +136,9 @@ export function PrizeEntitlementsPage() {
 
         <Alert severity="warning">
           {t(
-            "Claim approval creates an entitlement only; it does not credit the player's wallet. Wallet credit is a separate authorized settlement and remains blocked while payouts are disabled. Cash entitlements remain unresolved: there is no Admin or Player cash settlement path, and these records are not marked paid.",
+            "Claim approval creates an entitlement only; it does not credit the player's wallet. Wallet credit is a separate authorized settlement and remains blocked while payouts are disabled.",
           )}
         </Alert>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => {
-            setQuery("AGENT_CASH");
-            setStatus("PENDING");
-            setPage(0);
-          }}
-        >
-          {t("Show unresolved cash entitlements")}
-        </Button>
 
         {entitlementsQuery.isFetching ? (
           <Alert severity="info">{t("Updating entitlement results...")}</Alert>
@@ -305,8 +294,7 @@ export function PrizeEntitlementsPage() {
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           {translateAdminValue(entitlement.prizeType, t)}{" "}
-                          {t("·")}{" "}
-                          {translateAdminValue(entitlement.settlementPath, t)}
+                          {t("·")} {t("Player wallet")}
                         </Typography>
                       </Stack>
                     </TableCell>
@@ -327,16 +315,7 @@ export function PrizeEntitlementsPage() {
                       {formatEthiopianDateTime(entitlement.createdAt)}
                     </TableCell>
                     <TableCell>
-                      <Stack spacing={0.5}>
-                        <Typography variant="body2">
-                          {entitlement.settlementReference ?? t("Not settled")}
-                        </Typography>
-                        {entitlement.settlementPath === "AGENT_CASH" && entitlement.status === "PENDING" ? (
-                          <Typography variant="caption" color="warning.main">
-                            {t("Unresolved external payout; no Admin or Player cash settlement path.")}
-                          </Typography>
-                        ) : null}
-                      </Stack>
+                      {entitlement.settlementReference ?? t("Not settled")}
                     </TableCell>
                     <TableCell>
                       {entitlement.settledAt == null ? t("No settlement audit yet") : (
@@ -355,7 +334,6 @@ export function PrizeEntitlementsPage() {
                         disabled={
                           !entitlement.payoutsEnabled ||
                           entitlement.status !== "PENDING" ||
-                          entitlement.settlementPath !== "PLAYER_WALLET" ||
                           settleMutation.isPending
                         }
                         onClick={() => {

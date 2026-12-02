@@ -18,6 +18,14 @@ describe("Admin translations", () => {
     expect(tigrinyaKeys).toEqual(englishKeys);
   });
 
+  it("removes cash-prize copy from every Admin locale", () => {
+    for (const language of ["en", "am", "ti"] as const) {
+      const keys = Object.keys(i18n.getResourceBundle(language, "translation"));
+      expect(keys.filter((key) => /cash prize|cash entitlements|cash settlement|cash payout/i.test(key))).toEqual([]);
+      expect(keys).toContain("Dashboard");
+    }
+  });
+
   it("keeps interpolation variables and non-empty strings in both signed-in locales", () => {
     const english = i18n.getResourceBundle("en", "translation");
     const interpolation = /{{\s*([^{}\s]+)\s*}}/g;

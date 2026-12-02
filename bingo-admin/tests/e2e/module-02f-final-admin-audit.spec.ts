@@ -338,7 +338,7 @@ test('A06-A07: password form validation and invalid current password do not chan
   expect(login.status()).toBe(200);
 });
 
-test('A08-A10: anonymous, player, and agent tokens cannot access admin or finance-role operations', async ({ page }) => {
+test('A08-A10: anonymous and player tokens cannot access admin or finance-role operations', async ({ page }) => {
   const anonymous = await page.request.get(`${backend}/api/v1/admin/users`);
   expect(anonymous.status()).toBe(401);
 
@@ -350,29 +350,14 @@ test('A08-A10: anonymous, player, and agent tokens cannot access admin or financ
   });
   expect(playerLogin.status()).toBe(200);
   const playerToken = (await playerLogin.json()).accessToken as string;
-  const agentLogin = await page.request.post(`${backend}/api/v1/agent/login`, {
-    data: {
-      phoneNumber: requiredQaEnv('BINGO_E2E_AGENT_PHONE'),
-      password: requiredQaEnv('BINGO_E2E_AGENT_PASSWORD'),
-      pin: requiredQaEnv('BINGO_E2E_AGENT_PIN'),
-    },
-  });
-  expect(agentLogin.status()).toBe(200);
-  const agentToken = (await agentLogin.json()).accessToken as string;
 
-  for (const accessToken of [playerToken, agentToken]) {
-    const users = await page.request.get(`${backend}/api/v1/admin/users`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    expect(users.status()).toBe(403);
-    const financeRole = await page.request.post(`${backend}/api/v1/admin/users/146/finance-roles`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      data: { roles: ['FINANCE_APPROVER'] },
-    });
-    expect(financeRole.status()).toBe(403);
-    const floatPost = await page.request.post(`${backend}/api/v1/admin/agents/float-top-up-requests/1/post`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    expect(floatPost.status()).toBe(403);
-  }
+  const users = await page.request.get(`${backend}/api/v1/admin/users`, {
+    headers: { Authorization: `Bearer ${playerToken}` },
+  });
+  expect(users.status()).toBe(403);
+  const financeRole = await page.request.post(`${backend}/api/v1/admin/users/146/finance-roles`, {
+    headers: { Authorization: `Bearer ${playerToken}` },
+    data: { roles: ['FINANCE_APPROVER'] },
+  });
+  expect(financeRole.status()).toBe(403);
 });

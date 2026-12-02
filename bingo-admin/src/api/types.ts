@@ -102,9 +102,6 @@ const CODE_MESSAGES: Record<string, string> = {
   PROMOTIONAL_REWARD_CAMPAIGN_DATE_OVERLAP: "An active campaign of this type already overlaps these dates. Make the existing campaign inactive before creating or activating this one.",
   PROMOTIONAL_REWARD_CAMPAIGN_EXPIRED: "Today's date is past the campaign effective-until date. Update the dates before making it active.",
   LATE_TICKET_SALES_NOT_ALLOWED: "Ticket sales must close when the game starts.",
-  AGENT_PAYOUT_REQUIRED: "This cash prize must be paid through the agent payout workflow.",
-  CASH_PRIZE_PAYOUT_UNAVAILABLE: "Cash prizes cannot be configured for play until an approved payout mechanism is available.",
-  COMMISSION_REVERSAL_UNFUNDED: "The agent float must cover reversal of the paid commission before cancellation.",
   PRIZE_SHARE_MISMATCH: "The recorded prize differs from the authoritative share. Reconcile it before payment.",
   CURRENCY_MISMATCH: "The payment and destination currencies must match.",
   TICKET_REFUND_EVIDENCE_MISSING: "Original ticket funding evidence is required before refunding this game.",
@@ -128,9 +125,6 @@ const CODE_MESSAGES: Record<string, string> = {
   FINANCE_VERIFIER_NOT_AUTHORIZED: "You don’t have permission to verify this payment.",
   FINANCE_APPROVER_REQUIRED: "An authorized finance approver must review this request.",
   FINANCE_AUTHORIZATION_REQUIRED: "An authorized finance user is required for this action.",
-  AGENT_NOT_APPROVED: "This agent must be approved before this action.",
-  AGENT_NOT_ACTIVE: "This agent account is not active.",
-  AGENT_NOT_ELIGIBLE_FOR_FLOAT: "This agent is not eligible to receive float.",
   TOP_UP_NOT_VERIFIED: "This request must be independently verified before it can be posted.",
   CLOSED_TICKET_TERMINAL: "This support ticket is closed and can no longer be changed.",
   SESSION_NOT_DRAWING: "This game is not currently open for draws.",
@@ -222,7 +216,7 @@ function isFinancialMutation(method?: string, path?: string): boolean {
   if (!path || !method || !["POST", "PUT", "PATCH", "DELETE"].includes(method.toUpperCase())) {
     return false;
   }
-  return /\/(?:wallet\/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|payouts?|float(?:-top-up)?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:\/|-|$)/i.test(path);
+  return /\/(?:wallet\/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:\/|-|$)/i.test(path);
 }
 
 function getSafeMessage(status: number, code: string, path: string | undefined, outcomeUnknown: boolean): string {

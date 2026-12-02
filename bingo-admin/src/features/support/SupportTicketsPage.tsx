@@ -43,7 +43,6 @@ const categoryOptions = [
   "ACCOUNT",
   "WALLET",
   "GAME",
-  "AGENT",
   "TECHNICAL",
   "BILLING",
   "OTHER",

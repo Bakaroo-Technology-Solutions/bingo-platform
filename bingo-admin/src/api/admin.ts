@@ -106,15 +106,11 @@ export interface AdminDashboardMetricsResponse {
   generatedAt: string;
   businessTimezone: string;
   activePlayers: number;
-  activeAgents: number;
   openSupportTickets: number;
   openDepositReviews: number;
-  openAgentFloatReviews: number;
   openWinClaims: number;
   activeSessions: number;
   playerWalletBalanceTotal: string;
-  agentFloatAvailableTotal: string;
-  agentFloatClearingTotal: string;
   pendingWithdrawals: number;
   supportTicketsNeedingResponse: number;
 }
@@ -293,206 +289,6 @@ export interface AdminUserUpdateRequest {
   roles: string[];
 }
 
-export interface AdminAgentSummaryResponse {
-  agentId: number;
-  userId: number;
-  displayName: string;
-  normalizedPhone: string;
-  status: string;
-  city: string | null;
-  territory: string | null;
-  createdAt: string;
-  updatedAt: string;
-  ticketSalesCount: number;
-  floatTransactionCount: number;
-  topUpRequestCount: number;
-  payoutVerificationCount: number;
-}
-
-export interface AdminAgentDetailResponse extends AdminAgentSummaryResponse {
-  idDocumentType: string;
-  idDocumentNumber: string;
-  idDocumentFrontReference: string | null;
-  idDocumentBackReference: string | null;
-}
-
-export interface AgentProfileResponse {
-  agentId: number | null;
-  userId: number | null;
-  phoneNumber: string;
-  displayName: string;
-  status: string;
-  city: string | null;
-  territory: string | null;
-  idDocumentType: string | null;
-  idDocumentNumber: string | null;
-  idDocumentFrontReference: string | null;
-  idDocumentBackReference: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AgentDashboardResponse {
-  agentId: number;
-  status: string;
-  availableFloat: string;
-  clearingFloat: string;
-  ticketsSold: number;
-  commissionAccruals: number;
-  topUpRequests: number;
-  generatedAt: string;
-}
-
-export interface AgentFloatResponse {
-  agentId: number;
-  floatId: number;
-  currency: string;
-  availableBalance: string;
-  clearingBalance: string;
-  updatedAt: string;
-}
-
-export interface AgentFloatTransactionResponse {
-  id: number;
-  agentFloatId: number;
-  transactionType: string;
-  amount: string;
-  availableBefore: string;
-  availableAfter: string;
-  clearingBefore: string;
-  clearingAfter: string;
-  relatedEntityType: string | null;
-  relatedEntityId: number | null;
-  operationId: string;
-  note: string | null;
-  createdAt: string;
-}
-
-export interface CommissionAccrualResponse {
-  id: number;
-  agentId: number;
-  ticketId: number;
-  sessionId: number;
-  commissionRuleVersion: number;
-  saleAmount: string;
-  commissionAmount: string;
-  status: string;
-  operationId: string;
-  createdAt: string;
-  settledAt: string | null;
-  settlementReference: string | null;
-  settlementNote: string | null;
-}
-
-export interface FloatTopUpRequestResponse {
-  id: number;
-  agentId: number;
-  requestedByUserId: number;
-  amount: string;
-  currency: string;
-  status: string;
-  operationId: string;
-  reviewNote: string | null;
-  reviewedByUserId: number | null;
-  reviewedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  submissionNote?: string | null;
-    receivingBankAccountId?: number | null;
-    bankNameSnapshot?: string | null;
-    maskedAccountSnapshot?: string | null;
-    accountHolderSnapshot?: string | null;
-    transferReference?: string | null;
-    supportingEvidenceNote?: string | null;
-}
-
-export interface AdminFloatTopUpRequestResponse extends FloatTopUpRequestResponse {
-  agentDisplayName: string;
-  agentPhoneNumber: string;
-}
-
-export interface CommissionRuleRequest {
-  commissionRateBps: number;
-  effectiveFrom: string;
-  active: boolean;
-}
-
-export interface AdminCommissionRuleResponse extends CommissionRuleRequest {
-  id: number | null;
-  versionNumber: number;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-export interface ReviewFloatTopUpRequest {
-  approve: boolean;
-  reviewNote: string;
-}
-
-export interface FloatBankAccountResponse {
-  id: number;
-  bankName: string;
-  maskedAccountNumber: string;
-  accountHolderName: string;
-  currency: string;
-  active: boolean;
-  playerDepositsEnabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface FloatBankAccountRequest {
-  bankName: string;
-  accountNumber: string;
-  accountHolderName: string;
-  currency: "ETB";
-}
-
-export interface FloatVerificationResponse {
-  id: number | null;
-  requestId: number | null;
-  statementEntryId: number | null;
-  reviewerUserId: number;
-  outcome: string;
-  exceptionReason: string | null;
-  evidenceSource: string;
-  actualReceivingBankAccountId: number | null;
-  bankTransactionReference: string | null;
-  verifiedAmount: string | null;
-  bankTransactionDate: string | null;
-  verifiedAt: string;
-  synthetic: boolean;
-}
-
-export interface FloatPostingResponse {
-  journalId: number;
-  requestId: number;
-  postingReference: string;
-  simulated: boolean;
-  currency: string;
-  amount: string;
-  availableBalance: string;
-  verifierUserId: number;
-  approverUserId: number;
-  postedAt: string;
-}
-
-export interface FloatReconciliationResponse {
-  statementDate: string;
-  syntheticQaData: boolean;
-  settledStatementCount: number;
-  settledStatementAmount: string;
-  postingCount: number;
-  postedAmount: string;
-  debitTotal: string;
-  creditTotal: string;
-  unmatchedSettledStatementCount: number;
-  verifiedUnpostedRequestCount: number;
-  unresolvedExceptionCount: number;
-  statementToPostingDifference: string;
-  journalBalanced: boolean;
-}
-
 export interface SupportMessageResponse {
   id: number;
   authorUserId: number;
@@ -630,7 +426,6 @@ export interface BingoRoomResponse {
 
 export interface GameFundingSummary {
   cashBackedRevenue: string;
-  commissionLiability: string;
   prizeLiability: string;
   costReserve: string;
   requiredHouseRetention: string;
@@ -689,7 +484,6 @@ export interface WinClaimResponse {
   prizeCurrency?: string | null;
   prizeStatus?: string | null;
   settlementPath?: string | null;
-  payoutCode?: string | null;
   id: number;
   ticketId: number;
   sessionId: number;
@@ -1655,131 +1449,6 @@ export async function updateAdminUser(userId: number, request: AdminUserUpdateRe
   return data;
 }
 
-
-export async function setAgentPin(userId: number, pin: string) {
-  await http.post<void>(`/api/v1/admin/users/${userId}/agent-pin`, { pin });
-}
-
-export async function adminAgents(page = 0, size = 20, query?: string, status?: string) {
-  const { data } = await http.get<PageResponse<AdminAgentSummaryResponse>>('/api/v1/admin/agents', {
-    params: { page, size, query: query || undefined, status: status || undefined },
-  });
-  return data;
-}
-
-export async function adminAgentDetail(agentId: number) {
-  const { data } = await http.get<AdminAgentDetailResponse>(`/api/v1/admin/agents/${agentId}`);
-  return data;
-}
-
-export async function adminAgentFloatBalance(agentId: number) {
-  const { data } = await http.get<AgentFloatResponse>(`/api/v1/admin/agents/${agentId}/float`);
-  return data;
-}
-
-export async function adminAgentFloatHistory(agentId: number, page = 0, size = 20) {
-  const { data } = await http.get<PageResponse<AgentFloatTransactionResponse>>(
-    `/api/v1/admin/agents/${agentId}/float/history`, { params: { page, size } },
-  );
-  return data;
-}
-
-export async function approveAgent(agentId: number) {
-  const { data } = await http.post<AgentProfileResponse>(`/api/v1/admin/agents/${agentId}/approve`);
-  return data;
-}
-
-export async function suspendAgent(agentId: number) {
-  const { data } = await http.post<AgentProfileResponse>(`/api/v1/admin/agents/${agentId}/suspend`);
-  return data;
-}
-
-export async function reviewFloatTopUpRequest(requestId: number, body: ReviewFloatTopUpRequest) {
-  const { data } = await http.post<FloatTopUpRequestResponse>(`/api/v1/admin/agents/float-top-up-requests/${requestId}/review`, body);
-  return data;
-}
-
-export async function adminFloatTopUpRequests(page = 0, size = 20, status = "PENDING", query?: string) {
-  const { data } = await http.get<PageResponse<AdminFloatTopUpRequestResponse>>(
-    "/api/v1/admin/agents/float-top-up-requests",
-    { params: { page, size, status, query } },
-  );
-  return data;
-}
-
-export async function adminFloatBankAccounts() {
-  const { data } = await http.get<FloatBankAccountResponse[]>("/api/v1/admin/float-bank-accounts");
-  return data;
-}
-
-export async function createFloatBankAccount(body: FloatBankAccountRequest) {
-  const { data } = await http.post<FloatBankAccountResponse>("/api/v1/admin/float-bank-accounts", body);
-  return data;
-}
-
-export async function setFloatBankAccountActive(accountId: number, active: boolean) {
-  const { data } = await http.put<FloatBankAccountResponse>(
-    `/api/v1/admin/float-bank-accounts/${accountId}/active`, null, { params: { active } },
-  );
-  return data;
-}
-
-export async function setFloatBankAccountPlayerDepositsEnabled(accountId: number, enabled: boolean) {
-  const { data } = await http.put<FloatBankAccountResponse>(
-    `/api/v1/admin/float-bank-accounts/${accountId}/player-deposit-eligibility`,
-    null,
-    { params: { enabled } },
-  );
-  return data;
-}
-
-export async function recordSyntheticFloatBankStatement(body: {
-  receivingBankAccountId: number; transactionReference: string; amount: string; currency: "ETB";
-  transactionDate: string; settlementState: "SETTLED" | "UNSETTLED" | "REVERSED";
-}) {
-  const { data } = await http.post<FloatVerificationResponse>("/api/v1/admin/float-bank-statements/synthetic", body);
-  return data;
-}
-
-export async function verifyFloatTopUp(requestId: number, body: {
-  statementEntryId?: number; exceptionOutcome?: string; exceptionReason?: string;
-}) {
-  const { data } = await http.post<FloatVerificationResponse>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/verify`, body,
-  );
-  return data;
-}
-
-export async function floatTopUpVerificationHistory(requestId: number) {
-  const { data } = await http.get<FloatVerificationResponse[]>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/verifications`,
-  );
-  return data;
-}
-
-export async function postVerifiedFloatTopUp(requestId: number, reviewNote: string) {
-  const { data } = await http.post<FloatPostingResponse>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/post`, { approve: true, reviewNote },
-  );
-  return data;
-}
-
-export async function dailyFloatReconciliation(date: string) {
-  const { data } = await http.get<FloatReconciliationResponse>(
-    "/api/v1/admin/float-reconciliation/daily", { params: { date } },
-  );
-  return data;
-}
-
-export async function commissionRule(body: CommissionRuleRequest) {
-  const { data } = await http.post<CommissionRuleRequest>('/api/v1/admin/agents/commission-rules', body);
-  return data;
-}
-
-export async function currentCommissionRule() {
-  const { data } = await http.get<AdminCommissionRuleResponse>('/api/v1/admin/agents/commission-rules/current');
-  return data;
-}
 
 export async function supportTickets(
   query?: string,

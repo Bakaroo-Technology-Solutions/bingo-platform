@@ -159,8 +159,6 @@ export function AppRouter() {
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
-              <Route path="agents" element={<Navigate to="/players" replace />} />
-              <Route path="agents/:agentId" element={<Navigate to="/players" replace />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransfersPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />

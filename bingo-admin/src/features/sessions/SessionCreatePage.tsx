@@ -39,7 +39,7 @@ const prizePatterns = [
   "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS",
 ] as const;
 type PrizePattern = (typeof prizePatterns)[number];
-type PrizeSettlement = "PLAYER_WALLET" | "AGENT_CASH";
+type PrizeSettlement = "PLAYER_WALLET";
 
 interface PrizeDraft {
   prizeType: PrizePattern;
@@ -80,7 +80,6 @@ export function SessionCreatePage() {
   const [draft, setDraft] = useState<SessionDraft>(createInitialDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const selectedRoom = rooms.find((room) => room.id === Number(draft.roomId));
-  const hasCashPrize = draft.configuredPrizes.some((prize) => prize.settlementPath === "AGENT_CASH");
   const scheduleTime = selectedRoom
     ? resolveEthiopianRoomScheduleTime(draft.scheduledDate, draft.scheduledTime, selectedRoom.timezone)
     : { instant: null, error: null };
@@ -261,10 +260,7 @@ export function SessionCreatePage() {
                             .map((prize) => ({
                               prizeType: prize.prizeType as PrizePattern,
                               amount: String(prize.amount),
-                              settlementPath:
-                                prize.settlementPath === "AGENT_CASH"
-                                  ? "AGENT_CASH"
-                                  : "PLAYER_WALLET",
+                              settlementPath: "PLAYER_WALLET" as const,
                             }))
                         : [],
                       scheduledDate:
@@ -403,7 +399,6 @@ export function SessionCreatePage() {
                       )}
                     </Typography>
                   </Box>
-                  {hasCashPrize ? <Alert severity="warning">{t("Cash prize payouts are unavailable for new games. Change this prize to Player wallet. Existing cash entitlements remain pending and unpaid for manual review.")}</Alert> : null}
                   <Button
                     size="small"
                     onClick={addPrize}
@@ -487,9 +482,6 @@ export function SessionCreatePage() {
                         >
                           <MenuItem value="PLAYER_WALLET">
                             {t("Player wallet")}
-                          </MenuItem>
-                          <MenuItem value="AGENT_CASH" disabled>
-                            {t("Agent cash (unavailable)")}
                           </MenuItem>
                         </TextField>
                       </Grid>

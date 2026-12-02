@@ -138,11 +138,12 @@ describe("RoomsPage", () => {
     }
   });
 
-  it("does not offer agent cash as a selectable room settlement", async () => {
+  it("offers only wallet settlement for room prizes", async () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
     await user.click(await screen.findByRole("combobox", { name: "Settlement" }));
-    expect(await screen.findByRole("option", { name: "Agent cash (unavailable)" })).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByRole("option", { name: "Player wallet" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /cash/i })).not.toBeInTheDocument();
   });
 
   it("forwards search, status, and pagination to the admin rooms API", async () => {

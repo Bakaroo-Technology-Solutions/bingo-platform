@@ -22,15 +22,11 @@ function metricsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboardM
     generatedAt: new Date().toISOString(),
     businessTimezone: "Africa/Addis_Ababa",
     activePlayers: 18,
-    activeAgents: 4,
     openSupportTickets: 3,
     openDepositReviews: 2,
-    openAgentFloatReviews: 0,
     openWinClaims: 1,
     activeSessions: 2,
     playerWalletBalanceTotal: "1234.50",
-    agentFloatAvailableTotal: "500.00",
-    agentFloatClearingTotal: "20.25",
     pendingWithdrawals: 5,
     supportTicketsNeedingResponse: 2,
     ...overrides,
@@ -105,15 +101,6 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /View audit logs/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Recent trends" })).not.toBeInTheDocument();
-  });
-
-  it("omits Agent metrics even when the API response includes Agent data", async () => {
-    render(<DashboardPage />, { wrapper: createWrapper });
-
-    expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
-    expect(screen.queryByText("Active agents")).not.toBeInTheDocument();
-    expect(screen.queryByText("Agent float available")).not.toBeInTheDocument();
-    expect(screen.queryByText("Agent float clearing")).not.toBeInTheDocument();
   });
 
   it("shows loading and empty states without presenting missing list data as zero counts", async () => {

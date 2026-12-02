@@ -16,15 +16,11 @@ const metrics = {
   generatedAt: new Date().toISOString(),
   businessTimezone: "Africa/Addis_Ababa",
   activePlayers: 18,
-  activeAgents: 4,
   openSupportTickets: 3,
   openDepositReviews: 2,
-  openAgentFloatReviews: 0,
   openWinClaims: 1,
   activeSessions: 1,
   playerWalletBalanceTotal: "1234.50",
-  agentFloatAvailableTotal: "500.00",
-  agentFloatClearingTotal: "20.25",
   pendingWithdrawals: 5,
   supportTicketsNeedingResponse: 2,
 };
@@ -170,9 +166,6 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await expect(page.getByText("QA live session")).toBeVisible();
   await expect(page.getByRole("link", { name: /Pending withdrawals/ })).toContainText("5");
   await expect(page.getByRole("link", { name: /Support tickets needing response/ })).toContainText("2");
-  await expect(page.getByText("Active agents")).toHaveCount(0);
-  await expect(page.getByText("Agent float available")).toHaveCount(0);
-  await expect(page.getByText("Agent float clearing")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Recent trends" })).toHaveCount(0);
   await page.waitForLoadState("networkidle");
@@ -299,7 +292,6 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
     metrics: {
         ...metrics,
         activePlayers: 0,
-        activeAgents: 0,
         activeSessions: 0,
         openDepositReviews: 0,
         openSupportTickets: 0,
@@ -307,8 +299,6 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
         supportTicketsNeedingResponse: 0,
         openWinClaims: 0,
         playerWalletBalanceTotal: "0.00",
-        agentFloatAvailableTotal: "0.00",
-        agentFloatClearingTotal: "0.00",
     },
     liveSessions: [],
   });

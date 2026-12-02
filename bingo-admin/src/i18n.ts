@@ -447,12 +447,7 @@ const displayValueLabels: Record<string, string> = {
   ...displayStatusLabels,
   ACCOUNT: "Account",
   ADMIN: "Administrator",
-  AGENT: "Agent",
-  AGENT_CASH: "Agent cash",
-  AGENT_FLOAT_TOP_UP_CREDIT: "Agent float top-up credit",
-  AGENT_FLOAT_TRANSFER_CREDIT: "Agent float transfer credit",
   BILLING: "Billing",
-  COMMISSION_CREDIT: "Commission credit",
   DEPOSIT_CREDIT: "Deposit credit",
   FOUR_CORNERS: "Four corners",
   FULL_HOUSE: "Full house",
@@ -467,8 +462,6 @@ const displayValueLabels: Record<string, string> = {
   OPENING_BALANCE: "Opening balance",
   OTHER: "Other",
   POSTAGE_STAMP: "Postage stamp",
-  PAYOUT_CLEARING_CREDIT: "Payout clearing credit",
-  PAYOUT_DISBURSEMENT_DEBIT: "Payout disbursement debit",
   PLAYER: "Player",
   PLAYER_WALLET: "Player wallet",
   PLAYER_WALLET_TRANSFER_DEBIT: "Player wallet transfer debit",
@@ -491,7 +484,6 @@ const displayValueLabels: Record<string, string> = {
 
 const displayRoleLabels: Record<string, string> = {
   ADMIN: "Administrator",
-  AGENT: "Agent",
   SUPPORT: "Support staff",
   PLAYER: "Player",
 };
