@@ -37,10 +37,6 @@ import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentSubmissionRequest;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -196,23 +192,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Autowired
         com.bakaroo.bingo.backend.feature.game.config.GameProperties gameProperties;
         @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        AgentFloatRepository agentFloatRepository;
-
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
         org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
         private User adminUser;
         private User playerUser;
-        private User agentUser;
         private User supportUser;
         private User financeMaker;
         private User financeChecker;
@@ -221,19 +204,12 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         void setUp() {
                 jdbcTemplate.update("delete from audit_log_entries");
                 recordingSimpMessagingTemplate.getRecordedMessages().clear();
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAll();
-                agentFloatTransactionRepository.deleteAll();
-                agentFloatRepository.deleteAll();
-                agentRepository.deleteAll();
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
@@ -267,13 +243,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.PLAYER),
-                                now));
-                agentUser = userRepository.save(User.create(
-                                phoneNormalizer.normalize("0911000205"),
-                                "Agent User",
-                                passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.AGENT),
                                 now));
                 supportUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000206"),
@@ -378,7 +347,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
                 String adminToken = loginToken("0911000201", "123456");
                 String playerToken = loginToken("0911000202", "123456");
-                String agentToken = jwtService.generateToken(agentUser);
                 String supportToken = jwtService.generateToken(supportUser);
                 String financeVerifierToken = jwtService.generateToken(financeMaker);
                 String financeApproverToken = jwtService.generateToken(financeChecker);
@@ -397,12 +365,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
-                                .header("Authorization", "Bearer " + agentToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + supportToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
@@ -412,9 +374,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + agentToken)
                                 .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + supportToken))
@@ -466,9 +425,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isConflict());
                 assertEquals(startedAt, gameSessionRepository.findById(session.id()).orElseThrow().getStartedAt());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + agentToken)
                                 .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isForbidden());
                 assertEquals(2L, jdbcTemplate.queryForObject(

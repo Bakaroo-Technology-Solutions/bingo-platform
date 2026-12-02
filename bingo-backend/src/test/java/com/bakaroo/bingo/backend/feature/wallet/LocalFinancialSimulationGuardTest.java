@@ -63,7 +63,7 @@ class LocalFinancialSimulationGuardTest {
         var environment = testEnvironment("jdbc:mysql://127.0.0.1:3306/bingo_qa_test", true);
         var guard = new LocalFinancialSimulationGuard(dataSource, environment);
 
-        assertThrows(IllegalStateException.class, () -> guard.validateConfiguration(true, "Agent float"));
+        assertThrows(IllegalStateException.class, () -> guard.validateConfiguration(true, "Game prize settlement"));
 
         verifyNoInteractions(dataSource);
     }

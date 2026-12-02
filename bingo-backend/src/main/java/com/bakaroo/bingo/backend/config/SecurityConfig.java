@@ -96,7 +96,7 @@ public class SecurityConfig {
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",
                                                                 "/api/v1/admin/activate",
                                                                 "/api/v1/admin/reset-password",
-                                                                "/api/v1/agent/login", "/api/v1/agent/register", "/v3/api-docs/**",
+                                                                "/v3/api-docs/**",
                                                                 "/swagger-ui/**", "/swagger-ui.html",
                                                                 "/actuator/health", "/ws", "/")
                                                 .permitAll()
@@ -107,11 +107,7 @@ public class SecurityConfig {
                                                 .requestMatchers(
                                                                 "/api/v1/admin/deposits/**",
                                                                 "/api/v1/admin/players/*/wallet-adjustments/requests",
-                                                                "/api/v1/admin/float-bank-statements/**",
-                                                                "/api/v1/admin/agents/float-top-up-requests/**",
-                                                                "/api/v1/admin/float-accounting/**",
-                                                                "/api/v1/admin/float-reconciliation/**",
-                                                                "/api/v1/admin/float-bank-accounts/**",
+                                                                "/api/v1/admin/deposit-bank-accounts/**",
                                                                 "/api/v1/admin/wallet-adjustment-requests/**")
                                                 .hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers(
@@ -136,7 +132,6 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/wallet/signup-rewards/campaigns")
                                                 .hasRole("ADMIN")
                                                 .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers("/api/v1/agent/**").hasRole("AGENT")
                                                 .anyRequest().authenticated();
                                 })
                                 .exceptionHandling(exception -> {

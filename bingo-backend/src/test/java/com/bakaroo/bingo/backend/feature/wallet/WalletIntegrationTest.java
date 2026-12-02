@@ -35,13 +35,6 @@ import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
 import com.bakaroo.bingo.backend.feature.wallet.entity.SignupRewardPolicy;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransferPolicy;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
-import com.bakaroo.bingo.backend.feature.agent.entity.Agent;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus;
-import com.bakaroo.bingo.backend.feature.agent.dto.AgentLoginRequest;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.IdempotencyRecordRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.SignupRewardGrantRepository;
@@ -183,22 +176,6 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         PrizeEntitlementRepository prizeEntitlementRepository;
-        @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        AgentFloatRepository agentFloatRepository;
-
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
-        @org.springframework.beans.factory.annotation.Qualifier("agentPinEncoder")
-        PasswordEncoder agentPinEncoder;
-
         private User adminUser;
         private User playerUser;
 
@@ -211,24 +188,17 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_migration_issues");
                 jdbcTemplate.update("delete from wallet_withdrawal_requests");
                 jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from deposit_accounting_journal_lines");
                 jdbcTemplate.update("delete from deposit_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAll();
-                agentFloatTransactionRepository.deleteAll();
-                agentFloatRepository.deleteAll();
-                agentRepository.deleteAll();
                 prizeEntitlementRepository.deleteAll();
                 winClaimRepository.deleteAll();
                 drawEventRepository.deleteAll();
@@ -425,8 +395,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
                 walletRepository.save(wallet);
                 var created = withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("25.00"), "withdraw-concurrent-submit");
-                User agent = financeUser("0911000197", Set.of(UserRole.AGENT));
-                org.junit.jupiter.api.Assertions.assertThrows(com.bakaroo.bingo.backend.common.exception.BadRequestException.class, () -> withdrawalService.complete(created.body().id(), new BingoUserPrincipal(agent), new WithdrawalReviewDto("agent-ref", "No", "No"), "withdraw-unauthorized"));
+                org.junit.jupiter.api.Assertions.assertThrows(com.bakaroo.bingo.backend.common.exception.BadRequestException.class, () -> withdrawalService.complete(created.body().id(), new BingoUserPrincipal(playerUser), new WithdrawalReviewDto("player-ref", "No", "No"), "withdraw-unauthorized"));
                 CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
                 ExecutorService executor = Executors.newFixedThreadPool(2);
                 try {
@@ -1733,18 +1702,6 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + senderToken))
                                 .andExpect(status().isForbidden());
 
-                User agent = userRepository.save(User.create(
-                                phoneNormalizer.normalize("0911000105"), "Agent User", passwordEncoder.encode("unused"),
-                                AccountStatus.ACTIVE, Set.of(UserRole.AGENT), Instant.now()));
-                agent.setAgentPinHash(agentPinEncoder.encode("842691"));
-                agent = userRepository.save(agent);
-                agentRepository.save(Agent.create(agent, AgentStatus.APPROVED, "QA City", "QA Territory",
-                                "QA_ID", "M02H-AGENT-01", null, null));
-                String agentToken = agentLoginToken("0911000105", "842691");
-                mockMvc.perform(get("/api/v1/admin/wallet/transfers")
-                                .header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-
                 CountDownLatch ready = new CountDownLatch(2);
                 CountDownLatch start = new CountDownLatch(1);
                 ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -1871,14 +1828,4 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 return objectMapper.readTree(response).get("accessToken").asText();
         }
 
-        private String agentLoginToken(String phoneNumber, String pin) throws Exception {
-                String response = mockMvc.perform(post("/api/v1/agent/login")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(new AgentLoginRequest(phoneNumber, pin))))
-                                .andExpect(status().isOk())
-                                .andReturn()
-                                .getResponse()
-                                .getContentAsString();
-                return objectMapper.readTree(response).get("accessToken").asText();
-        }
 }

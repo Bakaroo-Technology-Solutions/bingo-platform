@@ -136,7 +136,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 now));
                 support = userRepository.save(User.create(
                                 phoneNormalizer.normalize(String.format("09%08d", (uniqueSeed + 2) % 100_000_000L)),
-                                "Support Agent",
+                                "Support Specialist",
                                 passwordEncoder.encode("SupportPass123!"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),

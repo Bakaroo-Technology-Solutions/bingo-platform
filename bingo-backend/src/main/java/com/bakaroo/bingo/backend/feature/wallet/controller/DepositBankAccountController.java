@@ -1,8 +1,8 @@
-package com.bakaroo.bingo.backend.feature.agent.controller;
+package com.bakaroo.bingo.backend.feature.wallet.controller;
 
-import com.bakaroo.bingo.backend.feature.agent.dto.FloatBankAccountRequest;
-import com.bakaroo.bingo.backend.feature.agent.dto.FloatBankAccountResponse;
-import com.bakaroo.bingo.backend.feature.agent.service.FloatBankAccountService;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -19,36 +19,32 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
-public class FloatBankAccountController {
-    private final FloatBankAccountService service;
+public class DepositBankAccountController {
+    private final DepositBankAccountService service;
 
-    public FloatBankAccountController(FloatBankAccountService service) { this.service = service; }
+    public DepositBankAccountController(DepositBankAccountService service) { this.service = service; }
 
-    @GetMapping("/agent/float-bank-accounts")
-    @PreAuthorize("hasRole('AGENT')")
-    public List<FloatBankAccountResponse> available() { return service.activeAccounts(); }
-
-    @GetMapping("/admin/float-bank-accounts")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public List<FloatBankAccountResponse> all() { return service.allAccounts(); }
-
-    @PostMapping("/admin/float-bank-accounts")
+    @GetMapping("/admin/deposit-bank-accounts")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public FloatBankAccountResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody FloatBankAccountRequest request) {
+    public List<DepositBankAccountResponse> all() { return service.allAccounts(); }
+
+    @PostMapping("/admin/deposit-bank-accounts")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public DepositBankAccountResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody DepositBankAccountRequest request) {
         return service.create(principal, request);
     }
 
-    @PutMapping("/admin/float-bank-accounts/{accountId}/active")
+    @PutMapping("/admin/deposit-bank-accounts/{accountId}/active")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public FloatBankAccountResponse setActive(@AuthenticationPrincipal BingoUserPrincipal principal,
+    public DepositBankAccountResponse setActive(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long accountId, @RequestParam boolean active) {
         return service.updateActiveStatus(principal, accountId, active);
     }
 
-    @PutMapping("/admin/float-bank-accounts/{accountId}/player-deposit-eligibility")
+    @PutMapping("/admin/deposit-bank-accounts/{accountId}/player-deposit-eligibility")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public FloatBankAccountResponse setPlayerDepositEligibility(
+    public DepositBankAccountResponse setPlayerDepositEligibility(
             @AuthenticationPrincipal BingoUserPrincipal principal, @PathVariable Long accountId,
             @RequestParam boolean enabled) {
         return service.updatePlayerDepositEligibility(principal, accountId, enabled);

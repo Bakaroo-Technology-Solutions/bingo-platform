@@ -1,8 +1,8 @@
-package com.bakaroo.bingo.backend.feature.agent.dto;
+package com.bakaroo.bingo.backend.feature.wallet.dto;
 
 import java.time.Instant;
 
-public record FloatBankAccountResponse(
+public record DepositBankAccountResponse(
         Long id,
         String bankName,
         String maskedAccountNumber,

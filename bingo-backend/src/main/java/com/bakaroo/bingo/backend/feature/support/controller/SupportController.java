@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/support/tickets")
-@PreAuthorize("hasAnyRole('PLAYER','AGENT')")
+@PreAuthorize("hasRole('PLAYER')")
 public class SupportController {
 
     private final SupportService supportService;

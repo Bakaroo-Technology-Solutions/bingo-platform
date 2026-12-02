@@ -154,7 +154,7 @@ public class DepositFinancialService {
         if (existingVerification != null) {
             DepositVerificationResponse existing = toVerification(existingVerification);
             Long latestVerificationId = jdbc.query("""
-                    select id from float_top_up_verification_attempts
+                    select id from deposit_verification_attempts
                     where deposit_claim_id=? order by id desc limit 1
                     """, rs -> rs.next() ? rs.getLong(1) : null, depositId);
             if (!existing.verifierUserId().equals(verifier.getId())
@@ -337,7 +337,7 @@ public class DepositFinancialService {
             throw new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found");
         }
         return jdbc.query("""
-                select id from float_top_up_verification_attempts
+                select id from deposit_verification_attempts
                 where deposit_claim_id=? order by id
                 """, (rs, row) -> toVerification(rs.getLong(1)), depositId);
     }
@@ -387,10 +387,10 @@ public class DepositFinancialService {
 
     private long insertVerification(Long depositId, Long verifierId, String outcome) {
         jdbc.update("""
-                insert into float_top_up_verification_attempts
-                (request_id, deposit_claim_id, statement_entry_id, reviewer_user_id, outcome, exception_reason,
+                insert into deposit_verification_attempts
+                (deposit_claim_id, statement_entry_id, reviewer_user_id, outcome, exception_reason,
                  evidence_source, created_at)
-                values (null, ?, null, ?, ?, ?, ?, ?)
+                values (?, null, ?, ?, ?, ?, ?)
                 """, depositId, verifierId, outcome, "MATCHED".equals(outcome) ? null : outcome,
                 "MATCHED".equals(outcome) ? PLAYER_REFERENCE_MATCH : PLAYER_REFERENCE_CHECK,
                 Timestamp.from(Instant.now()));
@@ -399,7 +399,7 @@ public class DepositFinancialService {
 
     private Long findMatchedPlayerReferenceVerificationId(Long depositId) {
         return jdbc.query("""
-                select id from float_top_up_verification_attempts
+                select id from deposit_verification_attempts
                 where deposit_claim_id=? and statement_entry_id is null and outcome='MATCHED'
                   and evidence_source=?
                 order by id desc limit 1
@@ -411,8 +411,8 @@ public class DepositFinancialService {
                 select s.id, s.receiving_bank_account_id, s.transaction_reference, s.amount, s.currency,
                        s.transaction_date, s.settlement_state, s.source, s.synthetic, a.active,
                        a.player_deposits_enabled
-                from float_bank_statement_entries s
-                join float_receiving_bank_accounts a on a.id=s.receiving_bank_account_id
+                from deposit_bank_statement_entries s
+                join deposit_receiving_bank_accounts a on a.id=s.receiving_bank_account_id
                 where s.id=?
                 """, (rs, row) -> new BankStatement(rs.getLong("id"),
                     rs.getLong("receiving_bank_account_id"), rs.getString("transaction_reference"),
@@ -425,7 +425,7 @@ public class DepositFinancialService {
 
     private DepositVerificationResponse latestVerification(Long depositId) {
         Long id = jdbc.query("""
-                select id from float_top_up_verification_attempts
+                select id from deposit_verification_attempts
                 where deposit_claim_id=? order by id desc limit 1
                 """, rs -> rs.next() ? rs.getLong(1) : null, depositId);
         if (id == null) {
@@ -441,8 +441,8 @@ public class DepositFinancialService {
                        v.evidence_source, v.created_at, s.receiving_bank_account_id, s.transaction_reference,
                        s.amount, s.currency, s.transaction_date, s.synthetic,
                        c.normalized_telebirr_reference
-                from float_top_up_verification_attempts v
-                left join float_bank_statement_entries s on s.id=v.statement_entry_id
+                from deposit_verification_attempts v
+                left join deposit_bank_statement_entries s on s.id=v.statement_entry_id
                 join deposit_claims c on c.id=v.deposit_claim_id
                 where v.id=? and v.deposit_claim_id is not null
                 """, (rs, row) -> new DepositVerificationResponse(rs.getLong("id"),

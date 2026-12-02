@@ -1,10 +1,5 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
-import com.bakaroo.bingo.backend.feature.agent.dto.AgentApplicationRequest;
-import com.bakaroo.bingo.backend.feature.agent.entity.Agent;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
-import com.bakaroo.bingo.backend.feature.agent.service.AgentService;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.AuthService;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
@@ -25,7 +20,6 @@ import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -51,11 +45,8 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     private final DataSource dataSource;
     private final Environment environment;
     private final UserRepository users;
-    private final AgentRepository agents;
     private final PasswordEncoder passwordEncoder;
-    private final PasswordEncoder agentPinEncoder;
     private final EthiopianPhoneNormalizer phoneNormalizer;
-    private final AgentService agentService;
     private final AuthService authService;
     private final boolean enabled;
     private final String confirmation;
@@ -64,20 +55,13 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     private final String adminPhone;
     private final String adminEmail;
     private final String adminPassword;
-    private final String approvalCandidatePhone;
-    private final String approvalCandidatePin;
-    private final String pendingAgentPhone;
-    private final String pendingAgentPin;
 
     public AndroidTestFixtureBootstrapRunner(
             DataSource dataSource,
             Environment environment,
             UserRepository users,
-            AgentRepository agents,
             PasswordEncoder passwordEncoder,
-            @Qualifier("agentPinEncoder") PasswordEncoder agentPinEncoder,
             EthiopianPhoneNormalizer phoneNormalizer,
-            AgentService agentService,
             AuthService authService,
             @Value("${app.qa.android-test-fixtures-bootstrap-enabled:false}") boolean enabled,
             @Value("${BINGO_ANDROID_TEST_FIXTURES_CONFIRMATION:}") String confirmation,
@@ -85,19 +69,12 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
             @Value("${BINGO_QA_PLAYER_001_PIN:}") String playerPin,
             @Value("${BINGO_ANDROID_TEST_ADMIN_PHONE:}") String adminPhone,
             @Value("${BINGO_E2E_ADMIN_EMAIL:}") String adminEmail,
-            @Value("${BINGO_E2E_ADMIN_PASSWORD:}") String adminPassword,
-            @Value("${BINGO_QA_APPROVED_AGENT_PHONE:}") String approvalCandidatePhone,
-            @Value("${BINGO_QA_APPROVED_AGENT_PIN:}") String approvalCandidatePin,
-            @Value("${BINGO_QA_PENDING_AGENT_PHONE:}") String pendingAgentPhone,
-            @Value("${BINGO_QA_PENDING_AGENT_PIN:}") String pendingAgentPin) {
+            @Value("${BINGO_E2E_ADMIN_PASSWORD:}") String adminPassword) {
         this.dataSource = dataSource;
         this.environment = environment;
         this.users = users;
-        this.agents = agents;
         this.passwordEncoder = passwordEncoder;
-        this.agentPinEncoder = agentPinEncoder;
         this.phoneNormalizer = phoneNormalizer;
-        this.agentService = agentService;
         this.authService = authService;
         this.enabled = enabled;
         this.confirmation = confirmation;
@@ -106,10 +83,6 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         this.adminPhone = adminPhone;
         this.adminEmail = adminEmail;
         this.adminPassword = adminPassword;
-        this.approvalCandidatePhone = approvalCandidatePhone;
-        this.approvalCandidatePin = approvalCandidatePin;
-        this.pendingAgentPhone = pendingAgentPhone;
-        this.pendingAgentPin = pendingAgentPin;
     }
 
     @Override
@@ -125,11 +98,6 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         List<FixtureIdentity> fixtures = new ArrayList<>();
         fixtures.add(ensurePlayer());
         fixtures.add(ensureAdmin());
-        fixtures.add(ensureAgent(approvalCandidatePhone, approvalCandidatePin,
-                "QA Android Test Approval Candidate", "APPROVAL-CANDIDATE", true));
-        fixtures.add(ensureAgent(pendingAgentPhone, pendingAgentPin,
-                "QA Android Test Pending Agent", "PENDING", false));
-
         log.info("ANDROID_TEST_FIXTURES_READY {}", fixtures);
     }
 
@@ -142,7 +110,6 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         requireDisabled("app.game.draw-scheduler-enabled");
         requireDisabled("app.wallet.deposit-simulation-enabled");
         requireDisabled("app.wallet.adjustment-simulation-enabled");
-        requireDisabled("app.agent.float-simulation-enabled");
         requireDisabled("app.qa.synthetic-financial-tests-enabled");
 
         try (Connection connection = dataSource.getConnection()) {
@@ -203,15 +170,11 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
                 "Admin password configuration is invalid.");
         require(adminEmail != null && adminEmail.matches("(?i)^[^@\\s]+@example\\.test$"),
                 "Admin email must use the example.test domain.");
-        requirePin(approvalCandidatePin);
-        requirePin(pendingAgentPin);
 
         Set<String> normalizedPhones = Set.of(
                 normalize(playerPhone),
-                normalize(adminPhone),
-                normalize(approvalCandidatePhone),
-                normalize(pendingAgentPhone));
-        require(normalizedPhones.size() == 4, "Android-test fixture phone numbers must be distinct.");
+                normalize(adminPhone));
+        require(normalizedPhones.size() == 2, "Android-test fixture phone numbers must be distinct.");
         require(adminEmail.equals(adminEmail.trim().toLowerCase(Locale.ROOT)),
                 "Android-test Admin email must be normalized.");
     }
@@ -224,13 +187,13 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
                             && existing.getStatus() == AccountStatus.ACTIVE
                             && passwordEncoder.matches(playerPin, existing.getPasswordHash()),
                     "Existing Player identity conflicts with the configured fixture; no account was changed.");
-            return new FixtureIdentity("player", existing.getId(), null, "ACTIVE", "reused");
+            return new FixtureIdentity("player", existing.getId(), "ACTIVE", "reused");
         }
 
         authService.register(new RegisterRequest("QA Android Test Player", playerPhone, playerPin));
         User created = users.findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
                 .orElseThrow(() -> new IllegalStateException("Player registration did not persist its account."));
-        return new FixtureIdentity("player", created.getId(), null, "ACTIVE", "created");
+        return new FixtureIdentity("player", created.getId(), "ACTIVE", "created");
     }
 
     private FixtureIdentity ensureAdmin() {
@@ -248,78 +211,18 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
                             && existing.getAccountActivationTokenHash() == null
                             && passwordEncoder.matches(adminPassword, existing.getPasswordHash()),
                     "Existing Admin identity conflicts with the configured fixture; no account was changed.");
-            return new FixtureIdentity("admin", existing.getId(), null, "ACTIVE", "reused");
+            return new FixtureIdentity("admin", existing.getId(), "ACTIVE", "reused");
         }
 
         User created = User.create(phone, "QA Android Test Admin", passwordEncoder.encode(adminPassword),
                 AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), Instant.now());
         created.setEmail(adminEmail);
         created = users.save(created);
-        return new FixtureIdentity("admin", created.getId(), null, "ACTIVE", "created");
-    }
-
-    private FixtureIdentity ensureAgent(
-            String rawPhone,
-            String pin,
-            String displayName,
-            String documentSuffix,
-            boolean mayAlreadyBeApproved) {
-        String phone = normalize(rawPhone);
-        User existing = users.findByNormalizedPhoneAndRole(phone, UserRole.AGENT).orElse(null);
-        if (existing != null) {
-            Agent agent = agents.findByUserId(existing.getId()).orElse(null);
-            boolean pending = existing.getStatus() == AccountStatus.PENDING
-                    && agent != null && agent.getStatus() == AgentStatus.PENDING;
-            boolean approved = mayAlreadyBeApproved
-                    && existing.getStatus() == AccountStatus.ACTIVE
-                    && agent != null && agent.getStatus() == AgentStatus.APPROVED;
-            require(existing.getRoles().equals(Set.of(UserRole.AGENT))
-                            && (pending || approved)
-                            && existing.getAgentPinHash() != null
-                            && agentPinEncoder.matches(pin, existing.getAgentPinHash()),
-                    "Existing Agent identity conflicts with the configured fixture; no account was changed.");
-            return new FixtureIdentity(
-                    mayAlreadyBeApproved ? "approval-candidate" : "pending-agent",
-                    existing.getId(),
-                    agent.getId(),
-                    agent.getStatus().name(),
-                    "reused");
-        }
-
-        String documentNumber = "ANDROID-TEST-" + documentSuffix + "-" + phone.substring(phone.length() - 6);
-        require(!agents.existsByIdDocumentTypeIgnoreCaseAndIdDocumentNumberIgnoreCase(
-                        "QA_TEST", documentNumber),
-                "Android-test synthetic Agent identity document is already in use.");
-        agentService.registerApplication(new AgentApplicationRequest(
-                displayName,
-                rawPhone,
-                pin,
-                "QA Test City",
-                "QA Test Territory",
-                "QA_TEST",
-                documentNumber,
-                null,
-                null));
-        User created = users.findByNormalizedPhoneAndRole(phone, UserRole.AGENT)
-                .orElseThrow(() -> new IllegalStateException("Agent registration did not persist its account."));
-        Agent agent = agents.findByUserId(created.getId())
-                .orElseThrow(() -> new IllegalStateException("Agent registration did not persist its application."));
-        require(created.getStatus() == AccountStatus.PENDING && agent.getStatus() == AgentStatus.PENDING,
-                "Normal Agent registration did not create a pending application.");
-        return new FixtureIdentity(
-                mayAlreadyBeApproved ? "approval-candidate" : "pending-agent",
-                created.getId(),
-                agent.getId(),
-                agent.getStatus().name(),
-                "created");
+        return new FixtureIdentity("admin", created.getId(), "ACTIVE", "created");
     }
 
     private String normalize(String phone) {
         return phoneNormalizer.normalize(phone);
-    }
-
-    private static void requirePin(String pin) {
-        require(pin != null && pin.matches("\\d{4,8}"), "Agent PIN configuration is invalid.");
     }
 
     private static void require(boolean condition, String message) {
@@ -328,6 +231,6 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         }
     }
 
-    private record FixtureIdentity(String purpose, Long userId, Long agentId, String status, String action) {
+    private record FixtureIdentity(String purpose, Long userId, String status, String action) {
     }
 }

@@ -31,8 +31,6 @@ app:
   wallet:
     deposit-simulation-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}
     adjustment-simulation-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}
-  agent:
-    float-simulation-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}
     bank-account-encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   security:
     jwt:

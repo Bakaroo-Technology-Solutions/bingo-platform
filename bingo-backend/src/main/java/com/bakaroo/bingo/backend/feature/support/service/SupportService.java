@@ -274,9 +274,9 @@ public class SupportService {
     }
 
     private void ensureRequesterRole(User user) {
-        if (!(user.hasRole(UserRole.PLAYER) || user.hasRole(UserRole.AGENT) || user.hasRole(UserRole.ADMIN))) {
+        if (!(user.hasRole(UserRole.PLAYER) || user.hasRole(UserRole.ADMIN))) {
             throw new BadRequestException("SUPPORT_ROLE_REQUIRED",
-                    "Only player and agent accounts can create support tickets");
+                    "Only player accounts can create support tickets");
         }
     }
 

@@ -6,7 +6,7 @@ import java.math.RoundingMode;
 /**
  * Monetary values use precision 19, scale 2 for balances and ledger amounts.
  * Conversion rates use precision 19, scale 6 so deposit credits can be derived
- * without using floating-point arithmetic.
+ * using exact decimal arithmetic.
  */
 public final class MoneyValues {
 

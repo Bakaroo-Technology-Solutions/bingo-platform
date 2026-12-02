@@ -36,10 +36,6 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -126,18 +122,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         @Autowired
         PrizeEntitlementRepository prizeEntitlementRepository;
         @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        AgentFloatRepository agentFloatRepository;
-
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
         IdempotencyRecordRepository idempotencyRecordRepository;
 
         @Autowired
@@ -182,19 +166,12 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         @BeforeEach
         void setUp() {
                 jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAll();
-                agentFloatTransactionRepository.deleteAll();
-                agentFloatRepository.deleteAll();
-                agentRepository.deleteAll();
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
@@ -309,10 +286,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 String playerToken = loginToken("0911000202", "123456");
                 String adminToken = loginToken("0911000201", "123456");
-                User agent = userRepository.save(User.create(phoneNormalizer.normalize("0911000998"), "Agent Test",
-                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE, Set.of(UserRole.AGENT),
-                                Instant.now()));
-                String agentToken = jwtService.generateToken(agent);
                 User suspendedPlayer = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000997"), "Suspended Player",
                                 passwordEncoder.encode("123456"), AccountStatus.SUSPENDED,
@@ -328,9 +301,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/rooms")
-                                .header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/rooms")
                                 .header("Authorization", "Bearer " + suspendedToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
@@ -339,10 +309,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
                                 .header("Authorization", "Bearer " + adminToken)
                                 .header("Idempotency-Key", "admin-ticket"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
-                                .header("Authorization", "Bearer " + agentToken)
-                                .header("Idempotency-Key", "agent-ticket"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/sessions/" + session.id()))
                                 .andExpect(status().isUnauthorized());
@@ -673,8 +639,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 long idempotencyBefore = idempotencyRecordRepository.count();
                 int accountingJournalsBefore = jdbcTemplate.queryForObject(
                                 "select (select count(*) from deposit_accounting_journals)"
-                                                + " + (select count(*) from wallet_adjustment_accounting_journals)"
-                                                + " + (select count(*) from float_accounting_journals)",
+                                                + " + (select count(*) from wallet_adjustment_accounting_journals)",
                                 Integer.class);
 
                 var draftFailure = assertThrows(ConflictException.class,
@@ -695,8 +660,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(idempotencyBefore, idempotencyRecordRepository.count());
                 assertEquals(accountingJournalsBefore, jdbcTemplate.queryForObject(
                                 "select (select count(*) from deposit_accounting_journals)"
-                                                + " + (select count(*) from wallet_adjustment_accounting_journals)"
-                                                + " + (select count(*) from float_accounting_journals)",
+                                                + " + (select count(*) from wallet_adjustment_accounting_journals)",
                                 Integer.class));
                 Wallet walletAfter = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 assertEquals(transferableBefore, walletAfter.getAvailableBalance());

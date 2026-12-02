@@ -82,7 +82,7 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                 and r.active = true and r.privateRoom = false
                         order by s.scheduledStartAt asc, s.id asc
                         """)
-        List<GameSession> findOpenPublicRoomSessionsForAgents();
+        List<GameSession> findOpenPublicRoomSessions();
 
         @Query("""
                         select s from GameSession s join fetch s.room r

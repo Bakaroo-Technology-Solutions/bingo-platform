@@ -126,7 +126,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void upgradesPopulatedV13SchemaThroughLatestWithoutLosingActorsOrPayoutRows() {
+    void upgradesPopulatedV13SchemaWithoutLosingPlayerAndWalletPrizeRows() {
         TestDatabase testDatabase = requireIsolatedTestDatabase();
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
@@ -165,15 +165,6 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                      operation_id, created_at, updated_at)
                 values (?, ?, 'v13-hash', 200, '{}', ?, now(6), now(6))
                 """, userId, "v13-key-" + suffix, actorOperationId);
-
-        jdbc.update("""
-                insert into bingo_agents
-                    (user_id, status, city, territory, id_document_type, id_document_number,
-                     created_at, updated_at, version)
-                values (?, 'ACTIVE', 'Test City', 'Test Territory', 'TEST', ?, now(6), now(6), 0)
-                """, userId, "DOC-" + suffix);
-        Long agentId = jdbc.queryForObject(
-                "select id from bingo_agents where user_id=?", Long.class, userId);
 
         String roomName = "V13 migration " + suffix;
         jdbc.update("""
@@ -219,34 +210,32 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         Long claimId = jdbc.queryForObject(
                 "select id from bingo_win_claims where operation_id=?", Long.class, claimOperationId);
         String entitlementOperationId = UUID.randomUUID().toString();
-        String payoutCode = "PAY-" + suffix.toUpperCase(java.util.Locale.ROOT);
         jdbc.update("""
                 insert into bingo_prize_entitlements
                     (win_claim_id, session_id, ticket_id, claimant_id, prize_type, settlement_path,
-                     status, prize_amount, currency, operation_id, created_at, payout_code)
-                values (?, ?, ?, ?, 'LINE', 'WALLET', 'APPROVED', 1.00, 'ETB', ?, now(6), ?)
-                """, claimId, sessionId, ticketId, userId, entitlementOperationId, payoutCode);
+                     status, prize_amount, currency, operation_id, created_at)
+                values (?, ?, ?, ?, 'LINE', 'WALLET', 'APPROVED', 1.00, 'ETB', ?, now(6))
+                """, claimId, sessionId, ticketId, userId, entitlementOperationId);
         Long entitlementId = jdbc.queryForObject(
-                "select id from bingo_prize_entitlements where payout_code=?", Long.class, payoutCode);
-        String payoutOperationId = UUID.randomUUID().toString();
-        jdbc.update("""
-                insert into payout_verification_records
-                    (entitlement_id, agent_id, payout_code, status, disbursed_amount,
-                     created_at, updated_at, operation_id)
-                values (?, ?, ?, 'PENDING', 1.00, now(6), now(6), ?)
-                """, entitlementId, agentId, payoutCode, payoutOperationId);
+                "select id from bingo_prize_entitlements where operation_id=?", Long.class,
+                entitlementOperationId);
 
         current.migrate();
         assertDoesNotThrow(current::validate);
-        assertEquals("58", current.info().current().getVersion().getVersion());
+        assertEquals("59", current.info().current().getVersion().getVersion());
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records
                 where actor_id=? and idempotency_key=? and operation_id=?
                 """, Integer.class, userId, "v13-key-" + suffix, actorOperationId));
         assertEquals(1, jdbc.queryForObject("""
-                select count(*) from payout_verification_records
-                where entitlement_id=? and operation_id=? and payout_code=?
-                """, Integer.class, entitlementId, payoutOperationId, payoutCode));
+                select count(*) from bingo_prize_entitlements
+                where id=? and operation_id=? and settlement_path='WALLET'
+                """, Integer.class, entitlementId, entitlementOperationId));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from information_schema.columns
+                where table_schema=database() and table_name='bingo_prize_entitlements'
+                  and column_name='payout_code'
+                """, Integer.class));
         assertEquals(0, jdbc.queryForObject("""
                 select count(*) from idempotency_records record
                 left join users actor on actor.id=record.actor_id

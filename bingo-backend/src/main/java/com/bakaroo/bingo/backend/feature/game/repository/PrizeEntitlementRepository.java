@@ -22,7 +22,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
             where (:status is null or p.status = :status)
               and (:query is null
             or lower(p.operationId) like concat('%', :query, '%')
-            or lower(coalesce(p.payoutCode, '')) like concat('%', :query, '%')
             or lower(p.currency) like concat('%', :query, '%')
             or lower(str(p.prizeType)) like concat('%', :query, '%')
             or lower(str(p.settlementPath)) like concat('%', :query, '%')
@@ -48,7 +47,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
                 and (:status is null or p.status = :status)
                 and (:query is null
                     or lower(p.operationId) like concat('%', :query, '%')
-                    or lower(coalesce(p.payoutCode, '')) like concat('%', :query, '%')
                     or lower(p.currency) like concat('%', :query, '%')
                     or lower(str(p.prizeType)) like concat('%', :query, '%')
                     or lower(str(p.settlementPath)) like concat('%', :query, '%')
@@ -81,12 +79,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PrizeEntitlement p where p.id = :id")
     Optional<PrizeEntitlement> findByIdForUpdate(@Param("id") Long id);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from PrizeEntitlement p where p.payoutCode = :payoutCode")
-    Optional<PrizeEntitlement> findByPayoutCodeForUpdate(@Param("payoutCode") String payoutCode);
-
-    Optional<PrizeEntitlement> findByPayoutCode(String payoutCode);
 
     boolean existsByWinClaimId(Long winClaimId);
 

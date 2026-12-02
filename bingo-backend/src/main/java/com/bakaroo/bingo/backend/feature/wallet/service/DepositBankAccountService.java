@@ -1,10 +1,10 @@
-package com.bakaroo.bingo.backend.feature.agent.service;
+package com.bakaroo.bingo.backend.feature.wallet.service;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
-import com.bakaroo.bingo.backend.feature.agent.dto.FloatBankAccountRequest;
-import com.bakaroo.bingo.backend.feature.agent.dto.FloatBankAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -27,14 +27,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FloatBankAccountService {
+public class DepositBankAccountService {
     private static final String SELECT_COLUMNS = "id, bank_name, masked_account_number, account_holder_name, currency, active, player_deposits_enabled, created_at, updated_at";
     private final JdbcTemplate jdbc;
     private final byte[] encryptionKey;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public FloatBankAccountService(JdbcTemplate jdbc,
-            @Value("${app.agent.bank-account-encryption-key:}") String encodedKey) {
+    public DepositBankAccountService(JdbcTemplate jdbc,
+            @Value("${app.wallet.bank-account-encryption-key:}") String encodedKey) {
         this.jdbc = jdbc;
         byte[] parsed = new byte[0];
         if (encodedKey != null && !encodedKey.isBlank()) {
@@ -51,17 +51,17 @@ public class FloatBankAccountService {
     }
 
     @Transactional
-    public FloatBankAccountResponse create(BingoUserPrincipal principal, FloatBankAccountRequest request) {
+    public DepositBankAccountResponse create(BingoUserPrincipal principal, DepositBankAccountRequest request) {
         requireRole(principal.getUser(), UserRole.ADMIN);
         if (!"ETB".equals(request.currency())) {
-            throw new BadRequestException("UNSUPPORTED_CURRENCY", "Float receiving accounts must use ETB");
+            throw new BadRequestException("UNSUPPORTED_CURRENCY", "Deposit receiving accounts must use ETB");
         }
         String normalized = request.accountNumber().replaceAll("[ -]", "");
         String encrypted = encrypt(normalized);
         String masked = "••••" + normalized.substring(Math.max(0, normalized.length() - 4));
         Instant now = Instant.now();
         jdbc.update("""
-                insert into float_receiving_bank_accounts
+                insert into deposit_receiving_bank_accounts
                 (bank_name, account_number_ciphertext, masked_account_number, account_holder_name, currency,
                  active, created_by_user_id, updated_by_user_id, created_at, updated_at)
                 values (?, ?, ?, ?, 'ETB', true, ?, ?, ?, ?)
@@ -72,25 +72,25 @@ public class FloatBankAccountService {
     }
 
     @Transactional
-    public FloatBankAccountResponse updateActiveStatus(BingoUserPrincipal principal, Long id, boolean active) {
+    public DepositBankAccountResponse updateActiveStatus(BingoUserPrincipal principal, Long id, boolean active) {
         requireRole(principal.getUser(), UserRole.ADMIN);
-        int updated = jdbc.update("update float_receiving_bank_accounts set active=?, updated_by_user_id=?, updated_at=? where id=?",
+        int updated = jdbc.update("update deposit_receiving_bank_accounts set active=?, updated_by_user_id=?, updated_at=? where id=?",
                 active, principal.getUser().getId(), Timestamp.from(Instant.now()), id);
-        if (updated != 1) throw new NotFoundException("FLOAT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
+        if (updated != 1) throw new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
         return find(id);
     }
 
     @Transactional
-    public FloatBankAccountResponse updatePlayerDepositEligibility(BingoUserPrincipal principal, Long id,
+    public DepositBankAccountResponse updatePlayerDepositEligibility(BingoUserPrincipal principal, Long id,
             boolean enabled) {
         requireRole(principal.getUser(), UserRole.ADMIN);
-        FloatBankAccountResponse account = find(id);
+        DepositBankAccountResponse account = find(id);
         if (enabled && !account.active()) {
-            throw new ConflictException("FLOAT_BANK_ACCOUNT_INACTIVE",
+            throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE",
                     "An inactive receiving account cannot accept player deposits");
         }
         jdbc.update("""
-                update float_receiving_bank_accounts
+                update deposit_receiving_bank_accounts
                 set player_deposits_enabled=?, updated_by_user_id=?, updated_at=?
                 where id=?
                 """, enabled, principal.getUser().getId(), Timestamp.from(Instant.now()), id);
@@ -98,31 +98,31 @@ public class FloatBankAccountService {
     }
 
     @Transactional(readOnly = true)
-    public List<FloatBankAccountResponse> activeAccounts() {
-        return jdbc.query("select " + SELECT_COLUMNS + " from float_receiving_bank_accounts where active=true order by bank_name, id",
+    public List<DepositBankAccountResponse> activeAccounts() {
+        return jdbc.query("select " + SELECT_COLUMNS + " from deposit_receiving_bank_accounts where active=true order by bank_name, id",
                 this::map);
     }
 
     @Transactional(readOnly = true)
-    public List<FloatBankAccountResponse> allAccounts() {
-        return jdbc.query("select " + SELECT_COLUMNS + " from float_receiving_bank_accounts order by id", this::map);
+    public List<DepositBankAccountResponse> allAccounts() {
+        return jdbc.query("select " + SELECT_COLUMNS + " from deposit_receiving_bank_accounts order by id", this::map);
     }
 
     @Transactional(readOnly = true)
-    public FloatBankAccountResponse requireActive(Long id, String currency) {
-        FloatBankAccountResponse account = find(id);
-        if (!account.active()) throw new ConflictException("FLOAT_BANK_ACCOUNT_INACTIVE", "Receiving bank account is inactive");
+    public DepositBankAccountResponse requireActive(Long id, String currency) {
+        DepositBankAccountResponse account = find(id);
+        if (!account.active()) throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE", "Receiving bank account is inactive");
         if (!account.currency().equalsIgnoreCase(currency)) {
-            throw new BadRequestException("CURRENCY_MISMATCH", "Receiving bank account currency must match float currency");
+            throw new BadRequestException("CURRENCY_MISMATCH", "Receiving bank account currency must match the deposit currency");
         }
         return account;
     }
 
     @Transactional(readOnly = true)
-    public FloatBankAccountResponse find(Long id) {
-        return jdbc.query("select " + SELECT_COLUMNS + " from float_receiving_bank_accounts where id=?",
+    public DepositBankAccountResponse find(Long id) {
+        return jdbc.query("select " + SELECT_COLUMNS + " from deposit_receiving_bank_accounts where id=?",
                 this::map, id).stream().findFirst()
-                .orElseThrow(() -> new NotFoundException("FLOAT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found"));
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found"));
     }
 
     private String encrypt(String value) {
@@ -143,8 +143,8 @@ public class FloatBankAccountService {
         }
     }
 
-    private FloatBankAccountResponse map(ResultSet rs, int row) throws SQLException {
-        return new FloatBankAccountResponse(rs.getLong("id"), rs.getString("bank_name"),
+    private DepositBankAccountResponse map(ResultSet rs, int row) throws SQLException {
+        return new DepositBankAccountResponse(rs.getLong("id"), rs.getString("bank_name"),
                 rs.getString("masked_account_number"), rs.getString("account_holder_name"),
                 rs.getString("currency"), rs.getBoolean("active"), rs.getBoolean("player_deposits_enabled"),
                 instant(rs, "created_at"), instant(rs, "updated_at"));

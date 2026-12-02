@@ -41,13 +41,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PrizeEntitlementRepository prizes;
     @Autowired DrawEventRepository draws;
     @Autowired ObjectMapper json;
-    @Autowired com.bakaroo.bingo.backend.feature.agent.service.AgentService agentService;
-    @Autowired com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository agents;
-    @Autowired com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository floats;
-    @Autowired com.bakaroo.bingo.backend.feature.agent.repository.CommissionRuleRepository commissionRules;
-    @Autowired com.bakaroo.bingo.backend.feature.agent.repository.CommissionAccrualRepository commissions;
-    @Autowired @org.springframework.beans.factory.annotation.Qualifier("agentPinEncoder")
-    org.springframework.security.crypto.password.PasswordEncoder pinEncoder;
     private User admin;
     private User one;
     private User two;
@@ -293,71 +286,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         game.setMinimumHouseMarginBps(9000); game.setSessionCostReserve(new BigDecimal("0.01")); sessions.saveAndFlush(game);
         assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
         assertEquals(new BigDecimal("90.00"), games.getSession(session).funding().requiredHouseRetention());
-    }
-
-    private User sellingAgent() {
-        User agent = user(UserRole.AGENT); agent.setAgentPinHash(pinEncoder.encode("2468")); users.saveAndFlush(agent);
-        var profile = agents.save(com.bakaroo.bingo.backend.feature.agent.entity.Agent.create(agent,
-                com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus.APPROVED, "Addis Ababa", "Test", "NID", UUID.randomUUID().toString(), null, null));
-        floats.save(com.bakaroo.bingo.backend.feature.agent.entity.AgentFloat.create(profile, "ETB", new BigDecimal("1000.00"), BigDecimal.ZERO));
-        return agent;
-    }
-
-    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
-    void agentCashUsesTheSameWinnerFundingAndExactlyOnceControls() {
-        // Represent a legacy session snapshot that predates the configuration guard.
-        Long ticket = buy(one);
-        GameSession legacySession = sessions.findById(session).orElseThrow();
-        legacySession.setPrizesSnapshotJson(json.valueToTree(List.of(new BingoPrizeConfig(BingoPatternType.LINE,
-                new BigDecimal("10.01"), PrizeSettlementPath.AGENT_CASH, 1))).toString());
-        legacySession.setState(GameSessionState.STARTED);
-        sessions.saveAndFlush(legacySession);
-        User agent = sellingAgent(); calls(75); approve(claim(ticket, one).id());
-        var entitlement = prizes.findAll().stream().filter(p -> p.getSession().getId().equals(session)).findFirst().orElseThrow();
-        assertEquals(entitlement.getPayoutCode(), games.getMyWinClaims(new BingoUserPrincipal(one), org.springframework.data.domain.Pageable.unpaged()).getContent().getFirst().payoutCode());
-        assertEquals(PrizeSettlementPath.AGENT_CASH, games.getMyWinClaims(new BingoUserPrincipal(one), org.springframework.data.domain.Pageable.unpaged()).getContent().getFirst().settlementPath());
-        assertNull(games.getAdminWinClaim(entitlement.getWinClaim().getId()).payoutCode());
-        assertTrue(games.getMyWinClaims(new BingoUserPrincipal(two), org.springframework.data.domain.Pageable.unpaged()).isEmpty());
-        var request = new com.bakaroo.bingo.backend.feature.agent.dto.AgentPayoutVerificationRequest(entitlement.getPayoutCode(), "2468", "CASH-" + entitlement.getId());
-        String key = UUID.randomUUID().toString();
-        var first = agentService.verifyAndDisbursePayout(new BingoUserPrincipal(agent), request, key);
-        var replay = agentService.verifyAndDisbursePayout(new BingoUserPrincipal(agent), request, key);
-        assertEquals(first.body().recordId(), replay.body().recordId());
-        var balance = floats.findByAgentId(agents.findByUserId(agent.getId()).orElseThrow().getId()).orElseThrow();
-        assertEquals(new BigDecimal("989.99"), balance.getAvailableBalance()); assertEquals(new BigDecimal("10.01"), balance.getClearingBalance());
-        assertEquals(agent.getId(), prizes.findById(entitlement.getId()).orElseThrow().getSettledBy().getId());
-        assertNull(games.getMyWinClaims(new BingoUserPrincipal(one), org.springframework.data.domain.Pageable.unpaged()).getContent().getFirst().payoutCode());
-    }
-
-    @Test
-    void newCashPrizeConfigurationsAreRejectedAtRoomAndSessionBoundaries() {
-        var cashPrize = new BingoPrizeConfigRequest(BingoPatternType.LINE, new BigDecimal("10.01"),
-                PrizeSettlementPath.AGENT_CASH);
-        BadRequestException roomError = assertThrows(BadRequestException.class, () -> games.createRoom(
-                new BingoRoomRequest("Cash unavailable " + UUID.randomUUID(), "Fixture", new BigDecimal("100.00"),
-                        "ETB", "Africa/Addis_Ababa", "0 0 * * * *", 10, 10, true, true, true,
-                        List.of(BingoPatternType.LINE), List.of(cashPrize), null)));
-        assertEquals("CASH_PRIZE_PAYOUT_UNAVAILABLE", roomError.getCode());
-
-        BadRequestException sessionError = assertThrows(BadRequestException.class,
-                () -> games.createSession(room, request(List.of(BingoPatternType.LINE), List.of(cashPrize))));
-        assertEquals("CASH_PRIZE_PAYOUT_UNAVAILABLE", sessionError.getCode());
-        assertEquals(1, sessions.findByRoomIdOrderByScheduledStartAtDesc(room).size());
-    }
-
-    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "AGENT")
-    void agentSalesCountCashAndCommissionAndCancellationRefundsThePlayer() {
-        User agent = sellingAgent();
-        int version = commissionRules.findAll().stream().mapToInt(com.bakaroo.bingo.backend.feature.agent.entity.CommissionRule::getVersionNumber).max().orElse(0) + 1;
-        commissionRules.save(com.bakaroo.bingo.backend.feature.agent.entity.CommissionRule.create(version, 500, true, Instant.now().minusSeconds(60)));
-        var purchase = agentService.sellTicket(new BingoUserPrincipal(agent),
-                new com.bakaroo.bingo.backend.feature.agent.dto.AgentTicketSaleRequest(session, one.getNormalizedPhone(), "2468"), UUID.randomUUID().toString());
-        var budget = games.getSession(session).funding();
-        assertEquals(new BigDecimal("100.00"), budget.cashBackedRevenue()); assertEquals(new BigDecimal("5.00"), budget.commissionLiability());
-        state(GameSessionState.CANCELLED);
-        assertEquals(new BigDecimal("1100.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(com.bakaroo.bingo.backend.feature.agent.entity.CommissionAccrualStatus.VOID,
-                commissions.findByTicketId(purchase.body().ticket().id()).orElseThrow().getStatus());
     }
 
     @Test void ticketPurchaseCannotDebitAWalletInAnotherCurrency() {
