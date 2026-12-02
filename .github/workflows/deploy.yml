@@ -64,7 +64,7 @@ jobs:
       MICROSOFT_GRAPH_CLIENT_SECRET: ${{ secrets.MICROSOFT_GRAPH_CLIENT_SECRET }}
       APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER }}
       APP_EMAIL_FROM: ${{ vars.APP_EMAIL_FROM }}
-      BINGO_FLOAT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
+      BINGO_DEPOSIT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_DEPOSIT_BANK_ENCRYPTION_KEY }}
       ADMIN_BOOTSTRAP_PASSWORD: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && secrets.ADMIN_BOOTSTRAP_PASSWORD || '' }}
       MYSQL_HOST: ${{ github.ref == 'refs/heads/develop' && '127.0.0.1' || vars.MYSQL_HOST }}
       MYSQL_USER: ${{ vars.MYSQL_USER }}

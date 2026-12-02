@@ -6,14 +6,9 @@ or release certification.
 
 ## Ledger boundaries
 
-- `agent_floats` and `agent_float_transactions` are the Agent operational
-  balance/history, not a general ledger. Float transactions retain movement
-  and before/after snapshots; they cannot alone prove balanced platform
-  accounting.
 - `wallets` and `wallet_transactions` track player wallet state. Do not use
-  them as a bank-statement or Agent-float ledger.
-- Commission rules/accruals are separate from float and wallet entries.
-- Deposit, Agent-float, wallet-adjustment, transfer, ticket-sale, payout, and
+  them as a bank-statement ledger.
+- Deposit, wallet-adjustment, transfer, ticket-sale, payout, and
   reversal flows require distinct references and reconciliation. Never infer
   that one transaction type authorizes another.
 
@@ -51,8 +46,7 @@ or release certification.
   it again.
 - Cash entitlements remain pending/unresolved in the Admin and Player
   workflows. There is no Admin or Player cash settlement path; the Admin UI
-  must not display a pending cash entitlement as paid. Existing Agent-only cash
-  functionality is outside this workflow and is not changed by this review.
+  must not display a pending cash entitlement as paid.
 - Current Admin wallet settlement records the wallet balance movement and its
   `PRIZE_CREDIT` transaction. It does not write a balanced general-ledger
   journal in the current implementation. The payout policy remains fail-closed;
@@ -60,34 +54,16 @@ or release certification.
   enable production payouts until Finance approves the accounting design and
   the corresponding journal is implemented and reconciled.
 
-## Agent float funding and payouts
-
-- An Agent's reference, note, or uploaded receipt is an unverified claim. Float
-  funding requires independent trusted bank evidence and separate verification
-  and approval. Synthetic statement rows only test controls in an explicitly
-  enabled local QA environment.
-- QA funding simulation uses a balanced journal and updates the Agent's
-  operational float in the same transaction. The proposed bank-clearing and
-  float-liability accounts are not Finance-approved production accounting.
-- Agent ticket sales debit float and may accrue commission. They cannot be
-  used as nonfinancial ticket fixtures.
-- The Admin prize-entitlement settlement endpoint fails closed with
-  `PRIZE_SETTLEMENT_BLOCKED`; it does not credit a player wallet. A separate
-  `AGENT_CASH` path lets an approved Agent verify/disburse a pending entitlement
-  using PIN and idempotency controls, debit float, and record settlement. This
-  implementation is not production authorization. One entitlement must never
-  be paid through both Agent cash and a player-wallet credit.
-
 ## Environment and approval boundaries
 
-- Deposit, adjustment, float, and other financial simulation/posting flags are
+- Deposit, adjustment, and other financial simulation/posting flags are
   false by default and disabled in production. Never enable them to satisfy
   coverage in persistent QA or production.
 - QA simulation is limited to explicit opt-in, approved local QA/test profiles,
   and verified local schemas. Synthetic journals are labeled and are not
   revenue, bank receipt, or real settlement.
 - Production funding, deposits, wallet adjustments, transfers, ticket sales,
-  rewards, commissions, prizes, external payments, and payout require
+  rewards, prizes, external payments, and payout require
   documented Finance/accounting, Product, Security, and Operations approvals
   appropriate to that flow. See [current blockers](qa-blockers-and-approvals.md).
 
@@ -95,7 +71,7 @@ or release certification.
 
 Use synthetic accounts and a separately approved disposable environment.
 Capture immutable, read-only before/after snapshots and reconcile each source
-record, approval, journal line, wallet/float transaction, balance, and audit
+record, approval, journal line, wallet transaction, balance, and audit
 event. Verify exact-once replay, concurrency, rollback/no partial writes,
 currency/rounding, reversal treatment, and unchanged unrelated financial and
 historical data. The configured 10-ticket limit must be measured under

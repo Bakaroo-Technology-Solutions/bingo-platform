@@ -204,7 +204,7 @@ $stderr = Join-Path $logRoot 'backend.stderr.log'
     "--app.qa.test-runtime-expected-database=$Database", '--app.qa.test-runtime-identity-reporting-enabled=true',
     '--app.qa.android-test-fixtures-bootstrap-enabled=false', '--app.game.draw-scheduler-enabled=false',
     '--app.wallet.deposit-simulation-enabled=false', '--app.wallet.adjustment-simulation-enabled=false',
-    '--app.agent.float-simulation-enabled=false', '--app.qa.synthetic-financial-tests-enabled=false',
+    '--app.qa.synthetic-financial-tests-enabled=false',
     '--spring.jpa.hibernate.ddl-auto=validate', '--spring.flyway.enabled=true',
     '--spring.flyway.clean-disabled=true', '--spring.flyway.validate-on-migrate=true'
 )
@@ -230,7 +230,7 @@ for ($attempt = 0; $attempt -lt 90; $attempt++) {
     if (Test-Path -LiteralPath $stdout) { $captured += Get-Content -LiteralPath $stdout -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $stderr) { $captured += Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue }
     if (($captured -join "`n") -match $runtimePattern -and
-        ($captured -join "`n") -match 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled agentFloatSimulation=disabled') {
+        ($captured -join "`n") -match 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled') {
         try {
             $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/actuator/health' -TimeoutSec 3
             if ($health.status -eq 'UP') { $verified = $true; break }

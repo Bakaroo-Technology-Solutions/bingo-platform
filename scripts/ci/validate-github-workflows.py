@@ -101,15 +101,6 @@ def main():
 
     component_runner = (ROOT / "scripts/ci/run-component-checks.mjs").read_text(encoding="utf-8")
     hook = (ROOT / "scripts/hooks/Invoke-BingoGitChecks.ps1").read_text(encoding="utf-8")
-    package_builder = (ROOT / "deployment/mobile/build-packages.sh").read_text(encoding="utf-8")
-    local_launcher = (ROOT / "scripts/Run-BingoLocal.ps1").read_text(encoding="utf-8")
-    signing_helper = (ROOT / "deployment/mobile/prepare-android-signing.py").read_text(encoding="utf-8")
-    package_verifier = (ROOT / "deployment/mobile/verify-android-package.py").read_text(encoding="utf-8")
-    device_installer = (ROOT / "deployment/mobile/install-virtual-device.py").read_text(encoding="utf-8")
-    client_tooling = "\n".join((component_runner, hook, package_builder, local_launcher,
-                                signing_helper, package_verifier, device_installer))
-    require("bingo-agent" not in client_tooling,
-            "local CI, Git hooks, and mobile package builds must not target the deleted Agent Flutter app")
     require("deployment\\/terraform\\/" in component_runner and "deployment/(aws|lightsail|terraform)" in hook,
             "Terraform changes must map to infrastructure validation in CI and local hooks")
     require("validate-deployment-infrastructure" in hook,

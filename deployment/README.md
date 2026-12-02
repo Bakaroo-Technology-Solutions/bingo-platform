@@ -216,7 +216,7 @@ Environment **secrets**:
 | `JWT_SECRET` | Random signing secret of at least 32 characters |
 | `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP credentials when authenticated delivery is required |
 | `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` | Graph credentials when `APP_EMAIL_PROVIDER=graph` |
-| `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Base64 encoding of 32 random bytes; back up and preserve it across deployments |
+| `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Base64 encoding of 32 random bytes; back up and preserve it across deployments |
 | `ADMIN_BOOTSTRAP_PASSWORD` | One-time secret only while the bootstrap is explicitly enabled |
 
 Environment **variables**:
@@ -274,7 +274,7 @@ deployments.
    WebSockets, email activation, encrypted receiving bank accounts, and
    persistence. Confirm Flyway and application health from sanitized logs.
 5. Before a mobile store release, confirm the workflow's
-   `mobile_api_base_url` input is the intended public HTTPS API origin; agent
+   `mobile_api_base_url` input is the intended public HTTPS API origin; Player
    release builds must also receive
    `--dart-define=API_BASE_URL=https://api.bingo.bakaroo.com`.
 

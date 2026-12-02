@@ -64,7 +64,7 @@ gh secret list --repo equar/bingo-platform
 
 GitHub does not reveal existing secret contents. Retrieve existing values
 from their approved password manager/source, or rotate them only when that is
-safe. In particular, never replace `BINGO_FLOAT_BANK_ENCRYPTION_KEY` for data
+safe. In particular, never replace `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` for data
 already encrypted with it, and do not change `MYSQL_PASSWORD` without changing
 the matching database account.
 
@@ -247,7 +247,7 @@ these test-specific values:
 - Select `APP_EMAIL_PROVIDER=graph` or `smtp` and fill only the corresponding
   credentials. See [email provider setup](./deployment/aws/EMAIL_PROVIDERS.md).
 - Generate a test `JWT_SECRET`. Use an independent test
-  `BINGO_FLOAT_BANK_ENCRYPTION_KEY`; preserve it if any data is encrypted.
+  `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY`; preserve it if any data is encrypted.
 - Keep `ADMIN_BOOTSTRAP_ENABLED=false` and
   `ADMIN_EMAIL_BOOTSTRAP_ENABLED=false` unless a specific one-time setup has
   been approved. Keep test payouts disabled.
@@ -321,7 +321,7 @@ and verified:
    backups, rollback, and which deployment version is compatible with the
    schema.
 4. Preserve the existing production
-   `BINGO_FLOAT_BANK_ENCRYPTION_KEY` from its approved secure source.
+   `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` from its approved secure source.
 5. Configure the production application variables and secrets in the
    `production` Environment; do not assume a repository-level secret can be
    read back from GitHub.
@@ -440,7 +440,7 @@ permissions to `600`, and fill values from the inventory. Configure:
 - The production database `MYSQL_HOST`, `MYSQL_USER`, and `MYSQL_PASSWORD`
   only after step 8 is complete.
 - Independent production `JWT_SECRET` and email provider credentials.
-- `BINGO_FLOAT_BANK_ENCRYPTION_KEY` from the existing approved key source;
+- `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` from the existing approved key source;
   never generate a replacement for existing encrypted data.
 - `ADMIN_EMAIL_BOOTSTRAP_ENABLED=false` unless production bootstrap emails
   are explicitly intended. Keep `ADMIN_BOOTSTRAP_ENABLED=false` except during

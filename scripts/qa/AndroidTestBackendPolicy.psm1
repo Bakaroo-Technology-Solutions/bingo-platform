@@ -197,7 +197,7 @@ function Assert-AndroidTestMysqlIdentity {
     }
 }
 
-function Assert-AgentAndroidE2EEnvironment {
+function Assert-AndroidTestE2EEnvironment {
     [CmdletBinding()]
     param(
         [AllowNull()][string]$EnvironmentName,
@@ -209,19 +209,19 @@ function Assert-AgentAndroidE2EEnvironment {
     )
 
     if ($EnvironmentName -cne 'android-test') {
-        throw 'Agent Android E2E environment must be explicitly set to android-test.'
+        throw 'Android E2E environment must be explicitly set to android-test.'
     }
     if ($BackendUrl -cne 'http://127.0.0.1:8080' -or
         $EmulatorBackendUrl -cne 'http://10.0.2.2:8080') {
-        throw 'Agent Android E2E must target the approved local backend on port 8080.'
+        throw 'Android E2E must target the approved local backend on port 8080.'
     }
     if ([string]::IsNullOrWhiteSpace($MysqlUsername) -or
         $MysqlUsername -notmatch '^[A-Za-z0-9_]+$' -or
         [string]::IsNullOrWhiteSpace($MysqlPassword)) {
-        throw 'Agent Android E2E requires a valid isolated MySQL username and password.'
+        throw 'Android E2E requires a valid isolated MySQL username and password.'
     }
     if ([string]::IsNullOrWhiteSpace($JdbcUrl)) {
-        throw 'Agent Android E2E requires the isolated MySQL datasource URL.'
+        throw 'Android E2E requires the isolated MySQL datasource URL.'
     }
 
     $target = Assert-AndroidTestDatasource -JdbcUrl $JdbcUrl
@@ -292,7 +292,7 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     if ($RuntimeIdentityLine -notmatch $identityPattern) {
         throw 'Running backend startup log does not confirm its actual datasource, profile, schema version, and artifact.'
     }
-    if ($RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled agentFloatSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
+    if ($RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
         throw 'Running backend startup log does not confirm disabled financial and scheduler controls.'
     }
 
@@ -308,4 +308,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Assert-AndroidTestDatasource, Assert-AndroidTestMysqlIdentity, Assert-AgentAndroidE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Assert-AndroidTestDatasource, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

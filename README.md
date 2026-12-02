@@ -1,10 +1,9 @@
 # Bingo Platform
 
 Bingo Platform is a multi-app bingo service: a Spring Boot backend, React
-admin console, Flutter Player app, and an Astro public website. Agent operations
-remain part of the backend and Admin; the standalone Agent Flutter app has been retired. The
-backend is the source of truth for authentication, business rules, persistence,
-and live game events.
+admin console, Flutter Player app, and an Astro public website. The backend is
+the source of truth for authentication, business rules, persistence, and live
+game events.
 
 ## Prerequisites
 
@@ -165,10 +164,10 @@ VS Code device picker; the configurations do not pin a machine-specific ID.
 Start the local backend and MySQL first, following the [backend guide](bingo-backend/README.md).
 Its `dev` profile allows only the configured local client origins; production
 CORS and WebSocket origin rules remain separate. Development seeding is off by
-default. Local Player accounts and backend Agent-domain actors must be
-configured using the documented `DEV_PLAYER_*` and `DEV_AGENT_*` environment
-entries or created through the supported local workflow; keep credentials in the ignored backend `.env` and
-do not copy them into source or launch settings.
+default. Local Player accounts can be configured using the documented
+`DEV_PLAYER_*` environment entries or created through the supported local
+workflow; keep credentials in the ignored backend `.env` and do not copy them
+into source or launch settings.
 
 Each platform launch is a separate app instance with its own local session
 storage. Switching platform does not move an in-progress game or workflow.

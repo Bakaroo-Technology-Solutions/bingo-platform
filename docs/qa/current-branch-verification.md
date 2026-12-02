@@ -2,7 +2,7 @@
 
 ## Scope and execution policy
 
-This plan covers the Admin React application, Flutter Player application, and supporting Spring Boot backend. It excludes agent application/functionality, live services, deployments, and Git operations. Financial integration testing is permitted only with the guarded isolated MySQL 8 schema `bingo_qa_maven_test`, using the credentials and identity checks required by `MySqlIntegrationTest`; no normal `bingo` datasource or persistent QA schema may be used.
+This plan covers the Admin React application, Flutter Player application, and supporting Spring Boot backend. It excludes live services, deployments, and Git operations. Financial integration testing is permitted only with the guarded isolated MySQL 8 schema `bingo_qa_maven_test`, using the credentials and identity checks required by `MySqlIntegrationTest`; no normal `bingo` datasource or persistent QA schema may be used.
 
 The present environment did not provide `BINGO_MAVEN_MYSQL_URL`, `BINGO_MAVEN_MYSQL_USERNAME`, or `BINGO_MAVEN_MYSQL_PASSWORD`. The MySQL integration suite was not started. Flutter and Dart executables were present, but `flutter --version` and `dart --version` each remained silent and hung for over 40 seconds; they were interrupted. No Flutter tests or builds are claimed as run.
 

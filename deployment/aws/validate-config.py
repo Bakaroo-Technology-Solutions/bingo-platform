@@ -94,10 +94,10 @@ if provider == 'graph':
 elif not os.environ.get('SPRING_MAIL_USERNAME', '').strip():
     raise SystemExit('SPRING_MAIL_USERNAME is required for SMTP email')
 
-key = os.environ.get('BINGO_FLOAT_BANK_ENCRYPTION_KEY', '').strip()
+key = os.environ.get('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY', '').strip()
 try:
     if len(base64.b64decode(key, validate=True)) != 32:
         raise ValueError()
 except Exception:
-    raise SystemExit('BINGO_FLOAT_BANK_ENCRYPTION_KEY must be Base64 encoding of exactly 32 bytes')
+    raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of exactly 32 bytes')
 print('Bingo deployment URLs, origins, bootstrap, and email provider configuration validated')

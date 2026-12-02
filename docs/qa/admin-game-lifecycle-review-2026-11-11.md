@@ -2,7 +2,7 @@
 
 Implementation follow-up: see [the readiness implementation and activation requirements](admin-game-readiness-implementation-2026-11-11.md). The findings below record the original reviewed state.
 
-Date: November 11, 2026. Scope: existing admin functionality, its backend enforcement, ticket purchasing, live draws, claims, entitlements, and the connected agent cash payout path. No application behavior changed.
+Date: November 11, 2026. Scope: existing admin functionality, its backend enforcement, ticket purchasing, live draws, claims, and entitlements. No application behavior changed.
 
 ## Verdict
 
@@ -18,9 +18,9 @@ Source: `bingo-backend/src/main/java/com/bakaroo/bingo/backend/feature/game/serv
 
 The system accepts fixed prize amounts and starts sessions without comparing collected funds to maximum prize liability. Winner caps limit the number of awards, not their affordability. A session with one cheap ticket can start with a much larger prize. Approval creates the configured full amount per winner; amounts are not divided among winners.
 
-Ticket purchases can consume promotional balances before cash-backed balances (`purchaseTicket`, 461–500). Nominal ticket sales therefore cannot automatically be treated as fresh cash revenue. Agent commissions also accrue separately (`AgentService.createCommissionAccrual`).
+Ticket purchases can consume promotional balances before cash-backed balances (`purchaseTicket`, 461–500). Nominal ticket sales therefore cannot automatically be treated as fresh cash revenue.
 
-Required correction within existing operations: enforce an agreed budget at start and approval, including all configured patterns and effective winner caps, commission, promotional funding, and relevant costs. Count committed entitlements, not just completed payouts. Reserve the funds supporting the obligation. Reject an unfunded start rather than relying on an operator's arithmetic.
+Required correction within existing operations: enforce an agreed budget at start and approval, including all configured patterns and effective winner caps, promotional funding, and relevant costs. Count committed entitlements, not just completed payouts. Reserve the funds supporting the obligation. Reject an unfunded start rather than relying on an operator's arithmetic.
 
 ### 2. High: the same ticket can collect the same pattern prize repeatedly
 
@@ -52,17 +52,7 @@ Every terminal-state update also replaces `endedAt`, so marking an already close
 
 Required correction: define claim eligibility after closure, enforce its cutoff, require all obligations to be resolved before settlement, and preserve the actual end time. Post-settlement approvals must not silently reopen financial obligations.
 
-### 5. High: payout controls differ between admin and agent routes
-
-Source: `BingoGameService.settleEntitlement` (661–665); `bingo-admin/src/features/prizeEntitlements/PrizeEntitlementsPage.tsx:94–97,226–229`; `AgentService.verifyAndDisbursePayout` (323–376); `AgentController.java:110`.
-
-Admin settlement always returns `PRIZE_SETTLEMENT_BLOCKED`, and the UI disables settlement pending approved evidence/accounting controls. But an approved agent with a PIN and payout code can settle a pending AGENT_CASH entitlement through `/api/v1/agent/payouts/verify`. There is no equivalent global payout block in that service method. It debits float, increases clearing, and records disbursement.
-
-Thus the admin warning does not describe a system-wide restriction. Wallet-path entitlements lack an executable admin settlement path, while cash entitlements can move through the agent route. The cash method records an operator-supplied clearing reference; that alone does not prove physical cash delivery.
-
-Required correction: apply the approved payout policy consistently across existing routes and show an accurate status to admins and players. Do not simply enable the disabled admin button. Verify existing cash payout evidence and accounting before treating the lifecycle as complete.
-
-### 6. High: session API overrides bypass room-level prize consistency validation
+### 5. High: session API overrides bypass room-level prize consistency validation
 
 Source: `BingoGameService.createSession` (390–400), `validateRoomPrizeConfiguration` (802–824); `dto/GameSessionRequest.java`.
 
@@ -72,7 +62,7 @@ Approval selects the first matching prize configuration, making duplicate amount
 
 Required correction: validate the final effective session snapshot regardless of whether values came from the room or request. Reject unconfigured claim patterns at submission.
 
-### 7. Medium: no recovery path for a sold game that cannot proceed
+### 6. Medium: no recovery path for a sold game that cannot proceed
 
 Source: `BingoGameService.updateSessionState` (422–424); `GameSessionState.java`; `SessionDetailPage.availableTransitions`.
 
@@ -80,7 +70,7 @@ Cancellation is blocked once any ticket is sold. A started game can only continu
 
 Given the requested scope, do not add a broad cancellation subsystem in this review. This remains an operational completeness blocker: paid games should not be treated as fully supported until the existing cancellation restriction has an approved recovery procedure and accounting treatment.
 
-### 8. Medium: admin live session status and recovery can be stale
+### 7. Medium: admin live session status and recovery can be stale
 
 Source: `bingo-admin/src/features/sessions/SessionDetailPage.tsx:61–114`; `liveDrawSocket.ts`, CONNECTED handling and `onGap`.
 
@@ -90,7 +80,7 @@ Replay is triggered by a subsequent MESSAGE with a sequence gap, not by reconnec
 
 Required correction: refresh authoritative session data on stream updates, merge replay results, and replay on reconnect even if no further draw arrives. Surface whether live information is current.
 
-### 9. Medium: session detail does not expose the financial terms needed for operation
+### 8. Medium: session detail does not expose the financial terms needed for operation
 
 Source: `SessionDetailPage.tsx`, Session details card.
 
@@ -106,9 +96,9 @@ For the current fixed-amount-per-winner model, maximum prize liability is:
 
 The effective maximum is one when multiple winners are disabled; otherwise it is the configured maximum for each pattern. Include overlapping patterns because one ticket can satisfy several patterns.
 
-For a game to avoid an unfunded obligation, cash-backed revenue assigned to that game, plus an explicitly funded subsidy if allowed, must cover L, commissions, relevant costs, and the required retained margin. Promotional debits require explicit funding treatment. Float availability is a liquidity check, not proof of game profitability. A reserve can fund a losing game but does not make that game profitable.
+For a game to avoid an unfunded obligation, cash-backed revenue assigned to that game, plus an explicitly funded subsidy if allowed, must cover L, relevant costs, and the required retained margin. Promotional debits require explicit funding treatment. A reserve can fund a losing game but does not make that game profitable.
 
-Example: two prizes of 500 and 1,000, each allowing two winners, create up to 3,000 in prize obligations. Selling ten tickets at 100 produces only 1,000 in nominal sales before promotional funding, commissions, or costs. Existing code permits starting that game.
+Example: two prizes of 500 and 1,000, each allowing two winners, create up to 3,000 in prize obligations. Selling ten tickets at 100 produces only 1,000 in nominal sales before promotional funding or costs. Existing code permits starting that game.
 
 No current rule guarantees the house never loses. Protect the budget and honor declared prizes; changing draws or rejecting legitimate wins to preserve margin would not correct the funding defect. Server-side random selection should remain intact.
 
@@ -119,7 +109,6 @@ No current rule guarantees the house never loses. Protect the budget and honor d
 - Session financial/rule values are snapshotted, limiting the effect of later room edits on existing games.
 - Claim ownership and server-side card evaluation prevent client-supplied win evidence from determining eligibility. Failed validation cannot be overridden by admin approval.
 - Approval locks claim and session rows and checks the configured session/pattern award cap.
-- Agent cash payout locks entitlement and float rows, checks pending status, uses idempotency, and records payout/float transactions.
 - Admin endpoint role checks, review notes, confirmation dialogs, and audit infrastructure exist. These were inspected, not subjected to a full penetration test.
 
 ## Validation performed
@@ -131,4 +120,4 @@ No current rule guarantees the house never loses. Protect the budget and honor d
 
 ## Sign-off requirements for existing functionality
 
-Reproduce and verify the corrections using isolated MySQL tests: unfunded starts; promotional funding; duplicate awards across draw sequences; competing valid winners and ties; post-close/post-settlement claims; settlement with unresolved obligations; malformed session overrides; consistent payout blocking across wallet/admin/agent routes; cancellation recovery; reconnect after the final draw. Then visually exercise the existing portal before, during, and after a complete test game, including rejection, approval, disbursement, and reconciliation.
+Reproduce and verify the corrections using isolated MySQL tests: unfunded starts; promotional funding; duplicate awards across draw sequences; competing valid winners and ties; post-close/post-settlement claims; settlement with unresolved obligations; malformed session overrides; cancellation recovery; reconnect after the final draw. Then visually exercise the existing portal before, during, and after a complete test game, including rejection, approval, and reconciliation.

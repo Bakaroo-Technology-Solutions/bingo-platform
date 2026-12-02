@@ -20,7 +20,8 @@ Start with the root [README](../README.md) for prerequisites and local quick sta
 - [Production deployment](../deployment/README.md)
 - [One-time Admin bootstrap](../deployment/aws/ADMIN_BOOTSTRAP.md)
 - [Mobile package and store release](../deployment/mobile/README.md)
-- [Local QA V22→V39 schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
+- [Local QA schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
+- [Flyway deployment preflight](engineering/flyway-deployment-preflight.md)
 
 ## Testing and release controls
 

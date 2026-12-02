@@ -31,7 +31,7 @@ the current web/backend deployment workflow.
 | `MYSQL_USER` | Required variable | Test-only account name; first backend deployment creates the account | Account must already exist on the selected production database. Current repository value is `dbmasteruser`; Terraform creates only the master user `bingo_db_admin`, not a least-privilege application account. |
 | `MYSQL_PASSWORD` | Required secret | Generate a unique password for the test app account | Password for the production app account; do not rotate without rotating the database account |
 | `JWT_SECRET` | Required secret, 32+ characters | Generate a unique secret with `openssl rand -hex 32` | Generate a different value; preserve through deployments |
-| `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Required secret, Base64 of 32 bytes | `openssl rand -base64 32`; preserve for encrypted data | Generate independently from test and preserve securely |
+| `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Required secret, Base64 of 32 bytes | `openssl rand -base64 32`; preserve for encrypted data | Generate independently from test and preserve securely |
 | `APP_EMAIL_PROVIDER` | Required variable: `graph` or `smtp` | Choose one provider and configure its credentials | Choose one provider and configure its credentials |
 | `APP_EMAIL_FROM` | Required for Graph; optional for SMTP | Authorized sender mailbox | Authorized sender mailbox |
 | `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` | Secrets required only for Graph | Entra tenant ID, app registration ID, and client secret | Production Entra app credentials with Mail.Send application permission and mailbox access |
@@ -266,7 +266,7 @@ needed.
 ## Backend secret status
 
 The canonical backend runtime secrets are `MYSQL_PASSWORD`, `JWT_SECRET`,
-`BINGO_FLOAT_BANK_ENCRYPTION_KEY`, and the selected email provider credentials.
+`BINGO_DEPOSIT_BANK_ENCRYPTION_KEY`, and the selected email provider credentials.
 They are currently configured at repository scope; copy distinct values into
 the `test` and `production` Environments once an administrator creates them.
 `SPRING_MAIL_PASSWORD` and `DEPLOY_SSH_KEY_B64` are not currently configured at
@@ -314,11 +314,11 @@ encrypted with it.
 
 ```bash
 umask 077
-openssl rand -base64 32 | tr -d '\n' | tee "$HOME/.bingo-float-key-test" | gh secret set BINGO_FLOAT_BANK_ENCRYPTION_KEY --repo equar/bingo-platform --env test
+openssl rand -base64 32 | tr -d '\n' | tee "$HOME/.bingo-deposit-key-test" | gh secret set BINGO_DEPOSIT_BANK_ENCRYPTION_KEY --repo equar/bingo-platform --env test
 openssl rand -hex 32 | tr -d '\n' | gh secret set JWT_SECRET --repo equar/bingo-platform --env test
 openssl rand -hex 32 | tr -d '\n' | gh secret set MYSQL_PASSWORD --repo equar/bingo-platform --env test
 
-openssl rand -base64 32 | tr -d '\n' | tee "$HOME/.bingo-float-key-production" | gh secret set BINGO_FLOAT_BANK_ENCRYPTION_KEY --repo equar/bingo-platform --env production
+openssl rand -base64 32 | tr -d '\n' | tee "$HOME/.bingo-deposit-key-production" | gh secret set BINGO_DEPOSIT_BANK_ENCRYPTION_KEY --repo equar/bingo-platform --env production
 openssl rand -hex 32 | tr -d '\n' | gh secret set JWT_SECRET --repo equar/bingo-platform --env production
 openssl rand -hex 32 | tr -d '\n' | tee "$HOME/.bingo-mysql-password-production" | gh secret set MYSQL_PASSWORD --repo equar/bingo-platform --env production
 ```

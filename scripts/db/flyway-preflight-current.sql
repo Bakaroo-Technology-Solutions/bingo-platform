@@ -1,4 +1,4 @@
--- READ ONLY. Run against a schema that has completed V57 (current latest at
+-- READ ONLY. Run against a schema that has completed V59 (current latest at
 -- review time). This script returns counts only; it does not expose row data.
 SELECT version, success, installed_on
 FROM flyway_schema_history
@@ -15,20 +15,6 @@ SELECT 'IDEMPOTENCY_ORPHAN_ACTOR', COUNT(*)
 FROM idempotency_records idem
 LEFT JOIN users actor ON actor.id = idem.actor_id
 WHERE idem.actor_id IS NOT NULL AND actor.id IS NULL
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_ROWS', COUNT(*) FROM payout_verification_records
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_NULL_OR_EMPTY_OPERATION_ID', COUNT(*)
-FROM payout_verification_records
-WHERE operation_id IS NULL OR TRIM(operation_id) = ''
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_DUPLICATE_OPERATION_ID_GROUPS', COUNT(*)
-FROM (
-    SELECT operation_id
-    FROM payout_verification_records
-    GROUP BY operation_id
-    HAVING COUNT(*) > 1
-) duplicate_operations
 UNION ALL
 SELECT 'WITHDRAWAL_COMPLETED_WITHOUT_RAW_REFERENCE', COUNT(*)
 FROM wallet_withdrawal_requests
@@ -90,16 +76,6 @@ FROM (
     GROUP BY index_name
     HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index) = 'actor_id,idempotency_key'
 ) actor_key
-UNION ALL
-SELECT 'PAYOUT_OPERATION_ID_NOT_NULL', COUNT(*)
-FROM information_schema.columns
-WHERE table_schema = DATABASE() AND table_name = 'payout_verification_records'
-  AND column_name = 'operation_id' AND is_nullable = 'NO'
-UNION ALL
-SELECT 'PAYOUT_OPERATION_ID_UNIQUE_INDEX', COUNT(*)
-FROM information_schema.statistics
-WHERE table_schema = DATABASE() AND table_name = 'payout_verification_records'
-  AND index_name = 'uk_payout_verification_records_operation_id' AND non_unique = 0
 UNION ALL
 SELECT 'V54_PROVIDER_REFERENCE_UNIQUE_INDEX', COUNT(*)
 FROM information_schema.statistics

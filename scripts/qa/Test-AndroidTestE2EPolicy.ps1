@@ -21,7 +21,7 @@ $validIdentity = [pscustomobject]@{
     adminOrigin = 'http://127.0.0.1:5174'
 }
 $validRuntimeLine = 'QA_TEST_RUNTIME_IDENTITY pid=20588 profiles=android-test database=bingo_qa_test jdbcHost=127.0.0.1 jdbcPort=3306 flyway=22 commit=0123456789abcdef0123456789abcdef01234567 artifactSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sourceSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
-$validGuardsLine = 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled agentFloatSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
+$validGuardsLine = 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
 
 function Assert-Rejected([string]$Name, [scriptblock]$Action) {
     try {
@@ -29,10 +29,10 @@ function Assert-Rejected([string]$Name, [scriptblock]$Action) {
     } catch {
         return
     }
-    throw "Unsafe Agent Android E2E policy input was accepted: $Name."
+    throw "Unsafe Android E2E policy input was accepted: $Name."
 }
 
-$environment = Assert-AgentAndroidE2EEnvironment `
+$environment = Assert-AndroidTestE2EEnvironment `
     -EnvironmentName 'android-test' `
     -BackendUrl 'http://127.0.0.1:8080' `
     -EmulatorBackendUrl 'http://10.0.2.2:8080' `
@@ -42,34 +42,34 @@ $environment = Assert-AgentAndroidE2EEnvironment `
 if ($environment.Database -ne 'bingo_qa_test') { throw 'Valid isolated environment regression failed.' }
 
 Assert-Rejected 'missing environment' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName '' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName '' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'wrong environment' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'qa' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'qa' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'missing datasource' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl '' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl '' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'unsafe schema' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'unsafe database host' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://localhost:3306/bingo_qa_test?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://localhost:3306/bingo_qa_test?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'unsafe database port' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3307/bingo_qa_test?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3307/bingo_qa_test?createDatabaseIfNotExist=false' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'database auto-creation enabled' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo_qa_test?createDatabaseIfNotExist=true' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo_qa_test?createDatabaseIfNotExist=true' -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'missing backend URL' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl '' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl '' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'missing MySQL username' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername '' -MysqlPassword 'synthetic'
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername '' -MysqlPassword 'synthetic'
 }
 Assert-Rejected 'missing MySQL password' {
-    Assert-AgentAndroidE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword ''
+    Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword ''
 }
 
 $runtime = Assert-AndroidTestBackendRuntimeIdentity `
@@ -124,7 +124,7 @@ Assert-RuntimeRejected 'backend source mismatch' {
     Assert-AndroidTestBackendRuntimeIdentity -BackendIdentity $validIdentity -RuntimeIdentityLine $validRuntimeLine -RuntimeGuardsLine $validGuardsLine -ListenerProcessId 20588 -BackendHealth 'UP' -DatabaseHealth 'UP' -BackendJarMatches $true -BackendSourceMatches $false
 }
 
-Write-Host 'PASS: Agent Android E2E policy checks reject missing/unsafe configuration and unverified runtime identities. Tests perform no MySQL, HTTP, emulator, or file-target operations.'
+Write-Host 'PASS: Android E2E policy checks reject missing/unsafe configuration and unverified runtime identities. Tests perform no MySQL, HTTP, emulator, or file-target operations.'
 
 $scenarioStatuses = Get-QAScenarioStatusesFromOutput `
     -OutputLines @(
