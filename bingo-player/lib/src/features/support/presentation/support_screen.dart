@@ -16,7 +16,6 @@ const _categories = [
   'ACCOUNT',
   'WALLET',
   'GAME',
-  'AGENT',
   'TECHNICAL',
   'BILLING',
   'OTHER',

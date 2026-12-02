@@ -287,8 +287,6 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l.privateAgentReference),
-                      const SizedBox(height: 8),
                       SelectableText(
                         '${l.communitySession}: ${game.sessionId}',
                         style: Theme.of(context).textTheme.titleLarge,

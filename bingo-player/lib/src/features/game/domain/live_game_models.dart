@@ -52,7 +52,6 @@ class WinClaimRecord {
     this.prizeCurrency,
     this.prizeStatus,
     this.settlementPath,
-    this.payoutCode,
   });
 
   final int id;
@@ -76,7 +75,6 @@ class WinClaimRecord {
   final String? prizeCurrency;
   final String? prizeStatus;
   final String? settlementPath;
-  final String? payoutCode;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -105,7 +103,6 @@ class WinClaimRecord {
       prizeCurrency: json['prizeCurrency']?.toString(),
       prizeStatus: json['prizeStatus']?.toString(),
       settlementPath: json['settlementPath']?.toString(),
-      payoutCode: json['payoutCode']?.toString(),
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
     );

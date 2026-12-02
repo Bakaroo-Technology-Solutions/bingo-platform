@@ -108,13 +108,6 @@ class ApiError implements Exception {
     if (code == 'FINANCE_SEPARATION_OF_DUTIES_REQUIRED') {
       return localizations.errorFinanceSeparation;
     }
-    if (code == 'AGENT_NOT_APPROVED') {
-      return localizations.errorAgentApprovalRequired;
-    }
-    if (code == 'AGENT_NOT_ACTIVE') return localizations.errorAgentInactive;
-    if (code == 'AGENT_NOT_ELIGIBLE_FOR_FLOAT') {
-      return localizations.errorAgentFloatIneligible;
-    }
     if (code == 'TOP_UP_NOT_VERIFIED') {
       return localizations.errorTopUpNotVerified;
     }
@@ -360,6 +353,6 @@ String _pathWithoutQuery(String path) => path.split('?').first;
 bool _isFinancialMutation(String method, String path) =>
     const {'POST', 'PUT', 'PATCH', 'DELETE'}.contains(method) &&
     RegExp(
-      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|payouts?|float(?:-top-up)?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
+      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
       caseSensitive: false,
     ).hasMatch(path);
