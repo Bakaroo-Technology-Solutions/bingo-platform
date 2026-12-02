@@ -43,7 +43,10 @@ test("keeps the player table scroll inside its container at mobile widths in bot
     }
     if (path === "/api/v1/me/preferences" && route.request().method() === "PUT") {
       const body = route.request().postDataJSON() as { preferredLanguage?: string };
-      accountState.preferredLanguage = body?.preferredLanguage === "am" ? "am" : "en";
+      accountState.preferredLanguage =
+        body?.preferredLanguage === "am" || body?.preferredLanguage === "ti"
+          ? body.preferredLanguage
+          : "en";
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -111,25 +114,38 @@ test("keeps the player table scroll inside its container at mobile widths in bot
   await expect(page.getByRole("heading", { name: "Players", exact: true })).toBeVisible();
   await expect(page.getByText(playerName)).toBeVisible();
 
-  for (const language of ["en", "am"] as const) {
-    if (language === "am") {
+  const pageTitles = {
+    en: "Players",
+    am: "ተጫዋቾች",
+    ti: "ተጻወትቲ",
+  } as const;
+  const saveLabels = { am: "አስቀምጥ", ti: "ዓቅብ" } as const;
+  const savedMessages = {
+    am: "የቋንቋ ምርጫዎ ተቀምጧል።",
+    ti: "ምርጫ ቋንቋኻ ተዓቂቡ ኣሎ።",
+  } as const;
+
+  for (const language of ["en", "am", "ti"] as const) {
+    if (language !== "en") {
       // Change the saved preference through Profile → Preferences at mobile width.
       await page.goto("/profile");
-      await page.getByRole("combobox", { name: /Language/ }).click();
-      await page.getByRole("option", { name: "አማርኛ" }).click();
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(page.getByText("የቋንቋ ምርጫዎ ተቀምጧል።")).toBeVisible();
+      await page.locator("#profile-language-select").click();
+      await page.getByRole("option", {
+        name: language === "am" ? "አማርኛ" : "ትግርኛ",
+      }).click();
+      await page.getByRole("button", { name: saveLabels[language], exact: true }).click();
+      await expect(page.getByText(savedMessages[language])).toBeVisible();
       await expect.poll(() => page.evaluate(() => {
         const session = window.sessionStorage.getItem("bingo-admin-session");
         return session ? (JSON.parse(session) as { user?: { preferredLanguage?: string } }).user?.preferredLanguage : null;
-      })).toBe("am");
+      })).toBe(language);
       await page.goto("/players");
-      await expect(page.getByRole("heading", { name: "ተጫዋቾች", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: pageTitles[language], exact: true })).toBeVisible();
       await page.reload();
       await expect(page.getByText(playerName)).toBeVisible();
     }
     await expect(page.getByRole("heading", {
-      name: language === "en" ? "Players" : "ተጫዋቾች",
+      name: pageTitles[language],
       exact: true,
     })).toBeVisible();
 
@@ -156,7 +172,7 @@ test("keeps the player table scroll inside its container at mobile widths in bot
   }
 
   // The only mutation is the explicit language preference save.
-  expect(mutationMethods).toEqual(["PUT"]);
+  expect(mutationMethods).toEqual(["PUT", "PUT"]);
   const evidencePath = testInfo.outputPath("player-responsive-widths.json");
   await mkdir(dirname(evidencePath), { recursive: true });
   await writeFile(evidencePath, JSON.stringify(responsiveMeasurements, null, 2), "utf8");

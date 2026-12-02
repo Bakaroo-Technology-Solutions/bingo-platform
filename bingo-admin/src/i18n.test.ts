@@ -12,8 +12,32 @@ describe("Admin translations", () => {
   it("keeps English and Amharic resource keys in parity", () => {
     const englishKeys = Object.keys(i18n.getResourceBundle("en", "translation")).sort();
     const amharicKeys = Object.keys(i18n.getResourceBundle("am", "translation")).sort();
+    const tigrinyaKeys = Object.keys(i18n.getResourceBundle("ti", "translation")).sort();
 
     expect(amharicKeys).toEqual(englishKeys);
+    expect(tigrinyaKeys).toEqual(englishKeys);
+  });
+
+  it("keeps interpolation variables and non-empty strings in both signed-in locales", () => {
+    const english = i18n.getResourceBundle("en", "translation");
+    const interpolation = /{{\s*([^{}\s]+)\s*}}/g;
+    const variables = (value: string) =>
+      [...value.matchAll(interpolation)].map((match) => match[1]).sort();
+
+    for (const language of ["am", "ti"] as const) {
+      const translations = i18n.getResourceBundle(language, "translation");
+      for (const [key, value] of Object.entries(english)) {
+        expect(typeof value, `en.${key}`).toBe("string");
+        if (typeof value !== "string") continue;
+        const translation = translations[key];
+        expect(typeof translation, `${language}.${key}`).toBe("string");
+        if (typeof translation !== "string") continue;
+        expect(translation.trim(), `${language}.${key}`).not.toBe("");
+        expect(variables(translation), `${language}.${key}`).toEqual(
+          variables(value),
+        );
+      }
+    }
   });
 
   it("preserves labels containing colons in both languages", () => {
@@ -28,11 +52,26 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("am")("Save")).toBe("አስቀምጥ");
   });
 
+  it("translates core Admin workflows and enum statuses into Tigrinya", () => {
+    const tigrinya = i18n.getFixedT("ti");
+
+    expect(tigrinya("Dashboard")).toBe("ዳሽቦርድ");
+    expect(tigrinya("Fetching current operations")).not.toBe(
+      "Fetching current operations",
+    );
+    expect(tigrinya("Deposit approved")).not.toBe("Deposit approved");
+    expect(translateAdminStatus("PENDING_REVIEW", tigrinya)).toBe(
+      "ገና ይግምገም ኣሎ",
+    );
+  });
   it("translates known status values while preserving a humanized fallback for unknown values", () => {
     const amharic = i18n.getFixedT("am");
     const english = i18n.getFixedT("en");
 
     expect(translateAdminStatus("pending_review", amharic)).toBe("ግምገማ በመጠባበቅ ላይ");
+    expect(translateAdminStatus("APPROVED", amharic)).toBe("ጸድቋል");
+    expect(translateAdminStatus("COMPLETED", amharic)).toBe("ተጠናቋል");
+    expect(translateAdminStatus("PENDING", amharic)).toBe("በመጠባበቅ ላይ");
     expect(translateAdminStatus("FAILED_SERVER_VALIDATION", amharic)).toBe("የአገልጋይ ማረጋገጫ አልተሳካም");
     expect(translateAdminStatus("SETTLED", amharic)).toBe("ክፍያ ተፈጽሟል");
     expect(translateAdminStatus("VOID", amharic)).toBe("ተሽሯል");
@@ -43,6 +82,7 @@ describe("Admin translations", () => {
 
   it("resolves only supported language codes and defaults to English", () => {
     expect(resolvePreferredLanguage("am")).toBe("am");
+    expect(resolvePreferredLanguage("ti")).toBe("ti");
     expect(resolvePreferredLanguage("en")).toBe("en");
     expect(resolvePreferredLanguage("fr")).toBe("en");
     expect(resolvePreferredLanguage(undefined)).toBe("en");
@@ -56,11 +96,11 @@ describe("Admin translations", () => {
       JSON.stringify({
         accessToken: "token",
         tokenType: "Bearer",
-        user: { id: 1, preferredLanguage: "am" },
+        user: { id: 1, preferredLanguage: "ti" },
       }),
     );
     const fresh = (await import("./i18n")).default;
-    expect(fresh.language).toBe("am");
+    expect(fresh.language).toBe("ti");
   });
 
   it("falls back to English when the cached preference is unsupported", async () => {

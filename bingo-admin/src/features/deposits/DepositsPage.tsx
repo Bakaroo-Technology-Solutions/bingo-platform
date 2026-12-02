@@ -43,6 +43,7 @@ import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { useSession } from "../../api/session";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { translateAdminStatus } from "../../i18n";
 
 const statusOptions = [
   "PENDING",
@@ -51,8 +52,8 @@ const statusOptions = [
 ] as const;
 const finalDepositStatuses = new Set(["APPROVED", "REJECTED"]);
 
-function displayedDepositStatus(status: string): string {
-  return status === "APPROVED" || status === "REJECTED" ? status : "PENDING";
+function displayedDepositStatus(status: string, t: (key: string) => string): string {
+  return translateAdminStatus(status, t);
 }
 
 function maskPaymentReference(reference: string): string {
@@ -221,7 +222,7 @@ export function DepositsPage() {
             <MenuItem value="">{t("All statuses")}</MenuItem>
             {statusOptions.map((option) => (
               <MenuItem key={option} value={option}>
-                {option}
+                {translateAdminStatus(option, t)}
               </MenuItem>
             ))}
           </TextField>
@@ -302,7 +303,7 @@ export function DepositsPage() {
                   <TableCell>
                     <AdminStatusChip
                       status={deposit.status}
-                      label={displayedDepositStatus(deposit.status)}
+                      label={displayedDepositStatus(deposit.status, t)}
                       size="small"
                     />
                     {deposit.status === "PENDING" && deposit.verifiedBy == null ? (
@@ -337,7 +338,7 @@ export function DepositsPage() {
                     >
                       {finalDepositStatuses.has(deposit.status) ? (
                         <Button size="small" disabled>
-                          {deposit.status}
+                          {displayedDepositStatus(deposit.status, t)}
                         </Button>
                       ) : null}
                       {canApproveDeposits &&
@@ -453,7 +454,7 @@ export function DepositsPage() {
             {detailsDeposit ? (
               <Stack spacing={1.5} sx={{ pt: 1 }}>
                 {[
-                  [t("Status"), displayedDepositStatus(detailsDeposit.status)],
+                  [t("Status"), displayedDepositStatus(detailsDeposit.status, t)],
                   [t("Operation ID"), detailsDeposit.operationId],
                   [
                     t("Player"),
@@ -538,7 +539,7 @@ export function DepositsPage() {
             {detailsDeposit &&
             finalDepositStatuses.has(detailsDeposit.status) ? (
               <Button disabled>
-                {displayedDepositStatus(detailsDeposit.status)}
+                {displayedDepositStatus(detailsDeposit.status, t)}
               </Button>
             ) : null}
             {detailsDeposit &&

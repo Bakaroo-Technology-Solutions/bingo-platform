@@ -12,6 +12,7 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { StatusState } from "../../components/StatusState";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { formatDualCalendarDateTime } from "../../utils/ethiopianDateTime";
+import { translateAdminStatus } from "../../i18n";
 
 const rejectionReasons = ["PAYMENT_REFERENCE_NOT_FOUND", "PAYMENT_REFERENCE_MISMATCH", "SENDER_PHONE_MISMATCH", "AMOUNT_MISMATCH", "PAYMENT_NOT_SETTLED", "DUPLICATE_OR_ALREADY_USED", "OTHER"];
 
@@ -98,7 +99,7 @@ export function DepositDetailPage() {
       <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
           <Typography variant="h6">{t("Deposit details")}</Typography>
-          <AdminStatusChip status={d.status} label={d.status} size="small" />
+          <AdminStatusChip status={d.status} label={translateAdminStatus(d.status, t)} size="small" />
         </Stack>
         <Divider sx={{ mb: 2 }} />
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75 }}>

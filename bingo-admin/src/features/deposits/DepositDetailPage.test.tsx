@@ -100,6 +100,8 @@ describe("DepositDetailPage", () => {
     const user = userEvent.setup();
     render(<DepositDetailPage />, { wrapper: createWrapper });
 
+    expect(await screen.findByText("Pending")).toBeInTheDocument();
+    expect(screen.queryByText("PENDING")).not.toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
     await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
 

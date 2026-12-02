@@ -1,18 +1,19 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { adminUiTranslations } from "./adminUiTranslations";
+import { adminUiTigrinya } from "./adminUiTigrinya";
 
 const sessionStorageKey = "bingo-admin-session";
 const adminUiEnglish = Object.fromEntries(
   Object.keys(adminUiTranslations).map((text) => [text, text]),
 );
 
-export const SUPPORTED_LANGUAGES = ["en", "am"] as const;
+export const SUPPORTED_LANGUAGES = ["en", "am", "ti"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: SupportedLanguage = "en";
 
 export function resolvePreferredLanguage(value: unknown): SupportedLanguage {
-  return value === "am" ? value : DEFAULT_LANGUAGE;
+  return value === "am" || value === "ti" ? value : DEFAULT_LANGUAGE;
 }
 
 // The unauthenticated login screen is always English. An authenticated user's
@@ -318,6 +319,7 @@ void i18n.use(initReactI18next).init({
     ti: {
       translation: {
         ...adminUiEnglish,
+        ...adminUiTigrinya,
         "language.label": "ቋንቋ",
         "language.helper": "ኣብ መተግበሪ ኣስተዳደር ዝርአ ቋንቋ ይቆጻጸር።",
         "language.saving": "ይዕቀብ ኣሎ...",

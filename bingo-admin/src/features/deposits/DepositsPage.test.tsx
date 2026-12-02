@@ -175,18 +175,18 @@ describe("DepositsPage", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("A different authorized staff member must approve this verified deposit.");
   });
 
-  it("displays only canonical deposit statuses", async () => {
+  it("displays localized labels for canonical deposit statuses", async () => {
     depositsMock.mockResolvedValue(depositResponse("PENDING"));
     const user = userEvent.setup();
     render(<DepositsPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("PENDING")).toBeInTheDocument();
+    expect(await screen.findByText("Pending")).toBeInTheDocument();
     expect(screen.queryByText("VERIFIED")).not.toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: "Status" }));
 
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(["All statuses", "PENDING", "APPROVED", "REJECTED"]);
+    ).toEqual(["All statuses", "Pending", "Approved", "Rejected"]);
   });
 
   it("routes support to deposit details for verification and review actions", async () => {
@@ -233,7 +233,7 @@ describe("DepositsPage", () => {
     await waitFor(() => expect(depositsMock).toHaveBeenLastCalledWith(0, 20, "TXN", undefined));
 
     await user.click(screen.getByRole("combobox", { name: "Status" }));
-    await user.click(await screen.findByRole("option", { name: "APPROVED" }));
+    await user.click(await screen.findByRole("option", { name: "Approved" }));
     await waitFor(() => expect(depositsMock).toHaveBeenLastCalledWith(0, 20, "TXN", "APPROVED"));
   });
 
