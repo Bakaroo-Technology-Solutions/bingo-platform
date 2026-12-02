@@ -4,10 +4,10 @@ import { expect, test } from "@playwright/test";
 
 const playerName = "LongPlayerNameWithoutBreaks_".repeat(5);
 
-test("keeps the player table scroll inside its container at mobile widths in both languages", async ({ page }, testInfo) => {
+test("keeps the player table scroll inside its container at mobile widths in all supported languages", async ({ page }, testInfo) => {
   const mutationMethods: string[] = [];
   const responsiveMeasurements: Array<{
-    language: "en" | "am";
+    language: "en" | "am" | "ti";
     viewportWidth: number;
     documentWidth: number;
     bodyWidth: number;

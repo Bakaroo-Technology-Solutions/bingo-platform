@@ -55,11 +55,26 @@ describe("Admin translations", () => {
   it("translates core Admin workflows and enum statuses into Tigrinya", () => {
     const tigrinya = i18n.getFixedT("ti");
 
-    expect(tigrinya("Dashboard")).toBe("ዳሽቦርድ");
-    expect(tigrinya("Fetching current operations")).not.toBe(
+    for (const key of [
+      "Dashboard",
       "Fetching current operations",
-    );
-    expect(tigrinya("Deposit approved")).not.toBe("Deposit approved");
+      "Search sessions",
+      "Search deposit, player, payment reference, or operation",
+      "Cancellation unavailable after tickets have been sold.",
+      "Search claim, player, ticket, or session",
+      "Approve claim",
+      "Full payment reference",
+      "Deposit actions",
+      "Search by name, email, or phone",
+      "Wallet adjustment requests",
+      "Change player account status",
+      "Audit logs",
+      "Export matching CSV",
+      "No payment provider verification is connected. Verify the transfer outside this system and record the evidence below. This action records manual verification; it does not verify payment automatically.",
+    ]) {
+      expect(tigrinya(key), key).not.toBe(key);
+    }
+
     expect(translateAdminStatus("PENDING_REVIEW", tigrinya)).toBe(
       "ገና ይግምገም ኣሎ",
     );
