@@ -22,7 +22,23 @@ if [[ ! -f "$vars" ]]; then
 fi
 
 cd "$root"
-terraform init
+backend="$root/state-backend-$environment.hcl"
+if [[ ! -f "$backend" ]]; then
+  echo "Encrypted remote state is required. After approval, copy state-backend.hcl.example to $backend and fill the approved backend settings." >&2
+  exit 1
+fi
+if grep -q 'REPLACE_' "$backend"; then
+  echo "Replace backend placeholders in $backend before continuing." >&2
+  exit 1
+fi
+shopt -s nullglob
+local_states=("$root/terraform.tfstate" "$root"/terraform.tfstate.d/*/terraform.tfstate)
+if (( ${#local_states[@]} > 0 )); then
+  echo "Local Terraform state exists. Stop: state migration requires the approved backup and owner-authorized procedure in docs/infrastructure/production-database-and-terraform-state-decision.md." >&2
+  exit 1
+fi
+unset TF_LOG TF_LOG_PATH
+terraform init -input=false -backend-config="$backend"
 terraform workspace select "$environment" 2>/dev/null || terraform workspace new "$environment"
 
 if [[ "$environment" == "test" && "$action" == "apply" ]]; then

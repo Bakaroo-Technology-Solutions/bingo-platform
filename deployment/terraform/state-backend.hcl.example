@@ -1,0 +1,9 @@
+# Copy to state-backend-prod.hcl or state-backend-test.hcl after approval.
+# Keep actual bucket/account/key identifiers out of version control.
+bucket       = "REPLACE_WITH_APPROVED_TERRAFORM_STATE_BUCKET"
+key          = "bingo/terraform.tfstate"
+region       = "us-east-2"
+encrypt      = true
+use_lockfile = true
+# Optional when the approved bucket requires a customer-managed key:
+# kms_key_id = "arn:aws:kms:us-east-2:ACCOUNT_ID:key/KEY_ID"

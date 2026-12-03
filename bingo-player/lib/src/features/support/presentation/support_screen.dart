@@ -4,6 +4,9 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/support/domain/support_models.dart';
+import 'package:bingo_player/src/features/support/data/pending_support_ticket_storage.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:uuid/uuid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -105,6 +108,13 @@ class SupportScreen extends ConsumerWidget {
                               child: ListTile(
                                 key: ValueKey('support-ticket-${ticket.id}'),
                                 title: Text(ticket.subject),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => SupportTicketDetailScreen(
+                                      ticketId: ticket.id,
+                                    ),
+                                  ),
+                                ),
                                 subtitle: Text(
                                   '${ticket.ticketNumber} · ${ticket.category} · ${EthiopianDateTime.dateTime(ticket.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
                                 ),
@@ -134,6 +144,163 @@ class SupportScreen extends ConsumerWidget {
   }
 }
 
+class SupportTicketDetailScreen extends ConsumerStatefulWidget {
+  const SupportTicketDetailScreen({super.key, required this.ticketId});
+  final int ticketId;
+  @override
+  ConsumerState<SupportTicketDetailScreen> createState() =>
+      _SupportTicketDetailScreenState();
+}
+
+class _SupportTicketDetailScreenState
+    extends ConsumerState<SupportTicketDetailScreen> {
+  final _reply = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  late Future<SupportTicketDetail> _detail;
+  @override
+  void initState() {
+    super.initState();
+    _detail = ref.read(supportApiProvider).getMyTicket(widget.ticketId);
+  }
+
+  @override
+  void dispose() {
+    _reply.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_reply.text.trim().isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await ref
+          .read(supportApiProvider)
+          .reply(widget.ticketId, _reply.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _detail = Future.value(result);
+        _reply.clear();
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = 'Reply could not be sent. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Support conversation')),
+    body: FutureBuilder<SupportTicketDetail>(
+      future: _detail,
+      builder: (context, snapshot) {
+        if (snapshot.hasError)
+          return const Center(child: Text('Unable to load this ticket.'));
+        if (!snapshot.hasData)
+          return const Center(child: CircularProgressIndicator());
+        final ticket = snapshot.data!;
+        final closed = ticket.status == 'CLOSED';
+        final currentUserId = ref
+            .watch(authSessionControllerProvider)
+            .session
+            ?.user
+            .id;
+        return ResponsiveContent(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ticket.ticketNumber,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    Text(
+                      ticket.subject,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text('Status: ${ticket.status}'),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: ticket.messages
+                      .map(
+                        (m) => Card(
+                          child: ListTile(
+                            title: Text(m.body),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.authorId == currentUserId
+                                      ? 'You'
+                                      : 'Sunset Bingo Support',
+                                ),
+                                Text(
+                                  EthiopianDateTime.dateTime(
+                                    m.createdAt,
+                                    languageCode: Localizations.localeOf(
+                                      context,
+                                    ).languageCode,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
+              if (!closed)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _reply,
+                        minLines: 2,
+                        maxLines: 5,
+                        decoration: const InputDecoration(labelText: 'Reply'),
+                      ),
+                      if (_error != null)
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
+                          onPressed: _busy ? null : _send,
+                          child: _busy
+                              ? const CircularProgressIndicator()
+                              : const Text('Send reply'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class SupportTicketFormScreen extends ConsumerStatefulWidget {
   const SupportTicketFormScreen({super.key});
 
@@ -152,6 +319,27 @@ class _SupportTicketFormScreenState
   String? _error;
   ApiError? _apiError;
   bool _submitting = false;
+  PendingSupportTicket? _pending;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final user = ref.read(authSessionControllerProvider).session?.user;
+      if (user == null || !mounted) return;
+      final pending = await ref
+          .read(pendingSupportTicketStorageProvider)
+          .read(user.id);
+      if (!mounted || pending == null) return;
+      setState(() {
+        _pending = pending;
+        _subjectController.text = pending.request.subject;
+        _descriptionController.text = pending.request.description;
+        _category = pending.request.category;
+        _priority = pending.request.priority;
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -162,6 +350,30 @@ class _SupportTicketFormScreenState
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final user = ref.read(authSessionControllerProvider).session?.user;
+    if (user == null) return;
+    final request =
+        _pending?.request ??
+        SupportTicketCreateRequest(
+          subject: _subjectController.text.trim(),
+          description: _descriptionController.text.trim(),
+          category: _category,
+          priority: _priority,
+        );
+    final pending =
+        _pending ?? PendingSupportTicket(request, const Uuid().v4());
+    try {
+      await ref
+          .read(pendingSupportTicketStorageProvider)
+          .write(user.id, pending);
+      _pending = pending;
+    } catch (_) {
+      setState(
+        () => _error =
+            'Unable to save this request securely. Try again before submitting.',
+      );
+      return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -171,18 +383,25 @@ class _SupportTicketFormScreenState
     try {
       final ticket = await ref
           .read(supportApiProvider)
-          .createTicket(
-            SupportTicketCreateRequest(
-              subject: _subjectController.text.trim(),
-              description: _descriptionController.text.trim(),
-              category: _category,
-              priority: _priority,
-            ),
-          );
+          .createTicket(request, idempotencyKey: pending.key);
+      try {
+        await ref.read(pendingSupportTicketStorageProvider).clear(user.id);
+      } catch (_) {
+        // Retaining the same key is safe; a later replay returns this ticket.
+      }
+      _pending = null;
       if (mounted) Navigator.of(context).pop(ticket);
     } catch (error) {
       if (mounted) {
         final parsed = normalizeApiError(error);
+        if (!parsed.outcomeUnknown && !parsed.cancelled) {
+          try {
+            await ref.read(pendingSupportTicketStorageProvider).clear(user.id);
+          } catch (_) {
+            // Keep the saved request so retries cannot create a duplicate.
+          }
+          _pending = null;
+        }
         setState(() {
           _submitting = false;
           _apiError = parsed;
@@ -253,7 +472,7 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting
+                  onChanged: _submitting || _pending != null
                       ? null
                       : (value) =>
                             setState(() => _category = value ?? _category),
@@ -271,7 +490,7 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting
+                  onChanged: _submitting || _pending != null
                       ? null
                       : (value) =>
                             setState(() => _priority = value ?? _priority),

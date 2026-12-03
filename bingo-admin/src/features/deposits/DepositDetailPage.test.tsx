@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approveDeposit, deposit, rejectDeposit, verifyDeposit } from "../../api/admin";
+import { approveDeposit, deposit, depositReceivingAccounts, reconcileDepositStatementEntry, rejectDeposit, verifyDeposit } from "../../api/admin";
 import { ApiError } from "../../api/types";
 import { clearSession, writeSession } from "../../api/session";
 import i18n from "../../i18n";
@@ -13,12 +13,16 @@ import { DepositDetailPage } from "./DepositDetailPage";
 vi.mock("../../api/admin", () => ({
   approveDeposit: vi.fn(),
   deposit: vi.fn(),
+  depositReceivingAccounts: vi.fn(),
+  reconcileDepositStatementEntry: vi.fn(),
   rejectDeposit: vi.fn(),
   verifyDeposit: vi.fn(),
 }));
 
 const approveDepositMock = vi.mocked(approveDeposit);
 const depositMock = vi.mocked(deposit);
+const bankAccountsMock = vi.mocked(depositReceivingAccounts);
+const reconcileMock = vi.mocked(reconcileDepositStatementEntry);
 const rejectDepositMock = vi.mocked(rejectDeposit);
 const verifyDepositMock = vi.mocked(verifyDeposit);
 
@@ -27,6 +31,7 @@ function depositResponse(status = "PENDING") {
     id: 32,
     operationId: "deposit-operation-32",
     playerId: 14,
+    receivingBankAccountId: 7,
     playerDisplayName: "Player Name",
     playerPhoneNumber: "+251911000014",
     submittedCashAmount: "100.00",
@@ -91,6 +96,14 @@ describe("DepositDetailPage", () => {
     clearSession();
     writeSessionWithRoles(["SUPPORT"]);
     depositMock.mockReset().mockResolvedValue(depositResponse());
+    bankAccountsMock.mockReset().mockResolvedValue([{
+      id: 7, bankName: "Test Bank", maskedAccountNumber: "••••1234",
+      accountHolderName: "Bingo Platform", currency: "ETB", active: true, playerDepositsEnabled: true,
+    }]);
+    reconcileMock.mockReset().mockResolvedValue({
+      id: 81, receivingBankAccountId: 7, transactionReference: "TXN-8842", amount: "100.00",
+      currency: "ETB", transactionDate: "2026-10-20", settlementState: "SETTLED", source: "BANK_STATEMENT_RECONCILIATION",
+    });
     verifyDepositMock.mockReset().mockResolvedValue(verificationResponse("MATCHED"));
     approveDepositMock.mockReset().mockResolvedValue(depositResponse("APPROVED"));
     rejectDepositMock.mockReset().mockResolvedValue(depositResponse("REJECTED"));
@@ -102,12 +115,27 @@ describe("DepositDetailPage", () => {
 
     expect(await screen.findByText("Pending")).toBeInTheDocument();
     expect(screen.queryByText("PENDING")).not.toBeInTheDocument();
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
 
-    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, "TXN-8842", expect.any(String)));
+    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, 81, expect.any(String)));
+    expect(reconcileMock).toHaveBeenCalledWith(expect.objectContaining({
+      receivingBankAccountId: 7, transactionReference: "TXN-8842", amount: "100", currency: "ETB",
+    }), expect.stringMatching(/-statement$/));
     expect(approveDepositMock).not.toHaveBeenCalled();
     expect(await screen.findByText("Payment reference matched. A different authorized staff member must approve this deposit.")).toBeInTheDocument();
+  });
+
+  it("allows pending verification for an active admin and support multi-role user", async () => {
+    writeSessionWithRoles(["ADMIN", "SUPPORT"]);
+    const user = userEvent.setup();
+    render(<DepositDetailPage />, { wrapper: createWrapper });
+    await screen.findByText("Pending");
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
+    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, 81, expect.any(String)));
   });
 
   it("lets a different authorized staff member approve a verified deposit", async () => {
@@ -153,8 +181,9 @@ describe("DepositDetailPage", () => {
     verifyDepositMock.mockReturnValue(new Promise((resolve) => { resolveVerification = resolve; }));
     render(<DepositDetailPage />, { wrapper: createWrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    const verifyButton = screen.getByRole("button", { name: "Verify payment reference" });
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    const verifyButton = screen.getByRole("button", { name: "Reconcile and verify payment" });
     await user.click(verifyButton);
     await waitFor(() => expect(verifyButton).toBeDisabled());
     fireEvent.click(verifyButton);
@@ -166,17 +195,16 @@ describe("DepositDetailPage", () => {
 
   it("shows a safe message when verification fails", async () => {
     const user = userEvent.setup();
-    verifyDepositMock.mockRejectedValue({
+    reconcileMock.mockRejectedValue({
       response: { status: 403, data: { code: "ACCESS_DENIED", message: "Internal authorization detail" } },
     });
     render(<DepositDetailPage />, { wrapper: createWrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "You don’t have permission to perform this action.",
-    );
+    expect(await screen.findByText("You don’t have permission to perform this action.")).toBeInTheDocument();
   });
 
   it("lets administrators verify rejected deposits without approving them", async () => {
@@ -185,10 +213,11 @@ describe("DepositDetailPage", () => {
     depositMock.mockResolvedValue(depositResponse("REJECTED"));
     render(<DepositDetailPage />, { wrapper: createWrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
 
-    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, "TXN-8842", expect.any(String)));
+    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, 81, expect.any(String)));
     expect(approveDepositMock).not.toHaveBeenCalled();
     expect(await screen.findByText("Payment reference matched. A different authorized staff member must approve this deposit.")).toBeInTheDocument();
   });
@@ -199,11 +228,12 @@ describe("DepositDetailPage", () => {
       .mockRejectedValueOnce(new ApiError("unknown", { outcomeUnknown: true }))
       .mockResolvedValueOnce(verificationResponse("MATCHED"));
     render(<DepositDetailPage />, { wrapper: createWrapper });
-    const reference = await screen.findByRole("textbox", { name: "Full payment reference" });
+    const reference = await screen.findByRole("textbox", { name: "Bank statement transaction reference" });
     await user.type(reference, "TXN-RETRY");
-    await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
     await waitFor(() => expect(reference).toBeDisabled());
-    await user.click(screen.getByRole("button", { name: "Verify payment reference" }));
+    await user.click(screen.getByRole("button", { name: "Reconcile and verify payment" }));
     await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledTimes(2));
     expect(verifyDepositMock.mock.calls[1][2]).toBe(verifyDepositMock.mock.calls[0][2]);
   });

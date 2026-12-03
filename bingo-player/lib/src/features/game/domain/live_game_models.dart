@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class LiveDrawEvent {
   const LiveDrawEvent({
     required this.sessionId,
@@ -52,6 +54,8 @@ class WinClaimRecord {
     this.prizeCurrency,
     this.prizeStatus,
     this.settlementPath,
+    this.claimDeadline,
+    this.nextAction,
   });
 
   final int id;
@@ -75,6 +79,8 @@ class WinClaimRecord {
   final String? prizeCurrency;
   final String? prizeStatus;
   final String? settlementPath;
+  final DateTime? claimDeadline;
+  final String? nextAction;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -86,7 +92,7 @@ class WinClaimRecord {
       claimantId: (json['claimantId'] as num?)?.toInt() ?? 0,
       claimedPattern: json['claimedPattern']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
-      serverValidationPassed: json['serverValidationPassed'] == true,
+      serverValidationPassed: jsonBool(json['serverValidationPassed']),
       serverValidationCode: json['serverValidationCode']?.toString(),
       serverValidationMessage: json['serverValidationMessage']?.toString(),
       drawSequenceSnapshot: (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
@@ -103,6 +109,8 @@ class WinClaimRecord {
       prizeCurrency: json['prizeCurrency']?.toString(),
       prizeStatus: json['prizeStatus']?.toString(),
       settlementPath: json['settlementPath']?.toString(),
+      claimDeadline: DateTime.tryParse(json['claimDeadline']?.toString() ?? ''),
+      nextAction: json['nextAction']?.toString(),
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
     );

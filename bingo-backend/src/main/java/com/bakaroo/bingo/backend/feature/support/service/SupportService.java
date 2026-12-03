@@ -4,6 +4,9 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
+import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.support.dto.*;
 import com.bakaroo.bingo.backend.feature.support.entity.*;
@@ -22,6 +25,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +44,9 @@ public class SupportService {
     private final DepositClaimRepository depositClaimRepository;
     private final WalletRepository walletRepository;
     private final ObjectMapper objectMapper;
+    private final IdempotencyService idempotencyService;
+    private final RequestHashService requestHashService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public SupportService(SupportTicketRepository supportTicketRepository,
             SupportMessageRepository supportMessageRepository,
@@ -45,7 +54,10 @@ public class SupportService {
             UserRepository userRepository,
             DepositClaimRepository depositClaimRepository,
             WalletRepository walletRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            IdempotencyService idempotencyService,
+            RequestHashService requestHashService,
+            ApplicationEventPublisher eventPublisher) {
         this.supportTicketRepository = supportTicketRepository;
         this.supportMessageRepository = supportMessageRepository;
         this.internalNoteRepository = internalNoteRepository;
@@ -53,22 +65,30 @@ public class SupportService {
         this.depositClaimRepository = depositClaimRepository;
         this.walletRepository = walletRepository;
         this.objectMapper = objectMapper;
+        this.idempotencyService = idempotencyService;
+        this.requestHashService = requestHashService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    public SupportTicketResponse createTicket(BingoUserPrincipal principal, SupportTicketCreateRequest request) {
+    public IdempotentResult<SupportTicketResponse> createTicket(
+            BingoUserPrincipal principal, SupportTicketCreateRequest request, String idempotencyKey) {
         User requester = principal.getUser();
         ensureRequesterRole(requester);
         validateLinkedEntityOwnership(requester, request.linkedEntityType(), request.linkedEntityId());
+        String requestHash = requestHashService.hash("POST", "/api/v1/support/tickets", request);
         String operationId = UUID.randomUUID().toString();
-
-        SupportTicket ticket = SupportTicket.create(requester, request.subject().trim(), request.description().trim(),
-                request.category(), request.priority(), request.linkedEntityType(), request.linkedEntityId(),
-                request.linkedEntityReference(), operationId);
-        ticket = supportTicketRepository.save(ticket);
-        supportMessageRepository
-                .save(SupportMessage.create(ticket, requester, request.description().trim(), operationId));
-        return toResponse(ticket, true);
+        return idempotencyService.executeWithoutRecordLock(requester.getId(), idempotencyKey, requestHash,
+                operationId, HttpStatus.CREATED.value(), SupportTicketResponse.class, () -> {
+                    SupportTicket ticket = SupportTicket.create(requester, request.subject().trim(),
+                            request.description().trim(), request.category(), request.priority(),
+                            request.linkedEntityType(), request.linkedEntityId(), request.linkedEntityReference(),
+                            operationId);
+                    ticket = supportTicketRepository.save(ticket);
+                    supportMessageRepository.save(
+                            SupportMessage.create(ticket, requester, request.description().trim(), operationId));
+                    return toResponse(ticket, false);
+                });
     }
 
     @Transactional(readOnly = true)
@@ -92,8 +112,8 @@ public class SupportService {
         ensureRequesterRole(requester);
         SupportTicket ticket = supportTicketRepository.findById(ticketId)
                 .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        if (!ticket.getRequester().getId().equals(requester.getId()) && !isAdmin(requester)) {
-            throw new BadRequestException("SUPPORT_TICKET_OWNERSHIP_REQUIRED", "You can only view your own ticket");
+        if (!ticket.getRequester().getId().equals(requester.getId())) {
+            throw new AccessDeniedException("You can only view your own ticket");
         }
         return toResponse(ticket, false);
     }
@@ -102,14 +122,16 @@ public class SupportService {
     public SupportTicketResponse addMessage(BingoUserPrincipal principal, Long ticketId,
             SupportTicketMessageRequest request) {
         User requester = principal.getUser();
-        SupportTicket ticket = supportTicketRepository.findById(ticketId)
+        ensureRequesterRole(requester);
+        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
                 .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        if (!ticket.getRequester().getId().equals(requester.getId()) && !isAdmin(requester)) {
-            throw new BadRequestException("SUPPORT_TICKET_OWNERSHIP_REQUIRED", "You can only reply to your own ticket");
+        if (!ticket.getRequester().getId().equals(requester.getId())) {
+            throw new AccessDeniedException("You can only reply to your own ticket");
         }
+        requireNotClosed(ticket);
         String operationId = UUID.randomUUID().toString();
         supportMessageRepository.save(SupportMessage.create(ticket, requester, request.body().trim(), operationId));
-        ticket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
+        ticket.setStatus(ticket.getAssignedTo() == null ? SupportTicketStatus.OPEN : SupportTicketStatus.IN_PROGRESS);
         return toResponse(ticket, false);
     }
 
@@ -173,6 +195,7 @@ public class SupportService {
             throw new BadRequestException("SUPPORT_ASSIGNEE_REQUIRED",
                     "Tickets can only be assigned to active admin or support accounts");
         }
+        requireNotClosed(ticket);
         ticket.setAssignedTo(assignee);
         ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
         supportTicketRepository.save(ticket);
@@ -183,11 +206,15 @@ public class SupportService {
     public SupportTicketResponse addAdminReply(Long ticketId, BingoUserPrincipal principal,
             SupportTicketMessageRequest request) {
         User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findById(ticketId)
+        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
                 .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+        requireNotClosed(ticket);
         String operationId = UUID.randomUUID().toString();
         supportMessageRepository.save(SupportMessage.create(ticket, admin, request.body().trim(), operationId));
-        ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
+        ticket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
+        eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
+                ticket.getTicketNumber(), ticket.getSubject(), "A support specialist replied to your ticket.",
+                request.body().trim()));
         return toResponse(ticket, true);
     }
 
@@ -195,8 +222,9 @@ public class SupportService {
     public SupportTicketResponse addInternalNote(Long ticketId, BingoUserPrincipal principal,
             SupportTicketMessageRequest request) {
         User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findById(ticketId)
+        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
                 .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+        requireNotClosed(ticket);
         internalNoteRepository
                 .save(InternalNote.create(ticket, admin, request.body().trim(), UUID.randomUUID().toString()));
         return toResponse(ticket, true);
@@ -208,14 +236,13 @@ public class SupportService {
         User admin = requireAdminOrSupport(principal.getUser());
         SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
                 .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        if (ticket.getStatus() == SupportTicketStatus.CLOSED && request.status() != SupportTicketStatus.CLOSED) {
-            throw new ConflictException("CLOSED_TICKET_TERMINAL", "A closed ticket cannot transition to another status");
-        }
+        requireNotClosed(ticket);
         if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
                 && (request.resolutionSummary() == null || request.resolutionSummary().isBlank())) {
             throw new BadRequestException("RESOLUTION_SUMMARY_REQUIRED",
                     "Resolution summary is required when closing a ticket");
         }
+        SupportTicketStatus previousStatus = ticket.getStatus();
         ticket.setStatus(request.status());
         ticket.setResolutionSummary(request.resolutionSummary());
         if (request.status() == SupportTicketStatus.RESOLVED) {
@@ -223,6 +250,12 @@ public class SupportService {
         }
         if (request.status() == SupportTicketStatus.CLOSED) {
             ticket.setClosedAt(Instant.now());
+        }
+        if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
+                && previousStatus != SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.CLOSED) {
+            eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
+                    ticket.getTicketNumber(), ticket.getSubject(), "Your support ticket was resolved.",
+                    request.resolutionSummary()));
         }
         return toResponse(ticket, true);
     }
@@ -274,7 +307,7 @@ public class SupportService {
     }
 
     private void ensureRequesterRole(User user) {
-        if (!(user.hasRole(UserRole.PLAYER) || user.hasRole(UserRole.ADMIN))) {
+        if (!user.hasRole(UserRole.PLAYER)) {
             throw new BadRequestException("SUPPORT_ROLE_REQUIRED",
                     "Only player accounts can create support tickets");
         }
@@ -287,8 +320,10 @@ public class SupportService {
         return user;
     }
 
-    private boolean isAdmin(User user) {
-        return user.hasRole(UserRole.ADMIN);
+    private void requireNotClosed(SupportTicket ticket) {
+        if (ticket.getStatus() == SupportTicketStatus.CLOSED) {
+            throw new ConflictException("CLOSED_TICKET_TERMINAL", "A closed ticket cannot be changed");
+        }
     }
 
     private void validateLinkedEntityOwnership(User requester, SupportLinkedEntityType type, Long id) {

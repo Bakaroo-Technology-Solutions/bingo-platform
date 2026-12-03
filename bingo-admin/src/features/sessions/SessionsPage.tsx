@@ -45,6 +45,7 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { canCancelSession } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -63,11 +64,9 @@ const sessionStates = [
   "CANCELLED",
 ];
 
-function availableTransitions(session: { state: string; ticketCount: number }) {
+function availableTransitions(session: { state: string; ticketCount: number; drawCount: number; payoutsEnabled?: boolean }) {
   const transitions = allowedStates[session.state] ?? [];
-  return session.ticketCount > 0
-    ? transitions.filter((state) => state !== "CANCELLED")
-    : transitions;
+  return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 
 export function SessionsPage() {
@@ -369,6 +368,7 @@ export function SessionsPage() {
                     <TableCell align="right">{session.drawCount}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
                       {formatEthiopianDateTime(session.scheduledStartAt)}
+                      {session.ticketSalesCutoffAt ? ` · ${t("Sales close")}: ${formatEthiopianDateTime(session.ticketSalesCutoffAt)}` : ""}
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.75}>

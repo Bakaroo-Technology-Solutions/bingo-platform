@@ -9,6 +9,7 @@ import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
+import 'package:bingo_player/src/features/wallet/data/pending_withdrawal_storage.dart';
 import 'package:bingo_player/src/features/wallet/domain/deposit_validation.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
@@ -25,6 +26,11 @@ final walletBalanceProvider = FutureProvider.autoDispose<WalletBalance>((
 ) async {
   return ref.read(walletRepositoryProvider).getBalance();
 });
+
+final walletDepositReceivingAccountsProvider =
+    FutureProvider.autoDispose<List<DepositReceivingAccount>>(
+      (ref) => ref.read(walletRepositoryProvider).getDepositReceivingAccounts(),
+    );
 
 final walletTransactionsProvider = FutureProvider.autoDispose
     .family<PageResult<WalletTransaction>, int>((ref, page) async {
@@ -72,7 +78,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   Timer? _walletRefreshTimer;
   bool _isWalletVisible = false;
   bool _isAppActive = true;
-  PaymentInstructions? _instructions;
+  int? _selectedReceivingAccountId;
   bool _submittingDeposit = false;
   bool _showDepositForm = false;
   final _depositFormKey = GlobalKey<FormState>();
@@ -168,7 +174,20 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
 
   Future<void> _submitDepositForm(String currency) async {
     if (!_depositFormKey.currentState!.validate()) return;
+    final accounts = await ref.read(
+      walletDepositReceivingAccountsProvider.future,
+    );
+    if (accounts.isEmpty) {
+      if (mounted)
+        setState(
+          () => _depositError = AppLocalizations.of(
+            context,
+          )!.noDepositReceivingAccounts,
+        );
+      return;
+    }
     final request = DepositRequest(
+      receivingBankAccountId: _selectedReceivingAccountId ?? accounts.first.id,
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
@@ -194,12 +213,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
       _depositApiError = null;
     });
     try {
-      final response = await ref
-          .read(walletRepositoryProvider)
-          .submitDeposit(request, key);
+      await ref.read(walletRepositoryProvider).submitDeposit(request, key);
       if (!mounted) return;
       setState(() {
-        _instructions = response.paymentInstructions;
         _pendingDeposit = null;
         _pendingDepositIdempotencyKey = null;
         _depositOutcomeUnknown = false;
@@ -249,6 +265,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
     final balanceAsync = ref.watch(walletBalanceProvider);
+    final depositAccountsAsync = _selectedTabIndex == 1 && _showDepositForm
+        ? ref.watch(walletDepositReceivingAccountsProvider)
+        : null;
+    final depositAccountsReady =
+        depositAccountsAsync?.asData?.value.isNotEmpty ?? false;
     final walletBalance = balanceAsync.asData?.value;
     final transactionsAsync = ref.watch(
       walletTransactionsProvider(_transactionPage),
@@ -333,6 +354,71 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                         const SizedBox(height: 16),
                         Text(localizations.balanceDisclaimer),
                         const SizedBox(height: 12),
+                        if (depositAccountsAsync == null ||
+                            depositAccountsAsync.isLoading)
+                          Text(localizations.depositReceivingAccountsLoading)
+                        else if (depositAccountsAsync.hasError)
+                          Text(
+                            localizations.depositReceivingAccountsUnavailable,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          )
+                        else if (!depositAccountsReady)
+                          Text(
+                            localizations.noDepositReceivingAccounts,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          )
+                        else ...[
+                          Builder(
+                            builder: (context) {
+                              final accounts =
+                                  depositAccountsAsync.asData!.value;
+                              final selected = accounts.firstWhere(
+                                (account) =>
+                                    account.id ==
+                                    (_selectedReceivingAccountId ??
+                                        accounts.first.id),
+                              );
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  DropdownButtonFormField<int>(
+                                    key: const ValueKey(
+                                      'deposit-receiving-account-field',
+                                    ),
+                                    value: selected.id,
+                                    decoration: InputDecoration(
+                                      labelText:
+                                          localizations.depositReceivingAccount,
+                                    ),
+                                    items: accounts
+                                        .map(
+                                          (account) => DropdownMenuItem<int>(
+                                            value: account.id,
+                                            child: Text(
+                                              '${account.bankName} · ${account.accountNumber}',
+                                            ),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (value) => setState(
+                                      () => _selectedReceivingAccountId = value,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${selected.accountHolderName}\n${selected.bankName} · '
+                                    '${selected.accountNumber} · ${selected.currency}',
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         Form(
                           key: _depositFormKey,
                           child: Column(
@@ -406,7 +492,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                                     key: const ValueKey(
                                       'wallet-confirm-deposit-button',
                                     ),
-                                    onPressed: _submittingDeposit
+                                    onPressed:
+                                        _submittingDeposit ||
+                                            !depositAccountsReady
                                         ? null
                                         : () =>
                                               _confirmDeposit(balance.currency),
@@ -433,25 +521,6 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (_instructions != null) ...[
-                    SectionCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            localizations.telebirrInstructionsTitle,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(_instructions!.providerName),
-                          Text(_instructions!.businessAccount),
-                          const SizedBox(height: 8),
-                          Text(_instructions!.paymentInstructions),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
                 ],
                 SizedBox(
                   height:
@@ -523,6 +592,42 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
   bool _showForm = false;
   String? _error;
   int _page = 0;
+  WithdrawalRequest? _pendingRequest;
+  String? _pendingIdempotencyKey;
+  int? _pendingUserId;
+  bool _withdrawalOutcomeUnknown = false;
+  bool _restoringPending = false;
+
+  Future<void> _restorePendingWithdrawal(int userId) async {
+    if (_restoringPending) return;
+    _restoringPending = true;
+    try {
+      final pending = await ref.read(pendingWithdrawalStorageProvider).read(userId);
+      if (!mounted) return;
+      setState(() {
+        _pendingUserId = userId;
+        _pendingRequest = pending?.request;
+        _pendingIdempotencyKey = pending?.idempotencyKey;
+        _withdrawalOutcomeUnknown = pending != null;
+        if (pending != null) {
+          _showForm = true;
+          _amount.text = pending.request.amount.toString();
+          _name.text = pending.request.accountName;
+          _phone.text = pending.request.phoneNumber ?? '';
+          _bank.text = pending.request.bankName ?? '';
+          _account.text = pending.request.accountNumber ?? '';
+          _type = pending.request.destinationType;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        _pendingUserId = userId;
+        _error = 'Unable to restore the pending withdrawal securely.';
+      });
+    } finally {
+      _restoringPending = false;
+    }
+  }
 
   void _populateTelebirrDetails(UserProfile? user) {
     if (_type != 'TELEBIRR' || user == null) return;
@@ -541,25 +646,62 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
   }
 
   Future<void> _submit() async {
+    if (_pendingRequest != null) {
+      await _submitPendingWithdrawal();
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _busy = true);
+    final session = ref.read(authSessionControllerProvider).session;
+    if (session == null) return;
+    setState(() {
+      _pendingRequest = WithdrawalRequest(
+        amount: num.parse(_amount.text.trim()),
+        currency: widget.currency,
+        destinationType: _type,
+        accountName: _name.text.trim(),
+        phoneNumber: _type == 'TELEBIRR' ? _phone.text.trim() : null,
+        bankName: _type == 'BANK' ? _bank.text.trim() : null,
+        accountNumber: _type == 'BANK' ? _account.text.trim() : null,
+      );
+      _pendingIdempotencyKey = const Uuid().v4();
+      _pendingUserId = session.user.id;
+      _withdrawalOutcomeUnknown = false;
+      _error = null;
+    });
+    await _submitPendingWithdrawal();
+  }
+
+  Future<void> _submitPendingWithdrawal() async {
+    final request = _pendingRequest;
+    final key = _pendingIdempotencyKey;
+    final userId = _pendingUserId;
+    if (request == null || key == null || userId == null || _busy) return;
+    setState(() { _busy = true; _error = null; });
     try {
-      await ref
-          .read(walletRepositoryProvider)
-          .submitWithdrawal(
-            WithdrawalRequest(
-              amount: num.parse(_amount.text),
-              currency: widget.currency,
-              destinationType: _type,
-              accountName: _name.text.trim(),
-              phoneNumber: _type == 'TELEBIRR' ? _phone.text.trim() : null,
-              bankName: _type == 'BANK' ? _bank.text.trim() : null,
-              accountNumber: _type == 'BANK' ? _account.text.trim() : null,
-            ),
-            const Uuid().v4(),
-          );
+      await ref.read(pendingWithdrawalStorageProvider).write(
+        userId,
+        PendingWithdrawal(request: request, idempotencyKey: key),
+      );
+      if (mounted) setState(() => _withdrawalOutcomeUnknown = true);
+    } catch (_) {
+      if (mounted) setState(() {
+        _error = 'Unable to save this withdrawal securely. Try again before submitting.';
+        _busy = false;
+      });
+      return;
+    }
+    try {
+      await ref.read(walletRepositoryProvider).submitWithdrawal(request, key);
+      try {
+        await ref.read(pendingWithdrawalStorageProvider).clear(userId);
+      } catch (_) {
+        // If secure deletion is temporarily unavailable, a replay uses the same server key.
+      }
       if (!mounted) return;
       setState(() {
+        _pendingRequest = null;
+        _pendingIdempotencyKey = null;
+        _withdrawalOutcomeUnknown = false;
         _amount.clear();
         _name.clear();
         _phone.clear();
@@ -578,11 +720,15 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
       );
     } catch (e) {
       if (mounted) {
-        setState(
-          () => _error =
-              userFacingApiError(e, AppLocalizations.of(context)!) ??
-              'Unable to submit withdrawal request.',
-        );
+        final parsed = normalizeApiError(e);
+        setState(() {
+          _error = parsed.cancelled ? null : (userFacingApiError(e, AppLocalizations.of(context)!) ?? 'Unable to submit withdrawal request.');
+          _withdrawalOutcomeUnknown = parsed.outcomeUnknown;
+        });
+        if (!parsed.outcomeUnknown) {
+          try { await ref.read(pendingWithdrawalStorageProvider).clear(userId); } catch (_) {}
+          if (mounted) setState(() { _pendingRequest = null; _pendingIdempotencyKey = null; });
+        }
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -593,6 +739,9 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
   Widget build(BuildContext context) {
     final async = ref.watch(walletWithdrawalsProvider(_page));
     final user = ref.watch(authSessionControllerProvider).session?.user;
+    if (user != null && _pendingUserId != user.id && !_restoringPending) {
+      unawaited(_restorePendingWithdrawal(user.id));
+    }
     _populateTelebirrDetails(user);
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -625,8 +774,13 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Requests reserve available cash. Support will transfer it and update the status.',
+                    'Requests reserve available cash. Support records the payout, then a different staff member approves it.',
                   ),
+                  if (_withdrawalOutcomeUnknown)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('The last response was not conclusive. Retry the saved request; its amount and destination are locked.'),
+                    ),
                   DropdownButtonFormField<String>(
                     initialValue: _type,
                     decoration: const InputDecoration(labelText: 'Send to'),
@@ -640,7 +794,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                         child: Text('Bank account'),
                       ),
                     ],
-                    onChanged: _busy
+                    onChanged: _busy || _withdrawalOutcomeUnknown
                         ? null
                         : (v) => setState(() {
                             _type = v ?? 'TELEBIRR';
@@ -649,6 +803,8 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   ),
                   TextFormField(
                     controller: _amount,
+                    key: const ValueKey('wallet-withdrawal-amount-field'),
+                    enabled: !_busy && !_withdrawalOutcomeUnknown,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -664,7 +820,9 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   ),
                   TextFormField(
                     controller: _name,
-                    readOnly: _type == 'TELEBIRR',
+                    key: const ValueKey('wallet-withdrawal-account-name-field'),
+                    readOnly: _type == 'TELEBIRR' || _withdrawalOutcomeUnknown,
+                    enabled: !_busy,
                     decoration: const InputDecoration(
                       labelText: 'Account holder name',
                     ),
@@ -684,12 +842,14 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   if (_type == 'BANK') ...[
                     TextFormField(
                       controller: _bank,
+                      enabled: !_busy && !_withdrawalOutcomeUnknown,
                       decoration: const InputDecoration(labelText: 'Bank name'),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     TextFormField(
                       controller: _account,
+                      enabled: !_busy && !_withdrawalOutcomeUnknown,
                       decoration: const InputDecoration(
                         labelText: 'Account number',
                       ),
@@ -714,11 +874,11 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Submit withdrawal request'),
+                        : Text(_pendingRequest != null && _withdrawalOutcomeUnknown ? 'Retry pending withdrawal' : 'Submit withdrawal request'),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: _busy
+                    onPressed: _busy || _withdrawalOutcomeUnknown
                         ? null
                         : () => setState(() {
                             _showForm = false;

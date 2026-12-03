@@ -184,7 +184,8 @@ public class GameLiveDrawService {
     private boolean configuredPatternsComplete(GameSession session) {
         var patterns = snapshots.readPatterns(session.getPatternsSnapshotJson());
         return !patterns.isEmpty() && patterns.stream()
-                .allMatch(pattern -> !winners.winners(session.getId(), pattern).ticketIds().isEmpty());
+                .allMatch(pattern -> !winners.winners(session.getId(), pattern,
+                        session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty());
     }
 
     private List<Integer> remainingNumbers(Long sessionId) {

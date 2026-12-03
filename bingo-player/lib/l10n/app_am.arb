@@ -1,5 +1,10 @@
 {
   "@@locale": "am",
+  "ticketSalesClose": "የቲኬት ሽያጭ የሚዘጋበት ጊዜ",
+  "depositReceivingAccount": "ተቀባይ የባንክ ሂሳብ",
+  "depositReceivingAccountsLoading": "የአሁኑ የተቀማጭ መመሪያዎች በመጫን ላይ…",
+  "depositReceivingAccountsUnavailable": "የተቀማጭ መመሪያዎች አልተገኙም። ቆይተው እንደገና ይሞክሩ።",
+  "noDepositReceivingAccounts": "ንቁ የተቀማጭ ተቀባይ ሂሳቦች የሉም። ቆይተው እንደገና ይሞክሩ።",
   "appTitle": "Sunset Bingo",
   "referralCodeOptional": "የሪፈራል ኮድ (አማራጭ)",
   "yourReferralCode": "የእርስዎ ሪፈራል ኮድ",
@@ -51,6 +56,8 @@
     }
   },
   "claimReviewHint": "ቲኬት ይምረጡና የሽልማት ጥያቄውን በተናጠል ይላኩ።",
+  "claimDeadlineReminder": "ይህን ሽልማት እስከ {deadline} ድረስ ይጠይቁ።",
+  "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "በዚህ ጨዋታ ውስጥ በቲኬቶች ላይ የተመለከቱ ቁጥሮችን ሁሉ ያጽዱ? አዲስ የሚጠሩ ቁጥሮች በራስ-ሰር መመልከታቸው ይቀጥላል።",
   "ticketsPurchasedCount": "{count} ቲኬት(ቶች) ተገዝተዋል።",
   "@ticketsPurchasedCount": {

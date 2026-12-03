@@ -118,7 +118,7 @@ describe("PrizeEntitlementsPage", () => {
     fireEvent.click(screen.getByTestId("entitlement-settle-24"));
     fireEvent.change(screen.getByRole("textbox", { name: "Settlement reference" }), { target: { value: "CREDIT-24" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm settlement" }));
-    await waitFor(() => expect(settlePrizeEntitlementMock).toHaveBeenCalledWith(24, { settlementReference: "CREDIT-24", settlementNote: undefined }));
+    await waitFor(() => expect(settlePrizeEntitlementMock).toHaveBeenCalledWith(24, { settlementReference: "CREDIT-24", settlementNote: undefined }, expect.any(String)));
   });
 
   it("displays settlement reference and who/when/note audit data", async () => {
@@ -200,6 +200,7 @@ describe("PrizeEntitlementsPage", () => {
     });
     adminSessionDetailMock.mockResolvedValue({
       id: 8,
+      version: 0,
       roomId: 3,
       roomName: "Evening Room",
       sessionName: "Evening Draw",

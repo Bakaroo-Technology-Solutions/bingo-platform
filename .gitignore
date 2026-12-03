@@ -109,3 +109,7 @@ key.properties
 /deployment/mobile/artifacts/
 /deployment/aws/github-actions.env
 /deployment/aws/github-actions-*.env
+/deployment/terraform/state-backend-*.hcl
+/deployment/terraform/*.tfstate
+/deployment/terraform/*.tfstate.*
+/deployment/terraform/*.tfplan

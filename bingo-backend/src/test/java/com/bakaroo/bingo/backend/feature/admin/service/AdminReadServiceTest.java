@@ -109,7 +109,9 @@ class AdminReadServiceTest {
                 depositClaimRepository, withdrawalRequestRepository, ticketRepository,
                 drawEventRepository, gameSessionRepository, winClaimRepository, prizeEntitlementRepository,
                 supportTicketRepository, auditLogRepository,
-                businessProperties, new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()));
+                businessProperties, new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()),
+                new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000,
+                        BigDecimal.ZERO, java.time.Duration.ofHours(24), false));
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
@@ -167,7 +169,6 @@ class AdminReadServiceTest {
         var metrics = service.dashboardMetrics();
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
-        assertThat(metrics.openSupportTickets()).isEqualTo(2L);
         assertThat(metrics.supportTicketsNeedingResponse()).isEqualTo(1L);
         assertThat(metrics.pendingWithdrawals()).isEqualTo(3L);
         assertThat(metrics.playerWalletBalanceTotal()).isEqualTo(new BigDecimal("50.00"));

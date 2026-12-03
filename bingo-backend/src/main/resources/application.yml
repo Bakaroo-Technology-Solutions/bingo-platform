@@ -95,7 +95,9 @@ app:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
     deposit-conversion-rate: ${APP_WALLET_DEPOSIT_CONVERSION_RATE:1.000000}
-    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT:99999999999999999.99}
+    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT:10000.00}
+    withdrawal-minimum-amount: ${APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT:10.00}
+    withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT:5000.00}
     payment-provider-name: ${APP_PAYMENT_PROVIDER_NAME:Telebirr}
     business-account: ${APP_PAYMENT_BUSINESS_ACCOUNT:}
     payment-instructions: ${APP_PAYMENT_INSTRUCTIONS:Submit the telebirr reference after payment for manual verification.}

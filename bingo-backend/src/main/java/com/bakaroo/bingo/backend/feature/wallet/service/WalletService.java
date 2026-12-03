@@ -14,6 +14,7 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerDepositReceivingAccountResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentInstructionsResponse;
@@ -64,6 +65,7 @@ public class WalletService {
     private final TelebirrReferenceNormalizer telebirrReferenceNormalizer;
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
+    private final DepositBankAccountService depositBankAccountService;
 
     public WalletService(WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
@@ -73,7 +75,8 @@ public class WalletService {
             PaymentProvider paymentProvider,
             TelebirrReferenceNormalizer telebirrReferenceNormalizer,
             IdempotencyService idempotencyService,
-            RequestHashService requestHashService) {
+            RequestHashService requestHashService,
+            DepositBankAccountService depositBankAccountService) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.depositClaimRepository = depositClaimRepository;
@@ -83,6 +86,7 @@ public class WalletService {
         this.telebirrReferenceNormalizer = telebirrReferenceNormalizer;
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
+        this.depositBankAccountService = depositBankAccountService;
     }
 
     @Transactional
@@ -109,16 +113,22 @@ public class WalletService {
     @Transactional(readOnly = true)
     public Page<DepositClaimResponse> getOwnDeposits(BingoUserPrincipal principal, Pageable pageable) {
         User player = requirePlayer(principal);
-        return depositClaimRepository.findByPlayerId(player.getId(), pageable).map(this::toDepositResponse);
+        return depositClaimRepository.findByPlayerId(player.getId(), pageable)
+                .map(claim -> toDepositResponse(claim, false));
     }
 
     @Transactional(readOnly = true)
-    public Page<DepositClaimResponse> getAdminPlayerDeposits(Long playerId, Pageable pageable) {
-        return depositClaimRepository.findByPlayerId(playerId, pageable).map(this::toDepositResponse);
+    public Page<DepositClaimResponse> getAdminPlayerDeposits(Long playerId, Pageable pageable,
+            BingoUserPrincipal principal) {
+        User viewer = requireFinanceViewer(principal);
+        return depositClaimRepository.findByPlayerId(playerId, pageable)
+                .map(claim -> toDepositResponse(claim, canVerifyReference(viewer, claim)));
     }
 
     @Transactional(readOnly = true)
-    public Page<DepositClaimResponse> getAdminDeposits(DepositClaimStatus status, String query, Pageable pageable) {
+    public Page<DepositClaimResponse> getAdminDeposits(DepositClaimStatus status, String query, Pageable pageable,
+            BingoUserPrincipal principal) {
+        User viewer = requireFinanceViewer(principal);
         String normalizedQuery = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
         Long referenceId = null;
         if (normalizedQuery != null) {
@@ -131,14 +141,21 @@ public class WalletService {
         Page<DepositClaim> page = status == DepositClaimStatus.PENDING
                 ? depositClaimRepository.searchPendingAdminDeposits(normalizedQuery, referenceId, pageable)
                 : depositClaimRepository.searchAdminDeposits(status, normalizedQuery, referenceId, pageable);
-        return page.map(this::toDepositResponse);
+        return page.map(claim -> toDepositResponse(claim, canVerifyReference(viewer, claim)));
     }
 
     @Transactional(readOnly = true)
-    public DepositClaimResponse getAdminDeposit(Long depositId) {
+    public DepositClaimResponse getAdminDeposit(Long depositId, BingoUserPrincipal principal) {
+        User viewer = requireFinanceViewer(principal);
         DepositClaim claim = depositClaimRepository.findById(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit not found"));
-        return toDepositResponse(claim);
+        return toDepositResponse(claim, canVerifyReference(viewer, claim));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<PlayerDepositReceivingAccountResponse> playerDepositAccounts(BingoUserPrincipal principal) {
+        requirePlayer(principal);
+        return depositBankAccountService.playerEligibleAccounts(walletProperties.currency());
     }
 
     @Transactional(readOnly = true)
@@ -192,6 +209,7 @@ public class WalletService {
                                 "Deposit amount exceeds the configured maximum of "
                                         + walletProperties.depositMaximumAmount().toPlainString());
                     }
+                    depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
                     if (depositClaimRepository.existsByNormalizedTelebirrReference(normalizedReference)) {
                         throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
                                 "That telebirr reference has already been submitted");
@@ -209,10 +227,11 @@ public class WalletService {
                             creditAmount,
                             normalizedReference,
                             operationId,
-                            Instant.now());
+                            Instant.now(),
+                            request.receivingBankAccountId());
                     claim = depositClaimRepository.save(claim);
 
-                    return toDepositResponse(claim);
+                    return toDepositResponse(claim, false);
                     });
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             if (isDuplicateTelebirrReference(exception)) {
@@ -281,7 +300,7 @@ public class WalletService {
                     claim.setReviewedAt(Instant.now());
                     claim.setReviewNote(request.reviewNote());
                     DepositClaim saved = depositClaimRepository.save(claim);
-                    return toDepositResponse(saved);
+                    return toDepositResponse(saved, false);
                 });
     }
 
@@ -356,17 +375,22 @@ public class WalletService {
     }
 
     private DepositClaimResponse toDepositResponse(DepositClaim claim) {
+        return toDepositResponse(claim, true);
+    }
+
+    private DepositClaimResponse toDepositResponse(DepositClaim claim, boolean revealReference) {
         return new DepositClaimResponse(
                 claim.getId(),
                 claim.getOperationId(),
                 claim.getPlayer().getId(),
+                claim.getReceivingBankAccountId(),
                 claim.getPlayer().getDisplayName(),
                 claim.getPlayer().getNormalizedPhone(),
                 claim.getSubmittedCashAmount(),
                 claim.getCurrency(),
                 claim.getConversionRateSnapshot(),
                 claim.getCalculatedCreditAmount(),
-                claim.getNormalizedTelebirrReference(),
+                revealReference ? claim.getNormalizedTelebirrReference() : maskReference(claim.getNormalizedTelebirrReference()),
                 claim.getStatus().name(),
                 claim.getSubmittedAt(),
                 claim.getReviewedBy() == null ? null : claim.getReviewedBy().getId(),
@@ -375,6 +399,26 @@ public class WalletService {
                 claim.getVerifiedBy() == null ? null : claim.getVerifiedBy().getId(),
                 claim.getVerifiedAt(),
                 toPaymentInstructions());
+    }
+
+    private User requireFinanceViewer(BingoUserPrincipal principal) {
+        User user = principal.getUser();
+        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+            throw new ConflictException("DEPOSIT_STAFF_AUTHORIZATION_REQUIRED",
+                    "An active support or administrator account is required");
+        }
+        return user;
+    }
+
+    private boolean canVerifyReference(User viewer, DepositClaim claim) {
+        return viewer.isActive() && claim.getVerifiedBy() == null
+                && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
+                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
+    }
+
+    private String maskReference(String reference) {
+        if (reference == null || reference.length() <= 4) return "••••";
+        return "*".repeat(reference.length() - 4) + reference.substring(reference.length() - 4);
     }
 
     private PaymentInstructionsResponse toPaymentInstructions() {

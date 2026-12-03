@@ -62,6 +62,8 @@ describe("Admin translations", () => {
 
   it("translates core Admin workflows and enum statuses into Tigrinya", () => {
     const tigrinya = i18n.getFixedT("ti");
+    const english = i18n.getResourceBundle("en", "translation");
+    const tiBundle = i18n.getResourceBundle("ti", "translation");
 
     for (const key of [
       "Dashboard",
@@ -82,10 +84,33 @@ describe("Admin translations", () => {
     ]) {
       expect(tigrinya(key), key).not.toBe(key);
     }
+    for (const key of [
+      "nav.withdrawalPolicy",
+      "Wallet adjustment requests",
+      "Deposit actions",
+      "Full payment reference",
+      "Confirm settlement",
+    ]) {
+      expect(tiBundle[key], `Untranslated Tigrinya fallback: ${key}`).not.toBe(english[key]);
+    }
 
     expect(translateAdminStatus("PENDING_REVIEW", tigrinya)).toBe(
       "ገና ይግምገም ኣሎ",
     );
+  });
+
+  it("flags English fallbacks in the core Admin money-flow translations", () => {
+    const english = i18n.getResourceBundle("en", "translation");
+    const tigrinya = i18n.getResourceBundle("ti", "translation");
+    const keys = [
+      "Open deposit reviews", "Pending withdrawals", "Review pending deposits",
+      "Verify payment", "Wallet credit", "Wallet policies", "Player deposits",
+      "Transfer reference", "Settlement state", "Enter the full payment reference",
+      "A different finance approver must approve this verified deposit.",
+    ];
+    const untranslated = keys.filter((key) => english[key] === tigrinya[key]);
+
+    expect(untranslated).toEqual([]);
   });
   it("translates known status values while preserving a humanized fallback for unknown values", () => {
     const amharic = i18n.getFixedT("am");

@@ -24,7 +24,7 @@ import {
   Typography,
 } from "@mui/material";
 import { keepPreviousData } from "@tanstack/react-query";
-import { approveWinClaim, rejectWinClaim, winClaims } from "../../api/admin";
+import { approveWinClaim, expireUnclaimedWin, rejectWinClaim, unclaimedWins, winClaims } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
@@ -117,12 +117,14 @@ export function ClaimsPage() {
       ),
     placeholderData: keepPreviousData,
   });
+  const unclaimedQuery = useQuery({ queryKey: ["unclaimed-wins"], queryFn: unclaimedWins });
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [mode, setMode] = useState<"APPROVE" | "REJECT">("APPROVE");
   const [reference, setReference] = useState<EntitlementReference | null>(null);
   const [approvedEntitlementId, setApprovedEntitlementId] = useState<number | null>(null);
+  const [dispositionReason, setDispositionReason] = useState("");
   const idempotency = useIdempotencyKey();
 
   useEffect(() => {
@@ -160,6 +162,15 @@ export function ClaimsPage() {
     },
     onError: (error) => {
       if (!parseApiError(error).outcomeUnknown) idempotency.resetKey();
+    },
+  });
+  const expireMutation = useMutation({
+    mutationFn: ({ ticketId, pattern, reason }: { ticketId: number; pattern: string; reason: string }) =>
+      expireUnclaimedWin(ticketId, pattern, reason),
+    onSuccess: async () => {
+      setDispositionReason("");
+      await queryClient.invalidateQueries({ queryKey: ["unclaimed-wins"] });
+      await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
     },
   });
   const actionOutcomeUnknown =
@@ -205,6 +216,25 @@ export function ClaimsPage() {
             onRefresh: () => claimsQuery.refetch(),
           }}
         />
+
+        <Box>
+          <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {t("These wins remain liabilities until the player claims them or staff records an expired-win disposition after the deadline.")}
+          </Typography>
+          <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
+          {unclaimedQuery.isError ? <Alert severity="error">{t("Unable to load unclaimed wins.")}</Alert> : null}
+          {unclaimedQuery.data?.length === 0 ? <Alert severity="info">{t("There are no unclaimed eligible wins.")}</Alert> : null}
+          {unclaimedQuery.data?.length ? <Table size="small"><TableHead><TableRow>
+            <TableCell>{t("Session")}</TableCell><TableCell>{t("Player")}</TableCell><TableCell>{t("Ticket")}</TableCell>
+            <TableCell>{t("Pattern")}</TableCell><TableCell align="right">{t("Prize amount")}</TableCell><TableCell>{t("Claim deadline")}</TableCell><TableCell>{t("Disposition")}</TableCell>
+          </TableRow></TableHead><TableBody>{unclaimedQuery.data.map((win) => <TableRow key={`${win.ticketId}-${win.pattern}`}>
+            <TableCell>{win.sessionName} (#{win.sessionId})</TableCell><TableCell>{win.playerName} (#{win.playerId})</TableCell>
+            <TableCell>{win.ticketCode}</TableCell><TableCell>{translateAdminValue(win.pattern, t)}</TableCell>
+            <TableCell align="right">{win.prizeAmount} {win.currency}</TableCell><TableCell>{formatEthiopianDateTime(win.claimDeadline)}</TableCell>
+            <TableCell><Button size="small" color="error" disabled={expireMutation.isPending || !dispositionReason.trim() || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
+          </TableRow>)}</TableBody></Table> : null}
+        </Box>
 
         <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
           <TextField
@@ -446,8 +476,8 @@ export function ClaimsPage() {
                         color="error"
                         variant="outlined"
                         disabled={
-                          !claim.serverValidationPassed ||
-                          claim.status !== "PENDING_REVIEW"
+                          claim.status !== "PENDING_REVIEW" &&
+                          claim.status !== "FAILED_SERVER_VALIDATION"
                         }
                         onClick={() => {
                           idempotency.resetKey();

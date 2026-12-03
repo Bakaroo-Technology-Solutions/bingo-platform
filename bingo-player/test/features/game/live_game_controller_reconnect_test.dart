@@ -588,6 +588,10 @@ class FakeLiveGameRepository implements LiveGameRepository {
   }
 
   @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey) async =>
+      TicketBulkPurchaseResponse(tickets: const []);
+
+  @override
   Future<WinClaimRecord> submitWinClaim(
     int ticketId,
     String claimedPattern,

@@ -121,6 +121,17 @@ Widget _app(
     walletDepositsProvider.overrideWith(
       (ref, page) async => _emptyPage<DepositClaim>(page),
     ),
+    walletDepositReceivingAccountsProvider.overrideWith(
+      (ref) async => const [
+        DepositReceivingAccount(
+          id: 2,
+          bankName: 'Test Bank',
+          accountNumber: '12345678',
+          accountHolderName: 'Bingo Platform',
+          currency: 'ETB',
+        ),
+      ],
+    ),
   ],
   child: MaterialApp(
     locale: locale,

@@ -173,6 +173,7 @@ describe("PlayerDetailPage", () => {
       content: [
         {
           id: 61,
+          receivingBankAccountId: 7,
           operationId: "deposit-op-61",
           playerId: 6,
           playerDisplayName: "Player Six",
@@ -290,7 +291,7 @@ describe("PlayerDetailPage", () => {
     await user.click(screen.getByRole("button", { name: "Approve" }));
 
     await waitFor(() =>
-      expect(reviewWalletAdjustmentRequestMock).toHaveBeenCalledWith(71, "approve", "Evidence reviewed"),
+      expect(reviewWalletAdjustmentRequestMock).toHaveBeenCalledWith(71, "approve", "Evidence reviewed", expect.any(String)),
     );
   });
 

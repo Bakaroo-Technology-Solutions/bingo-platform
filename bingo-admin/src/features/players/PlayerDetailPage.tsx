@@ -121,6 +121,7 @@ export function PlayerDetailPage() {
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
   const queryClient = useQueryClient();
   const adjustmentIdempotency = useIdempotencyKey();
+  const reviewIdempotency = useIdempotencyKey();
   const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activity, setActivity] = useState<PlayerActivityType | null>(null);
@@ -182,6 +183,7 @@ export function PlayerDetailPage() {
         reviewRequestId,
         reviewDecision,
         reviewNote.trim(),
+        reviewIdempotency.getKey(),
       );
     },
     onSuccess: async () => {
@@ -191,8 +193,10 @@ export function PlayerDetailPage() {
       await queryClient.invalidateQueries({ queryKey: ["player", id] });
       setReviewRequestId(null);
       setReviewNote("");
+      reviewIdempotency.resetKey();
     },
     onError: async (error) => {
+      if (!parseApiError(error).outcomeUnknown) reviewIdempotency.resetKey();
       if (parseApiError(error).outcomeUnknown && reviewRequestId != null) {
         setUncertainReviewRequestIds((current) =>
           new Set(current).add(reviewRequestId),

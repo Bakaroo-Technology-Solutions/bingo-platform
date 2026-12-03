@@ -1,6 +1,9 @@
 package com.bakaroo.bingo.backend.feature.support.service;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketMessageRequest;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketAssignmentRequest;
@@ -37,12 +40,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class SupportServiceTest {
@@ -64,6 +71,9 @@ class SupportServiceTest {
 
     @Mock
     WalletRepository walletRepository;
+    @Mock IdempotencyService idempotencyService;
+    @Mock RequestHashService requestHashService;
+    @Mock ApplicationEventPublisher eventPublisher;
 
     ObjectMapper objectMapper = new ObjectMapper();
 
@@ -77,7 +87,8 @@ class SupportServiceTest {
     @BeforeEach
     void setUp() {
         service = new SupportService(supportTicketRepository, supportMessageRepository, internalNoteRepository,
-                userRepository, depositClaimRepository, walletRepository, objectMapper);
+                userRepository, depositClaimRepository, walletRepository, objectMapper, idempotencyService,
+                requestHashService, eventPublisher);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
         otherPlayer = User.create("251911000002", "Player Two", "pw", AccountStatus.ACTIVE,
@@ -121,9 +132,9 @@ class SupportServiceTest {
 
     @Test
     void rejectsRepliesFromNonOwners() {
-        when(supportTicketRepository.findById(11L)).thenReturn(Optional.of(ticket));
+        when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
 
-        assertThrows(BadRequestException.class,
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> service.addMessage(new BingoUserPrincipal(otherPlayer), 11L,
                         new SupportTicketMessageRequest("help")));
     }
@@ -142,9 +153,14 @@ class SupportServiceTest {
         when(supportTicketRepository.findByRequesterIdOrderByCreatedAtDesc(player.getId(), PageRequest.of(0, 20)))
                 .thenReturn(new PageImpl<>(List.of(ticket)));
 
-        SupportTicketResponse response = service.createTicket(new BingoUserPrincipal(player),
-                new SupportTicketCreateRequest("Wallet issue", "Need help", SupportTicketCategory.WALLET,
-                        SupportTicketPriority.HIGH, null, null, null));
+        var request = new SupportTicketCreateRequest("Wallet issue", "Need help", SupportTicketCategory.WALLET,
+                SupportTicketPriority.HIGH, null, null, null);
+        when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
+        when(idempotencyService.executeWithoutRecordLock(eq(player.getId()), eq("create-key"), eq("hash"),
+                any(), eq(HttpStatus.CREATED.value()), eq(SupportTicketResponse.class), any()))
+                .thenAnswer(invocation -> new IdempotentResult<>(201,
+                        ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
+        SupportTicketResponse response = service.createTicket(new BingoUserPrincipal(player), request, "create-key").body();
 
         assertEquals("Wallet issue", response.subject());
         assertEquals(1, response.messages().size());
@@ -159,7 +175,6 @@ class SupportServiceTest {
 
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
         when(userRepository.findById(4L)).thenReturn(Optional.of(support));
-        when(supportTicketRepository.findById(11L)).thenReturn(Optional.of(ticket));
         SupportMessage firstReply = SupportMessage.create(ticket, player, "Initial", "op-3");
         ReflectionTestUtils.setField(firstReply, "id", 31L);
         SupportMessage secondReply = SupportMessage.create(ticket, support, "Working on it", "op-4");
@@ -179,6 +194,7 @@ class SupportServiceTest {
         SupportTicketResponse replied = service.addAdminReply(11L, new BingoUserPrincipal(support),
                 new SupportTicketMessageRequest("Working on it"));
         assertEquals(2, replied.messages().size());
+        assertEquals(SupportTicketStatus.WAITING_FOR_CUSTOMER, replied.status());
 
         SupportTicketResponse noted = service.addInternalNote(11L, new BingoUserPrincipal(support),
                 new SupportTicketMessageRequest("Internal only"));
@@ -187,6 +203,7 @@ class SupportServiceTest {
         SupportTicketResponse closed = service.updateStatus(11L, new BingoUserPrincipal(support),
                 new SupportTicketStatusUpdateRequest(SupportTicketStatus.CLOSED, "Fixed"));
         assertEquals(SupportTicketStatus.CLOSED, closed.status());
+        verify(eventPublisher, times(2)).publishEvent(any(SupportTicketNotificationEvent.class));
     }
 
     @Test

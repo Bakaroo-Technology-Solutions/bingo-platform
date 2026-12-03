@@ -89,6 +89,8 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("delete from deposit_receiving_bank_accounts where created_by_user_id in ("
                 + placeholders + ") or updated_by_user_id in (" + placeholders + ")",
                 java.util.stream.Stream.concat(userIds.stream(), userIds.stream()).toArray());
+        jdbc.update("delete from audit_log_entries where actor_user_id in (" + placeholders + ")",
+                userIds.toArray());
         userRepository.deleteAllByIdInBatch(userIds);
         testUsers.clear();
     }
@@ -132,6 +134,29 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.playerDepositsEnabled").value(true));
+
+        JsonNode playerAccounts = objectMapper.readTree(mockMvc.perform(get("/api/v1/wallet/deposits/receiving-accounts")
+                .header("Authorization", bearer(token(player))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        boolean containsConfiguredAccount = false;
+        for (JsonNode account : playerAccounts) {
+            if (account.path("id").asLong() == accountId
+                    && "12345678".equals(account.path("accountNumber").asText())
+                    && "Test Holder".equals(account.path("accountHolderName").asText())) {
+                containsConfiguredAccount = true;
+            }
+        }
+        assertTrue(containsConfiguredAccount);
+
+        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=false")
+                .header("Authorization", bearer(adminToken))).andExpect(status().isOk());
+        JsonNode remainingPlayerAccounts = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/wallet/deposits/receiving-accounts")
+                        .header("Authorization", bearer(token(player))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        for (JsonNode account : remainingPlayerAccounts) {
+            assertNotEquals(accountId, account.path("id").asLong());
+        }
     }
 
     @Test
@@ -196,14 +221,18 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
     private User createUser(Set<UserRole> roles) {
         String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
-        User user = userRepository.save(User.create(phoneNormalizer.normalize(phone), "Bank Account Test User",
-                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, roles, Instant.now()));
+        User user = User.create(phoneNormalizer.normalize(phone), "Bank Account Test User",
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, roles, Instant.now());
+        if (roles.contains(UserRole.PLAYER)) {
+            user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
+        }
+        user = userRepository.save(user);
         testUsers.add(user);
         return user;
     }
 
     private String token(User user) {
-        return jwtService.generateToken(user);
+        return jwtService.generateToken(user, user.getActivePlayerSessionId());
     }
 
     private String bearer(String token) {

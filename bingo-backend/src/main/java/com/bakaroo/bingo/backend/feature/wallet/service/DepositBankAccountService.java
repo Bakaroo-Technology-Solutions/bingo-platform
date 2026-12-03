@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerDepositReceivingAccountResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -104,6 +105,17 @@ public class DepositBankAccountService {
     }
 
     @Transactional(readOnly = true)
+    public List<PlayerDepositReceivingAccountResponse> playerEligibleAccounts(String currency) {
+        return jdbc.query("""
+                select id, bank_name, account_number_ciphertext, account_holder_name, currency
+                from deposit_receiving_bank_accounts
+                where active=true and player_deposits_enabled=true and currency=? order by bank_name, id
+                """, (rs, row) -> new PlayerDepositReceivingAccountResponse(rs.getLong("id"),
+                rs.getString("bank_name"), decrypt(rs.getString("account_number_ciphertext")),
+                rs.getString("account_holder_name"), rs.getString("currency")), currency);
+    }
+
+    @Transactional(readOnly = true)
     public List<DepositBankAccountResponse> allAccounts() {
         return jdbc.query("select " + SELECT_COLUMNS + " from deposit_receiving_bank_accounts order by id", this::map);
     }
@@ -114,6 +126,20 @@ public class DepositBankAccountService {
         if (!account.active()) throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE", "Receiving bank account is inactive");
         if (!account.currency().equalsIgnoreCase(currency)) {
             throw new BadRequestException("CURRENCY_MISMATCH", "Receiving bank account currency must match the deposit currency");
+        }
+        if (!account.playerDepositsEnabled()) {
+            throw new ConflictException("DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE",
+                    "Receiving bank account is not enabled for player deposits");
+        }
+        return account;
+    }
+
+    @Transactional(readOnly = true)
+    public DepositBankAccountResponse requireConfigured(Long id, String currency) {
+        DepositBankAccountResponse account = find(id);
+        if (!account.currency().equalsIgnoreCase(currency)) {
+            throw new BadRequestException("CURRENCY_MISMATCH",
+                    "Receiving bank account currency must match the bank transaction currency");
         }
         return account;
     }
@@ -140,6 +166,25 @@ public class DepositBankAccountService {
                     .put(iv).put(ciphertext).array());
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException("Unable to protect receiving bank account number", exception);
+        }
+    }
+
+    private String decrypt(String encoded) {
+        if (encryptionKey.length != 32) {
+            throw new ConflictException("BANK_ACCOUNT_ENCRYPTION_NOT_CONFIGURED",
+                    "Deposit instructions are unavailable until bank account encryption is configured");
+        }
+        try {
+            ByteBuffer payload = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
+            byte[] iv = new byte[12];
+            payload.get(iv);
+            byte[] ciphertext = new byte[payload.remaining()];
+            payload.get(ciphertext);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(encryptionKey, "AES"), new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException | IllegalArgumentException exception) {
+            throw new IllegalStateException("Unable to read protected deposit instructions", exception);
         }
     }
 

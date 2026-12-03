@@ -33,7 +33,7 @@ class GameDrawCompletionTest {
         when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.empty());
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(List.of());
         when(draws.save(any(DrawEvent.class))).thenAnswer(i -> i.getArgument(0));
-        when(winners.winners(anyLong(), any())).thenReturn(new GameWinnerService.Winners(0,List.of()));
+        when(winners.winners(anyLong(), any(), anyBoolean())).thenReturn(new GameWinnerService.Winners(0,List.of()));
         var manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         var properties = mock(GameProperties.class);
@@ -43,7 +43,7 @@ class GameDrawCompletionTest {
                 winners, new GameSnapshotMapper(new ObjectMapper()), mock(RoomSessionCadenceService.class));
     }
     @Test void lineOnlyClosesOnWinningCallAndDoesNotDrawAgain() {
-        when(winners.winners(42L,BingoPatternType.LINE)).thenReturn(
+        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(
             new GameWinnerService.Winners(0,List.of()), new GameWinnerService.Winners(1,List.of(10L,11L)));
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
         assertEquals(GameSessionState.CLOSED,game.getState()); assertEquals(now,game.getEndedAt());
@@ -52,12 +52,12 @@ class GameDrawCompletionTest {
     }
     @Test void lineAndFullHouseContinueUntilBothAreComplete() {
         game.setPatternsSnapshotJson("[\"LINE\",\"FULL_HOUSE\"]");
-        when(winners.winners(42L,BingoPatternType.LINE)).thenReturn(new GameWinnerService.Winners(1,List.of(10L)));
+        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(new GameWinnerService.Winners(1,List.of(10L)));
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
         assertEquals(GameSessionState.DRAWING,game.getState()); assertNull(game.getEndedAt());
     }
     @Test void restartedSchedulerClosesCompletedGameWithoutExtraCall() {
-        when(winners.winners(42L,BingoPatternType.LINE)).thenReturn(new GameWinnerService.Winners(20,List.of(10L)));
+        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(new GameWinnerService.Winners(20,List.of(10L)));
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isEmpty());
         assertEquals(GameSessionState.CLOSED,game.getState()); verify(draws,never()).save(any());
     }
@@ -73,7 +73,7 @@ class GameDrawCompletionTest {
     }
 
     @Test void completionPublishesTheClosedStateChange() {
-        when(winners.winners(42L, BingoPatternType.LINE)).thenReturn(
+        when(winners.winners(42L, BingoPatternType.LINE, false)).thenReturn(
                 new GameWinnerService.Winners(1, List.of(10L)));
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isEmpty());
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.CLOSED));

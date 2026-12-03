@@ -8,6 +8,8 @@ import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketResponse;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketSummaryResponse;
 import com.bakaroo.bingo.backend.feature.support.service.SupportService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +20,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 
 @RestController
 @RequestMapping("/api/v1/support/tickets")
@@ -31,9 +36,11 @@ public class SupportController {
     }
 
     @PostMapping
-    public SupportTicketResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
+    public ResponseEntity<SupportTicketResponse> create(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 120) String idempotencyKey,
             @Valid @RequestBody SupportTicketCreateRequest request) {
-        return supportService.createTicket(principal, request);
+        var result = supportService.createTicket(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping

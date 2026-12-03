@@ -15,6 +15,9 @@ class WalletRepository {
 
   Future<WalletBalance> getBalance() => _api.getBalance();
 
+  Future<List<DepositReceivingAccount>> getDepositReceivingAccounts() =>
+      _api.getDepositReceivingAccounts();
+
   Future<PageResult<WalletTransaction>> getTransactions({
     required int page,
     required int size,

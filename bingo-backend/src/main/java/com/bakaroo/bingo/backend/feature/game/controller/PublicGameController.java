@@ -7,6 +7,8 @@ import com.bakaroo.bingo.backend.feature.game.dto.PlayerRoomResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketPurchaseResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
@@ -93,6 +95,17 @@ public class PublicGameController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<TicketPurchaseResponse> result = bingoGameService.purchaseTicket(id, principal,
                 idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PostMapping("/sessions/{id}/tickets/bulk")
+    @PreAuthorize("hasRole('PLAYER')")
+    public ResponseEntity<TicketBulkPurchaseResponse> purchaseTickets(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody TicketBulkPurchaseRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<TicketBulkPurchaseResponse> result = bingoGameService.purchaseTickets(id, principal,
+                request, idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 

@@ -114,7 +114,10 @@ function runBackend() {
   const url = mavenEnv.BINGO_MAVEN_MYSQL_URL || '';
   const username = mavenEnv.BINGO_MAVEN_MYSQL_USERNAME || '';
   const password = mavenEnv.BINGO_MAVEN_MYSQL_PASSWORD || '';
-  const safeTarget = /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3306\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url)
+  const standardTarget = /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3306\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url);
+  const isolatedTarget = process.env.BINGO_MAVEN_ISOLATED_MYSQL_INSTANCE === 'true'
+    && /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3307\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url);
+  const safeTarget = (standardTarget || isolatedTarget)
     && !/createDatabaseIfNotExist\s*=\s*true/i.test(url)
     && username === 'bingo_qa_maven_runner' && password.length > 0;
   if (safeTarget) {

@@ -28,10 +28,11 @@ import {
   Typography,
 } from "@mui/material";
 import { prizeEntitlements, settlePrizeEntitlement } from "../../api/admin";
-import { getUserFacingErrorMessage } from "../../api/types";
+import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
@@ -42,6 +43,7 @@ import {
 } from "./EntitlementReferenceDialog";
 
 export function PrizeEntitlementsPage() {
+  const settlementIdempotency = useIdempotencyKey();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [query, setQuery] = usePrivateListSearch("prize-entitlements");
@@ -80,7 +82,7 @@ export function PrizeEntitlementsPage() {
       return settlePrizeEntitlement(selectedId, {
         settlementReference: settlementReference.trim(),
         settlementNote: settlementNote.trim() || undefined,
-      });
+      }, settlementIdempotency.getKey());
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
@@ -89,6 +91,10 @@ export function PrizeEntitlementsPage() {
       setSettlementReference("");
       setSettlementNote("");
       setConfirmOpen(false);
+      settlementIdempotency.resetKey();
+    },
+    onError: (error) => {
+      if (!parseApiError(error).outcomeUnknown) settlementIdempotency.resetKey();
     },
   });
 

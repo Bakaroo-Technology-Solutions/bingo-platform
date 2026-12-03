@@ -14,6 +14,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementReposit
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
+import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicketStatus;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicket;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportLinkedEntityType;
@@ -58,6 +59,7 @@ public class AdminReadService {
         private final AuditLogRepository auditLogRepository;
         private final BusinessProperties businessProperties;
         private final GameSnapshotMapper gameSnapshotMapper;
+        private final GamePolicyProperties gamePolicyProperties;
 
         public AdminReadService(UserRepository userRepository,
                         WalletRepository walletRepository,
@@ -72,7 +74,8 @@ public class AdminReadService {
                         SupportTicketRepository supportTicketRepository,
                         AuditLogRepository auditLogRepository,
                         BusinessProperties businessProperties,
-                        GameSnapshotMapper gameSnapshotMapper) {
+                        GameSnapshotMapper gameSnapshotMapper,
+                        GamePolicyProperties gamePolicyProperties) {
                 this.userRepository = userRepository;
                 this.walletRepository = walletRepository;
                 this.walletTransactionRepository = walletTransactionRepository;
@@ -87,6 +90,7 @@ public class AdminReadService {
                 this.auditLogRepository = auditLogRepository;
                 this.businessProperties = businessProperties;
                 this.gameSnapshotMapper = gameSnapshotMapper;
+                this.gamePolicyProperties = gamePolicyProperties;
         }
 
         public AdminDashboardMetricsResponse dashboardMetrics() {
@@ -94,11 +98,6 @@ public class AdminReadService {
                                 .map(wallet -> wallet.getTotalBalance())
                                 .reduce(BigDecimal.ZERO, BigDecimal::add);
                 List<SupportTicket> supportTickets = supportTicketRepository.findAll();
-                long openSupportTickets = supportTickets.stream()
-                                .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
-                                                || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS
-                                                || ticket.getStatus() == SupportTicketStatus.WAITING_FOR_CUSTOMER)
-                                .count();
                 long supportTicketsNeedingResponse = supportTickets.stream()
                                 .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
                                                 || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS)
@@ -106,7 +105,6 @@ public class AdminReadService {
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
                                 userRepository.findAll().stream()
                                                 .filter(user -> user.hasRole(UserRole.PLAYER) && user.isActive()).count(),
-                                openSupportTickets,
                                 depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged())
                                                 .getTotalElements(),
                                 winClaimRepository.findAll().stream().filter(claim -> claim
@@ -315,11 +313,16 @@ public class AdminReadService {
                 return new AdminSessionSummaryResponse(session.getId(), session.getRoom().getId(),
                                 session.getRoom().getName(),
                                 session.getSessionName(), session.getState(), session.getScheduledStartAt(),
+                                session.isTicketSalesCloseOnSessionStart()
+                                                ? session.getStartedAt() != null && session.getStartedAt().isBefore(session.getScheduledStartAt())
+                                                                ? session.getStartedAt() : session.getScheduledStartAt()
+                                                : null,
                                 session.getStartedAt(),
                                 session.getEndedAt(), session.getTicketPriceSnapshot(), session.getCurrencySnapshot(),
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),
+                                gamePolicyProperties.payoutsEnabled(),
                                 winClaimRepository.countBySessionId(session.getId()),
                                 supportTicketRepository.countByLinkedEntityTypeAndLinkedEntityId(
                                                 SupportLinkedEntityType.GAME_SESSION, session.getId()),

@@ -92,15 +92,18 @@ unreachable directly: port 8091 is not opened in the EC2 security group.
 
 ## Safety and state
 
-Terraform workspaces isolate `prod` and `test`. Terraform currently has no
-configured remote backend; local state is intentionally ignored and must never
-be committed. Before team use, approve and provision the encrypted remote state
-design and migrate local state using the documented freeze, backup, and
-`terraform init -migrate-state` procedure in
+Terraform workspaces isolate `prod` and `test`. Terraform declares an S3
+backend with native lock files (Terraform 1.10+). Per-environment backend
+settings are intentionally untracked and must be approved before creation.
+The `provision.sh` wrapper refuses to initialize without the matching backend
+config and refuses to migrate detected local state. Complete the documented
+freeze, backup, and owner-authorized `terraform init -migrate-state` procedure in
 [`docs/infrastructure/production-database-and-terraform-state-decision.md`](../../docs/infrastructure/production-database-and-terraform-state-decision.md).
-Do not initialize a remote backend until its bucket, KMS policy, and lockfile
-permissions have been provisioned and reviewed. Copy `env/prod.tfvars.example`
-or `env/test.tfvars.example` to its matching ignored `.tfvars` file. For
+Do not initialize a remote backend until its bucket, KMS policy, versioning,
+and lockfile permissions have been provisioned and reviewed. Copy
+`state-backend.hcl.example` to `state-backend-prod.hcl` or
+`state-backend-test.hcl` and fill only owner-approved settings. Copy
+`env/prod.tfvars.example` or `env/test.tfvars.example` to its matching ignored `.tfvars` file. For
 production, do not put the database administrator password in a `.tfvars` file;
 supply it as `TF_VAR_database_admin_password`. Test application credentials are
 configured in the test GitHub Environment and are not Terraform inputs.

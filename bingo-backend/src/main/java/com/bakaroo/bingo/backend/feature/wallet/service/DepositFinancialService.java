@@ -18,6 +18,8 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositJournalLineResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentInstructionsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
@@ -47,7 +49,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DepositFinancialService {
     private static final String SYNTHETIC_SOURCE = "SYNTHETIC_QA_BANK_STATEMENT";
-    private static final String PLAYER_REFERENCE_MATCH = "PLAYER_REFERENCE_MATCH";
     private static final String PLAYER_REFERENCE_CHECK = "PLAYER_REFERENCE_CHECK";
     private static final String CREDIT_ACCOUNT = "PLAYER_WALLET_LIABILITY";
 
@@ -66,6 +67,7 @@ public class DepositFinancialService {
     private final AuditLogService auditLogService;
     private final SignupRewardService signupRewardService;
     private final WalletService walletService;
+    private final DepositBankAccountService depositBankAccountService;
 
     public DepositFinancialService(JdbcTemplate jdbc,
             DepositClaimRepository claims,
@@ -81,6 +83,7 @@ public class DepositFinancialService {
             AuditLogService auditLogService,
             SignupRewardService signupRewardService,
             WalletService walletService,
+            DepositBankAccountService depositBankAccountService,
             @Value("${app.wallet.deposit-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.claims = claims;
@@ -96,6 +99,7 @@ public class DepositFinancialService {
         this.auditLogService = auditLogService;
         this.signupRewardService = signupRewardService;
         this.walletService = walletService;
+        this.depositBankAccountService = depositBankAccountService;
         this.simulationEnabled = simulationEnabled;
         simulationGuard.validateConfiguration(simulationEnabled, "Player deposit");
     }
@@ -114,9 +118,55 @@ public class DepositFinancialService {
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
-        return idempotencyService.execute(verifier.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
-                HttpStatus.OK.value(), DepositVerificationResponse.class,
-                () -> verifyOnce(depositId, verifier, input));
+        try {
+            return idempotencyService.execute(verifier.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                    HttpStatus.OK.value(), DepositVerificationResponse.class,
+                    () -> verifyOnce(depositId, verifier, input));
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            if (exception.getMessage() != null && exception.getMessage().toLowerCase().contains("statement")) {
+                throw new ConflictException("DEPOSIT_BANK_TRANSACTION_ALREADY_USED",
+                        "This bank transaction has already been matched to another deposit");
+            }
+            throw exception;
+        }
+    }
+
+    @Transactional
+    public IdempotentResult<DepositStatementEntryResponse> reconcileStatementEntry(
+            BingoUserPrincipal principal, DepositStatementReconciliationRequest input, String idempotencyKey) {
+        User recorder = requireFinanceStaff(principal.getUser());
+        String hash = requestHashService.hash("POST", "/api/v1/admin/deposits/statement-entries", input);
+        return idempotencyService.execute(recorder.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.CREATED.value(), DepositStatementEntryResponse.class, () -> {
+                    depositBankAccountService.requireConfigured(input.receivingBankAccountId(), input.currency());
+                    if (!"ETB".equals(input.currency())) {
+                        throw new BadRequestException("UNSUPPORTED_CURRENCY", "Only ETB bank deposits are supported");
+                    }
+                    String normalizedReference = referenceNormalizer.normalize(input.transactionReference());
+                    if (input.transactionDate().isAfter(LocalDate.now())) {
+                        throw new BadRequestException("FUTURE_BANK_TRANSACTION_DATE",
+                                "A reconciled bank transaction cannot have a future date");
+                    }
+                    try {
+                        jdbc.update("""
+                                insert into deposit_bank_statement_entries
+                                    (receiving_bank_account_id, transaction_reference, amount, currency,
+                                     transaction_date, settlement_state, source, synthetic,
+                                     recorded_by_user_id, recorded_at)
+                                values (?, ?, ?, ?, ?, ?, 'BANK_STATEMENT_RECONCILIATION', false, ?, ?)
+                                """, input.receivingBankAccountId(), normalizedReference, input.amount(),
+                                input.currency(), input.transactionDate(), input.settlementState(), recorder.getId(),
+                                Timestamp.from(Instant.now()));
+                    } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+                        throw new ConflictException("DUPLICATE_BANK_TRANSACTION",
+                                "This transaction reference was already reconciled for the receiving account");
+                    }
+                    Long entryId = jdbc.queryForObject("select last_insert_id()", Long.class);
+                    auditLogService.record(recorder, "DEPOSIT_BANK_STATEMENT_RECONCILED", "BANK_STATEMENT_ENTRY",
+                            entryId, "Statement transaction reconciled", null,
+                            Map.of("receivingBankAccountId", input.receivingBankAccountId()));
+                    return statementEntryResponse(findStatement(entryId));
+                });
     }
 
     private DepositVerificationResponse verifyOnce(Long depositId, User verifier,
@@ -124,16 +174,21 @@ public class DepositFinancialService {
         DepositClaim claim = claims.findByIdForUpdate(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         if (claim.getStatus() == DepositClaimStatus.APPROVED) {
-            String retryReference = referenceNormalizer.normalize(input.paymentReference());
-            Long existingVerification = findMatchedPlayerReferenceVerificationId(depositId);
-            if (claim.getNormalizedTelebirrReference().equals(retryReference) && existingVerification != null) {
+            Long existingVerification = input.statementEntryId() == null
+                    ? findMatchedPlayerReferenceVerificationId(depositId)
+                    : findMatchedStatementVerificationId(depositId, input.statementEntryId());
+            boolean sameEvidence = input.statementEntryId() == null && input.paymentReference() != null
+                    && claim.getNormalizedTelebirrReference().equals(
+                            referenceNormalizer.normalize(input.paymentReference()))
+                    || input.statementEntryId() != null && existingVerification != null;
+            if (sameEvidence && existingVerification != null) {
                 return toVerification(existingVerification);
             }
             throw new ConflictException("DEPOSIT_ALREADY_REVIEWED", "This deposit has already been posted");
         }
         boolean adminReview = verifier.hasRole(UserRole.ADMIN)
                 && claim.getStatus() == DepositClaimStatus.REJECTED;
-        if (verifier.hasRole(UserRole.ADMIN) && !adminReview) {
+        if (verifier.hasRole(UserRole.ADMIN) && !verifier.hasRole(UserRole.SUPPORT) && !adminReview) {
             throw new ConflictException("DEPOSIT_ADMIN_REVIEW_REQUIRED",
                     "Administrators can only review deposits rejected by support");
         }
@@ -145,11 +200,21 @@ public class DepositFinancialService {
             throw new ConflictException("DEPOSIT_NOT_VERIFIABLE", "Only unposted deposit claims can be verified");
         }
 
-        String paymentReference = referenceNormalizer.normalize(input.paymentReference());
-        String outcome = paymentReference.equals(claim.getNormalizedTelebirrReference())
-                ? "MATCHED" : "REFERENCE_MISMATCH";
+        BankStatement statement = input.statementEntryId() == null ? null : findStatement(input.statementEntryId());
+        if (statement == null && !simulationEnabled) {
+            throw new ConflictException("DEPOSIT_BANK_EVIDENCE_REQUIRED",
+                    "A reconciled bank statement transaction is required to verify this deposit");
+        }
+        if (statement == null) {
+            simulationGuard.requireEnabled(simulationEnabled, "Player deposit verification");
+        }
+        String outcome = statement == null
+                ? (referenceNormalizer.normalize(input.paymentReference()).equals(claim.getNormalizedTelebirrReference())
+                        ? "MATCHED" : "REFERENCE_MISMATCH")
+                : matchOutcome(claim, statement);
         Long existingVerification = "MATCHED".equals(outcome)
-                ? findMatchedPlayerReferenceVerificationId(depositId)
+                ? statement == null ? findMatchedPlayerReferenceVerificationId(depositId)
+                        : findMatchedStatementVerificationId(depositId, statement.id())
                 : null;
         if (existingVerification != null) {
             DepositVerificationResponse existing = toVerification(existingVerification);
@@ -162,8 +227,12 @@ public class DepositFinancialService {
                 existingVerification = null;
             }
         }
+        String evidenceSource = statement == null
+                ? ("MATCHED".equals(outcome) ? SYNTHETIC_SOURCE : PLAYER_REFERENCE_CHECK)
+                : ("MATCHED".equals(outcome) ? "BANK_STATEMENT_RECONCILIATION" : "BANK_STATEMENT_RECONCILIATION_CHECK");
         long verificationId = existingVerification == null
-                ? insertVerification(depositId, verifier.getId(), outcome)
+                ? insertVerification(depositId, verifier.getId(), outcome,
+                        "MATCHED".equals(outcome) && statement != null ? statement.id() : null, evidenceSource)
                 : existingVerification;
         boolean reusedMatchedEvidence = existingVerification != null;
 
@@ -226,7 +295,7 @@ public class DepositFinancialService {
                                 "A current matched bank verification is required before approval");
                     }
                     boolean currentEvidenceMatches = verification.statementEntryId() == null
-                            ? PLAYER_REFERENCE_MATCH.equals(verification.evidenceSource())
+                            ? SYNTHETIC_SOURCE.equals(verification.evidenceSource())
                                     && claim.getNormalizedTelebirrReference().equals(
                                             referenceNormalizer.normalize(verification.transactionReference()))
                             : "MATCHED".equals(matchOutcome(claim, findStatement(verification.statementEntryId())));
@@ -260,8 +329,8 @@ public class DepositFinancialService {
                     }
                     if (verification.synthetic()) {
                         simulationGuard.requireEnabled(simulationEnabled, "Player deposit");
-                    } else if (!"BANK_STATEMENT_IMPORT".equals(verification.evidenceSource())
-                            && !PLAYER_REFERENCE_MATCH.equals(verification.evidenceSource())) {
+                    } else if (!"BANK_STATEMENT_RECONCILIATION".equals(verification.evidenceSource())
+                            || verification.statementEntryId() == null) {
                         throw new ConflictException("DEPOSIT_EVIDENCE_NOT_AUTHORIZED",
                                 "The payment reference must match the player's submitted reference");
                     }
@@ -332,14 +401,29 @@ public class DepositFinancialService {
     }
 
     @Transactional(readOnly = true)
-    public List<DepositVerificationResponse> verificationHistory(Long depositId) {
-        if (!claims.existsById(depositId)) {
-            throw new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found");
-        }
+    public List<DepositVerificationResponse> verificationHistory(Long depositId, BingoUserPrincipal principal) {
+        User viewer = requireFinanceStaff(principal.getUser());
+        DepositClaim claim = claims.findById(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
+        boolean reveal = claim.getVerifiedBy() == null
+                && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
+                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
         return jdbc.query("""
                 select id from deposit_verification_attempts
                 where deposit_claim_id=? order by id
-                """, (rs, row) -> toVerification(rs.getLong(1)), depositId);
+                """, (rs, row) -> {
+                    DepositVerificationResponse result = toVerification(rs.getLong(1));
+                    return reveal ? result : withMaskedReference(result);
+                }, depositId);
+    }
+
+    private DepositVerificationResponse withMaskedReference(DepositVerificationResponse row) {
+        String reference = row.transactionReference();
+        String masked = reference == null || reference.length() <= 4
+                ? "••••" : "*".repeat(reference.length() - 4) + reference.substring(reference.length() - 4);
+        return new DepositVerificationResponse(row.verificationId(), row.depositClaimId(), row.statementEntryId(),
+                row.receivingBankAccountId(), masked, row.clearedAmount(), row.currency(), row.transactionDate(),
+                row.outcome(), row.evidenceSource(), row.synthetic(), row.verifierUserId(), row.verifiedAt());
     }
 
     @Transactional(readOnly = true)
@@ -354,16 +438,14 @@ public class DepositFinancialService {
     }
 
     private String matchOutcome(DepositClaim claim, BankStatement statement) {
-        if (!statement.active()) {
-            return "RECEIVING_ACCOUNT_INACTIVE";
-        }
-        if (!statement.playerDepositsEnabled()) {
-            return "RECEIVING_ACCOUNT_NOT_APPROVED_FOR_PLAYER_DEPOSITS";
+        if (claim.getReceivingBankAccountId() == null
+                || !claim.getReceivingBankAccountId().equals(statement.receivingBankAccountId())) {
+            return "RECEIVING_ACCOUNT_MISMATCH";
         }
         if (statement.synthetic() && !SYNTHETIC_SOURCE.equals(statement.source())) {
             return "UNTRUSTED_EVIDENCE";
         }
-        if (!statement.synthetic() && !"BANK_STATEMENT_IMPORT".equals(statement.source())) {
+        if (!statement.synthetic() && !"BANK_STATEMENT_RECONCILIATION".equals(statement.source())) {
             return "UNTRUSTED_EVIDENCE";
         }
         if (!referenceNormalizer.normalize(statement.reference())
@@ -385,14 +467,15 @@ public class DepositFinancialService {
         return "MATCHED";
     }
 
-    private long insertVerification(Long depositId, Long verifierId, String outcome) {
+    private long insertVerification(Long depositId, Long verifierId, String outcome, Long statementEntryId,
+            String evidenceSource) {
         jdbc.update("""
                 insert into deposit_verification_attempts
                 (deposit_claim_id, statement_entry_id, reviewer_user_id, outcome, exception_reason,
                  evidence_source, created_at)
-                values (?, null, ?, ?, ?, ?, ?)
-                """, depositId, verifierId, outcome, "MATCHED".equals(outcome) ? null : outcome,
-                "MATCHED".equals(outcome) ? PLAYER_REFERENCE_MATCH : PLAYER_REFERENCE_CHECK,
+                values (?, ?, ?, ?, ?, ?, ?)
+                """, depositId, statementEntryId, verifierId, outcome, "MATCHED".equals(outcome) ? null : outcome,
+                evidenceSource,
                 Timestamp.from(Instant.now()));
         return jdbc.queryForObject("select last_insert_id()", Long.class);
     }
@@ -403,22 +486,27 @@ public class DepositFinancialService {
                 where deposit_claim_id=? and statement_entry_id is null and outcome='MATCHED'
                   and evidence_source=?
                 order by id desc limit 1
-                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, PLAYER_REFERENCE_MATCH);
+                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, SYNTHETIC_SOURCE);
+    }
+
+    private Long findMatchedStatementVerificationId(Long depositId, Long statementEntryId) {
+        return jdbc.query("""
+                select id from deposit_verification_attempts
+                where deposit_claim_id=? and statement_entry_id=? and outcome='MATCHED'
+                order by id desc limit 1
+                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, statementEntryId);
     }
 
     private BankStatement findStatement(Long id) {
         return jdbc.query("""
                 select s.id, s.receiving_bank_account_id, s.transaction_reference, s.amount, s.currency,
-                       s.transaction_date, s.settlement_state, s.source, s.synthetic, a.active,
-                       a.player_deposits_enabled
+                       s.transaction_date, s.settlement_state, s.source, s.synthetic
                 from deposit_bank_statement_entries s
-                join deposit_receiving_bank_accounts a on a.id=s.receiving_bank_account_id
                 where s.id=?
                 """, (rs, row) -> new BankStatement(rs.getLong("id"),
                     rs.getLong("receiving_bank_account_id"), rs.getString("transaction_reference"),
                     rs.getBigDecimal("amount"), rs.getString("currency"), rs.getDate("transaction_date").toLocalDate(),
-                    rs.getString("settlement_state"), rs.getString("source"), rs.getBoolean("synthetic"),
-                    rs.getBoolean("active"), rs.getBoolean("player_deposits_enabled")), id).stream().findFirst()
+                    rs.getString("settlement_state"), rs.getString("source"), rs.getBoolean("synthetic")), id).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("BANK_STATEMENT_ENTRY_NOT_FOUND",
                         "Bank statement entry not found"));
     }
@@ -451,7 +539,8 @@ public class DepositFinancialService {
                             ? rs.getString("normalized_telebirr_reference") : rs.getString("transaction_reference"),
                     rs.getBigDecimal("amount"), rs.getString("currency"),
                     rs.getDate("transaction_date") == null ? null : rs.getDate("transaction_date").toLocalDate(),
-                    rs.getString("outcome"), rs.getString("evidence_source"), rs.getBoolean("synthetic"),
+                    rs.getString("outcome"), rs.getString("evidence_source"),
+                    rs.getBoolean("synthetic") || SYNTHETIC_SOURCE.equals(rs.getString("evidence_source")),
                     rs.getLong("reviewer_user_id"), rs.getTimestamp("created_at").toInstant()), id).stream()
                 .findFirst().orElseThrow(() -> new NotFoundException("DEPOSIT_VERIFICATION_NOT_FOUND",
                         "Deposit verification record not found"));
@@ -499,14 +588,25 @@ public class DepositFinancialService {
     private DepositClaimResponse toDepositResponse(DepositClaim claim) {
         var instructions = paymentProvider.currentInstructions();
         return new DepositClaimResponse(claim.getId(), claim.getOperationId(), claim.getPlayer().getId(),
-                claim.getPlayer().getDisplayName(), claim.getPlayer().getNormalizedPhone(),
+                claim.getReceivingBankAccountId(), claim.getPlayer().getDisplayName(), claim.getPlayer().getNormalizedPhone(),
                 claim.getSubmittedCashAmount(), claim.getCurrency(), claim.getConversionRateSnapshot(),
-                claim.getCalculatedCreditAmount(), claim.getNormalizedTelebirrReference(), claim.getStatus().name(),
+                claim.getCalculatedCreditAmount(), maskReference(claim.getNormalizedTelebirrReference()), claim.getStatus().name(),
                 claim.getSubmittedAt(), claim.getReviewedBy() == null ? null : claim.getReviewedBy().getId(),
                 claim.getReviewedAt(), claim.getReviewNote(),
                 claim.getVerifiedBy() == null ? null : claim.getVerifiedBy().getId(), claim.getVerifiedAt(),
                 new PaymentInstructionsResponse(instructions.providerName(), instructions.businessAccount(),
                         instructions.paymentInstructions(), instructions.currency()));
+    }
+
+    private DepositStatementEntryResponse statementEntryResponse(BankStatement statement) {
+        return new DepositStatementEntryResponse(statement.id(), statement.receivingBankAccountId(),
+                statement.reference(), statement.amount(), statement.currency(), statement.transactionDate(),
+                statement.settlementState(), statement.source());
+    }
+
+    private String maskReference(String reference) {
+        if (reference == null || reference.length() <= 4) return "••••";
+        return "*".repeat(reference.length() - 4) + reference.substring(reference.length() - 4);
     }
 
     private User requireFinanceStaff(User user) {
@@ -525,7 +625,7 @@ public class DepositFinancialService {
 
     private record BankStatement(Long id, Long receivingBankAccountId, String reference, BigDecimal amount,
             String currency, LocalDate transactionDate, String settlementState, String source,
-            boolean synthetic, boolean active, boolean playerDepositsEnabled) { }
+            boolean synthetic) { }
 
     private record DepositReviewPayload(String reviewNote) { }
 }

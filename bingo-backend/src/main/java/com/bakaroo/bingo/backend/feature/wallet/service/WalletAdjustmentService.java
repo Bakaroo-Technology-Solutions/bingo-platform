@@ -166,6 +166,17 @@ public class WalletAdjustmentService {
     }
 
     @Transactional
+    public IdempotentResult<WalletAdjustmentRequestResponse> approve(Long requestId, BingoUserPrincipal principal,
+            WalletAdjustmentReviewRequest input, String idempotencyKey) {
+        User checker = requireFinanceStaff(principal.getUser());
+        String path = "/api/v1/admin/wallet-adjustment-requests/" + requestId + "/approve";
+        String hash = requestHashService.hash("POST", path, input);
+        return idempotencyService.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletAdjustmentRequestResponse.class,
+                () -> approve(requestId, principal, input));
+    }
+
+    @Transactional
     public WalletAdjustmentRequestResponse reject(Long requestId, BingoUserPrincipal principal,
             WalletAdjustmentReviewRequest input) {
         User checker = requireFinanceStaff(principal.getUser());
@@ -184,6 +195,17 @@ public class WalletAdjustmentService {
                 where id=? and status='PENDING'
                 """, checker.getId(), input.reviewNote().trim(), Timestamp.from(Instant.now()), requestId);
         return findRequest(requestId);
+    }
+
+    @Transactional
+    public IdempotentResult<WalletAdjustmentRequestResponse> reject(Long requestId, BingoUserPrincipal principal,
+            WalletAdjustmentReviewRequest input, String idempotencyKey) {
+        User checker = requireFinanceStaff(principal.getUser());
+        String path = "/api/v1/admin/wallet-adjustment-requests/" + requestId + "/reject";
+        String hash = requestHashService.hash("POST", path, input);
+        return idempotencyService.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletAdjustmentRequestResponse.class,
+                () -> reject(requestId, principal, input));
     }
 
     @Transactional(readOnly = true)

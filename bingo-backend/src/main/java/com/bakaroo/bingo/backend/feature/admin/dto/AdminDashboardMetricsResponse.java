@@ -7,7 +7,6 @@ public record AdminDashboardMetricsResponse(
         Instant generatedAt,
         String businessTimezone,
         long activePlayers,
-        long openSupportTickets,
         long openDepositReviews,
         long openWinClaims,
         long activeSessions,

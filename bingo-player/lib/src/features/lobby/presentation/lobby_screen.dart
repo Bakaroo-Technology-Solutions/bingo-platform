@@ -404,6 +404,10 @@ class _SessionList extends StatelessWidget {
                         Text(
                           '${localizations.gameStarts}: ${EthiopianDateTime.dateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),
+                        if (session.ticketSalesCutoffAt != null)
+                          Text(
+                            '${localizations.ticketSalesClose}: ${EthiopianDateTime.dateTime(session.ticketSalesCutoffAt!, languageCode: Localizations.localeOf(context).languageCode)}',
+                          ),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 12,

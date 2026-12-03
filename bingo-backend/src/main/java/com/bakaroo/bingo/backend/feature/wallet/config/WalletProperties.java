@@ -21,7 +21,11 @@ public record WalletProperties(
         String businessAccount,
         @NotBlank String paymentInstructions,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        BigDecimal depositMaximumAmount) {
+        BigDecimal depositMaximumAmount,
+        @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
+        BigDecimal withdrawalMinimumAmount,
+        @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
+        BigDecimal withdrawalMaximumAmount) {
 
     @ConstructorBinding
     public WalletProperties {
@@ -30,11 +34,23 @@ public record WalletProperties(
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
             String businessAccount, String paymentInstructions) {
         this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
-                new BigDecimal("99999999999999999.99"));
+                new BigDecimal("10000.00"), new BigDecimal("10.00"), new BigDecimal("5000.00"));
+    }
+
+    public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
+            String businessAccount, String paymentInstructions, BigDecimal depositMaximumAmount) {
+        this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
+                depositMaximumAmount, new BigDecimal("10.00"), new BigDecimal("5000.00"));
     }
 
     @AssertTrue(message = "Deposit conversion is supported only at a 1:1 cash-to-credit rate")
     public boolean isDepositConversionRateSupported() {
         return depositConversionRate != null && BigDecimal.ONE.compareTo(depositConversionRate) == 0;
+    }
+
+    @AssertTrue(message = "Withdrawal maximum must be greater than or equal to its minimum")
+    public boolean isWithdrawalRangeSupported() {
+        return withdrawalMinimumAmount != null && withdrawalMaximumAmount != null
+                && withdrawalMinimumAmount.compareTo(withdrawalMaximumAmount) <= 0;
     }
 }

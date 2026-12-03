@@ -80,3 +80,18 @@ class TicketPurchaseResponse {
     );
   }
 }
+
+class TicketBulkPurchaseResponse {
+  const TicketBulkPurchaseResponse({required this.tickets});
+
+  final List<TicketResponse> tickets;
+
+  factory TicketBulkPurchaseResponse.fromJson(Map<String, dynamic> json) {
+    return TicketBulkPurchaseResponse(
+      tickets: (json['tickets'] as List? ?? const [])
+          .whereType<Map>()
+          .map((ticket) => TicketResponse.fromJson(Map<String, dynamic>.from(ticket)))
+          .toList(growable: false),
+    );
+  }
+}

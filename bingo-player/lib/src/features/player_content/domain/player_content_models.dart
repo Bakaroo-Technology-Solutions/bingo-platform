@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class PlayerAppContent {
   const PlayerAppContent({
     this.bannerTitleEn,
@@ -66,8 +68,8 @@ class PlayerAnnouncement {
         bodyEn: json['bodyEn']?.toString() ?? '',
         bodyAm: json['bodyAm']?.toString(),
         imageUrl: json['imageUrl']?.toString(),
-        published: json['published'] == true,
-        read: json['read'] == true,
+        published: jsonBool(json['published']),
+        read: jsonBool(json['read']),
         createdAt:
             DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),

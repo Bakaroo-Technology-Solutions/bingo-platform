@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerDepositReceivingAccountResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletBalanceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletRecipientLookupResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletTransferRequest;
@@ -24,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import java.util.List;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -70,6 +72,12 @@ public class WalletController {
     public PageResponse<DepositClaimResponse> deposits(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(walletService.getOwnDeposits(principal, pageable));
+    }
+
+    @GetMapping("/deposits/receiving-accounts")
+    public List<PlayerDepositReceivingAccountResponse> receivingAccounts(
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return walletService.playerDepositAccounts(principal);
     }
 
     @PostMapping("/withdrawals")

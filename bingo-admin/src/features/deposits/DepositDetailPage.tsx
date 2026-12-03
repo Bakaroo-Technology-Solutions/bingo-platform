@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
-import { approveDeposit, deposit, rejectDeposit, verifyDeposit } from "../../api/admin";
+import { approveDeposit, deposit, depositReceivingAccounts, reconcileDepositStatementEntry, rejectDeposit, verifyDeposit } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
@@ -25,9 +25,14 @@ export function DepositDetailPage() {
   const queryClient = useQueryClient();
   const idempotency = useIdempotencyKey();
   const isAdmin = session?.user.roles.includes("ADMIN") ?? false;
-  const isSupport = !isAdmin && (session?.user.roles.includes("SUPPORT") ?? false);
+  const isSupport = session?.user.roles.includes("SUPPORT") ?? false;
   const detail = useQuery({ queryKey: ["deposit", id], queryFn: () => deposit(id), enabled: Number.isInteger(id) && id > 0 });
+  const bankAccounts = useQuery({ queryKey: ["deposit-receiving-accounts"], queryFn: depositReceivingAccounts });
   const [reference, setReference] = useState("");
+  const [statementAmount, setStatementAmount] = useState("");
+  const [statementDate, setStatementDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [statementAccountId, setStatementAccountId] = useState<number | "">("");
+  const [settlementState, setSettlementState] = useState("SETTLED");
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] = useState<string | null>(null);
   const refresh = async () => {
@@ -38,7 +43,24 @@ export function DepositDetailPage() {
     ]);
   };
   const verifyMutation = useMutation({
-    mutationFn: () => verifyDeposit(id, reference.trim(), idempotency.getKey()),
+    mutationFn: async () => {
+      const key = idempotency.getKey();
+      const eligible = (bankAccounts.data ?? []).filter((account) =>
+        account.active && account.playerDepositsEnabled && account.currency === detail.data?.currency);
+      const accountId = eligible.find((account) => account.id === statementAccountId)?.id
+        ?? eligible.find((account) => account.id === detail.data?.receivingBankAccountId)?.id
+        ?? eligible[0]?.id;
+      if (!accountId) throw new Error("No eligible receiving account is available.");
+      const entry = await reconcileDepositStatementEntry({
+        receivingBankAccountId: accountId,
+        transactionReference: reference.trim(),
+        amount: statementAmount.trim(),
+        currency: detail.data?.currency ?? "ETB",
+        transactionDate: statementDate,
+        settlementState,
+      }, `${key}-statement`);
+      return verifyDeposit(id, entry.id, `${key}-verify`);
+    },
     onSuccess: async (result) => { idempotency.resetKey(); setOutcome(result.outcome); await refresh(); },
     onError: (error) => { if (!parseApiError(error).outcomeUnknown) idempotency.resetKey(); },
   });
@@ -59,6 +81,13 @@ export function DepositDetailPage() {
   if (detail.isLoading) return <StatusState title={t("Loading deposits")} loading message={t("Fetching deposit queue")} />;
   if (detail.error || !detail.data) return <StatusState title={t("Unable to load deposits")} message={t(getUserFacingErrorMessage(detail.error) ?? "Something went wrong. Please try again.")} actionLabel={t("Retry")} onAction={() => detail.refetch()} />;
   const d = detail.data;
+  const eligibleBankAccounts = (bankAccounts.data ?? []).filter((account) =>
+    account.active && account.playerDepositsEnabled && account.currency === d.currency);
+  const selectedBankAccountId = eligibleBankAccounts.some((account) => account.id === statementAccountId)
+    ? statementAccountId
+    : eligibleBankAccounts.some((account) => account.id === d.receivingBankAccountId)
+      ? d.receivingBankAccountId
+      : eligibleBankAccounts[0]?.id ?? "";
   const open = d.status === "PENDING";
   const canAdminVerify = isAdmin && d.status === "REJECTED" && d.verifiedBy == null;
   const canSupportVerify = isSupport && open && d.verifiedBy == null;
@@ -70,11 +99,12 @@ export function DepositDetailPage() {
   const verifiedByCurrentUser = d.verifiedBy != null && d.verifiedBy === session?.user.id;
   const canSupportReject = isSupport && open;
   const anyError = verifyMutation.error ?? approveMutation.error ?? rejectMutation.error;
+  const lockEvidence = verifyMutation.isPending || (verifyMutation.isError && parseApiError(verifyMutation.error).outcomeUnknown);
 
   const details: Array<[string, string]> = [
     [t("Player"), `${d.playerDisplayName || `${t("Player")} #${d.playerId}`} (#${d.playerId})`],
     [t("Phone number"), d.playerPhoneNumber ?? t("n/a")],
-    [t("Payment reference"), isSupport ? `${"*".repeat(Math.max(0, d.normalizedTelebirrReference.length - 4))}${d.normalizedTelebirrReference.slice(-4)}` : d.normalizedTelebirrReference],
+    [t("Payment reference"), d.normalizedTelebirrReference],
     [t("Submitted cash"), `${d.submittedCashAmount} ${d.currency}`],
     [t("Credit"), `${d.calculatedCreditAmount} ${d.currency}`],
     [t("Conversion rate"), d.conversionRateSnapshot],
@@ -121,9 +151,20 @@ export function DepositDetailPage() {
             <Typography variant="body2" color="text.secondary">{canAdminVerify ? t("Review the rejected payment reference. Another authorized administrator must approve a match.") : t("Verify the payment reference first. A different authorized staff member must approve a match before the wallet is credited.")}</Typography>
           </Box>
           {canVerify ? <>
-            <TextField label={t("Full payment reference")} value={reference} onChange={(e) => setReference(e.target.value)} autoComplete="off" required fullWidth disabled={verifyMutation.isError && parseApiError(verifyMutation.error).outcomeUnknown} />
-            <Button variant="contained" disabled={!reference.trim() || verifyMutation.isPending} onClick={() => { if (!verifyMutation.isError || !parseApiError(verifyMutation.error).outcomeUnknown) { idempotency.resetKey(); } verifyMutation.reset(); approveMutation.reset(); verifyMutation.mutate(); }} fullWidth>
-              {t("Verify payment reference")}
+            <Alert severity="info">{t("Record the settled transaction from the bank statement. A player receipt or typed reference alone is not payment evidence.")}</Alert>
+            {eligibleBankAccounts.length === 0 ? <Alert severity="warning">{t("No active receiving bank accounts are enabled for deposits.")}</Alert> : null}
+            <TextField select label={t("Receiving account")} value={selectedBankAccountId} onChange={(e) => setStatementAccountId(Number(e.target.value))} required fullWidth disabled={lockEvidence}>
+              {eligibleBankAccounts.map((account) =>
+                <MenuItem key={account.id} value={account.id}>{account.bankName} · {account.maskedAccountNumber}</MenuItem>)}
+            </TextField>
+            <TextField label={t("Bank statement transaction reference")} value={reference} onChange={(e) => setReference(e.target.value)} autoComplete="off" required fullWidth disabled={lockEvidence} inputProps={{ maxLength: 120 }} />
+            <TextField label={t("Statement amount")} type="number" value={statementAmount} onChange={(e) => setStatementAmount(e.target.value)} required fullWidth disabled={lockEvidence} inputProps={{ min: "0.01", step: "0.01" }} />
+            <TextField label={t("Transaction date")} type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} required fullWidth disabled={lockEvidence} InputLabelProps={{ shrink: true }} />
+            <TextField select label={t("Settlement status")} value={settlementState} onChange={(e) => setSettlementState(e.target.value)} fullWidth disabled={lockEvidence}>
+              {["SETTLED", "PENDING", "REVERSED"].map((status) => <MenuItem key={status} value={status}>{t(status)}</MenuItem>)}
+            </TextField>
+            <Button variant="contained" disabled={!reference.trim() || !statementAmount || !eligibleBankAccounts.length || !statementDate || verifyMutation.isPending || bankAccounts.isLoading || bankAccounts.isError} onClick={() => { if (!verifyMutation.isError || !parseApiError(verifyMutation.error).outcomeUnknown) { idempotency.resetKey(); } verifyMutation.reset(); approveMutation.reset(); verifyMutation.mutate(); }} fullWidth>
+              {t("Reconcile and verify payment")}
             </Button>
           </> : null}
           {canApprove ? <Button variant="contained" disabled={approveMutation.isPending} onClick={() => { idempotency.resetKey(); approveMutation.reset(); verifyMutation.reset(); setOutcome(null); approveMutation.mutate(); }} fullWidth>

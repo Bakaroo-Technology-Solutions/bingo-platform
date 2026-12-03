@@ -7,6 +7,7 @@ public record DepositClaimResponse(
         Long id,
         String operationId,
         Long playerId,
+        Long receivingBankAccountId,
         String playerDisplayName,
         String playerPhoneNumber,
         BigDecimal submittedCashAmount,

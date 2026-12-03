@@ -106,7 +106,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
     @org.junit.jupiter.api.BeforeEach
     void arrangePrizeEligibility() {
-        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
     }
 
@@ -485,12 +485,26 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void scheduledSessionStartIsIdempotentAcrossRepeatedRecoverySweeps() {
+                var room = bingoGameService.createRoom(roomRequest("Scheduled Start Room"));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                Instant scheduled = session.scheduledStartAt();
+
+                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusNanos(1)));
+                assertEquals(1, bingoGameService.startDueScheduledSessions(scheduled));
+                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.plusSeconds(1)));
+                GameSession started = gameSessionRepository.findById(session.id()).orElseThrow();
+                assertEquals(GameSessionState.STARTED, started.getState());
+                assertEquals(scheduled, started.getStartedAt());
+        }
+
+        @Test
         void restartRecoveryReplayAndExhaustionAreHandled() throws Exception {
                 GameSession session = startedSession("Replay Room");
                 Instant recoveredStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(recoveredStart), session.getId());
-                new GameLiveDrawScheduler(gameLiveDrawService).recoverOnStartup();
+                new GameLiveDrawScheduler(gameLiveDrawService, bingoGameService).recoverOnStartup();
                 var recoveredDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
                                 .orElseThrow();
                 assertEquals(1, recoveredDraw.getSequenceNo());

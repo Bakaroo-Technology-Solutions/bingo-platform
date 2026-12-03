@@ -7,7 +7,7 @@ class WalletBalance {
     required this.totalBalance,
     required this.updatedAt,
     this.minimumDepositAmount = '0.01',
-    this.maximumDepositAmount = '99999999999999999.99',
+    this.maximumDepositAmount = '10000.00',
   });
 
   final int walletId;
@@ -31,7 +31,7 @@ class WalletBalance {
           DateTime.fromMillisecondsSinceEpoch(0),
       minimumDepositAmount: json['minimumDepositAmount']?.toString() ?? '0.01',
       maximumDepositAmount:
-          json['maximumDepositAmount']?.toString() ?? '99999999999999999.99',
+          json['maximumDepositAmount']?.toString() ?? '10000.00',
     );
   }
 }
@@ -261,6 +261,31 @@ class PaymentInstructions {
   }
 }
 
+class DepositReceivingAccount {
+  const DepositReceivingAccount({
+    required this.id,
+    required this.bankName,
+    required this.accountNumber,
+    required this.accountHolderName,
+    required this.currency,
+  });
+
+  final int id;
+  final String bankName;
+  final String accountNumber;
+  final String accountHolderName;
+  final String currency;
+
+  factory DepositReceivingAccount.fromJson(Map<String, dynamic> json) =>
+      DepositReceivingAccount(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        bankName: json['bankName']?.toString() ?? '',
+        accountNumber: json['accountNumber']?.toString() ?? '',
+        accountHolderName: json['accountHolderName']?.toString() ?? '',
+        currency: json['currency']?.toString() ?? '',
+      );
+}
+
 class DepositClaim {
   const DepositClaim({
     required this.id,
@@ -326,16 +351,19 @@ class DepositClaim {
 
 class DepositRequest {
   const DepositRequest({
+    required this.receivingBankAccountId,
     required this.submittedCashAmount,
     required this.currency,
     required this.telebirrReference,
   });
 
+  final int receivingBankAccountId;
   final num submittedCashAmount;
   final String currency;
   final String telebirrReference;
 
   Map<String, dynamic> toJson() => {
+    'receivingBankAccountId': receivingBankAccountId,
     'submittedCashAmount': submittedCashAmount,
     'currency': currency,
     'telebirrReference': telebirrReference,
@@ -368,6 +396,17 @@ class WithdrawalRequest {
     'bankName': bankName,
     'accountNumber': accountNumber,
   };
+
+  factory WithdrawalRequest.fromJson(Map<String, dynamic> json) =>
+      WithdrawalRequest(
+        amount: json['amount'] as num,
+        currency: json['currency']?.toString() ?? 'ETB',
+        destinationType: json['destinationType']?.toString() ?? 'TELEBIRR',
+        accountName: json['accountName']?.toString() ?? '',
+        phoneNumber: json['phoneNumber']?.toString(),
+        bankName: json['bankName']?.toString(),
+        accountNumber: json['accountNumber']?.toString(),
+      );
 }
 
 class WalletWithdrawal {

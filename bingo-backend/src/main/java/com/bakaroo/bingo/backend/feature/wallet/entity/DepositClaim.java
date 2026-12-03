@@ -28,6 +28,9 @@ public class DepositClaim {
     @JoinColumn(name = "player_id", nullable = false)
     private User player;
 
+    @Column(name = "receiving_bank_account_id")
+    private Long receivingBankAccountId;
+
     @Column(name = "submitted_cash_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal submittedCashAmount;
 
@@ -80,9 +83,11 @@ public class DepositClaim {
             BigDecimal calculatedCreditAmount,
             String normalizedTelebirrReference,
             String operationId,
-            Instant submittedAt) {
+            Instant submittedAt,
+            Long receivingBankAccountId) {
         DepositClaim claim = new DepositClaim();
         claim.player = player;
+        claim.receivingBankAccountId = receivingBankAccountId;
         claim.submittedCashAmount = submittedCashAmount;
         claim.currency = currency;
         claim.conversionRateSnapshot = conversionRateSnapshot;
@@ -94,12 +99,23 @@ public class DepositClaim {
         return claim;
     }
 
+    public static DepositClaim create(User player, BigDecimal submittedCashAmount, String currency,
+            BigDecimal conversionRateSnapshot, BigDecimal calculatedCreditAmount,
+            String normalizedTelebirrReference, String operationId, Instant submittedAt) {
+        return create(player, submittedCashAmount, currency, conversionRateSnapshot, calculatedCreditAmount,
+                normalizedTelebirrReference, operationId, submittedAt, null);
+    }
+
     public Long getId() {
         return id;
     }
 
     public User getPlayer() {
         return player;
+    }
+
+    public Long getReceivingBankAccountId() {
+        return receivingBankAccountId;
     }
 
     public BigDecimal getSubmittedCashAmount() {

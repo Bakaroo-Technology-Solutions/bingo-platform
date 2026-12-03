@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class BingoPrizeConfig {
   const BingoPrizeConfig({
     required this.prizeType,
@@ -17,7 +19,6 @@ class BingoPrizeConfig {
     );
   }
 }
-
 class BingoRoom {
   const BingoRoom({
     required this.id,
@@ -67,10 +68,10 @@ class BingoRoom {
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt() ?? 0,
       ticketSalesCloseOnSessionStart:
-          json['ticketSalesCloseOnSessionStart'] == true,
+          jsonBool(json['ticketSalesCloseOnSessionStart']),
       allowMultipleWinnersPerPrize:
-          json['allowMultipleWinnersPerPrize'] == true,
-      active: json['active'] == true,
+          jsonBool(json['allowMultipleWinnersPerPrize']),
+      active: jsonBool(json['active']),
       configuredPatterns: (json['configuredPatterns'] as List? ?? const [])
           .map((item) => item.toString())
           .toList(),
@@ -99,6 +100,7 @@ class GameSession {
     required this.sessionName,
     required this.state,
     required this.scheduledStartAt,
+    this.ticketSalesCutoffAt,
     required this.ticketPrice,
     required this.currency,
     required this.sessionCapacity,
@@ -125,6 +127,7 @@ class GameSession {
   final String sessionName;
   final String state;
   final DateTime scheduledStartAt;
+  final DateTime? ticketSalesCutoffAt;
   final DateTime? startedAt;
   final DateTime? endedAt;
   final num ticketPrice;
@@ -146,7 +149,7 @@ class GameSession {
   factory GameSession.fromJson(Map<String, dynamic> json) {
     return GameSession(
       claimWindowSeconds: (json['claimWindowSeconds'] as num?)?.toInt(),
-      payoutsEnabled: json['payoutsEnabled'] == true,
+      payoutsEnabled: jsonBool(json['payoutsEnabled']),
       id: (json['id'] as num?)?.toInt() ?? 0,
       roomId: (json['roomId'] as num?)?.toInt() ?? 0,
       roomName: json['roomName']?.toString() ?? '',
@@ -155,16 +158,17 @@ class GameSession {
       scheduledStartAt:
           DateTime.tryParse(json['scheduledStartAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      ticketSalesCutoffAt: DateTime.tryParse(json['ticketSalesCutoffAt']?.toString() ?? ''),
       startedAt: DateTime.tryParse(json['startedAt']?.toString() ?? ''),
       endedAt: DateTime.tryParse(json['endedAt']?.toString() ?? ''),
       ticketPrice: json['ticketPrice'] as num? ?? 0,
       currency: json['currency']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt(),
-      ticketSalesCloseOnSessionStart: _optionalJsonBool(
+      ticketSalesCloseOnSessionStart: jsonBoolOrNull(
         json['ticketSalesCloseOnSessionStart'],
       ),
-      allowMultipleWinnersPerPrize: _optionalJsonBool(
+      allowMultipleWinnersPerPrize: jsonBoolOrNull(
         json['allowMultipleWinnersPerPrize'],
       ),
       configuredPatterns: (json['configuredPatterns'] as List? ?? const [])
@@ -187,18 +191,4 @@ class GameSession {
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
-}
-
-bool? _optionalJsonBool(Object? value) {
-  if (value == null) return null;
-  if (value is bool) return value;
-  if (value is num && value == 0) {
-    return false;
-  }
-  if (value is num && value == 1) {
-    return true;
-  }
-  throw FormatException(
-    'Expected a boolean or numeric 0/1 value, got ${value.runtimeType}',
-  );
 }

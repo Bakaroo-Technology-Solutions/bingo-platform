@@ -1,5 +1,10 @@
 {
   "@@locale": "ti",
+  "ticketSalesClose": "ኣቀዲሙ መሸጣ ቲኬት ይዕጾ",
+  "depositReceivingAccount": "ተቐባሊ ባንክ ሕሳብ",
+  "depositReceivingAccountsLoading": "ናይ ሕጂ መምርሒታት ተቐማጢ ገንዘብ ይጽዕን ኣሎ…",
+  "depositReceivingAccountsUnavailable": "መምርሒታት ተቐማጢ ገንዘብ ኣይርከቡን። ድሕሪ ግዜ እንደገና ፈትን።",
+  "noDepositReceivingAccounts": "ንጡፍ ሕሳብ ተቐባሊ ተቐማጢ ገንዘብ የለን። ብኋላ ድሕሪ ግዜ እንደገና ፈትን።",
   "appTitle": "Sunset Bingo",
   "referralCodeOptional": "ናይ ዕድመ ኮድ (ምርጫዊ)",
   "yourReferralCode": "ናይ ዕድመ ኮድካ",
@@ -40,6 +45,8 @@
     }
   },
   "claimReviewHint": "ጥርዓኑ ብውልቂ ንምግምጋምን ንምልኣኽን ቲኬት ምረጽ።",
+  "claimDeadlineReminder": "ነዚ ሽልማት ክሳብ {deadline} ጥርዓን ኣቕርብ።",
+  "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "ኣብዚ ጸወታ ኣብ ቲኬታት ብኢድካ ምልክት ዝገበርካሎም ኩሎም ቁጽርታት ክትድምስሶም ትደሊ? ሓደስቲ ጻውዒታት ግን ባዕሎም ክምልከቱ እዮም።",
   "ticketsPurchasedCount": "{count} ቲኬት ተገዚኡ።",
   "@ticketsPurchasedCount": {

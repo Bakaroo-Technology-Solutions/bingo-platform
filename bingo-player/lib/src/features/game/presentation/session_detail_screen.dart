@@ -713,6 +713,25 @@ class _ClaimReviewCard extends ConsumerWidget {
         title: Text(l.claimReviewTitle(candidates.length)),
         subtitle: Text(l.claimReviewHint),
         children: [
+          if (state.session?.endedAt != null &&
+              state.session?.claimWindowSeconds != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                l.claimDeadlineReminder(
+                  EthiopianDateTime.dateTime(
+                    state.session!.endedAt!.add(Duration(
+                      seconds: state.session!.claimWindowSeconds!,
+                    )),
+                    languageCode: Localizations.localeOf(context).languageCode,
+                  ),
+                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
           for (final ticket in candidates)
             ListTile(
               title: Text(ticket.publicTicketCode),
@@ -757,7 +776,11 @@ String _claimReviewPatternStatus(
   final status = claim == null
       ? l.winningTicketReady(_patternLabel(l, pattern))
       : _claimStatusLabel(l, claim.status);
-  return '${_patternLabel(l, pattern)} · $status';
+  final amount = ticket.winningPrizeAmounts[pattern];
+  final prize = amount == null
+      ? ''
+      : ' · ${amount.toStringAsFixed(2)} ${ticket.prizeCurrency}';
+  return '${_patternLabel(l, pattern)}$prize · $status';
 }
 
 class _GameSettingsSheet extends ConsumerWidget {

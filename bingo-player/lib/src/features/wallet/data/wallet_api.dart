@@ -14,6 +14,16 @@ class WalletApi {
     return WalletBalance.fromJson(response.data ?? const <String, dynamic>{});
   }
 
+  Future<List<DepositReceivingAccount>> getDepositReceivingAccounts() async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/wallet/deposits/receiving-accounts',
+    );
+    return (response.data ?? const <dynamic>[])
+        .whereType<Map<String, dynamic>>()
+        .map(DepositReceivingAccount.fromJson)
+        .toList(growable: false);
+  }
+
   Future<PageResult<WalletTransaction>> getTransactions({
     required int page,
     required int size,

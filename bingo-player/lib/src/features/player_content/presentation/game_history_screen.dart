@@ -83,7 +83,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
         final l = AppLocalizations.of(context)!;
         final entries = data?.entries ?? const <PlayerGameHistoryItem>[];
         final claims = data?.claims ?? const <WinClaimRecord>[];
-        if (entries.isEmpty) {
+        if (entries.isEmpty && claims.isEmpty) {
           return Center(
             child: Text(AppLocalizations.of(context)!.gameHistoryEmpty),
           );
@@ -188,6 +188,24 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
+            ],
+            if (claims.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text('My prize claims', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final claim in claims)
+                Card(
+                  child: ListTile(
+                    leading: Icon(claim.prizeStatus == 'SETTLED' ? Icons.check_circle_outline : Icons.emoji_events_outlined),
+                    title: Text('${claim.claimedPattern} · ${claim.prizeAmount?.toStringAsFixed(2) ?? '—'} ${claim.prizeCurrency ?? ''}'),
+                    subtitle: Text([
+                      'Status: ${claim.prizeStatus ?? claim.status}',
+                      if (claim.claimDeadline != null) 'Claim deadline: ${EthiopianDateTime.dateTime(claim.claimDeadline!, languageCode: Localizations.localeOf(context).languageCode)}',
+                      'Next action: ${(claim.nextAction ?? 'NO_ACTION').replaceAll('_', ' ').toLowerCase()}',
+                    ].join('\n')),
+                    isThreeLine: true,
+                  ),
+                ),
             ],
             for (final entry in historyEntries)
               Card(

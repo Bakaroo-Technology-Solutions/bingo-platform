@@ -105,17 +105,13 @@ class ApiError implements Exception {
         code == 'TELEBIRR_REFERENCE_REQUIRED') {
       return localizations.telebirrReferenceInvalid;
     }
-    if (code == 'FINANCE_SEPARATION_OF_DUTIES_REQUIRED') {
+    if (code == 'WALLET_ADJUSTMENT_SEPARATION_OF_DUTIES_REQUIRED') {
       return localizations.errorFinanceSeparation;
-    }
-    if (code == 'TOP_UP_NOT_VERIFIED') {
-      return localizations.errorTopUpNotVerified;
     }
     if (code == 'PAYOUT_ALREADY_SETTLED') {
       return localizations.errorPayoutSettled;
     }
-    if (code == 'TOP_UP_REQUEST_ALREADY_REVIEWED' ||
-        code == 'DEPOSIT_ALREADY_REVIEWED') {
+    if (code == 'DEPOSIT_ALREADY_REVIEWED') {
       return localizations.errorAlreadyReviewed;
     }
     if (code == 'CLOSED_TICKET_TERMINAL') {

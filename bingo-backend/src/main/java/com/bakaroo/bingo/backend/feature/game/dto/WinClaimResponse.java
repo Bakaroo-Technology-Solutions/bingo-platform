@@ -32,5 +32,7 @@ public record WinClaimResponse(
         java.math.BigDecimal prizeAmount,
         String prizeCurrency,
         com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus prizeStatus,
-        PrizeSettlementPath settlementPath) {
+        PrizeSettlementPath settlementPath,
+        Instant claimDeadline,
+        String nextAction) {
 }

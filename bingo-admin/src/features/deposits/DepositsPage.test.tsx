@@ -22,6 +22,7 @@ function depositResponse(status = "PENDING") {
     content: [
       {
         id: 32,
+        receivingBankAccountId: 7,
         operationId: "deposit-operation-32",
         playerId: 14,
         playerDisplayName: "Player Name",

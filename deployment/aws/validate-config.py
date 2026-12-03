@@ -1,12 +1,30 @@
 """Validate public deployment settings before building or connecting to a host."""
 import os
 import base64
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 origins = {}
 deployment_environment = os.environ.get('DEPLOY_ENVIRONMENT', 'prod')
 if deployment_environment not in ('test', 'prod'):
     raise SystemExit('DEPLOY_ENVIRONMENT must be test or prod')
+if deployment_environment == 'prod':
+    payouts_enabled = os.environ.get('APP_GAME_PAYOUTS_ENABLED', '').strip().lower()
+    if payouts_enabled != 'true':
+        state = 'omitted' if not payouts_enabled else repr(payouts_enabled)
+        raise SystemExit('Production promotion blocked: APP_GAME_PAYOUTS_ENABLED is ' + state
+                         + '; set the production environment variable to true for real payouts')
+if deployment_environment == 'prod':
+    try:
+        withdrawal_minimum = Decimal(os.environ['APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT'])
+        withdrawal_maximum = Decimal(os.environ['APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT'])
+        if (withdrawal_minimum <= 0 or withdrawal_maximum < withdrawal_minimum
+                or withdrawal_minimum.as_tuple().exponent < -2
+                or withdrawal_maximum.as_tuple().exponent < -2):
+            raise ValueError()
+    except (KeyError, InvalidOperation, ValueError):
+        raise SystemExit('Production deployment requires valid APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and '
+                         'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values (positive ETB amounts, at most 2 decimals, max >= min)')
 expected_ssl = 'DISABLED' if deployment_environment == 'test' else 'VERIFY_IDENTITY'
 expected_public_key_retrieval = 'true' if deployment_environment == 'test' else 'false'
 if os.environ.get('MYSQL_SSL_MODE', '').strip() != expected_ssl:

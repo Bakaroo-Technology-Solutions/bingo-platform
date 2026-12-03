@@ -3,6 +3,20 @@
 **Review date:** 2026-11-22
 **Scope:** repository configuration only. No AWS account, production host, database, or Terraform state was queried.
 
+## Owner decision record
+
+| Required decision | Status |
+|---|---|
+| Production database selection (RDS or Lightsail) | **Pending owner decision** |
+| Decision owner, date, and approval/ticket reference | **Pending** |
+| Disposition of the unselected database resource | **Pending; neither resource is gated or removed** |
+| Approved remote-state account, bucket, key, and KMS key | **Pending infrastructure owner** |
+| Authorization to migrate existing Terraform state | **Not granted** |
+
+The recommendation below is review input, not the owner's selection. Until
+this record is completed, the production resource declarations remain
+ungated, and operators must not provision resources or migrate state.
+
 ## What the checkout establishes
 
 - `deploymentVariables.txt` identifies the production `MYSQL_HOST` setting as an RDS endpoint. The deployment workflow reads `MYSQL_HOST` from the protected GitHub Environment variable; that value is write-only/unavailable from this checkout, so the actual configured endpoint and running connection were not verified.
@@ -32,7 +46,20 @@ If Lightsail is selected instead, first establish a maintenance window and a los
 
 ## Terraform remote state design (proposal; not provisioned)
 
-Use an S3 backend in a dedicated infrastructure/state account or otherwise isolated administrative boundary, with separate state keys for production and test. Use a bucket with versioning, Block Public Access, Bucket Owner Enforced ownership, TLS-only bucket policy, and default SSE-KMS encryption with a customer-managed key whose deletion is protected. Do not put backend credentials, bucket keys, KMS keys, or secrets in Terraform source, `-backend-config` files, plans, or logs. Use short-lived GitHub OIDC and human role sessions rather than long-lived AWS keys.
+The Terraform root now declares an S3 backend and requires Terraform 1.10 or
+later for native S3 lock files. The checked-in `state-backend.hcl.example` is
+only a template; actual bucket/key/KMS identifiers are deployment-specific.
+Copy it to the ignored per-environment backend file only after approval. No
+backend has been initialized and no state has been migrated. Use an S3 backend
+in a dedicated infrastructure/state account or otherwise isolated
+administrative boundary, with separate state keys for production and test.
+Use a bucket with versioning, Block Public Access, Bucket Owner Enforced
+ownership, TLS-only bucket policy, and default SSE-KMS encryption with a
+customer-managed key whose deletion is protected. Never put backend
+credentials or secret material in Terraform source, backend config files,
+plans, or logs. Keep deployment-specific backend identifiers in the ignored
+per-environment config files. Use short-lived GitHub OIDC and human role
+sessions rather than long-lived AWS keys.
 
 Use Terraform S3 native lockfiles (`use_lockfile = true`; Terraform 1.10 or later) rather than introducing a new DynamoDB locking table. Grant each environment role only `s3:ListBucket` on the required prefix; `s3:GetObject`/`s3:PutObject` on its state object; and `s3:GetObject`/`s3:PutObject`/`s3:DeleteObject` on that object's `.tflock`. Grant only the required KMS encrypt/decrypt/data-key operations on the one state key. Keep state read access restricted because Terraform state can contain passwords and other sensitive resource attributes even when outputs are marked sensitive. Separate production and test state access policies and require protected production Environment approval for any production plan or write.
 

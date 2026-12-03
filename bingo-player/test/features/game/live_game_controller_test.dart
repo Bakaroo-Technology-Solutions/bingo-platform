@@ -567,6 +567,15 @@ class _FakeRepo implements LiveGameRepository {
   }
 
   @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey) async {
+    final tickets = <TicketResponse>[];
+    for (var i = 0; i < count; i++) {
+      tickets.add((await purchaseTicket(sessionId, '$idempotencyKey-$i')).ticket);
+    }
+    return TicketBulkPurchaseResponse(tickets: tickets);
+  }
+
+  @override
   Future<WinClaimRecord> submitWinClaim(
     int ticketId,
     String claimedPattern,

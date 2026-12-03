@@ -33,6 +33,7 @@ import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
+import { canCancelSession } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -46,9 +47,7 @@ function availableTransitions(session: GameSessionResponse) {
   const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
-      state !== "CANCELLED" ||
-      (session.drawCount === 0 &&
-        (session.ticketCount === 0 || session.payoutsEnabled === true)),
+      state !== "CANCELLED" || canCancelSession(session),
   );
 }
 
@@ -281,6 +280,7 @@ export function SessionDetailPage() {
                   {t("Scheduled start:")}{" "}
                   {formatEthiopianDateTime(session.scheduledStartAt)}
                 </Typography>
+                {session.ticketSalesCutoffAt ? <Typography>{t("Sales close:")} {formatEthiopianDateTime(session.ticketSalesCutoffAt)}</Typography> : null}
                 <Typography>
                   {t("Started:")}{" "}
                   {session.startedAt

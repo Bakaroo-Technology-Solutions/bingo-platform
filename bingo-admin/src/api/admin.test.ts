@@ -28,6 +28,12 @@ import {
   pendingWalletAdjustmentRequests,
   reviewWalletAdjustmentRequest,
   submitWalletTransfer,
+  submitWithdrawalCompletion,
+  reviewWithdrawal,
+  currentWalletWithdrawalPolicy,
+  saveWalletWithdrawalPolicy,
+  setWalletWithdrawalPolicyStatus,
+  walletWithdrawalPolicyHistory,
   winClaims,
 } from "./admin";
 
@@ -121,7 +127,7 @@ describe("admin API client", () => {
   });
 
   it("uses independent bank evidence and maker-checker wallet adjustment routes", async () => {
-    await verifyDeposit(41, "TEL-REF-81", "verify-key");
+    await verifyDeposit(41, 81, "verify-key");
     await submitWalletAdjustmentRequest(6, {
       amount: -12.5,
       currency: "ETB",
@@ -131,12 +137,12 @@ describe("admin API client", () => {
     });
     await walletAdjustmentHistory(6);
     await pendingWalletAdjustmentRequests();
-    await reviewWalletAdjustmentRequest(71, "approve", "Checked");
+    await reviewWalletAdjustmentRequest(71, "approve", "Checked", "review-key");
 
     expect(httpMock.post).toHaveBeenNthCalledWith(
       1,
       "/api/v1/admin/deposits/41/verify",
-      { paymentReference: "TEL-REF-81" },
+      { statementEntryId: 81 },
       { headers: { "Idempotency-Key": "verify-key" } },
     );
     expect(httpMock.post).toHaveBeenNthCalledWith(
@@ -159,6 +165,7 @@ describe("admin API client", () => {
       3,
       "/api/v1/admin/wallet-adjustment-requests/71/approve",
       { reviewNote: "Checked" },
+      { headers: { "Idempotency-Key": "review-key" } },
     );
   });
 
@@ -167,7 +174,7 @@ describe("admin API client", () => {
     await approveWinClaim(21, { reviewNote: "Validated", idempotencyKey: "claim-key" });
     await rejectWinClaim(22, { reviewNote: "Invalid", idempotencyKey: "reject-key" });
     await prizeEntitlements(0, 20, "winner", "PENDING");
-    await settlePrizeEntitlement(24, { settlementReference: "PAYOUT-24", settlementNote: "Paid" });
+    await settlePrizeEntitlement(24, { settlementReference: "PAYOUT-24", settlementNote: "Paid" }, "settlement-key");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/win-claims", {
       params: {
@@ -195,6 +202,7 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenLastCalledWith(
       "/api/v1/admin/prize-entitlements/24/settle",
       { settlementReference: "PAYOUT-24", settlementNote: "Paid" },
+      { headers: { "Idempotency-Key": "settlement-key" } },
     );
   });
 
@@ -278,6 +286,33 @@ describe("admin API client", () => {
       "/api/v1/admin/support/session-tickets/sessions/15/tickets",
       { params: { query: "Alice", page: 2, size: 10 } },
     );
+  });
+
+  it("records a payout proposal and submits a separate checker decision", async () => {
+    const proposal = { transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt", idempotencyKey: "maker-key" };
+    const decision = { reviewNote: "Independently checked", idempotencyKey: "checker-key" };
+    await submitWithdrawalCompletion(44, proposal);
+    await reviewWithdrawal(44, "complete", decision);
+
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/44/completion", {
+      transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt",
+    }, { headers: { "Idempotency-Key": "maker-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {
+      reviewNote: "Independently checked",
+    }, { headers: { "Idempotency-Key": "checker-key" } });
+  });
+
+  it("loads, versions, and activates admin withdrawal policies", async () => {
+    const policy = { enabled: true, minimumAmount: 25, maximumAmount: 100, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
+    await currentWalletWithdrawalPolicy();
+    await walletWithdrawalPolicyHistory(1, 10, true);
+    await saveWalletWithdrawalPolicy(policy);
+    await setWalletWithdrawalPolicyStatus(7, false);
+
+    expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/policy");
+    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/policy/history", { params: { page: 1, size: 10, enabled: true } });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy", policy);
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy/7/status", { enabled: false });
   });
 
 });

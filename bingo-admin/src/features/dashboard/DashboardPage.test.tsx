@@ -22,7 +22,6 @@ function metricsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboardM
     generatedAt: new Date().toISOString(),
     businessTimezone: "Africa/Addis_Ababa",
     activePlayers: 18,
-    openSupportTickets: 3,
     openDepositReviews: 2,
     openWinClaims: 1,
     activeSessions: 2,

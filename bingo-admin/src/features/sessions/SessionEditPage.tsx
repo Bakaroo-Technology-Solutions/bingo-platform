@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Alert, Box, Button, Grid, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Checkbox, FormControlLabel, Grid, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { listRooms, sessionDetail, updateSession, updateSessionState } from "../../api/admin";
 import type { BingoPatternConfig } from "../../api/admin";
@@ -13,6 +13,7 @@ import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatEthiopianDateInput } from "../../utils/ethiopianDateTime";
 import { formatDateTimeLocal, resolveRoomScheduleTime } from "./sessionScheduleTime";
+import { canCancelSession } from "./sessionCancellation";
 
 const patterns = ["LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE", "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE", "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE", "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE", "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H", "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS"];
 type PrizeDraft = Omit<BingoPatternConfig, "amount" | "settlementPath"> & {
@@ -35,6 +36,12 @@ export function SessionEditPage() {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [state, setState] = useState("DRAFT");
+  const [ticketPrice, setTicketPrice] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [sessionCapacity, setSessionCapacity] = useState("");
+  const [maxTicketsPerPlayer, setMaxTicketsPerPlayer] = useState("");
+  const [ticketSalesCloseOnSessionStart, setTicketSalesCloseOnSessionStart] = useState(true);
+  const [allowMultipleWinnersPerPrize, setAllowMultipleWinnersPerPrize] = useState(true);
   const [prizes, setPrizes] = useState<PrizeDraft[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -49,6 +56,12 @@ export function SessionEditPage() {
       : local.slice(0, 10));
     setTime(local.slice(11, 16));
     setState(session.state);
+    setTicketPrice(String(session.ticketPrice));
+    setCurrency(session.currency);
+    setSessionCapacity(String(session.sessionCapacity));
+    setMaxTicketsPerPlayer(String(session.maxTicketsPerPlayer));
+    setTicketSalesCloseOnSessionStart(session.ticketSalesCloseOnSessionStart);
+    setAllowMultipleWinnersPerPrize(session.allowMultipleWinnersPerPrize);
     setPrizes((session.configuredPrizes ?? []).map((prize) => ({
       ...prize,
       amount: String(prize.amount),
@@ -62,16 +75,27 @@ export function SessionEditPage() {
     return gregorian ? resolveRoomScheduleTime(`${gregorian}T${time}`, room.timezone) : null;
   }, [room, date, time]);
   const valid = Boolean(session && room && name.trim() && name.trim().length <= 120 && start?.instant
+    && /^\d+(\.\d{1,2})?$/.test(ticketPrice) && Number(ticketPrice) >= 0.01
+    && /^[A-Z]{3}$/.test(currency.trim())
+    && /^\d+$/.test(sessionCapacity) && Number(sessionCapacity) > 0
+    && /^\d+$/.test(maxTicketsPerPlayer) && Number(maxTicketsPerPlayer) > 0
     && prizes.length > 0 && new Set(prizes.map((prize) => prize.prizeType)).size === prizes.length
-    && prizes.every((prize) => Number(prize.amount) >= session.sessionCapacity / 100));
+    && prizes.every((prize) => Number(prize.amount) >= Number(sessionCapacity) / 100));
 
   const saveMutation = useMutation({
     mutationFn: () => updateSession(id, {
+      version: session!.version,
       sessionName: name.trim(),
       scheduledStartAt: start!.instant!.toISOString(),
       state,
       configuredPatterns: prizes.map((prize) => prize.prizeType),
       configuredPrizes: prizes.map((prize) => ({ ...prize, amount: Number(prize.amount) })),
+      ticketPrice: Number(ticketPrice),
+      currency: currency.trim().toUpperCase(),
+      sessionCapacity: Number(sessionCapacity),
+      maxTicketsPerPlayer: Number(maxTicketsPerPlayer),
+      ticketSalesCloseOnSessionStart,
+      allowMultipleWinnersPerPrize,
     }),
     onSuccess: async () => {
       await Promise.all([
@@ -124,6 +148,12 @@ export function SessionEditPage() {
               ? <EthiopianDatePicker label={t("Ethiopian calendar date")} value={date} onChange={setDate} required helperText={`${t("Room local time")} (${room.timezone})`} />
               : <TextField label={t("Gregorian calendar date")} type="date" value={date} onChange={(event) => setDate(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} />}</Grid>
             <Grid item xs={12} md={6}><TextField label={t("Scheduled time")} type="time" value={time} onChange={(event) => setTime(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} helperText={`${t("Room local time")} (${room.timezone})`} /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Ticket price")} type="number" value={ticketPrice} onChange={(event) => setTicketPrice(event.target.value)} inputProps={{ min: 0.01, step: 0.01 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Session capacity")} type="number" value={sessionCapacity} onChange={(event) => setSessionCapacity(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player")} type="number" value={maxTicketsPerPlayer} onChange={(event) => setMaxTicketsPerPlayer(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={ticketSalesCloseOnSessionStart} onChange={(event) => setTicketSalesCloseOnSessionStart(event.target.checked)} />} label={t("Close ticket sales when session starts")} /></Grid>
+            <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={allowMultipleWinnersPerPrize} onChange={(event) => setAllowMultipleWinnersPerPrize(event.target.checked)} />} label={t("Allow multiple winners per prize")} /></Grid>
           </Grid>
           {start && !start.instant ? <Alert severity="error">{t(start.error)}</Alert> : null}
           <Stack spacing={1.5}>
@@ -137,7 +167,7 @@ export function SessionEditPage() {
             </Grid>)}
           </Stack>
           <Stack direction="row" spacing={1} justifyContent="space-between" flexWrap="wrap">
-            <Button color="error" variant="outlined" onClick={() => { setCancelError(null); setCancelOpen(true); }}>{t("Cancel session")}</Button>
+            <Button color="error" variant="outlined" disabled={!canCancelSession(session)} onClick={() => { setCancelError(null); setCancelOpen(true); }}>{t("Cancel session")}</Button>
             <Stack direction="row" spacing={1}><Button onClick={() => navigate(`/sessions${location.search}`)}>{t("Discard")}</Button><Button type="submit" variant="contained" disabled={!valid || saveMutation.isPending}>{saveMutation.isPending ? t("Saving…") : t("Save changes")}</Button></Stack>
           </Stack>
         </Stack>

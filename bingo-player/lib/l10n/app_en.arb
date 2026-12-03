@@ -1,5 +1,6 @@
 {
   "@@locale": "en",
+  "ticketSalesClose": "Ticket sales close",
   "appTitle": "Sunset Bingo",
   "referralCodeOptional": "Referral code (optional)",
   "yourReferralCode": "Your referral code",
@@ -51,6 +52,8 @@
     }
   },
   "claimReviewHint": "Select a ticket to review and submit its claim individually.",
+  "claimDeadlineReminder": "Claim this prize by {deadline}.",
+  "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "Clear all currently marked numbers on tickets in this game? New calls will still be auto-marked.",
   "ticketsPurchasedCount": "{count} ticket(s) purchased.",
   "@ticketsPurchasedCount": {
@@ -356,6 +359,10 @@
   "telebirrReferenceLabel": "Telebirr reference",
   "currencyLabel": "Currency",
   "submitDeposit": "Submit deposit",
+  "depositReceivingAccount": "Receiving bank account",
+  "depositReceivingAccountsLoading": "Loading current deposit instructions…",
+  "depositReceivingAccountsUnavailable": "Deposit instructions are unavailable. Try again later.",
+  "noDepositReceivingAccounts": "No receiving bank account is currently available for deposits.",
   "depositAmountPositive": "Enter an amount of at least 0.01.",
   "depositAmountPrecision": "Enter an amount with no more than 2 decimal places.",
   "depositAmountMaximum": "The maximum deposit is {maximum}.",

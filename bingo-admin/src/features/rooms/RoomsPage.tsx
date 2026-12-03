@@ -146,7 +146,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     version: room.version,
     name: room.name,
     description: room.description ?? "",
-    ticketPrice: room.ticketPrice,
+    ticketPrice: String(room.ticketPrice),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
