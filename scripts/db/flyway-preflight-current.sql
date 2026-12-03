@@ -10,8 +10,8 @@ LIMIT 10;
 
 -- Inspect every retained, restrictive foreign key to users(id), including
 -- idempotency_records.actor_id and support, deposit, wallet, and win-claim
--- references. user_roles and cascading/set-null references cannot block the
--- DELETE; tables removed earlier in V59 are excluded.
+-- references. user_roles is included because its FK can also block the DELETE;
+-- cascading/set-null references and tables removed earlier in V59 are excluded.
 SET SESSION group_concat_max_len = 65535;
 SET @agent_user_reference_union = (
     SELECT GROUP_CONCAT(
@@ -49,8 +49,7 @@ SET @agent_user_reference_union = (
           'commission_rules',
           'float_bank_statement_entries',
           'float_receiving_bank_accounts',
-          'bingo_agents',
-          'user_roles'
+          'bingo_agents'
       )
       AND rc.delete_rule NOT IN ('CASCADE', 'SET NULL')
 );
