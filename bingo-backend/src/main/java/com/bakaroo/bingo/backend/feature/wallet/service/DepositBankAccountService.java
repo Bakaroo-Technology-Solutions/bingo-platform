@@ -52,7 +52,7 @@ public class DepositBankAccountService {
 
     @Transactional
     public DepositBankAccountResponse create(BingoUserPrincipal principal, DepositBankAccountRequest request) {
-        requireRole(principal.getUser(), UserRole.ADMIN);
+        requireAuthorizedStaff(principal.getUser());
         if (!"ETB".equals(request.currency())) {
             throw new BadRequestException("UNSUPPORTED_CURRENCY", "Deposit receiving accounts must use ETB");
         }
@@ -73,7 +73,7 @@ public class DepositBankAccountService {
 
     @Transactional
     public DepositBankAccountResponse updateActiveStatus(BingoUserPrincipal principal, Long id, boolean active) {
-        requireRole(principal.getUser(), UserRole.ADMIN);
+        requireAuthorizedStaff(principal.getUser());
         int updated = jdbc.update("update deposit_receiving_bank_accounts set active=?, updated_by_user_id=?, updated_at=? where id=?",
                 active, principal.getUser().getId(), Timestamp.from(Instant.now()), id);
         if (updated != 1) throw new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
@@ -83,7 +83,7 @@ public class DepositBankAccountService {
     @Transactional
     public DepositBankAccountResponse updatePlayerDepositEligibility(BingoUserPrincipal principal, Long id,
             boolean enabled) {
-        requireRole(principal.getUser(), UserRole.ADMIN);
+        requireAuthorizedStaff(principal.getUser());
         DepositBankAccountResponse account = find(id);
         if (enabled && !account.active()) {
             throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE",
@@ -154,8 +154,8 @@ public class DepositBankAccountService {
         return rs.getTimestamp(column).toInstant();
     }
 
-    private void requireRole(User user, UserRole role) {
-        if (!user.hasRole(role) || !user.isActive()) {
+    private void requireAuthorizedStaff(User user) {
+        if ((!user.hasRole(UserRole.ADMIN) && !user.hasRole(UserRole.SUPPORT)) || !user.isActive()) {
             throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED", "An active authorized user is required");
         }
     }
