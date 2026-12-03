@@ -357,7 +357,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         }
 
         assertDoesNotThrow(flyway::validate);
-        assertEquals("58", flyway.info().current().getVersion().getVersion());
+        assertEquals("59", flyway.info().current().getVersion().getVersion());
         assertEquals(before, dumpRestoreCounts(jdbc));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records
@@ -368,7 +368,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
     private static Map<String, Integer> dumpRestoreCounts(JdbcTemplate jdbc) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (String table : List.of("flyway_schema_history", "users", "idempotency_records",
-                "payout_verification_records", "wallet_withdrawal_requests",
+                "wallet_withdrawal_requests",
                 "deposit_accounting_journals", "deposit_accounting_journal_lines",
                 "withdrawal_transfer_reference_reservations_v57",
                 "withdrawal_transfer_reference_reservation_sources_v57")) {
