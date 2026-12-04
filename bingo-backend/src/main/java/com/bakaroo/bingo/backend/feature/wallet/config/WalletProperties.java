@@ -9,6 +9,7 @@ import jakarta.validation.constraints.AssertTrue;
 import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 @Validated
@@ -23,9 +24,9 @@ public record WalletProperties(
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
         BigDecimal depositMaximumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        BigDecimal withdrawalMinimumAmount,
+        @DefaultValue("10.00") BigDecimal withdrawalMinimumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        BigDecimal withdrawalMaximumAmount) {
+        @DefaultValue("5000.00") BigDecimal withdrawalMaximumAmount) {
 
     @ConstructorBinding
     public WalletProperties {
