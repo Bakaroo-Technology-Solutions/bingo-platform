@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - bingo-player/**
+      - scripts/ci/run-component-checks.mjs
       - scripts/ci/validate-player-localizations.py
       - .github/workflows/bingo-player-mobile-ci.yml
   workflow_dispatch:
@@ -40,6 +41,14 @@ jobs:
         with:
           flutter-version: ${{ matrix.flutter_version }}
           channel: stable
+
+      - name: Cache Flutter dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ matrix.flutter_version }}-${{ hashFiles('bingo-player/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-${{ matrix.flutter_version }}-
 
       - name: Validate Player localization catalogs
         run: python3 ../scripts/ci/validate-player-localizations.py
