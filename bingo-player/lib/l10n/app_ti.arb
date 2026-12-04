@@ -242,6 +242,7 @@
   "noUpcomingGames": "ዝመጽኡ ጸወታታት ኣይተመደቡን።",
   "noPreviousGames": "ዝተወድኡ ወይ ዝተሰረዙ ጸወታታት ገና የለዉን።",
   "buyTicketsButton": "ቲኬታት ግዛእ",
+  "buyMoreTicketsButton": "ተወሳኺ ቲኬታት ግዛእ",
   "insufficientTicketBalance": "ነዞም ቲኬታት ንምግዛእ {amount} {currency} ክህልወካ ኣለዎ።",
   "@insufficientTicketBalance": {
     "placeholders": {

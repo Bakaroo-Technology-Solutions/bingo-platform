@@ -212,7 +212,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         var entitlement = prizes.findByWinClaimId(approvedClaim.id()).orElseThrow();
         BigDecimal balanceBeforeSettlement = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
         var request = new PrizeEntitlementSettlementRequest("CONCURRENT-" + entitlement.getId(), "Concurrent payout");
-        var principal = new BingoUserPrincipal(admin);
+        var principal = new BingoUserPrincipal(settler);
 
         ExecutorService workers = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);

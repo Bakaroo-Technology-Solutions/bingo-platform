@@ -271,6 +271,7 @@
   "noUpcomingGames": "የታቀደ ቀጣይ ጨዋታ የለም።",
   "noPreviousGames": "እስካሁን የተጠናቀቀ ወይም የተሰረዘ ጨዋታ የለም።",
   "buyTicketsButton": "ቲኬቶችን ይግዙ",
+  "buyMoreTicketsButton": "ተጨማሪ ቲኬቶችን ይግዙ",
   "insufficientTicketBalance": "እነዚህን ቲኬቶች ለመግዛት {amount} {currency} ያህል የሚገኝ ቀሪ ሂሳብ ያስፈልጋል።",
   "@insufficientTicketBalance": {
     "placeholders": {

@@ -267,6 +267,7 @@
   "noUpcomingGames": "No upcoming games are scheduled.",
   "noPreviousGames": "No completed or cancelled games yet.",
   "buyTicketsButton": "Buy tickets",
+  "buyMoreTicketsButton": "Buy more tickets",
   "insufficientTicketBalance": "You need {amount} {currency} available to buy these tickets.",
   "@insufficientTicketBalance": {
     "placeholders": {

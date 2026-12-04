@@ -490,7 +490,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 Instant scheduled = session.scheduledStartAt();
 
-                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusNanos(1)));
+                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusSeconds(1)));
                 Instant dueAfterPersistencePrecision = scheduled.plusSeconds(1);
                 assertEquals(1, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision));
                 assertEquals(0, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision.plusSeconds(1)));
