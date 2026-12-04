@@ -178,12 +178,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
       walletDepositReceivingAccountsProvider.future,
     );
     if (accounts.isEmpty) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _depositError = AppLocalizations.of(
             context,
           )!.noDepositReceivingAccounts,
         );
+      }
       return;
     }
     final request = DepositRequest(
@@ -389,7 +390,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                                     key: const ValueKey(
                                       'deposit-receiving-account-field',
                                     ),
-                                    value: selected.id,
+                                    initialValue: selected.id,
                                     decoration: InputDecoration(
                                       labelText:
                                           localizations.depositReceivingAccount,
@@ -620,10 +621,12 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
         }
       });
     } catch (_) {
-      if (mounted) setState(() {
-        _pendingUserId = userId;
-        _error = 'Unable to restore the pending withdrawal securely.';
-      });
+      if (mounted) {
+        setState(() {
+          _pendingUserId = userId;
+          _error = 'Unable to restore the pending withdrawal securely.';
+        });
+      }
     } finally {
       _restoringPending = false;
     }
@@ -684,10 +687,12 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
       );
       if (mounted) setState(() => _withdrawalOutcomeUnknown = true);
     } catch (_) {
-      if (mounted) setState(() {
-        _error = 'Unable to save this withdrawal securely. Try again before submitting.';
-        _busy = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = 'Unable to save this withdrawal securely. Try again before submitting.';
+          _busy = false;
+        });
+      }
       return;
     }
     try {

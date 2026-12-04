@@ -186,8 +186,9 @@ class _SupportTicketDetailScreenState
         _reply.clear();
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Reply could not be sent. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -199,10 +200,12 @@ class _SupportTicketDetailScreenState
     body: FutureBuilder<SupportTicketDetail>(
       future: _detail,
       builder: (context, snapshot) {
-        if (snapshot.hasError)
+        if (snapshot.hasError) {
           return const Center(child: Text('Unable to load this ticket.'));
-        if (!snapshot.hasData)
+        }
+        if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
+        }
         final ticket = snapshot.data!;
         final closed = ticket.status == 'CLOSED';
         final currentUserId = ref

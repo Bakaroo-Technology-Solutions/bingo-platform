@@ -17,6 +17,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('unknown timeout retries the same withdrawal after app restart', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final repository = _WithdrawalRepository();
     final storage = _MemoryPendingWithdrawalStorage();
     await tester.pumpWidget(_app(repository, storage));
@@ -40,7 +44,11 @@ void main() {
     await tester.pumpWidget(_app(repository, storage));
     await tester.pumpAndSettle();
     expect(find.text('Retry pending withdrawal'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('wallet-submit-withdrawal-button')));
+    final retryButton = find.byKey(
+      const ValueKey('wallet-submit-withdrawal-button'),
+    );
+    await tester.ensureVisible(retryButton);
+    await tester.tap(retryButton);
     await tester.pumpAndSettle();
 
     expect(repository.calls, 2);

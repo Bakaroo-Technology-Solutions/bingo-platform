@@ -180,7 +180,10 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                      'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': minimum,
                      'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': maximum}, capture_output=True, text=True)
             self.assertNotEqual(invalid_policy.returncode, 0)
-            self.assertIn('withdrawal policy values', invalid_policy.stderr)
+            self.assertIn(
+                'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values',
+                invalid_policy.stderr,
+            )
         for value, diagnostic in [('', 'is omitted'), ('false', "is 'false'")]:
             result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
                                     env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
@@ -314,6 +317,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         base_env = {
             'DEPLOY_ENVIRONMENT': 'prod',
             'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
+            'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
@@ -355,6 +360,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         valid = {
             'DEPLOY_ENVIRONMENT': 'prod',
             'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
+            'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
