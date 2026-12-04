@@ -431,7 +431,6 @@ class _SessionList extends StatelessWidget {
                           session.sessionName,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        Text(session.roomName),
                         Text(
                           '${localizations.gameStarts}: ${EthiopianDateTime.dateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),

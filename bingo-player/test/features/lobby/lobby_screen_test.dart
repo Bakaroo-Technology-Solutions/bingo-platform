@@ -59,6 +59,7 @@ void main() {
     expect(find.text('Game 3'), findsNothing);
     expect(find.text('Game 5'), findsNothing);
     expect(find.text('Game 6'), findsNothing);
+    expect(find.text('Room'), findsNothing);
     expect(find.text('Tickets: 2'), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats:'), findsNothing);
@@ -134,6 +135,7 @@ void main() {
     await _openUpcomingGames(tester);
 
     expect(find.text('QA Scheduled Session'), findsOneWidget);
+    expect(find.text('Room'), findsNothing);
     expect(find.byKey(const ValueKey('session-details-12')), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsOneWidget);
