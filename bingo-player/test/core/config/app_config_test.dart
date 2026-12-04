@@ -1,7 +1,27 @@
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('uses the local host bridge in debug Android when URL is omitted', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final config = AppConfig.fromEnvironment();
+
+    expect(config.apiBaseUrl, 'http://10.0.2.2:8080');
+    expect(config.isValid, isTrue);
+  });
+
+  test('does not default a missing URL on other platforms', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final config = AppConfig.fromEnvironment();
+
+    expect(config.problem, ApiBaseUrlProblem.missing);
+  });
+
   test('requires an explicitly supplied API base URL', () {
     const config = AppConfig(apiBaseUrl: '', apiBaseUrlLabel: 'API_BASE_URL');
 

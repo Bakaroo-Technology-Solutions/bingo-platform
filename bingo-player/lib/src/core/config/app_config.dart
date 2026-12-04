@@ -18,7 +18,9 @@ class AppConfig {
 
   AppConfig.fromEnvironment()
     : this(
-        apiBaseUrl: const String.fromEnvironment('API_BASE_URL'),
+        apiBaseUrl: _environmentApiBaseUrl(
+          const String.fromEnvironment('API_BASE_URL'),
+        ),
         apiBaseUrlLabel: 'API_BASE_URL',
         webSocketBaseUrl: const String.fromEnvironment('WS_BASE_URL'),
         isProduction: !kDebugMode,
@@ -133,6 +135,19 @@ class AppConfig {
       allowInsecureTestApi &&
       uri.scheme == 'ws' &&
       uri.host.toLowerCase() == 'api.test.bakaroo.com';
+}
+
+String _environmentApiBaseUrl(String configuredUrl) {
+  final trimmedUrl = configuredUrl.trim();
+  if (trimmedUrl.isNotEmpty) {
+    return trimmedUrl;
+  }
+
+  if (kDebugMode && defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:8080';
+  }
+
+  return trimmedUrl;
 }
 
 enum ApiBaseUrlProblem {
