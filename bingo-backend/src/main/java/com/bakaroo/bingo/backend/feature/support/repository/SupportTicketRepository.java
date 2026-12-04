@@ -20,6 +20,42 @@ public interface SupportTicketRepository
 
     Page<SupportTicket> findByRequesterIdOrderByCreatedAtDesc(Long requesterId, Pageable pageable);
 
+    boolean existsByIdAndRequesterId(Long id, Long requesterId);
+
+    @Query(value = """
+            select t from SupportTicket t
+            left join t.assignedTo assigned
+            where (:status is null or t.status = :status)
+              and (:category is null or t.category = :category)
+              and (:priority is null or t.priority = :priority)
+              and (:assignedToUserId is null or assigned.id = :assignedToUserId)
+              and (:query is null
+                or lower(t.ticketNumber) like concat('%', :query, '%')
+                or lower(t.subject) like concat('%', :query, '%')
+                or lower(t.requester.displayName) like concat('%', :query, '%')
+                or lower(t.requester.normalizedPhone) like concat('%', :query, '%'))
+            order by t.createdAt desc, t.id desc
+            """,
+            countQuery = """
+            select count(t) from SupportTicket t
+            left join t.assignedTo assigned
+            where (:status is null or t.status = :status)
+              and (:category is null or t.category = :category)
+              and (:priority is null or t.priority = :priority)
+              and (:assignedToUserId is null or assigned.id = :assignedToUserId)
+              and (:query is null
+                or lower(t.ticketNumber) like concat('%', :query, '%')
+                or lower(t.subject) like concat('%', :query, '%')
+                or lower(t.requester.displayName) like concat('%', :query, '%')
+                or lower(t.requester.normalizedPhone) like concat('%', :query, '%'))
+            """)
+    Page<SupportTicket> searchTickets(@Param("query") String query,
+            @Param("status") SupportTicketStatus status,
+            @Param("category") com.bakaroo.bingo.backend.feature.support.entity.SupportTicketCategory category,
+            @Param("priority") com.bakaroo.bingo.backend.feature.support.entity.SupportTicketPriority priority,
+            @Param("assignedToUserId") Long assignedToUserId,
+            Pageable pageable);
+
     long countByRequesterId(Long requesterId);
 
     long countByLinkedEntityTypeAndLinkedEntityId(SupportLinkedEntityType linkedEntityType, Long linkedEntityId);

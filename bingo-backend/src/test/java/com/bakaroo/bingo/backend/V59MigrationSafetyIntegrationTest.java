@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.bakaroo.bingo.backend.config.V59MigrationSafetyCallback;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
@@ -196,7 +202,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void partiallyAppliedV59RequiresPreMigrationRestoreBeforeRetry() {
+    void partiallyAppliedV59RequiresPreMigrationRestoreBeforeRetry() throws Exception {
         Flyway unguarded = flyway(false);
         unguarded.clean();
         flywayThroughV58().migrate();
@@ -211,47 +217,86 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                 values (?, ?, 'v59-partial', 200, '{}', ?, now(6), now(6))
                 """, agentId, key, UUID.randomUUID().toString());
 
-        assertThrows(FlywayException.class, unguarded::migrate);
-        assertEquals(0, jdbc.queryForObject("""
-                select count(*) from information_schema.tables
-                where table_schema=database() and table_name='agent_floats'
-                """, Integer.class));
-        assertEquals(1, jdbc.queryForObject("""
-                select count(*) from information_schema.columns
-                where table_schema=database() and table_name='users' and column_name='agent_pin_hash'
-                """, Integer.class));
-        assertEquals(1, jdbc.queryForObject("""
-                select count(*) from flyway_schema_history where version='59' and success=0
-                """, Integer.class));
+        TestDatabase database = requireIsolatedTestDatabase();
+        Path preV59Backup = Files.createTempFile("bingo-v59-pre-migration-backup-", ".sql");
+        try {
+            runMysqlUtility(database, List.of("mysqldump", "--protocol=tcp", "--host=127.0.0.1",
+                    "--port=3307", "--user=" + database.username(), "--single-transaction",
+                    "--skip-lock-tables", "--no-tablespaces", "--column-statistics=0", "--set-gtid-purged=OFF",
+                    DATABASE), ProcessBuilder.Redirect.to(preV59Backup.toFile()), null);
+            assertTrue(Files.size(preV59Backup) > 0);
+            assertThrows(FlywayException.class, unguarded::migrate);
+            assertEquals(0, jdbc.queryForObject("""
+                    select count(*) from information_schema.tables
+                    where table_schema=database() and table_name='agent_floats'
+                    """, Integer.class));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from information_schema.columns
+                    where table_schema=database() and table_name='users' and column_name='agent_pin_hash'
+                    """, Integer.class));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from flyway_schema_history where version='59' and success=0
+                    """, Integer.class));
 
-        Flyway guarded = flyway(true);
-        guarded.repair();
-        assertEquals(0, jdbc.queryForObject(
-                "select count(*) from flyway_schema_history where version='59' and success=0", Integer.class));
-        FlywayException blockedRetry = assertThrows(FlywayException.class, guarded::migrate);
-        assertTrue(rootMessage(blockedRetry).contains("V59 preflight blocked migration"));
-        assertEquals(1, jdbc.queryForObject("select count(*) from idempotency_records where idempotency_key=?",
-                Integer.class, key));
-        jdbc.update("delete from idempotency_records where idempotency_key=?", key);
-        FlywayException unreconciledRetry = assertThrows(FlywayException.class, guarded::migrate);
-        assertTrue(rootMessage(unreconciledRetry).contains("float_top_up_verification_attempts"));
+            Flyway guarded = flyway(true);
+            guarded.repair();
+            assertEquals(0, jdbc.queryForObject(
+                    "select count(*) from flyway_schema_history where version='59' and success=0", Integer.class));
+            FlywayException blockedRetry = assertThrows(FlywayException.class, guarded::migrate);
+            assertTrue(rootMessage(blockedRetry).contains("V59 preflight blocked migration"));
+            assertEquals(1, jdbc.queryForObject("select count(*) from idempotency_records where idempotency_key=?",
+                    Integer.class, key));
+            jdbc.update("delete from idempotency_records where idempotency_key=?", key);
+            FlywayException unreconciledRetry = assertThrows(FlywayException.class, guarded::migrate);
+            assertTrue(rootMessage(unreconciledRetry).contains("float_top_up_verification_attempts"));
 
-        // A repaired history row does not undo MySQL DDL. Restore the pre-V59
-        // snapshot (replayed here from V1-V58) before retrying the unchanged V59.
-        guarded.clean();
-        flywayThroughV58().migrate();
-        jdbc = jdbc();
-        long restoredUserId = insertUser(jdbc, "RESTORED-V59");
-        jdbc.update("insert into user_roles(user_id, role) values (?, 'AGENT')", restoredUserId);
-        guarded.migrate();
-        assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, restoredUserId));
-        assertEquals(1, jdbc.queryForObject("""
-                select count(*) from flyway_schema_history where version='59' and success=1
-                """, Integer.class));
-        assertEquals(0, jdbc.queryForObject("""
-                select count(*) from information_schema.columns
-                where table_schema=database() and table_name='users' and column_name='agent_pin_hash'
-                """, Integer.class));
+            // A repaired history row does not undo MySQL DDL. Restore application
+            // tables and flyway_schema_history from the synthetic V58 backup.
+            guarded.clean();
+            runMysqlUtility(database, List.of("mysql", "--protocol=tcp", "--host=127.0.0.1", "--port=3307",
+                    "--user=" + database.username(), "--database=" + DATABASE),
+                    ProcessBuilder.Redirect.DISCARD, preV59Backup);
+            Flyway restored = flyway(true);
+            assertEquals(MigrationVersion.fromVersion("58"), restored.info().current().getVersion());
+            jdbc = jdbc();
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from flyway_schema_history where version='58' and success=1", Integer.class));
+            assertEquals(1, jdbc.queryForObject("select count(*) from idempotency_records where idempotency_key=?",
+                    Integer.class, key));
+            jdbc.update("delete from idempotency_records where idempotency_key=?", key);
+            guarded.migrate();
+            assertEquals(MigrationVersion.fromVersion("62"), guarded.info().current().getVersion());
+            assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, agentId));
+            assertEquals(1, jdbc.queryForObject("""
+                    select count(*) from flyway_schema_history where version='59' and success=1
+                    """, Integer.class));
+            assertEquals(0, jdbc.queryForObject("""
+                    select count(*) from information_schema.columns
+                    where table_schema=database() and table_name='users' and column_name='agent_pin_hash'
+                    """, Integer.class));
+        } finally {
+            Files.deleteIfExists(preV59Backup);
+        }
+    }
+
+    private static void runMysqlUtility(TestDatabase database, List<String> command,
+            ProcessBuilder.Redirect output, Path input) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(command)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectOutput(output);
+        if (input != null) {
+            builder.redirectInput(input.toFile());
+        }
+        builder.environment().put("MYSQL_PWD", database.password());
+        Process process = builder.start();
+        if (!process.waitFor(Duration.ofMinutes(3).toSeconds(), TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("Guarded pre-V59 backup/restore command exceeded its time limit");
+        }
+        if (process.exitValue() != 0) {
+            throw new IllegalStateException("Guarded pre-V59 backup/restore command failed with exit code "
+                    + process.exitValue());
+        }
     }
 
     private static Flyway flyway(boolean safetyCallback) {

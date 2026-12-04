@@ -149,7 +149,7 @@ function runInfrastructure() {
   runTerraformChecks();
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
-  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py', 'deployment/terraform/scripts/update_godaddy_test_dns.py'], repoRoot);
+  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py', 'deployment/terraform/scripts/update_godaddy_test_dns.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/mobile', '-p', 'test_*.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/aws/tests', '-p', 'test_*.py'], repoRoot);
   run('python3', ['deployment/terraform/scripts/test_update_godaddy_test_dns.py'], repoRoot);

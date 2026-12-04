@@ -157,6 +157,14 @@ public class PublicGameController {
         return PageResponse.from(bingoGameService.getMyWinClaims(principal, pageable));
     }
 
+    @GetMapping("/me/prize-entitlements")
+    @PreAuthorize("hasRole('PLAYER')")
+    public PageResponse<com.bakaroo.bingo.backend.feature.game.dto.PlayerPrizeEntitlementResponse> myPrizeEntitlements(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return PageResponse.from(bingoGameService.getMyPrizeEntitlements(principal, pageable));
+    }
+
     @GetMapping("/me/game-history")
     @PreAuthorize("hasRole('PLAYER')")
     public PageResponse<PlayerGameHistoryResponse> myGameHistory(

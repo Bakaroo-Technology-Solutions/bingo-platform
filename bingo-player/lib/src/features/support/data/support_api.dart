@@ -45,10 +45,15 @@ class SupportApi {
     return SupportTicketDetail.fromJson(response.data ?? const {});
   }
 
-  Future<SupportTicketDetail> reply(int id, String body) async {
+  Future<SupportTicketDetail> reply(
+    int id,
+    String body, {
+    required String idempotencyKey,
+  }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v1/support/tickets/$id/messages',
       data: {'body': body},
+      options: Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
     return SupportTicketDetail.fromJson(response.data ?? const {});
   }

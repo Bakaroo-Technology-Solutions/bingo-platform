@@ -12,9 +12,11 @@ There is no approved automatic-entitlement policy in the repository. A win does 
 
 `VOID` already exists in the persisted entitlement model and is stored as a string. The supported transition added here is only `PENDING -> VOID` for the audited expired-unclaimed-win disposition. There is no read access to deployed database rows in this change, so existing production `VOID` records and their historical meanings still require environment-level reconciliation before any data migration or bulk status change.
 
-## Reminder behavior
+## Reminder and sweep behavior
 
-The Player live claim panel displays the absolute deadline beside eligible wins. The Player game-history view retains claim status, amount, deadline, and next action after submission. The repository has no general push or in-app notification scheduler for player accounts, so there is no background delivery when a player is away from the app.
+The Player live claim panel displays the absolute deadline beside eligible wins. The Player game-history view retains claim status, amount, deadline, and next action after submission, and the ownership-scoped prize view distinguishes `PENDING`, `SETTLED`, `EXPIRED` (through its claim), and `VOID` dispositions. The backend sweep periodically counts overdue unclaimed wins in `CLOSED` sessions and emits a sanitized operational warning for staff triage. There is no general push or in-app notification scheduler for player accounts, so there is no background delivery when a player is away from the app.
+
+The sweep is reporting-only. The recorded product policy does not authorize automatic entitlement creation, claim submission on behalf of a player, expiry disposition, or any other change to financial liability. An owner decision is required before any of those actions can be automated.
 
 ## Safety boundaries
 

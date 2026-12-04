@@ -5,5 +5,4 @@ key          = "bingo/terraform.tfstate"
 region       = "us-east-2"
 encrypt      = true
 use_lockfile = true
-# Optional when the approved bucket requires a customer-managed key:
-# kms_key_id = "arn:aws:kms:us-east-2:ACCOUNT_ID:key/KEY_ID"
+kms_key_id   = "arn:aws:kms:us-east-2:ACCOUNT_ID:key/REPLACE_WITH_APPROVED_KEY_ID"

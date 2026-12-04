@@ -55,4 +55,18 @@ class PlayerContentApi {
       PlayerGameHistoryItem.fromJson,
     );
   }
+
+  Future<PageResult<PlayerPrizeEntitlement>> getPrizeEntitlements({
+    required int page,
+    required int size,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/me/prize-entitlements',
+      queryParameters: {'page': page, 'size': size},
+    );
+    return PageResult.fromJson(
+      response.data ?? const {},
+      PlayerPrizeEntitlement.fromJson,
+    );
+  }
 }

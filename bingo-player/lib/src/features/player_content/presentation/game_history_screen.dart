@@ -18,7 +18,11 @@ class GameHistoryScreen extends ConsumerStatefulWidget {
 
 class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
   late final Future<
-    ({List<PlayerGameHistoryItem> entries, List<WinClaimRecord> claims})
+    ({
+      List<PlayerGameHistoryItem> entries,
+      List<WinClaimRecord> claims,
+      List<PlayerPrizeEntitlement> entitlements,
+    })
   >
   _history = _loadHistoryAndClaims();
 
@@ -42,7 +46,13 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
     }
   }
 
-  Future<({List<PlayerGameHistoryItem> entries, List<WinClaimRecord> claims})>
+  Future<
+    ({
+      List<PlayerGameHistoryItem> entries,
+      List<WinClaimRecord> claims,
+      List<PlayerPrizeEntitlement> entitlements,
+    })
+  >
   _loadHistoryAndClaims() async {
     final historyApi = ref.read(playerContentApiProvider);
     final gameApi = ref.read(gameApiProvider);
@@ -62,7 +72,18 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
       if (result.last || result.content.isEmpty) break;
       page++;
     }
-    return (entries: entries, claims: claims);
+    final entitlements = <PlayerPrizeEntitlement>[];
+    page = 0;
+    while (true) {
+      final result = await historyApi.getPrizeEntitlements(
+        page: page,
+        size: 100,
+      );
+      entitlements.addAll(result.content);
+      if (result.last || result.content.isEmpty) break;
+      page++;
+    }
+    return (entries: entries, claims: claims, entitlements: entitlements);
   }
 
   @override
@@ -83,7 +104,9 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
         final l = AppLocalizations.of(context)!;
         final entries = data?.entries ?? const <PlayerGameHistoryItem>[];
         final claims = data?.claims ?? const <WinClaimRecord>[];
-        if (entries.isEmpty && claims.isEmpty) {
+        final entitlements =
+            data?.entitlements ?? const <PlayerPrizeEntitlement>[];
+        if (entries.isEmpty && claims.isEmpty && entitlements.isEmpty) {
           return Center(
             child: Text(AppLocalizations.of(context)!.gameHistoryEmpty),
           );
@@ -106,7 +129,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
             .map((claim) => claim.sessionId)
             .toSet();
         final winnings = claims
-            .where((claim) => claim.serverValidationPassed)
+            .where((claim) => claim.prizeStatus == 'SETTLED')
             .fold<num>(0, (sum, claim) => sum + (claim.prizeAmount ?? 0));
         final currency = claims
             .where((claim) => claim.prizeCurrency?.isNotEmpty == true)
@@ -191,19 +214,63 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
             ],
             if (claims.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text('My prize claims', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                'My prize claims',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
               for (final claim in claims)
                 Card(
                   child: ListTile(
-                    leading: Icon(claim.prizeStatus == 'SETTLED' ? Icons.check_circle_outline : Icons.emoji_events_outlined),
-                    title: Text('${claim.claimedPattern} · ${claim.prizeAmount?.toStringAsFixed(2) ?? '—'} ${claim.prizeCurrency ?? ''}'),
-                    subtitle: Text([
-                      'Status: ${claim.prizeStatus ?? claim.status}',
-                      if (claim.claimDeadline != null) 'Claim deadline: ${EthiopianDateTime.dateTime(claim.claimDeadline!, languageCode: Localizations.localeOf(context).languageCode)}',
-                      'Next action: ${(claim.nextAction ?? 'NO_ACTION').replaceAll('_', ' ').toLowerCase()}',
-                    ].join('\n')),
+                    leading: Icon(
+                      claim.prizeStatus == 'SETTLED'
+                          ? Icons.check_circle_outline
+                          : Icons.emoji_events_outlined,
+                    ),
+                    title: Text(
+                      '${claim.claimedPattern} · ${claim.prizeAmount?.toStringAsFixed(2) ?? '—'} ${claim.prizeCurrency ?? ''}',
+                    ),
+                    subtitle: Text(
+                      [
+                        'Status: ${claim.prizeStatus ?? claim.status}',
+                        if (claim.serverValidationPassed &&
+                            claim.prizeStatus == 'PENDING' &&
+                            !claim.settlementEnabled)
+                          l.prizeSettlementPaused,
+                        if (claim.claimDeadline != null)
+                          'Claim deadline: ${EthiopianDateTime.dateTime(claim.claimDeadline!, languageCode: Localizations.localeOf(context).languageCode)}',
+                        'Next action: ${(claim.nextAction ?? 'NO_ACTION').replaceAll('_', ' ').toLowerCase()}',
+                      ].join('\n'),
+                    ),
                     isThreeLine: true,
+                  ),
+                ),
+            ],
+            if (entitlements.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                l.myPrizeEntitlements,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final prize in entitlements)
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      prize.status == 'SETTLED'
+                          ? Icons.check_circle_outline
+                          : (prize.status == 'VOID' ||
+                                prize.claimStatus == 'EXPIRED')
+                          ? Icons.block_outlined
+                          : Icons.emoji_events_outlined,
+                    ),
+                    title: Text(
+                      '${prize.prizeType} · ${prize.amount.toStringAsFixed(2)} ${prize.currency}',
+                    ),
+                    subtitle: Text(
+                      '${prize.sessionName} · ${prize.ticketCode}\n${_localizedPrizeStatus(l, prize)}',
+                    ),
+                    isThreeLine: false,
                   ),
                 ),
             ],
@@ -239,6 +306,17 @@ String _localizedSessionState(AppLocalizations localizations, String state) =>
       'STARTED' || 'DRAWING' => localizations.liveGamesTab,
       _ => state,
     };
+
+String _localizedPrizeStatus(
+  AppLocalizations localizations,
+  PlayerPrizeEntitlement prize,
+) => switch (prize.claimStatus == 'EXPIRED' ? 'EXPIRED' : prize.status) {
+  'PENDING' => localizations.statusPending,
+  'SETTLED' => localizations.prizePaid,
+  'EXPIRED' => localizations.prizeExpired,
+  'VOID' => localizations.prizeVoid,
+  _ => prize.status,
+};
 
 class _StatValue extends StatelessWidget {
   const _StatValue({required this.label, required this.value});

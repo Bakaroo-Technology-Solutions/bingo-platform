@@ -33,7 +33,7 @@ import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
-import { canCancelSession } from "./sessionCancellation";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -170,7 +170,7 @@ export function SessionDetailPage() {
   });
 
   const stateMutation = useMutation({
-    mutationFn: (nextState: string) => updateSessionState(id, nextState),
+    mutationFn: (nextState: string) => updateSessionState(id, nextState, sessionQuery.data?.version ?? -1),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["session", id] });
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
@@ -388,9 +388,7 @@ export function SessionDetailPage() {
                   {!sessionTransitions.includes("CANCELLED") &&
                   (allowedStates[session.state] ?? []).includes("CANCELLED") ? (
                     <Typography variant="caption" color="text.secondary">
-                      {t(
-                        "Cancellation requires an undrawn game and enabled refunds when tickets have been sold.",
-                      )}
+                      {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
                     </Typography>
                   ) : null}
                 </Stack>

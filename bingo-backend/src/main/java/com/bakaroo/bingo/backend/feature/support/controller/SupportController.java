@@ -56,9 +56,11 @@ public class SupportController {
     }
 
     @PostMapping("/{ticketId}/messages")
-    public SupportTicketResponse reply(@AuthenticationPrincipal BingoUserPrincipal principal,
+    public ResponseEntity<SupportTicketResponse> reply(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long ticketId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 120) String idempotencyKey,
             @Valid @RequestBody SupportTicketMessageRequest request) {
-        return supportService.addMessage(principal, ticketId, request);
+        var result = supportService.addMessage(principal, ticketId, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 }

@@ -326,6 +326,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
 
   bool _purchaseFlowInProgress = false;
   List<int> _lastConfirmedPurchaseTicketIds = const [];
+  int? _lastConfirmedPurchaseChargeMinor;
+  String? _lastConfirmedPurchaseCurrency;
 
   Future<ApiError?> purchaseTicket() async {
     final result = await purchaseTickets(1);
@@ -364,6 +366,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       return const PurchaseFlowResult(purchasedCount: 0);
     }
     _purchaseFlowInProgress = true;
+    _lastConfirmedPurchaseTicketIds = const [];
+    _lastConfirmedPurchaseChargeMinor = null;
+    _lastConfirmedPurchaseCurrency = null;
     state = state.copyWith(isPurchasingTicket: true, apiError: null);
     var purchasedCount = 0;
     var ticketIds = <int>[];
@@ -371,8 +376,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     try {
       error = await _purchaseBulk(count);
       if (error == null) {
-        purchasedCount = count;
         ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
+        purchasedCount = ticketIds.length;
       }
     } finally {
       _purchaseFlowInProgress = false;
@@ -384,8 +389,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       error: error,
       ticketIds: List.unmodifiable(ticketIds),
       remainingCount: count - purchasedCount,
-      chargedAmountMinor: purchasedCount * priceMinor,
-      currency: state.session?.currency ?? '',
+      chargedAmountMinor: _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
+      currency: _lastConfirmedPurchaseCurrency ?? state.session?.currency ?? '',
     );
   }
 
@@ -432,16 +437,18 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         );
       }
       _lastConfirmedPurchaseTicketIds = const [];
+      _lastConfirmedPurchaseChargeMinor = null;
+      _lastConfirmedPurchaseCurrency = null;
       final count = state.pendingPurchaseCount ?? 1;
       final error = await _purchaseBulk(count);
-      final purchased = error == null ? count : 0;
+      final purchased = error == null ? _lastConfirmedPurchaseTicketIds.length : 0;
       return PurchaseFlowResult(
         purchasedCount: purchased,
         ticketIds: error == null ? _lastConfirmedPurchaseTicketIds : const [],
         remainingCount: count - purchased,
-        chargedAmountMinor:
+        chargedAmountMinor: _lastConfirmedPurchaseChargeMinor ??
             purchased * (((state.session?.ticketPrice ?? 0) * 100).round()),
-        currency: state.session?.currency ?? '',
+        currency: _lastConfirmedPurchaseCurrency ?? state.session?.currency ?? '',
         error: error,
       );
     } finally {
@@ -489,6 +496,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         idempotencyKey,
       );
       _lastConfirmedPurchaseTicketIds = purchase.tickets.map((ticket) => ticket.id).toList(growable: false);
+      _lastConfirmedPurchaseChargeMinor = purchase.chargedAmountMinor;
+      _lastConfirmedPurchaseCurrency = purchase.currency;
       await _removePendingPurchaseKey(accountId);
       if (_disposed) {
         return null;

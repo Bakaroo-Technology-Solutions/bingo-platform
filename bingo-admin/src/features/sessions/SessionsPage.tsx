@@ -45,7 +45,7 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { canCancelSession } from "./sessionCancellation";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -64,7 +64,7 @@ const sessionStates = [
   "CANCELLED",
 ];
 
-function availableTransitions(session: { state: string; ticketCount: number; drawCount: number; payoutsEnabled?: boolean }) {
+function availableTransitions(session: { state: string; ticketCount: number; drawCount: number }) {
   const transitions = allowedStates[session.state] ?? [];
   return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
@@ -113,6 +113,7 @@ export function SessionsPage() {
   const [pendingTransition, setPendingTransition] = useState<{
     sessionId: number;
     nextState: string;
+    version: number;
   } | null>(null);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
@@ -143,10 +144,12 @@ export function SessionsPage() {
     mutationFn: ({
       sessionId,
       nextState,
+      version,
     }: {
       sessionId: number;
       nextState: string;
-    }) => updateSessionState(sessionId, nextState),
+      version: number;
+    }) => updateSessionState(sessionId, nextState, version),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -382,6 +385,7 @@ export function SessionsPage() {
                               setPendingTransition({
                                 sessionId: session.id,
                                 nextState,
+                                version: session.version,
                               });
                               setConfirmOpen(true);
                             }}
@@ -389,11 +393,11 @@ export function SessionsPage() {
                             {translateAdminStatus(nextState, t)}
                           </Button>
                         ))}
-                        {availableTransitions(session).length === 0 ? (
+                        {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
                           <Typography variant="body2" color="text.secondary">
-                            {t("—")}
+                            {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
                           </Typography>
-                        ) : null}
+                        ) : availableTransitions(session).length === 0 ? <Typography variant="body2" color="text.secondary">{t("—")}</Typography> : null}
                         {session.ticketCount > 0 &&
                         (allowedStates[session.state] ?? []).includes(
                           "CANCELLED",

@@ -5,6 +5,8 @@ import {
   approveWinClaim,
   adminPrizeEntitlement,
   deposits,
+  depositStatementEntries,
+  remediateDepositReceivingAccount,
   listSessions,
   listRooms,
   login,
@@ -35,6 +37,9 @@ import {
   setWalletWithdrawalPolicyStatus,
   walletWithdrawalPolicyHistory,
   winClaims,
+  prizeSettlementPolicy,
+  changePrizeSettlementPolicy,
+  approvePrizeSettlementResume,
 } from "./admin";
 
 const httpMock = vi.hoisted(() => ({
@@ -166,6 +171,21 @@ describe("admin API client", () => {
       "/api/v1/admin/wallet-adjustment-requests/71/approve",
       { reviewNote: "Checked" },
       { headers: { "Idempotency-Key": "review-key" } },
+    );
+  });
+
+  it("searches paginated statement evidence and records audited legacy account remediation", async () => {
+    await depositStatementEntries(41, "BANKREF42", 2, 10);
+    await remediateDepositReceivingAccount(41, 7, "EVIDENCE-CASE-83", "remediation-key");
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/deposits/41/statement-entries",
+      { params: { query: "BANKREF42", page: 2, size: 10 } },
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/deposits/41/receiving-account-remediation",
+      { receivingBankAccountId: 7, supportingEvidenceReference: "EVIDENCE-CASE-83" },
+      { headers: { "Idempotency-Key": "remediation-key" } },
     );
   });
 
@@ -303,16 +323,27 @@ describe("admin API client", () => {
   });
 
   it("loads, versions, and activates admin withdrawal policies", async () => {
-    const policy = { enabled: true, minimumAmount: 25, maximumAmount: 100, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
+    const policy = { enabled: true, minimumAmount: 25, maximumAmount: 100, dailyAmountLimit: 500, dailyRequestLimit: 4, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
     await currentWalletWithdrawalPolicy();
     await walletWithdrawalPolicyHistory(1, 10, true);
-    await saveWalletWithdrawalPolicy(policy);
-    await setWalletWithdrawalPolicyStatus(7, false);
+    await saveWalletWithdrawalPolicy(policy, "save-key");
+    await setWalletWithdrawalPolicyStatus(7, false, "status-key");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/policy");
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/policy/history", { params: { page: 1, size: 10, enabled: true } });
-    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy", policy);
-    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy/7/status", { enabled: false });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy", policy, { headers: { "Idempotency-Key": "save-key" } });
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy/7/status", { enabled: false }, { headers: { "Idempotency-Key": "status-key" } });
+  });
+
+  it("loads and changes the Admin prize-settlement policy with idempotency keys", async () => {
+    await prizeSettlementPolicy();
+    await changePrizeSettlementPolicy("pause", "Operational review", "pause-key");
+    await changePrizeSettlementPolicy("resume", "Verified recovery", "resume-key");
+    await approvePrizeSettlementResume("resume-id", "Independent approval", "approve-key");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/wallet/prize-settlement-policy");
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/prize-settlement-policy/pause", { reason: "Operational review" }, { headers: { "Idempotency-Key": "pause-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/prize-settlement-policy/resume", { reason: "Verified recovery" }, { headers: { "Idempotency-Key": "resume-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/wallet/prize-settlement-policy/resume/resume-id/approve", { reason: "Independent approval" }, { headers: { "Idempotency-Key": "approve-key" } });
   });
 
 });

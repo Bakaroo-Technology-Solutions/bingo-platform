@@ -1,5 +1,21 @@
 import 'dart:convert';
 
+bool _readBoolean(Object? value, {required bool fallback}) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    switch (value.trim().toLowerCase()) {
+      case 'true':
+      case '1':
+        return true;
+      case 'false':
+      case '0':
+        return false;
+    }
+  }
+  return fallback;
+}
+
 class AuthResponse {
   const AuthResponse({
     required this.accessToken,
@@ -75,7 +91,10 @@ class UserProfile {
       referralCode: json['referralCode']?.toString() ?? '',
       preferredLanguage: json['preferredLanguage']?.toString() ?? 'en',
       preferredCalendar: json['preferredCalendar']?.toString() ?? 'AUTO',
-      autoMarkCalledNumbers: json['autoMarkCalledNumbers'] != false,
+      autoMarkCalledNumbers: _readBoolean(
+        json['autoMarkCalledNumbers'],
+        fallback: true,
+      ),
     );
   }
 

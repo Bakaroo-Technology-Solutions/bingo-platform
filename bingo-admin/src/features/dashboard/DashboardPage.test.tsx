@@ -96,6 +96,7 @@ describe("DashboardPage", () => {
       screen.getByRole("link", { name: /Support tickets needing response/ }),
     ).toHaveTextContent("2");
     expect(screen.getByText("ETB 1,234.50")).toBeInTheDocument();
+    expect(screen.getByText("Business timezone: Africa/Addis_Ababa")).toBeInTheDocument();
     expect(screen.getByText("No active sessions right now.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /View audit logs/ })).not.toBeInTheDocument();

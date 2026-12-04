@@ -32,6 +32,12 @@ final walletDepositReceivingAccountsProvider =
       (ref) => ref.read(walletRepositoryProvider).getDepositReceivingAccounts(),
     );
 
+final walletDepositPaymentInstructionsProvider =
+    FutureProvider.autoDispose<PaymentInstructions>(
+      (ref) =>
+          ref.read(walletRepositoryProvider).getDepositPaymentInstructions(),
+    );
+
 final walletTransactionsProvider = FutureProvider.autoDispose
     .family<PageResult<WalletTransaction>, int>((ref, page) async {
       return ref
@@ -248,6 +254,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     ref.invalidate(walletTransactionsProvider(_transactionPage));
     ref.invalidate(walletDepositsProvider(_depositPage));
     ref.invalidate(walletWithdrawalsProvider(0));
+    ref.invalidate(walletDepositReceivingAccountsProvider);
+    ref.invalidate(walletDepositPaymentInstructionsProvider);
   }
 
   Future<void> _refreshCurrentProfile() async {
@@ -269,8 +277,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     final depositAccountsAsync = _selectedTabIndex == 1 && _showDepositForm
         ? ref.watch(walletDepositReceivingAccountsProvider)
         : null;
+    final paymentInstructionsAsync = _selectedTabIndex == 1 && _showDepositForm
+        ? ref.watch(walletDepositPaymentInstructionsProvider)
+        : null;
     final depositAccountsReady =
         depositAccountsAsync?.asData?.value.isNotEmpty ?? false;
+    final paymentInstructionsReady =
+        paymentInstructionsAsync?.asData?.value.paymentInstructions
+            .trim()
+            .isNotEmpty ??
+        false;
     final walletBalance = balanceAsync.asData?.value;
     final transactionsAsync = ref.watch(
       walletTransactionsProvider(_transactionPage),
@@ -355,6 +371,29 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                         const SizedBox(height: 16),
                         Text(localizations.balanceDisclaimer),
                         const SizedBox(height: 12),
+                        if (paymentInstructionsAsync == null ||
+                            paymentInstructionsAsync.isLoading)
+                          Text(localizations.depositPaymentInstructionsLoading)
+                        else if (paymentInstructionsAsync.hasError)
+                          Text(
+                            localizations.depositReceivingAccountsUnavailable,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          )
+                        else if (paymentInstructionsAsync.hasValue) ...[
+                          Text(
+                            localizations.depositPaymentInstructionsTitle,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          Text(
+                            '${paymentInstructionsAsync.value!.providerName} · '
+                            '${paymentInstructionsAsync.value!.businessAccount} · '
+                            '${paymentInstructionsAsync.value!.currency}\n'
+                            '${paymentInstructionsAsync.value!.paymentInstructions}',
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         if (depositAccountsAsync == null ||
                             depositAccountsAsync.isLoading)
                           Text(localizations.depositReceivingAccountsLoading)
@@ -495,7 +534,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                                     ),
                                     onPressed:
                                         _submittingDeposit ||
-                                            !depositAccountsReady
+                                            !depositAccountsReady ||
+                                            !paymentInstructionsReady
                                         ? null
                                         : () =>
                                               _confirmDeposit(balance.currency),
@@ -598,12 +638,30 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
   int? _pendingUserId;
   bool _withdrawalOutcomeUnknown = false;
   bool _restoringPending = false;
+  Map<String, dynamic>? _withdrawalLimits;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(() async {
+      try {
+        final limits = await ref
+            .read(walletRepositoryProvider)
+            .getWithdrawalLimits();
+        if (mounted) setState(() => _withdrawalLimits = limits);
+      } catch (_) {
+        // The request remains server-validated if the informational limits endpoint is unavailable.
+      }
+    });
+  }
 
   Future<void> _restorePendingWithdrawal(int userId) async {
     if (_restoringPending) return;
     _restoringPending = true;
     try {
-      final pending = await ref.read(pendingWithdrawalStorageProvider).read(userId);
+      final pending = await ref
+          .read(pendingWithdrawalStorageProvider)
+          .read(userId);
       if (!mounted) return;
       setState(() {
         _pendingUserId = userId;
@@ -679,17 +737,23 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
     final key = _pendingIdempotencyKey;
     final userId = _pendingUserId;
     if (request == null || key == null || userId == null || _busy) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await ref.read(pendingWithdrawalStorageProvider).write(
-        userId,
-        PendingWithdrawal(request: request, idempotencyKey: key),
-      );
+      await ref
+          .read(pendingWithdrawalStorageProvider)
+          .write(
+            userId,
+            PendingWithdrawal(request: request, idempotencyKey: key),
+          );
       if (mounted) setState(() => _withdrawalOutcomeUnknown = true);
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'Unable to save this withdrawal securely. Try again before submitting.';
+          _error =
+              'Unable to save this withdrawal securely. Try again before submitting.';
           _busy = false;
         });
       }
@@ -727,12 +791,22 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
       if (mounted) {
         final parsed = normalizeApiError(e);
         setState(() {
-          _error = parsed.cancelled ? null : (userFacingApiError(e, AppLocalizations.of(context)!) ?? 'Unable to submit withdrawal request.');
+          _error = parsed.cancelled
+              ? null
+              : (userFacingApiError(e, AppLocalizations.of(context)!) ??
+                    'Unable to submit withdrawal request.');
           _withdrawalOutcomeUnknown = parsed.outcomeUnknown;
         });
         if (!parsed.outcomeUnknown) {
-          try { await ref.read(pendingWithdrawalStorageProvider).clear(userId); } catch (_) {}
-          if (mounted) setState(() { _pendingRequest = null; _pendingIdempotencyKey = null; });
+          try {
+            await ref.read(pendingWithdrawalStorageProvider).clear(userId);
+          } catch (_) {}
+          if (mounted) {
+            setState(() {
+              _pendingRequest = null;
+              _pendingIdempotencyKey = null;
+            });
+          }
         }
       }
     } finally {
@@ -781,10 +855,19 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   const Text(
                     'Requests reserve available cash. Support records the payout, then a different staff member approves it.',
                   ),
+                  if (_withdrawalLimits case final limits?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Limits (${limits['timeZone']}): ${limits['minimumAmount']}–${limits['maximumAmount']} ${limits['currency']} per request; ${limits['dailyAmountLimit']} ${limits['currency']} and ${limits['dailyRequestLimit']} requests per day.',
+                      ),
+                    ),
                   if (_withdrawalOutcomeUnknown)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
-                      child: Text('The last response was not conclusive. Retry the saved request; its amount and destination are locked.'),
+                      child: Text(
+                        'The last response was not conclusive. Retry the saved request; its amount and destination are locked.',
+                      ),
                     ),
                   DropdownButtonFormField<String>(
                     initialValue: _type,
@@ -879,7 +962,11 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(_pendingRequest != null && _withdrawalOutcomeUnknown ? 'Retry pending withdrawal' : 'Submit withdrawal request'),
+                        : Text(
+                            _pendingRequest != null && _withdrawalOutcomeUnknown
+                                ? 'Retry pending withdrawal'
+                                : 'Submit withdrawal request',
+                          ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(

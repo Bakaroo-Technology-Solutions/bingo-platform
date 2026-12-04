@@ -22,6 +22,46 @@ export interface AdminUserProfile {
   preferredCalendar?: string;
 }
 
+export interface PrizeSettlementPolicyResponse {
+  environmentEnabled: boolean;
+  adminEnabled: boolean;
+  settlementEnabled: boolean;
+  productionApprovalRequired: boolean;
+  resumePending: boolean;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+  resumeRequestId: string | null;
+  resumeRequestedByUserId: number | null;
+  resumeReason: string | null;
+  resumeRequestedAt: string | null;
+  canPause: boolean;
+  canResume: boolean;
+  canRequestResume: boolean;
+  canApproveResume: boolean;
+}
+
+export async function prizeSettlementPolicy() {
+  const { data } = await http.get<PrizeSettlementPolicyResponse>("/api/v1/admin/wallet/prize-settlement-policy");
+  return data;
+}
+
+export async function changePrizeSettlementPolicy(action: "pause" | "resume", reason: string, idempotencyKey: string) {
+  const { data } = await http.post<PrizeSettlementPolicyResponse>(
+    `/api/v1/admin/wallet/prize-settlement-policy/${action}`, { reason },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function approvePrizeSettlementResume(requestId: string, reason: string, idempotencyKey: string) {
+  const { data } = await http.post<PrizeSettlementPolicyResponse>(
+    `/api/v1/admin/wallet/prize-settlement-policy/resume/${encodeURIComponent(requestId)}/approve`, { reason },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
 export interface MeResponse {
   user: AdminUserProfile;
 }
@@ -213,6 +253,7 @@ export interface PlayerStatusResponse {
 
 export interface AdminSessionSummaryResponse {
   id: number;
+  version: number;
   roomId: number;
   roomName: string;
   sessionName: string;
@@ -536,10 +577,11 @@ export async function unclaimedWins() {
   return data;
 }
 
-export async function expireUnclaimedWin(ticketId: number, pattern: string, reviewNote: string) {
+export async function expireUnclaimedWin(ticketId: number, pattern: string, reviewNote: string, idempotencyKey: string) {
   const { data } = await http.post<PrizeEntitlementResponse>(
     `/api/v1/admin/unclaimed-wins/${ticketId}/${pattern}/expire`,
     { reviewNote },
+    { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;
 }
@@ -736,12 +778,12 @@ export interface WalletTransferSettingsRequest {
 }
 
 export interface WalletWithdrawalPolicyResponse {
-  id: number | null; enabled: boolean; minimumAmount: string; maximumAmount: string; currency: string;
+  id: number | null; enabled: boolean; minimumAmount: string; maximumAmount: string; dailyAmountLimit: string; dailyRequestLimit: number; currency: string;
   effectiveFrom: string; effectiveUntil: string | null; changedByUserId: number | null; reason: string | null;
   createdAt: string; updatedAt: string; activeNow: boolean;
 }
 export interface WalletWithdrawalPolicyRequest {
-  enabled: boolean; minimumAmount: number; maximumAmount: number; currency: string;
+  enabled: boolean; minimumAmount: number; maximumAmount: number; dailyAmountLimit: number; dailyRequestLimit: number; currency: string;
   effectiveFrom: string; effectiveUntil?: string | null; reason?: string | null;
 }
 
@@ -764,6 +806,7 @@ export interface DepositClaimResponse {
   reviewNote: string | null;
   verifiedBy: number | null;
   verifiedAt: string | null;
+  statementRecordedByUserId: number | null;
   paymentInstructions: PaymentInstructionsResponse | null;
 }
 
@@ -772,6 +815,7 @@ export interface DepositVerificationResponse {
   depositClaimId: number;
   statementEntryId: number | null;
   receivingBankAccountId: number | null;
+  statementRecordedByUserId: number | null;
   transactionReference: string | null;
   amount: string | null;
   currency: string | null;
@@ -802,6 +846,7 @@ export interface DepositStatementEntryResponse {
   transactionDate: string;
   settlementState: string;
   source: string;
+  recordedByUserId: number;
 }
 
 export interface WalletAdjustmentSubmissionRequest {
@@ -1126,8 +1171,8 @@ export async function updateSession(sessionId: number, body: Record<string, unkn
   return data;
 }
 
-export async function updateSessionState(sessionId: number, state: string) {
-  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state });
+export async function updateSessionState(sessionId: number, state: string, version: number) {
+  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state, version });
   return data;
 }
 
@@ -1262,6 +1307,28 @@ export async function reconcileDepositStatementEntry(input: {
   const { data } = await http.post<DepositStatementEntryResponse>(
     '/api/v1/admin/deposits/statement-entries', input,
     { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  return data;
+}
+
+export async function depositStatementEntries(depositId: number, query: string, page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<DepositStatementEntryResponse>>(
+    `/api/v1/admin/deposits/${depositId}/statement-entries`,
+    { params: { query, page, size } },
+  );
+  return data;
+}
+
+export async function remediateDepositReceivingAccount(
+  depositId: number,
+  receivingBankAccountId: number,
+  supportingEvidenceReference: string,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<DepositClaimResponse>(
+    `/api/v1/admin/deposits/${depositId}/receiving-account-remediation`,
+    { receivingBankAccountId, supportingEvidenceReference },
+    { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;
 }
@@ -1414,12 +1481,12 @@ export async function walletWithdrawalPolicyHistory(page = 0, size = 20, enabled
   const { data } = await http.get<PageResponse<WalletWithdrawalPolicyResponse>>("/api/v1/admin/wallet/withdrawals/policy/history", { params: { page, size, enabled } });
   return data;
 }
-export async function saveWalletWithdrawalPolicy(request: WalletWithdrawalPolicyRequest) {
-  const { data } = await http.post<WalletWithdrawalPolicyResponse>("/api/v1/admin/wallet/withdrawals/policy", request);
+export async function saveWalletWithdrawalPolicy(request: WalletWithdrawalPolicyRequest, key: string) {
+  const { data } = await http.post<WalletWithdrawalPolicyResponse>("/api/v1/admin/wallet/withdrawals/policy", request, { headers: { "Idempotency-Key": key } });
   return data;
 }
-export async function setWalletWithdrawalPolicyStatus(policyId: number, enabled: boolean) {
-  const { data } = await http.put<WalletWithdrawalPolicyResponse>(`/api/v1/admin/wallet/withdrawals/policy/${policyId}/status`, { enabled });
+export async function setWalletWithdrawalPolicyStatus(policyId: number, enabled: boolean, key: string) {
+  const { data } = await http.put<WalletWithdrawalPolicyResponse>(`/api/v1/admin/wallet/withdrawals/policy/${policyId}/status`, { enabled }, { headers: { "Idempotency-Key": key } });
   return data;
 }
 

@@ -38,6 +38,21 @@ describe('api types helpers', () => {
     }).message).toContain('Your role cannot approve this deposit');
   });
 
+  it('maps receiving-account and statement-evidence failures to actionable deposit guidance', () => {
+    const cases = [
+      ['DEPOSIT_BANK_TRANSACTION_ALREADY_USED', 'already linked to another deposit'],
+      ['DEPOSIT_REMEDIATION_EVIDENCE_REQUIRED', 'supporting evidence'],
+      ['DEPOSIT_BANK_EVIDENCE_REQUIRED', 'reconciled bank statement entry'],
+      ['BANK_ACCOUNT_ENCRYPTION_NOT_CONFIGURED', 'encryption is configured'],
+      ['DEPOSIT_AMOUNT_PRECISION_INVALID', 'two decimal places'],
+    ] as const;
+    for (const [code, expected] of cases) {
+      const error = parseApiError({ response: { status: 409, data: { code } } });
+      expect(error.message, code).toContain(expected);
+      expect(error.message, code).not.toContain(code);
+    }
+  });
+
   it('explains manual withdrawal evidence and reused transfer references', () => {
     expect(parseApiError({ response: { status: 400, data: { code: 'PAYMENT_EVIDENCE_REQUIRED', message: 'Internal detail' } } }).message)
       .toBe('Record evidence that you verified the external transfer before completing this withdrawal.');

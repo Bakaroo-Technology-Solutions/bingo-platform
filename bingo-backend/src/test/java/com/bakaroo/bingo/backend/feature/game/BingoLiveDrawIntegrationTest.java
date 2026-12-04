@@ -356,19 +356,19 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + playerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + supportToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"numberDrawn\":42}"))
@@ -497,6 +497,36 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 GameSession started = gameSessionRepository.findById(session.id()).orElseThrow();
                 assertEquals(GameSessionState.STARTED, started.getState());
                 assertEquals(started.getScheduledStartAt(), started.getStartedAt());
+        }
+
+        @Test
+        void underfundedDueSessionDoesNotBlockHealthySessionStartOrActiveDraws() {
+                var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
+                var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                org.mockito.Mockito.doAnswer(invocation -> {
+                        GameSession candidate = invocation.getArgument(0);
+                        if (candidate.getId().equals(underfunded.id())) {
+                                throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
+                                        "SESSION_UNDERFUNDED", "Synthetic underfunded session");
+                        }
+                        return null;
+                }).when(funding).requireFunded(org.mockito.ArgumentMatchers.any(GameSession.class));
+
+                Instant due = healthy.scheduledStartAt().plusSeconds(2);
+                assertEquals(1, bingoGameService.startDueScheduledSessions(due));
+                assertEquals(GameSessionState.OPEN,
+                        gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
+                assertEquals(GameSessionState.STARTED,
+                        gameSessionRepository.findById(healthy.id()).orElseThrow().getState());
+
+                GameSession active = startedSession("Draw Continues Room");
+                jdbcTemplate.update("update bingo_sessions set started_at=? where id=?",
+                        Timestamp.from(Instant.now().minusSeconds(120)), active.getId());
+                var draws = gameLiveDrawService.advanceDueDraws(Instant.now());
+                assertTrue(draws.stream().anyMatch(draw -> draw.sessionId().equals(active.getId())));
+                assertTrue(gameSessionRepository.findById(underfunded.id()).orElseThrow().getState()
+                        == GameSessionState.OPEN);
         }
 
         @Test

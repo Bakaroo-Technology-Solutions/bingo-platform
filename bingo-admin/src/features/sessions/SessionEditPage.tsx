@@ -13,7 +13,7 @@ import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatEthiopianDateInput } from "../../utils/ethiopianDateTime";
 import { formatDateTimeLocal, resolveRoomScheduleTime } from "./sessionScheduleTime";
-import { canCancelSession } from "./sessionCancellation";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const patterns = ["LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE", "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE", "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE", "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE", "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H", "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS"];
 type PrizeDraft = Omit<BingoPatternConfig, "amount" | "settlementPath"> & {
@@ -107,7 +107,7 @@ export function SessionEditPage() {
     },
   });
   const cancelMutation = useMutation({
-    mutationFn: () => updateSessionState(id, "CANCELLED"),
+    mutationFn: () => updateSessionState(id, "CANCELLED", session?.version ?? -1),
     onSuccess: async () => {
       await Promise.all([queryClient.invalidateQueries({ queryKey: ["sessions"] }), queryClient.invalidateQueries({ queryKey: ["session", id] })]);
       navigate(`/sessions${location.search}`);
@@ -168,6 +168,7 @@ export function SessionEditPage() {
           </Stack>
           <Stack direction="row" spacing={1} justifyContent="space-between" flexWrap="wrap">
             <Button color="error" variant="outlined" disabled={!canCancelSession(session)} onClick={() => { setCancelError(null); setCancelOpen(true); }}>{t("Cancel session")}</Button>
+            {!canCancelSession(session) ? <Typography variant="caption" color="text.secondary">{t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}</Typography> : null}
             <Stack direction="row" spacing={1}><Button onClick={() => navigate(`/sessions${location.search}`)}>{t("Discard")}</Button><Button type="submit" variant="contained" disabled={!valid || saveMutation.isPending}>{saveMutation.isPending ? t("Saving…") : t("Save changes")}</Button></Stack>
           </Stack>
         </Stack>

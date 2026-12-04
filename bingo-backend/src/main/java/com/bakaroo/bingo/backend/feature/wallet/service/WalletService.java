@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,6 +67,7 @@ public class WalletService {
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
     private final DepositBankAccountService depositBankAccountService;
+    private final JdbcTemplate jdbc;
 
     public WalletService(WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
@@ -76,7 +78,8 @@ public class WalletService {
             TelebirrReferenceNormalizer telebirrReferenceNormalizer,
             IdempotencyService idempotencyService,
             RequestHashService requestHashService,
-            DepositBankAccountService depositBankAccountService) {
+            DepositBankAccountService depositBankAccountService,
+            JdbcTemplate jdbc) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.depositClaimRepository = depositClaimRepository;
@@ -87,6 +90,7 @@ public class WalletService {
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
         this.depositBankAccountService = depositBankAccountService;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -201,7 +205,7 @@ public class WalletService {
         String operationId = UUID.randomUUID().toString();
 
         try {
-            return idempotencyService.executeWithoutRecordLock(
+            return idempotencyService.execute(
                     player.getId(), idempotencyKey, requestHash, operationId,
                     HttpStatus.CREATED.value(), DepositClaimResponse.class, () -> {
                     if (submittedAmount.compareTo(walletProperties.depositMaximumAmount()) > 0) {
@@ -398,6 +402,12 @@ public class WalletService {
                 claim.getReviewNote(),
                 claim.getVerifiedBy() == null ? null : claim.getVerifiedBy().getId(),
                 claim.getVerifiedAt(),
+                jdbc.query("""
+                        select s.recorded_by_user_id from deposit_verification_attempts v
+                        join deposit_bank_statement_entries s on s.id=v.statement_entry_id
+                        where v.deposit_claim_id=? and v.outcome='MATCHED'
+                        order by v.id desc limit 1
+                        """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId()),
                 toPaymentInstructions());
     }
 

@@ -300,7 +300,7 @@ export function PrizeEntitlementsPage() {
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           {translateAdminValue(entitlement.prizeType, t)}{" "}
-                          {t("·")} {t("Player wallet")}
+                          {t("·")} {translateAdminValue(entitlement.settlementPath, t)}
                         </Typography>
                       </Stack>
                     </TableCell>
@@ -340,6 +340,8 @@ export function PrizeEntitlementsPage() {
                         disabled={
                           !entitlement.payoutsEnabled ||
                           entitlement.status !== "PENDING" ||
+                          entitlement.claimStatus !== "APPROVED" ||
+                          entitlement.settlementPath !== "PLAYER_WALLET" ||
                           settleMutation.isPending
                         }
                         onClick={() => {

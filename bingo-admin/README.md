@@ -94,6 +94,6 @@ Chromium; it does not create data or deploy the app.
 | Dialogs | Use **Close** for read-only dialogs and **Cancel** for an unsubmitted decision. Name consequential actions and affected records in confirmation copy. |
 | Action wording | Use explicit business verbs such as approve, reject, suspend, activate, reconcile, and settle. Never show success until the API confirms the action. |
 | Access | Hide unavailable actions according to the existing role capabilities. Backend authorization remains authoritative; do not infer or introduce permissions from UI visibility. |
-| Language | Add shared labels and page-specific copy to `adminUiTranslations.ts` and keep English keys in `i18n.ts`; preserve equivalent meaning in English and Amharic. |
+| Language | Add shared labels and page-specific copy to `adminUiTranslations.ts` and `adminUiTigrinya.ts`; preserve equivalent meaning in English, Amharic, and Tigrinya. |
 
 Review and verification dialogs are intentional exceptions to page-based detail/edit flows where the existing workflow must keep queue context visible. Financial actions retain their precise business names and confirmation steps instead of generic save or submit labels. List filters should be represented in URL query parameters when a page already supports deep links; never put credentials, tokens, or other sensitive data in a URL.

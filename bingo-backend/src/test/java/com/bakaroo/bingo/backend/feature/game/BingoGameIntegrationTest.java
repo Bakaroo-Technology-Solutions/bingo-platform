@@ -1017,7 +1017,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + playerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 assertEquals(GameSessionState.DRAFT,
                                 gameSessionRepository.findById(session.id()).orElseThrow().getState());

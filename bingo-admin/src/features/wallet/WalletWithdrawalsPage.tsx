@@ -9,6 +9,7 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus } from "../../i18n";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 type WithdrawalAction = "submitCompletion" | "complete" | "reject";
 
@@ -24,11 +25,22 @@ export function WalletWithdrawalsPage() {
   const [reference, setReference] = useState("");
   const [evidence, setEvidence] = useState("");
   const [note, setNote] = useState("");
+  const [keyScope, setKeyScope] = useState("");
+  const { getKey, resetKey } = useIdempotencyKey(keyScope ? `withdrawal-review:${keyScope}` : undefined);
+  const changeAction = (next: WithdrawalAction) => {
+    if (next === action) return;
+    setAction(next);
+    setReference(next === "complete" ? selected?.transferReference ?? "" : "");
+    setEvidence(next === "complete" ? selected?.paymentEvidence ?? "" : "");
+    setNote("");
+    setKeyScope(selected ? `${selected.id}:${next}` : "");
+    mutation.reset();
+  };
   const list = useQuery({ queryKey: ["wallet-withdrawals", query, status, page, size], queryFn: () => withdrawals(page, size, query || undefined, status || undefined) });
   const mutation = useMutation({
     mutationFn: () => {
       if (!selected) throw new Error("Choose a request");
-      const body = { transferReference: reference.trim() || undefined, paymentEvidence: evidence.trim() || undefined, reviewNote: note.trim(), idempotencyKey: crypto.randomUUID() };
+      const body = { transferReference: reference.trim() || undefined, paymentEvidence: evidence.trim() || undefined, reviewNote: note.trim(), idempotencyKey: getKey() };
       return action === "submitCompletion"
         ? submitWithdrawalCompletion(selected.id, body)
         : reviewWithdrawal(selected.id, action, body);
@@ -36,7 +48,17 @@ export function WalletWithdrawalsPage() {
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["wallet-withdrawals"] });
       await qc.invalidateQueries({ queryKey: ["dashboard"] });
-      setSelected(null); setNote(""); setReference(""); setEvidence("");
+      resetKey(); setSelected(null); setNote(""); setReference(""); setEvidence(""); setKeyScope("");
+    },
+    onError: async () => {
+      // A transport error can follow a committed action. Refresh the authoritative row;
+      // keep the same key so an explicit retry replays the original result.
+      await qc.invalidateQueries({ queryKey: ["wallet-withdrawals"] });
+      if (selected) {
+        const refreshed = await withdrawals(page, size, query || undefined, status || undefined);
+        const current = refreshed.content.find(row => row.id === selected.id);
+        if (current) setSelected(current);
+      }
     },
   });
   const needsPaymentEvidence = action === "submitCompletion";
@@ -53,7 +75,7 @@ export function WalletWithdrawalsPage() {
     {list.error ? <Alert severity="error">{t(getUserFacingErrorMessage(list.error) ?? "Something went wrong. Please try again.")}</Alert> : null}
     <Box sx={{ overflowX: "auto" }}><Table size="small"><TableHead><TableRow>{["Request", "Player", "Amount", "Destination", "Status", "Submitted", "Review"].map(x => <TableCell key={x}>{t(x)}</TableCell>)}</TableRow></TableHead><TableBody>
       {(list.data?.content ?? []).map(r => <TableRow key={r.id} hover>
-        <TableCell><Button disabled={!canAct(r)} sx={{ textTransform: "none" }} onClick={() => { setSelected(r); setAction(r.status === "PENDING" ? "submitCompletion" : "complete"); setReference(r.transferReference ?? ""); setEvidence(r.paymentEvidence ?? ""); setNote(""); mutation.reset(); }}>#{r.id}</Button><Typography variant="caption" display="block">{r.operationId}</Typography></TableCell>
+        <TableCell><Button disabled={!canAct(r)} sx={{ textTransform: "none" }} onClick={() => { const next = r.status === "PENDING" ? "submitCompletion" : "complete"; setSelected(r); setAction(next); setReference(next === "complete" ? r.transferReference ?? "" : ""); setEvidence(next === "complete" ? r.paymentEvidence ?? "" : ""); setNote(""); setKeyScope(`${r.id}:${next}`); mutation.reset(); }}>#{r.id}</Button><Typography variant="caption" display="block">{r.operationId}</Typography></TableCell>
         <TableCell>{r.playerDisplayName} · {r.playerPhoneNumber ?? `#${r.playerId}`}</TableCell>
         <TableCell>{r.amount} {r.currency}</TableCell>
         <TableCell><Typography>{r.destinationType} · {r.accountName}</Typography><Typography variant="caption">{r.destinationType === "BANK" ? `${r.bankName} · ${r.accountNumber}` : r.phoneNumber}</Typography></TableCell>
@@ -69,8 +91,8 @@ export function WalletWithdrawalsPage() {
     {needsPaymentEvidence ? <><Alert severity="warning">{t("No payment provider verification is connected. Verify the transfer outside this system and record its reference and evidence. Another staff member must approve it before the withdrawal is completed.")}</Alert><TextField required label={t("External transfer reference")} value={reference} onChange={e => setReference(e.target.value)} inputProps={{ maxLength: 120 }} /><TextField required multiline minRows={2} label={t("Evidence of payment verified")} value={evidence} onChange={e => setEvidence(e.target.value)} inputProps={{ maxLength: 1000 }} /></> : null}
     <TextField required multiline minRows={2} label={action === "reject" ? t("Rejection reason") : t("Staff review note")} value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 500 }} />
   </Stack></DialogContent><DialogActions><Button onClick={() => setSelected(null)} disabled={mutation.isPending}>{t("Cancel")}</Button>
-    <Button color={action === "reject" ? "error" : "primary"} variant="contained" disabled={mutation.isPending || !note.trim() || (needsPaymentEvidence && (!reference.trim() || !evidence.trim()))} onClick={() => mutation.mutate()}>{mutation.isPending ? t("Saving…") : action === "submitCompletion" ? t("Submit for checker approval") : action === "complete" ? t("Approve and complete") : t("Reject and refund")}</Button>
-    {action !== "reject" ? <Button color="error" onClick={() => { setAction("reject"); mutation.reset(); }} disabled={mutation.isPending}>{t("Reject")}</Button> : null}
+    <Button color={action === "reject" ? "error" : "primary"} variant="contained" disabled={mutation.isPending || !note.trim() || (needsPaymentEvidence && (!reference.trim() || !evidence.trim()))} onClick={() => mutation.mutate()}>{mutation.isPending ? t("Saving…") : mutation.isError ? t("Retry same request") : action === "submitCompletion" ? t("Submit for checker approval") : action === "complete" ? t("Approve and complete") : t("Reject and refund")}</Button>
+    {action !== "reject" ? <Button color="error" onClick={() => changeAction("reject")} disabled={mutation.isPending}>{t("Reject")}</Button> : null}
   </DialogActions></Dialog>
   </AdminTablePage>;
 }

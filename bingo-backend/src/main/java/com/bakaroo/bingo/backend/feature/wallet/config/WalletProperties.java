@@ -26,7 +26,11 @@ public record WalletProperties(
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
         @DefaultValue("10.00") BigDecimal withdrawalMinimumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        @DefaultValue("5000.00") BigDecimal withdrawalMaximumAmount) {
+        @DefaultValue("5000.00") BigDecimal withdrawalMaximumAmount,
+        @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
+        @DefaultValue("10000.00") BigDecimal withdrawalDailyAmountLimit,
+        @NotNull @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(1000)
+        @DefaultValue("5") Integer withdrawalDailyRequestLimit) {
 
     @ConstructorBinding
     public WalletProperties {
@@ -35,13 +39,20 @@ public record WalletProperties(
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
             String businessAccount, String paymentInstructions) {
         this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
-                new BigDecimal("10000.00"), new BigDecimal("10.00"), new BigDecimal("5000.00"));
+                new BigDecimal("10000.00"), new BigDecimal("10.00"), new BigDecimal("5000.00"), new BigDecimal("10000.00"), 5);
     }
 
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
             String businessAccount, String paymentInstructions, BigDecimal depositMaximumAmount) {
         this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
-                depositMaximumAmount, new BigDecimal("10.00"), new BigDecimal("5000.00"));
+                depositMaximumAmount, new BigDecimal("10.00"), new BigDecimal("5000.00"), new BigDecimal("10000.00"), 5);
+    }
+
+    public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
+            String businessAccount, String paymentInstructions, BigDecimal depositMaximumAmount,
+            BigDecimal withdrawalMinimumAmount, BigDecimal withdrawalMaximumAmount) {
+        this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
+                depositMaximumAmount, withdrawalMinimumAmount, withdrawalMaximumAmount, new BigDecimal("10000.00"), 5);
     }
 
     @AssertTrue(message = "Deposit conversion is supported only at a 1:1 cash-to-credit rate")

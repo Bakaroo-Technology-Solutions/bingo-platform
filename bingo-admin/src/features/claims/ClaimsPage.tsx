@@ -1,7 +1,7 @@
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Alert,
@@ -45,6 +45,8 @@ const statusOptions = [
   "APPROVED",
   "REJECTED",
   "FAILED_SERVER_VALIDATION",
+  "EXPIRED",
+  "VOID",
 ] as const;
 const patternOptions = [
   "LINE",
@@ -126,6 +128,7 @@ export function ClaimsPage() {
   const [approvedEntitlementId, setApprovedEntitlementId] = useState<number | null>(null);
   const [dispositionReason, setDispositionReason] = useState("");
   const idempotency = useIdempotencyKey();
+  const dispositionKeys = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (searchParams.has("status"))
@@ -165,12 +168,20 @@ export function ClaimsPage() {
     },
   });
   const expireMutation = useMutation({
-    mutationFn: ({ ticketId, pattern, reason }: { ticketId: number; pattern: string; reason: string }) =>
-      expireUnclaimedWin(ticketId, pattern, reason),
-    onSuccess: async () => {
+    mutationFn: ({ ticketId, pattern, reason }: { ticketId: number; pattern: string; reason: string }) => {
+      const key = `${ticketId}:${pattern}`;
+      const requestKey = dispositionKeys.current.get(key) ?? crypto.randomUUID();
+      dispositionKeys.current.set(key, requestKey);
+      return expireUnclaimedWin(ticketId, pattern, reason, requestKey);
+    },
+    onSuccess: async (_, variables) => {
+      dispositionKeys.current.delete(`${variables.ticketId}:${variables.pattern}`);
       setDispositionReason("");
       await queryClient.invalidateQueries({ queryKey: ["unclaimed-wins"] });
       await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
+    },
+    onError: (error) => {
+      if (!parseApiError(error).outcomeUnknown) dispositionKeys.current.clear();
     },
   });
   const actionOutcomeUnknown =

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bingo_player/src/features/auth/data/auth_api.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/game/data/game_api.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/support/data/support_api.dart';
@@ -50,28 +51,106 @@ void main() {
 
   tearDown(() => dio.close(force: true));
 
-  test('lobby list skips malformed items and accepts tolerant boolean values', () async {
-    adapter.response = [
-      {'id': 'bad-id'},
-      {
-        'id': 12,
-        'roomId': 4,
-        'ticketSalesCloseOnSessionStart': 'true',
-        'allowMultipleWinnersPerPrize': 1,
-        'payoutsEnabled': 'false',
-      },
-    ];
+  test(
+    'lobby list skips malformed items and accepts tolerant boolean values',
+    () async {
+      adapter.response = [
+        {'id': 'bad-id'},
+        {
+          'id': 12,
+          'roomId': 4,
+          'ticketSalesCloseOnSessionStart': 'true',
+          'allowMultipleWinnersPerPrize': 1,
+          'payoutsEnabled': 'false',
+        },
+      ];
 
-    final sessions = await LobbyApi(dio).getSessions();
+      final sessions = await LobbyApi(dio).getSessions();
 
-    expect(sessions, hasLength(1));
-    expect(sessions.single.id, 12);
-    expect(sessions.single.ticketSalesCloseOnSessionStart, isTrue);
-    expect(sessions.single.allowMultipleWinnersPerPrize, isTrue);
-    expect(sessions.single.payoutsEnabled, isFalse);
-  });
+      expect(sessions, hasLength(1));
+      expect(sessions.single.id, 12);
+      expect(sessions.single.ticketSalesCloseOnSessionStart, isTrue);
+      expect(sessions.single.allowMultipleWinnersPerPrize, isTrue);
+      expect(sessions.single.payoutsEnabled, isFalse);
+    },
+  );
+
+  test(
+    'win claim exposes the player-safe effective prize-settlement state',
+    () {
+      final claim = WinClaimRecord.fromJson({
+        'id': 9,
+        'ticketId': 2,
+        'sessionId': 3,
+        'claimantId': 4,
+        'claimedPattern': 'LINE',
+        'status': 'APPROVED',
+        'serverValidationPassed': true,
+        'drawSequenceSnapshot': 10,
+        'settlementEnabled': false,
+      });
+      expect(claim.settlementEnabled, isFalse);
+    },
+  );
 
   group('WalletApi direct HTTP client contract', () {
+    test('loads player-scoped effective withdrawal limits', () async {
+      adapter.response = {
+        'minimumAmount': 10,
+        'maximumAmount': 5000,
+        'dailyAmountLimit': 10000,
+        'dailyAmountUsed': 100,
+        'dailyRequestLimit': 5,
+        'dailyRequestsUsed': 1,
+        'currency': 'ETB',
+        'timeZone': 'Africa/Addis_Ababa',
+        'windowStartsAt': '2026-12-03T21:00:00Z',
+      };
+      final limits = await WalletApi(dio).getWithdrawalLimits();
+      expect(limits['dailyRequestLimit'], 5);
+      expect(limits['timeZone'], 'Africa/Addis_Ababa');
+      expect(adapter.requests.single.path, '/api/v1/wallet/withdrawals/limits');
+    });
+
+    test(
+      'loads current receiving accounts and payment instructions before a deposit',
+      () async {
+        adapter.response = [
+          {
+            'id': 7,
+            'bankName': 'Fixture Bank',
+            'accountNumber': '001234',
+            'accountHolderName': 'Bingo Platform',
+            'currency': 'ETB',
+          },
+        ];
+        final accounts = await WalletApi(dio).getDepositReceivingAccounts();
+        expect(accounts.single.id, 7);
+        expect(
+          adapter.requests.single.path,
+          '/api/v1/wallet/deposits/receiving-accounts',
+        );
+
+        adapter.response = {
+          'providerName': 'Bank transfer',
+          'businessAccount': 'Bingo Platform',
+          'paymentInstructions': 'Use the exact player reference.',
+          'currency': 'ETB',
+        };
+        final instructions = await WalletApi(
+          dio,
+        ).getDepositPaymentInstructions();
+        expect(
+          instructions.paymentInstructions,
+          'Use the exact player reference.',
+        );
+        expect(
+          adapter.requests.last.path,
+          '/api/v1/wallet/deposits/payment-instructions',
+        );
+      },
+    );
+
     test(
       'posts a deposit with its idempotency key and parses response',
       () async {
@@ -236,11 +315,16 @@ void main() {
             },
           ],
         };
-        final replied = await api.reply(17, 'Thanks');
+        final replied = await api.reply(
+          17,
+          'Thanks',
+          idempotencyKey: 'reply-key',
+        );
         expect(
           adapter.requests.last.path,
           '/api/v1/support/tickets/17/messages',
         );
+        expect(adapter.requests.last.headers['Idempotency-Key'], 'reply-key');
         expect(replied.messages.single.body, 'Thanks');
       },
     );

@@ -12,6 +12,8 @@ public class WalletWithdrawalPolicy {
     @Column(nullable = false) private boolean enabled;
     @Column(name = "minimum_amount", nullable = false, precision = 19, scale = 2) private BigDecimal minimumAmount;
     @Column(name = "maximum_amount", nullable = false, precision = 19, scale = 2) private BigDecimal maximumAmount;
+    @Column(name = "daily_amount_limit", nullable = false, precision = 19, scale = 2) private BigDecimal dailyAmountLimit;
+    @Column(name = "daily_request_limit", nullable = false) private int dailyRequestLimit;
     @Column(nullable = false, length = 3) private String currency;
     @Column(name = "effective_from", nullable = false) private Instant effectiveFrom;
     @Column(name = "effective_until") private Instant effectiveUntil;
@@ -23,9 +25,10 @@ public class WalletWithdrawalPolicy {
     protected WalletWithdrawalPolicy() {}
 
     public static WalletWithdrawalPolicy create(boolean enabled, BigDecimal minimumAmount, BigDecimal maximumAmount,
-            String currency, Instant effectiveFrom, Instant effectiveUntil, User changedBy, String reason, Instant now) {
+            BigDecimal dailyAmountLimit, int dailyRequestLimit, String currency, Instant effectiveFrom, Instant effectiveUntil, User changedBy, String reason, Instant now) {
         var policy = new WalletWithdrawalPolicy();
         policy.enabled = enabled; policy.minimumAmount = minimumAmount; policy.maximumAmount = maximumAmount;
+        policy.dailyAmountLimit = dailyAmountLimit; policy.dailyRequestLimit = dailyRequestLimit;
         policy.currency = currency; policy.effectiveFrom = effectiveFrom; policy.effectiveUntil = effectiveUntil;
         policy.changedBy = changedBy; policy.reason = reason; policy.createdAt = now; policy.updatedAt = now;
         return policy;
@@ -38,6 +41,8 @@ public class WalletWithdrawalPolicy {
     public boolean isEnabled() { return enabled; }
     public BigDecimal getMinimumAmount() { return minimumAmount; }
     public BigDecimal getMaximumAmount() { return maximumAmount; }
+    public BigDecimal getDailyAmountLimit() { return dailyAmountLimit; }
+    public int getDailyRequestLimit() { return dailyRequestLimit; }
     public String getCurrency() { return currency; }
     public Instant getEffectiveFrom() { return effectiveFrom; }
     public Instant getEffectiveUntil() { return effectiveUntil; }

@@ -100,7 +100,7 @@ describe("SessionCreatePage", () => {
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
     await user.type(screen.getByRole("spinbutton", { name: "Ticket price (ETB)" }), "12.50");
     await user.type(screen.getByRole("textbox", { name: "Currency override" }), "USD");
-    await user.type(screen.getByRole("spinbutton", { name: "Session capacity override" }), "120");
+    await user.type(screen.getByRole("spinbutton", { name: "Session capacity override" }), "90");
     await user.type(screen.getByRole("spinbutton", { name: "Maximum tickets per player override" }), "8");
     await user.click(screen.getByRole("button", { name: "Create session" }));
 
@@ -113,7 +113,7 @@ describe("SessionCreatePage", () => {
           scheduledStartAt: expect.any(String),
           ticketPrice: 12.5,
           currency: "USD",
-          sessionCapacity: 120,
+          sessionCapacity: 90,
           maxTicketsPerPlayer: 8,
           ticketSalesCloseOnSessionStart: true,
           allowMultipleWinnersPerPrize: true,

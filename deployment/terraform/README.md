@@ -92,9 +92,13 @@ unreachable directly: port 8091 is not opened in the EC2 security group.
 
 ## Safety and state
 
-Terraform workspaces isolate `prod` and `test`. Terraform declares an S3
-backend with native lock files (Terraform 1.10+). Per-environment backend
-settings are intentionally untracked and must be approved before creation.
+Terraform workspaces isolate `prod` and `test` in the `deployment/terraform`
+root. That root declares an S3 backend with native lock files (Terraform
+1.10+). Per-environment backend settings are intentionally untracked and must
+be approved before creation. The separate `test-database` root currently has
+no remote backend and uses local state; it is not covered by the production/test
+workspaces. Approve and configure its own remote backend and distinct state key
+before using it where local state is not acceptable.
 The `provision.sh` wrapper refuses to initialize without the matching backend
 config and refuses to migrate detected local state. Complete the documented
 freeze, backup, and owner-authorized `terraform init -migrate-state` procedure in

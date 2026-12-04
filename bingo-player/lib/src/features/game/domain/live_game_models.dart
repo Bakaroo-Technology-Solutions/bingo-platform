@@ -56,6 +56,7 @@ class WinClaimRecord {
     this.settlementPath,
     this.claimDeadline,
     this.nextAction,
+    this.settlementEnabled = true,
   });
 
   final int id;
@@ -81,6 +82,7 @@ class WinClaimRecord {
   final String? settlementPath;
   final DateTime? claimDeadline;
   final String? nextAction;
+  final bool settlementEnabled;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -111,12 +113,13 @@ class WinClaimRecord {
       settlementPath: json['settlementPath']?.toString(),
       claimDeadline: DateTime.tryParse(json['claimDeadline']?.toString() ?? ''),
       nextAction: json['nextAction']?.toString(),
+      settlementEnabled: jsonBool(json['settlementEnabled']),
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
-  bool get isFinalStatus => status == 'APPROVED' || status == 'REJECTED' || status == 'FAILED_SERVER_VALIDATION';
+  bool get isFinalStatus => status == 'APPROVED' || status == 'REJECTED' || status == 'FAILED_SERVER_VALIDATION' || status == 'EXPIRED' || status == 'VOID';
 
   bool get hasSettlementRecord => entitlementId != null;
 }

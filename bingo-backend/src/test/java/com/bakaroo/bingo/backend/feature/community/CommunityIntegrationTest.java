@@ -271,7 +271,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
             put("/api/v1/admin/sessions/" + session + "/state")
                 .header("Authorization", bearer(host))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"state\":\"CLOSED\"}"))
+                .content("{\"state\":\"CLOSED\",\"version\":0}"))
         .andExpect(status().isForbidden());
   }
 

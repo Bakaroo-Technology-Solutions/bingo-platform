@@ -11,7 +11,9 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReceivingAccountRemediationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliationRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
@@ -110,6 +112,25 @@ public class AdminDepositController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<DepositStatementEntryResponse> result = depositFinancialService
                 .reconcileStatementEntry(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @GetMapping("/{id}/statement-entries")
+    public PageResponse<DepositStatementEntryResponse> statementEntries(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(required = false) String query,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return PageResponse.from(depositFinancialService.searchStatementEntries(id, principal, query, pageable));
+    }
+
+    @PostMapping("/{id}/receiving-account-remediation")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DepositClaimResponse> remediateReceivingAccount(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody DepositReceivingAccountRemediationRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<DepositClaimResponse> result = depositFinancialService.remediateReceivingAccount(
+                id, principal, request, idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 

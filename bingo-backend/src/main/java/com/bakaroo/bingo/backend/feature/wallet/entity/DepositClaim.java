@@ -118,6 +118,10 @@ public class DepositClaim {
         return receivingBankAccountId;
     }
 
+    public void setReceivingBankAccountId(Long receivingBankAccountId) {
+        this.receivingBankAccountId = receivingBankAccountId;
+    }
+
     public BigDecimal getSubmittedCashAmount() {
         return submittedCashAmount;
     }

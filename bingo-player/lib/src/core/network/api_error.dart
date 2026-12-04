@@ -77,12 +77,36 @@ class ApiError implements Exception {
     if (code == 'TICKET_PRIZE_ALREADY_AWARDED') {
       return localizations.errorTicketPrizeAwarded;
     }
+    if (code == 'WIN_CLAIM_TERMINAL') {
+      return localizations.errorClaimAlreadyFinal;
+    }
+    if (code == 'CLAIMANT_CANNOT_REVIEW') {
+      return localizations.errorClaimReviewSeparation;
+    }
+    if (code == 'WIN_NOT_UNCLAIMED') {
+      return localizations.errorUnclaimedWinResolved;
+    }
+    if (code == 'CLAIM_WINDOW_OPEN') {
+      return localizations.errorClaimWindowStillOpen;
+    }
+    if (code == 'PRIZE_NOT_PAYABLE' ||
+        code == 'PRIZE_SETTLEMENT_BLOCKED' ||
+        code == 'PRIZE_SETTLEMENT_PATH_UNSUPPORTED') {
+      return localizations.errorPrizeSettlementUnavailable;
+    }
+    if (code == 'CLAIM_REVIEWER_CANNOT_SETTLE' ||
+        code == 'CLAIMANT_CANNOT_SETTLE') {
+      return localizations.errorPrizeSettlementSeparation;
+    }
     if (code == 'SESSION_UNDERFUNDED') return localizations.errorGameFunding;
     if (code == 'SESSION_NOT_CLAIMABLE' || code == 'SESSION_ALREADY_STARTED') {
       return localizations.errorGameClosed;
     }
     if (code == 'SESSION_NOT_DRAWING') return localizations.errorGameNotOpen;
     if (code == 'SESSION_CAPACITY_REACHED') return localizations.errorGameFull;
+    if (code == 'SESSION_SALES_CUTOFF_REACHED') {
+      return localizations.errorTicketSalesCutoffReached;
+    }
     if (code == 'PLAYER_TICKET_LIMIT_REACHED') {
       return localizations.errorPlayerTicketLimitReached;
     }

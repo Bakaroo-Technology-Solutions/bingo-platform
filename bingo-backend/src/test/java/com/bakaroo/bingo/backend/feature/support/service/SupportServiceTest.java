@@ -20,6 +20,8 @@ import com.bakaroo.bingo.backend.feature.support.entity.SupportLinkedEntityType;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -71,6 +73,8 @@ class SupportServiceTest {
 
     @Mock
     WalletRepository walletRepository;
+    @Mock TicketRepository ticketRepository;
+    @Mock PrizeEntitlementRepository prizeEntitlementRepository;
     @Mock IdempotencyService idempotencyService;
     @Mock RequestHashService requestHashService;
     @Mock ApplicationEventPublisher eventPublisher;
@@ -87,7 +91,8 @@ class SupportServiceTest {
     @BeforeEach
     void setUp() {
         service = new SupportService(supportTicketRepository, supportMessageRepository, internalNoteRepository,
-                userRepository, depositClaimRepository, walletRepository, objectMapper, idempotencyService,
+                userRepository, depositClaimRepository, walletRepository, ticketRepository, prizeEntitlementRepository,
+                objectMapper, idempotencyService,
                 requestHashService, eventPublisher);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
@@ -133,10 +138,127 @@ class SupportServiceTest {
     @Test
     void rejectsRepliesFromNonOwners() {
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
+        when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
+        when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
+                eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
+                        ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get());
 
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> service.addMessage(new BingoUserPrincipal(otherPlayer), 11L,
-                        new SupportTicketMessageRequest("help")));
+                        new SupportTicketMessageRequest("help"), "reply-key"));
+    }
+
+    @Test
+    void rejectsCrossPlayerGameAndSupportLinks() {
+        when(ticketRepository.existsBySessionIdAndOwnerId(100L, player.getId())).thenReturn(false);
+        when(ticketRepository.existsByIdAndOwnerId(101L, player.getId())).thenReturn(false);
+        when(prizeEntitlementRepository.existsByIdAndClaimantId(102L, player.getId())).thenReturn(false);
+        when(supportTicketRepository.existsByIdAndRequesterId(103L, player.getId())).thenReturn(false);
+        for (var link : List.of(
+                new Object[] { SupportLinkedEntityType.GAME_SESSION, 100L },
+                new Object[] { SupportLinkedEntityType.GAME_TICKET, 101L },
+                new Object[] { SupportLinkedEntityType.PRIZE_ENTITLEMENT, 102L },
+                new Object[] { SupportLinkedEntityType.SUPPORT_TICKET, 103L })) {
+            var request = new SupportTicketCreateRequest("Help", "Details", SupportTicketCategory.OTHER,
+                    SupportTicketPriority.NORMAL, (SupportLinkedEntityType) link[0], (Long) link[1], null);
+            assertThrows(BadRequestException.class,
+                    () -> service.createTicket(new BingoUserPrincipal(player), request, "link-key"));
+        }
+    }
+
+    @Test
+    void sameKeyPlayerReplyReplaysWithoutCreatingAnotherMessage() {
+        when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
+        when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
+        when(userRepository.findAdminUsers(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
+        final IdempotentResult<?>[] cached = { null };
+        when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
+                eq(SupportTicketResponse.class), any())).thenAnswer(invocation -> {
+                    if (cached[0] == null) {
+                        var response = ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get();
+                        cached[0] = new IdempotentResult<>(200, response);
+                    }
+                    return cached[0];
+                });
+
+        var principal = new BingoUserPrincipal(player);
+        var request = new SupportTicketMessageRequest("  Still need help  ");
+        service.addMessage(principal, 11L, request, "stable-reply-key");
+        service.addMessage(principal, 11L, request, "stable-reply-key");
+
+        verify(supportMessageRepository, times(1)).save(any());
+        verify(idempotencyService, times(2)).execute(eq(player.getId()), eq("stable-reply-key"), eq("reply-hash"),
+                any(), eq(HttpStatus.OK.value()), eq(SupportTicketResponse.class), any());
+    }
+
+    @Test
+    void playerReplyPublishesStaffNotificationForAfterCommitDelivery() {
+        User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE,
+                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+        support.setEmail("support@example.test");
+        ReflectionTestUtils.setField(support, "id", 4L);
+        when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
+        when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
+        when(userRepository.findAdminUsers(any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(support)));
+        when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
+        when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
+                eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
+                        new IdempotentResult<>(200,
+                                ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
+
+        service.addMessage(new BingoUserPrincipal(player), 11L,
+                new SupportTicketMessageRequest("Need help"), "reply-notification-key");
+
+        org.mockito.ArgumentCaptor<SupportTicketNotificationEvent> event =
+                org.mockito.ArgumentCaptor.forClass(SupportTicketNotificationEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertEquals("support@example.test", event.getValue().email());
+        assertEquals(11L, event.getValue().ticketId());
+        assertEquals("A player replied to a support ticket.", event.getValue().headline());
+    }
+
+    @Test
+    void closedTicketsRejectPlayerRepliesAndResolutionCanBeReopenedWithoutErasingHistory() {
+        ticket.setStatus(SupportTicketStatus.CLOSED);
+        when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
+        when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
+                eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
+                        ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get());
+        when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
+        assertThrows(com.bakaroo.bingo.backend.common.exception.ConflictException.class,
+                () -> service.addMessage(new BingoUserPrincipal(player), 11L,
+                        new SupportTicketMessageRequest("Reply"), "closed-key"));
+        verify(supportMessageRepository, times(0)).save(any());
+
+        ticket.setStatus(SupportTicketStatus.RESOLVED);
+        ticket.setResolutionSummary("Original resolution");
+        Instant resolvedAt = Instant.parse("2026-01-02T00:00:00Z");
+        ticket.setResolvedAt(resolvedAt);
+        Instant previousUpdatedAt = Instant.parse("2026-01-01T00:00:00Z");
+        ReflectionTestUtils.setField(ticket, "updatedAt", previousUpdatedAt);
+        when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
+        service.updateStatus(11L, new BingoUserPrincipal(admin),
+                new SupportTicketStatusUpdateRequest(SupportTicketStatus.OPEN, null));
+        ReflectionTestUtils.invokeMethod(ticket, "preUpdate");
+        assertEquals(SupportTicketStatus.OPEN, ticket.getStatus());
+        assertEquals("Original resolution", ticket.getResolutionSummary());
+        assertEquals(resolvedAt, ticket.getResolvedAt());
+        org.junit.jupiter.api.Assertions.assertTrue(ticket.getUpdatedAt().isAfter(previousUpdatedAt));
+    }
+
+    @Test
+    void staffSearchUsesDatabasePagination() {
+        PageRequest page = PageRequest.of(2, 10);
+        when(supportTicketRepository.searchTickets("wallet", null, null, null, null, page))
+                .thenReturn(new PageImpl<>(java.util.Collections.nCopies(10, ticket), page, 25));
+        var result = service.searchTickets(" Wallet ", null, null, null, null, page);
+        assertEquals(2, result.getNumber());
+        assertEquals(30, result.getTotalElements());
+        verify(supportTicketRepository, times(1)).searchTickets("wallet", null, null, null, null, page);
     }
 
     @Test
@@ -156,7 +278,7 @@ class SupportServiceTest {
         var request = new SupportTicketCreateRequest("Wallet issue", "Need help", SupportTicketCategory.WALLET,
                 SupportTicketPriority.HIGH, null, null, null);
         when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
-        when(idempotencyService.executeWithoutRecordLock(eq(player.getId()), eq("create-key"), eq("hash"),
+        when(idempotencyService.execute(eq(player.getId()), eq("create-key"), eq("hash"),
                 any(), eq(HttpStatus.CREATED.value()), eq(SupportTicketResponse.class), any()))
                 .thenAnswer(invocation -> new IdempotentResult<>(201,
                         ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));

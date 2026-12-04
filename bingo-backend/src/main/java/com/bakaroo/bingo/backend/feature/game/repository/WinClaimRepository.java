@@ -79,4 +79,7 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     boolean existsByTicketIdAndClaimedPattern(Long ticketId, BingoPatternType claimedPattern);
 
     List<WinClaim> findBySessionIdOrderByCreatedAtDesc(Long sessionId);
+
+    Optional<WinClaim> findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
+            Long ticketId, BingoPatternType pattern, WinClaimStatus status);
 }

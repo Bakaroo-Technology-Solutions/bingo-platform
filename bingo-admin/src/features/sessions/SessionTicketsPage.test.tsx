@@ -33,6 +33,7 @@ describe("SessionTicketsPage", () => {
       content: [
         {
           id: 15,
+          version: 0,
           roomId: 4,
           roomName: "Evening Room",
           sessionName: "Friday Draw",

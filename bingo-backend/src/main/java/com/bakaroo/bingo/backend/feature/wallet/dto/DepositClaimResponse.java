@@ -22,5 +22,6 @@ public record DepositClaimResponse(
         String reviewNote,
         Long verifiedBy,
         Instant verifiedAt,
+        Long statementRecordedByUserId,
         PaymentInstructionsResponse paymentInstructions) {
 }

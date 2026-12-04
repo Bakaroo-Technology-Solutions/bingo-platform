@@ -16,6 +16,8 @@ import jakarta.persistence.LockModeType;
 
 public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitlement, Long> {
 
+    boolean existsByIdAndClaimantId(Long id, Long claimantId);
+
     @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
     @Query("""
             select p from PrizeEntitlement p
@@ -72,6 +74,9 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
             Pageable pageable);
 
     List<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId);
+
+    @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
+    Page<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId, Pageable pageable);
 
     @Query("select p.session.id from PrizeEntitlement p where p.id = :id")
     Optional<Long> findSessionIdById(@Param("id") Long id);

@@ -284,6 +284,36 @@ void main() {
     expect(controller.state.isPurchasingTicket, false);
   });
 
+  test('purchase summary uses returned ticket count and authoritative charge', () async {
+    final repo = _FakeRepo()
+      ..returnedTicketCount = 2
+      ..authoritativeChargeMinor = 375;
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(apiBaseUrl: 'https://example.com', apiBaseUrlLabel: 'API_BASE_URL'),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    final result = await controller.purchaseTickets(3);
+
+    expect(result.purchasedCount, 2);
+    expect(result.ticketIds, hasLength(2));
+    expect(result.remainingCount, 1);
+    expect(result.chargedAmountMinor, 375);
+    expect(result.currency, 'ETB');
+  });
+
   test(
     'bulk purchase commits all selected tickets with one idempotency key',
     () async {
@@ -477,6 +507,8 @@ class _FakeRepo implements LiveGameRepository {
   ApiError? purchaseError;
   int? purchaseErrorOnCall;
   bool commitBeforeUncertainError = false;
+  int? returnedTicketCount;
+  int? authoritativeChargeMinor;
   int _purchaseCalls = 0;
   final List<String> purchaseKeys = [];
   final List<TicketResponse> ownedTickets = [];
@@ -579,7 +611,7 @@ class _FakeRepo implements LiveGameRepository {
         (purchaseErrorOnCall == null || purchaseErrorOnCall == _purchaseCalls);
     if (shouldFail && !commitBeforeUncertainError) throw purchaseError!;
 
-    final tickets = List<TicketResponse>.generate(count, (index) {
+    final tickets = List<TicketResponse>.generate(returnedTicketCount ?? count, (index) {
       final id = 200 + ownedTickets.length + index;
       return TicketResponse(
         id: id,
@@ -592,7 +624,11 @@ class _FakeRepo implements LiveGameRepository {
       );
     });
     ownedTickets.addAll(tickets);
-    final response = TicketBulkPurchaseResponse(tickets: tickets);
+    final response = TicketBulkPurchaseResponse(
+      tickets: tickets,
+      chargedAmountMinor: authoritativeChargeMinor,
+      currency: 'ETB',
+    );
     bulkPurchaseResponses[idempotencyKey] = response;
     if (shouldFail) throw purchaseError!;
     return response;

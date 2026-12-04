@@ -142,7 +142,7 @@ export function SessionCreatePage() {
     && draft.scheduledTime
     && (!draft.ticketPrice || (/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice) && Number(draft.ticketPrice) >= 0.01))
     && (!draft.currency.trim() || /^[A-Z]{3}$/.test(draft.currency.trim()))
-    && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0))
+    && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0 && Number(draft.sessionCapacity) <= selectedRoom.sessionCapacity))
     && (!draft.maxTicketsPerPlayer || (/^\d+$/.test(draft.maxTicketsPerPlayer) && Number(draft.maxTicketsPerPlayer) > 0))
     && draft.configuredPrizes.length > 0
     && new Set(draft.configuredPrizes.map((prize) => prize.prizeType)).size ===
@@ -151,7 +151,7 @@ export function SessionCreatePage() {
       (prize) =>
         prize.settlementPath === "PLAYER_WALLET" &&
         /^\d+(\.\d{1,2})?$/.test(prize.amount) &&
-        Number(prize.amount) >= (selectedRoom?.sessionCapacity ?? 1) / 100,
+        Number(prize.amount) >= (draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom.sessionCapacity) / 100,
     )
     && scheduleTime.instant
     && initialSessionStates.includes(draft.state),
@@ -196,7 +196,7 @@ export function SessionCreatePage() {
         ...draft.configuredPrizes,
         {
           prizeType: nextPattern,
-          amount: String(Math.max(1, selectedRoom?.sessionCapacity ?? 100) / 100),
+              amount: String(Math.max(1, draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom?.sessionCapacity ?? 100) / 100),
           settlementPath: "PLAYER_WALLET",
         },
       ],
@@ -278,6 +278,7 @@ export function SessionCreatePage() {
                       currency: "",
                       sessionCapacity: "",
                       maxTicketsPerPlayer: "",
+                      ticketSalesCloseOnSessionStart: room?.ticketSalesCloseOnSessionStart ?? true,
                       configuredPrizes: room
                         ? room.configuredPrizes
                             .filter((prize) =>
@@ -310,7 +311,7 @@ export function SessionCreatePage() {
               {selectedRoom ? <>
                 <Grid item xs={12} md={3}><TextField label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`} type="number" value={draft.ticketPrice} placeholder={String(selectedRoom.ticketPrice)} onChange={(event) => updateDraft({ ticketPrice: event.target.value })} inputProps={{ min: 0.01, step: 0.01 }} fullWidth helperText={t("Leave blank to use the room value: {{value}}", { value: selectedRoom.ticketPrice })} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
-                <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
+                <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
                 <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.ticketSalesCloseOnSessionStart} onChange={(event) => updateDraft({ ticketSalesCloseOnSessionStart: event.target.checked })} />} label={t("Close ticket sales when session starts")} /></Grid>
                 <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.allowMultipleWinnersPerPrize} onChange={(event) => updateDraft({ allowMultipleWinnersPerPrize: event.target.checked })} />} label={t("Allow multiple winners per prize")} /></Grid>

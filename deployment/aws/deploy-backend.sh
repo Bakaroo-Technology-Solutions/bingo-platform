@@ -54,6 +54,7 @@ fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_
 for k,v in defaults.items(): settings[k]=v if k in fixed else os.environ.get(k) or v
 for k in ['APP_PAYMENT_PROVIDER_NAME','APP_PAYMENT_BUSINESS_ACCOUNT','APP_PAYMENT_INSTRUCTIONS']:
     if os.environ.get(k): settings[k]=os.environ[k]
+settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']
 with open(sys.argv[1],'w') as f:
     for k,v in settings.items():
         if any(c in v for c in ['\n','\r','\x00']): raise SystemExit('Multiline runtime setting: '+k)

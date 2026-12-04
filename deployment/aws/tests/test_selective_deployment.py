@@ -405,6 +405,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                 if line.lstrip().startswith(('ssh ', 'scp ')):
                     self.assertIn('${SSH_OPTIONS[@]}', line, relative + ': ' + line)
         self.assertIn("'ADMIN_BOOTSTRAP_APPROVAL_RUN_ID':'", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
+        self.assertIn("settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
 
 
 class PinnedSshHostKeyTest(unittest.TestCase):

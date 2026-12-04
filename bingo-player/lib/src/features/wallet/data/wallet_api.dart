@@ -24,6 +24,13 @@ class WalletApi {
         .toList(growable: false);
   }
 
+  Future<PaymentInstructions> getDepositPaymentInstructions() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/wallet/deposits/payment-instructions',
+    );
+    return PaymentInstructions.fromJson(response.data ?? const {});
+  }
+
   Future<PageResult<WalletTransaction>> getTransactions({
     required int page,
     required int size,
@@ -114,6 +121,13 @@ class WalletApi {
       response.data ?? const {},
       WalletWithdrawal.fromJson,
     );
+  }
+
+  Future<Map<String, dynamic>> getWithdrawalLimits() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/wallet/withdrawals/limits',
+    );
+    return response.data ?? const <String, dynamic>{};
   }
 
   Future<WalletWithdrawal> submitWithdrawal(

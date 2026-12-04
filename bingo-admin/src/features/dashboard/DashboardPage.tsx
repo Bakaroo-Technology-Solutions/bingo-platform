@@ -287,6 +287,11 @@ export function DashboardPage() {
                 time: formatTimestamp(metrics.generatedAt, unavailable),
               })}
             </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t("Business timezone: {{timezone}}", {
+                timezone: metrics.businessTimezone || unavailable,
+              })}
+            </Typography>
             <ListRefreshButton
               refreshing={refreshing}
               label="Refresh dashboard"

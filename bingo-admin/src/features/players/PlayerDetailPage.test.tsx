@@ -190,6 +190,7 @@ describe("PlayerDetailPage", () => {
           reviewNote: "Verified",
           verifiedBy: 3,
           verifiedAt: "2026-10-01T10:30:00Z",
+          statementRecordedByUserId: 2,
           paymentInstructions: null,
         },
       ],

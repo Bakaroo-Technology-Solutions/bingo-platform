@@ -113,3 +113,8 @@ key.properties
 /deployment/terraform/*.tfstate
 /deployment/terraform/*.tfstate.*
 /deployment/terraform/*.tfplan
+/deployment/terraform/test-database/*.tfstate
+/deployment/terraform/test-database/*.tfstate.*
+/deployment/terraform/test-database/*.tfplan
+/deployment/terraform/test-database/test.tfvars
+/deployment/terraform/test-database/state-backend*.hcl

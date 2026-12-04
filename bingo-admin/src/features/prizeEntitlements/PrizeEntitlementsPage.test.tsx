@@ -38,6 +38,7 @@ const entitlement = {
   prizeType: "FULL_HOUSE",
   settlementPath: "PLAYER_WALLET",
   status: "PENDING",
+  claimStatus: "APPROVED",
   prizeAmount: "500.00",
   currency: "ETB",
   operationId: "entitlement-op-24",
@@ -102,6 +103,38 @@ describe("PrizeEntitlementsPage", () => {
     );
     expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
     expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();
+    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer settlement for an unsupported payout path", async () => {
+    prizeEntitlementsMock.mockResolvedValue({
+      content: [{ ...entitlement, settlementPath: "MANUAL_BANK", payoutsEnabled: true }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
+    await screen.findByTestId("entitlement-row-24");
+    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
+    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer settlement before the claim is approved", async () => {
+    prizeEntitlementsMock.mockResolvedValue({
+      content: [{ ...entitlement, claimStatus: "PENDING_REVIEW", payoutsEnabled: true }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
+    await screen.findByTestId("entitlement-row-24");
+    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
     expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
   });
 

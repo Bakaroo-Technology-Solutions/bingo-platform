@@ -34,5 +34,6 @@ public record WinClaimResponse(
         com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus prizeStatus,
         PrizeSettlementPath settlementPath,
         Instant claimDeadline,
-        String nextAction) {
+        String nextAction,
+        boolean settlementEnabled) {
 }

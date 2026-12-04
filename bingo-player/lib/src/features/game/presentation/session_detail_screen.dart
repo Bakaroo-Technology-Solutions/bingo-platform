@@ -2147,7 +2147,7 @@ class _ClaimHistoryCard extends StatelessWidget {
                             ),
                           if (claim.prizeAmount != null)
                             Text(
-                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : localizations.prizeAwaitingPayment}',
+                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : claim.prizeStatus == "PENDING" && !claim.settlementEnabled ? localizations.prizeSettlementPaused : localizations.prizeAwaitingPayment}',
                             ),
                           if (claim.entitlementId != null)
                             Text(

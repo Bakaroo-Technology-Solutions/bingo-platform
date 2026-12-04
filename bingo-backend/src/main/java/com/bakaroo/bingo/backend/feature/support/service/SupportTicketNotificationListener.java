@@ -23,6 +23,14 @@ public class SupportTicketNotificationListener {
         message.setSubject("Support ticket " + event.ticketNumber() + ": " + event.subject());
         message.setText(event.headline() + "\n\n" + event.detail());
         try { mailSender.send(message); }
-        catch (MailException exception) { log.warn("Support ticket email delivery failed for {}", event.ticketNumber()); }
+        catch (MailException exception) {
+            log.atWarn()
+                    .addKeyValue("event", "support_ticket_notification")
+                    .addKeyValue("ticketId", event.ticketId())
+                    .addKeyValue("ticketNumber", event.ticketNumber())
+                    .addKeyValue("outcome", "delivery_failed")
+                    .addKeyValue("failureType", exception.getClass().getSimpleName())
+                    .log("Support ticket email delivery failed");
+        }
     }
 }

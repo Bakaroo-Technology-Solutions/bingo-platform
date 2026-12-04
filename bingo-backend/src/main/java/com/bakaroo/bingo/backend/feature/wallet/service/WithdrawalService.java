@@ -17,6 +17,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalReviewDto;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerWithdrawalLimitsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -30,6 +31,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalTransferRef
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletWithdrawalPolicyRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.math.RoundingMode;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -68,7 +70,7 @@ public class WithdrawalService {
     @Transactional(readOnly = true)
     public Page<WithdrawalResponse> own(BingoUserPrincipal principal, Pageable page) {
         return requests.findByPlayerIdOrderByCreatedAtDescIdDesc(principal.getUser().getId(), page)
-                .map(WithdrawalResponse::from);
+                .map(WithdrawalResponse::fromPlayer);
     }
 
     @Transactional(readOnly = true)
@@ -113,7 +115,8 @@ public class WithdrawalService {
         if (amount.signum() <= 0) {
             throw new BadRequestException("WITHDRAWAL_AMOUNT_INVALID", "Withdrawal amount must be greater than zero");
         }
-        var limits = currentLimits();
+        Instant now = Instant.now();
+        var limits = currentLimits(now);
         if (amount.compareTo(limits.minimumAmount()) < 0 || amount.compareTo(limits.maximumAmount()) > 0) {
             throw new BadRequestException("WITHDRAWAL_AMOUNT_OUT_OF_RANGE",
                     "Withdrawal amount must be between " + limits.minimumAmount().toPlainString()
@@ -126,6 +129,7 @@ public class WithdrawalService {
                 HttpStatus.CREATED.value(), WithdrawalResponse.class, () -> {
                     Wallet wallet = wallets.findByOwnerIdForUpdate(player.getId())
                             .orElseThrow(() -> new NotFoundException("WALLET_NOT_FOUND", "Wallet not found"));
+                    enforceDailyLimits(player.getId(), amount, limits, now);
                     BigDecimal before = wallet.getAvailableBalance();
                     if (before.compareTo(amount) < 0) {
                         throw new ConflictException("INSUFFICIENT_BALANCE", "Available wallet balance is insufficient");
@@ -150,8 +154,25 @@ public class WithdrawalService {
                 .filter(policy -> policy.isActiveNow(now)).findFirst()
                 .map(policy -> WalletWithdrawalPolicyResponse.from(policy, now))
                 .orElseGet(() -> new WalletWithdrawalPolicyResponse(null, true, properties.withdrawalMinimumAmount(),
-                        properties.withdrawalMaximumAmount(), properties.currency(), Instant.EPOCH, null, null,
+                        properties.withdrawalMaximumAmount(), properties.withdrawalDailyAmountLimit(), properties.withdrawalDailyRequestLimit(), properties.currency(), Instant.EPOCH, null, null,
                         "Deployment fallback policy", Instant.EPOCH, Instant.EPOCH, true));
+    }
+
+    @Transactional(readOnly = true)
+    public PlayerWithdrawalLimitsResponse playerLimits(BingoUserPrincipal principal) {
+        Instant now = Instant.now();
+        WithdrawalLimits limits = currentLimits(now);
+        Instant start = WithdrawalDailyWindow.start(now);
+        var rows = requests.findPlayerSince(principal.getUser().getId(), start);
+        BigDecimal used = BigDecimal.ZERO;
+        long count = 0;
+        for (WithdrawalRequest row : rows) {
+            if (!countsTowardLimits(row.getStatus())) continue;
+            used = used.add(row.getAmount()); count++;
+        }
+        return new PlayerWithdrawalLimitsResponse(limits.minimumAmount, limits.maximumAmount, limits.dailyAmountLimit,
+                used.setScale(2, RoundingMode.UNNECESSARY), limits.dailyRequestLimit, count, properties.currency(),
+                WithdrawalDailyWindow.BUSINESS_ZONE.getId(), start);
     }
 
     @Transactional(readOnly = true)
@@ -161,8 +182,19 @@ public class WithdrawalService {
     }
 
     @Transactional
-    public WalletWithdrawalPolicyResponse savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request) {
+    public IdempotentResult<WalletWithdrawalPolicyResponse> savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request, String idempotencyKey) {
         requireAdmin(principal);
+        String hash = hashes.hash("POST", "/api/v1/admin/wallet/withdrawals/policy", request);
+        return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletWithdrawalPolicyResponse.class, () -> savePolicyOnce(principal, request));
+    }
+
+    @Transactional
+    public WalletWithdrawalPolicyResponse savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request) {
+        return savePolicy(principal, request, UUID.randomUUID().toString()).body();
+    }
+
+    private WalletWithdrawalPolicyResponse savePolicyOnce(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request) {
         BigDecimal minimum;
         BigDecimal maximum;
         try {
@@ -179,15 +211,29 @@ public class WithdrawalService {
             throw new BadRequestException("INVALID_POLICY_WINDOW", "Policy end must be after its start");
         if (request.enabled()) ensureNoOverlappingPolicy(request.effectiveFrom(), request.effectiveUntil(), null);
         Instant now = Instant.now();
+        BigDecimal dailyAmountLimit = MoneyValues.requireMoneyPrecision(request.dailyAmountLimit());
         var saved = policyRepository.save(WalletWithdrawalPolicy.create(request.enabled(), minimum, maximum,
+                dailyAmountLimit, request.dailyRequestLimit(),
                 request.currency().toUpperCase(Locale.ROOT), request.effectiveFrom(), request.effectiveUntil(),
                 principal.getUser(), request.reason(), now));
         return WalletWithdrawalPolicyResponse.from(saved, now);
     }
 
     @Transactional
-    public WalletWithdrawalPolicyResponse setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled) {
+    public IdempotentResult<WalletWithdrawalPolicyResponse> setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled, String idempotencyKey) {
         requireAdmin(principal);
+        String path = "/api/v1/admin/wallet/withdrawals/policy/" + policyId + "/status";
+        String hash = hashes.hash("PUT", path, java.util.Map.of("enabled", enabled));
+        return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletWithdrawalPolicyResponse.class, () -> setPolicyStatusOnce(principal, policyId, enabled));
+    }
+
+    @Transactional
+    public WalletWithdrawalPolicyResponse setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled) {
+        return setPolicyStatus(principal, policyId, enabled, UUID.randomUUID().toString()).body();
+    }
+
+    private WalletWithdrawalPolicyResponse setPolicyStatusOnce(BingoUserPrincipal principal, Long policyId, boolean enabled) {
         var policy = policyRepository.findById(policyId).orElseThrow(() -> new NotFoundException(
                 "WALLET_WITHDRAWAL_POLICY_NOT_FOUND", "Wallet withdrawal policy not found"));
         if (enabled) ensureNoOverlappingPolicy(policy.getEffectiveFrom(), policy.getEffectiveUntil(), policy.getId());
@@ -196,12 +242,27 @@ public class WithdrawalService {
         return WalletWithdrawalPolicyResponse.from(policy, Instant.now());
     }
 
-    private WithdrawalLimits currentLimits() {
-        Instant now = Instant.now();
+    private WithdrawalLimits currentLimits(Instant now) {
         return policyRepository.findAllByEnabledTrueOrderByEffectiveFromDescIdDesc().stream()
                 .filter(policy -> policy.isActiveNow(now)).findFirst()
-                .map(policy -> new WithdrawalLimits(policy.getMinimumAmount(), policy.getMaximumAmount()))
-                .orElseGet(() -> new WithdrawalLimits(properties.withdrawalMinimumAmount(), properties.withdrawalMaximumAmount()));
+                .map(policy -> new WithdrawalLimits(policy.getMinimumAmount(), policy.getMaximumAmount(), policy.getDailyAmountLimit(), policy.getDailyRequestLimit()))
+                .orElseGet(() -> new WithdrawalLimits(properties.withdrawalMinimumAmount(), properties.withdrawalMaximumAmount(), properties.withdrawalDailyAmountLimit(), properties.withdrawalDailyRequestLimit()));
+    }
+
+    private void enforceDailyLimits(Long playerId, BigDecimal amount, WithdrawalLimits limits, Instant now) {
+        Instant start = WithdrawalDailyWindow.start(now);
+        BigDecimal used = BigDecimal.ZERO;
+        long count = 0;
+        for (WithdrawalRequest row : requests.findPlayerSinceForUpdate(playerId, start)) {
+            if (!countsTowardLimits(row.getStatus())) continue;
+            used = used.add(row.getAmount()); count++;
+        }
+        if (count >= limits.dailyRequestLimit) throw new ConflictException("WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED", "Daily withdrawal request limit reached");
+        if (used.add(amount).compareTo(limits.dailyAmountLimit) > 0) throw new ConflictException("WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED", "Daily withdrawal amount limit exceeded");
+    }
+
+    private boolean countsTowardLimits(WithdrawalStatus status) {
+        return status == WithdrawalStatus.PENDING || status == WithdrawalStatus.COMPLETION_PENDING || status == WithdrawalStatus.COMPLETED;
     }
 
     private void ensureNoOverlappingPolicy(Instant from, Instant until, Long excludedId) {
@@ -213,7 +274,7 @@ public class WithdrawalService {
                 "An enabled withdrawal policy already overlaps this effective period. Disable it or choose a different period.");
     }
 
-    private record WithdrawalLimits(BigDecimal minimumAmount, BigDecimal maximumAmount) {}
+    private record WithdrawalLimits(BigDecimal minimumAmount, BigDecimal maximumAmount, BigDecimal dailyAmountLimit, int dailyRequestLimit) {}
 
     /** Maker records the external payment that is ready for independent approval. */
     @Transactional
@@ -257,7 +318,8 @@ public class WithdrawalService {
                         throw alreadyReviewed();
                     }
                     if (request.getCompletionMaker() == null
-                            || checker.getId().equals(request.getCompletionMaker().getId())) {
+                            || checker.getId().equals(request.getCompletionMaker().getId())
+                            || checker.getId().equals(request.getPlayer().getId())) {
                         throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
                                 "The payment maker and completion checker must be different staff members");
                     }
@@ -276,13 +338,17 @@ public class WithdrawalService {
         return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
                 HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
+                    if (checker.getId().equals(request.getPlayer().getId())) {
+                        throw new ConflictException("WITHDRAWAL_SELF_REVIEW", "The withdrawing player cannot review their own request");
+                    }
                     if (request.getStatus() != WithdrawalStatus.PENDING
                             && request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
                         throw alreadyReviewed();
                     }
                     if (request.getStatus() == WithdrawalStatus.COMPLETION_PENDING
                             && (request.getCompletionMaker() == null
-                                    || checker.getId().equals(request.getCompletionMaker().getId()))) {
+                                    || checker.getId().equals(request.getCompletionMaker().getId())
+                                    || checker.getId().equals(request.getPlayer().getId()))) {
                         throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
                                 "The payment maker and completion checker must be different staff members");
                     }

@@ -123,7 +123,7 @@ describe("ClaimsPage", () => {
     expect(screen.getByText("25.00 ETB")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Expired win disposition reason"), "Claim period expired");
     await userEvent.click(screen.getByRole("button", { name: "Record expired disposition" }));
-    await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired"));
+    await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired", expect.any(String)));
   });
 
   it("uses the pending review status when opened from the dashboard claim metric", async () => {

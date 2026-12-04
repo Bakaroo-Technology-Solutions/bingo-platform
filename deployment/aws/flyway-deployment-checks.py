@@ -81,22 +81,37 @@ def pre_v59(db, candidate):
                "agent_float_transactions", "agent_floats", "commission_rules", "float_bank_statement_entries",
                "float_receiving_bank_accounts", "bingo_agents")
     fk_rows = db.query("SELECT kcu.table_name,kcu.column_name FROM information_schema.key_column_usage kcu JOIN information_schema.referential_constraints rc ON rc.constraint_schema=kcu.constraint_schema AND rc.table_name=kcu.table_name AND rc.constraint_name=kcu.constraint_name WHERE kcu.table_schema=DATABASE() AND kcu.referenced_table_name='users' AND kcu.referenced_column_name='id' AND rc.delete_rule NOT IN ('CASCADE','SET NULL') AND kcu.table_name<>'user_roles'")
+    restrictive_references = 0
     for row in filter(None, fk_rows.splitlines()):
         table, column = row.split("\t")
         if table in dropped or table not in present:
             continue
         count = int(db.query(f"SELECT COUNT(*) FROM `{table}` child JOIN users u ON u.id=child.`{column}` WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='AGENT') AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('ADMIN','PLAYER','SUPPORT'))"))
         if count:
+            restrictive_references += count
             blockers.append(f"{table}.{column} retains {count} restrictive reference(s) to AGENT-only users")
     multirole = int(db.query("SELECT COUNT(*) FROM (SELECT user_id FROM user_roles GROUP BY user_id HAVING SUM(role='AGENT')>0 AND SUM(role IN ('ADMIN','PLAYER','SUPPORT'))>0) x"))
-    print(f"V59 preflight found {multirole} multi-role user(s); V59 callback preserves supported roles and removes only AGENT.")
-    if int(db.query("SELECT COUNT(*) FROM bingo_prize_entitlements WHERE settlement_path='AGENT_CASH'")):
-        blockers.append("bingo_prize_entitlements contains AGENT_CASH settlement history with no safe wallet mapping")
+    legacy_entitlements = int(db.query("SELECT COUNT(*) FROM bingo_prize_entitlements WHERE settlement_path='AGENT_CASH'"))
+    legacy_room_prizes = 0
+    legacy_session_prizes = 0
     for table, column in (("bingo_rooms", "configured_prizes_json"), ("bingo_sessions", "prizes_snapshot_json")):
         pattern = '"settlementPath"[[:space:]]*:[[:space:]]*"AGENT_CASH"'
         count = int(db.query(f"SELECT COUNT(*) FROM `{table}` WHERE `{column}` REGEXP '{pattern}'"))
-        if count:
-            blockers.append(f"{table}.{column} contains {count} AGENT_CASH prize record(s) with no safe mapping")
+        if table == "bingo_rooms":
+            legacy_room_prizes = count
+        else:
+            legacy_session_prizes = count
+    print("V59 preflight counts: "
+          f"restrictive historical references={restrictive_references}, multi-role users={multirole}, "
+          f"legacy AGENT_CASH entitlements={legacy_entitlements}, "
+          f"room prize records={legacy_room_prizes}, session prize records={legacy_session_prizes}.")
+    print("V59 callback preserves supported roles and removes only the legacy AGENT role link.")
+    if legacy_entitlements:
+        blockers.append("bingo_prize_entitlements contains AGENT_CASH settlement history with no safe wallet mapping")
+    if legacy_room_prizes:
+        blockers.append(f"bingo_rooms.configured_prizes_json contains {legacy_room_prizes} AGENT_CASH prize record(s) with no safe mapping")
+    if legacy_session_prizes:
+        blockers.append(f"bingo_sessions.prizes_snapshot_json contains {legacy_session_prizes} AGENT_CASH prize record(s) with no safe mapping")
     if blockers:
         raise RuntimeError("V59 preflight blocked migration: " + "; ".join(blockers))
     print("V59 pre-V59 references and legacy settlement values passed.")

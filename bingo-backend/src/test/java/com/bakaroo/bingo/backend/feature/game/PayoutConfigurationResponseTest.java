@@ -2,6 +2,8 @@ package com.bakaroo.bingo.backend.feature.game;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.controller.AdminGameController;
@@ -10,6 +12,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class PayoutConfigurationResponseTest {
     @Test
@@ -20,5 +23,14 @@ class PayoutConfigurationResponseTest {
 
         Method endpoint = AdminGameController.class.getMethod("payoutConfiguration");
         assertEquals("hasRole('ADMIN')", endpoint.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void environmentGateTakesPrecedenceOverEnabledDatabasePolicy() {
+        JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        when(jdbc.queryForObject("select enabled from prize_settlement_policy where id=1", Boolean.class)).thenReturn(true);
+        var service = new com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService(
+                jdbc, false, "prod", null, null, null);
+        assertFalse(service.settlementEnabled());
     }
 }

@@ -46,7 +46,8 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                 (select count(d) from DrawEvent d where d.session.id = s.id),
                                 (select count(c) from WinClaim c where c.session.id = s.id),
                                 (select count(st) from SupportTicket st
-                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id))
+                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id),
+                                s.version)
                         from GameSession s
                         where s.scheduledStartAt >= :from and s.scheduledStartAt < :to
                                 and (:state is null or s.state = :state)

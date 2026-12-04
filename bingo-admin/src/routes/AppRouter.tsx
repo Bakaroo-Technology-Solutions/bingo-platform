@@ -104,6 +104,9 @@ const WalletPoliciesPage = lazy(() =>
 const WalletWithdrawalPolicyPage = lazy(() =>
   import("../features/wallet/WalletWithdrawalPolicyPage").then((module) => ({ default: module.WalletWithdrawalPolicyPage })),
 );
+const PrizeSettlementPolicyPage = lazy(() =>
+  import("../features/wallet/PrizeSettlementPolicyPage").then((module) => ({ default: module.PrizeSettlementPolicyPage })),
+);
 const WalletTransfersPage = lazy(() =>
   import("../features/wallet/WalletTransfersPage").then((module) => ({ default: module.WalletTransfersPage })),
 );
@@ -187,6 +190,7 @@ export function AppRouter() {
               <Route path="wallet/transfer-policy" element={<WalletPoliciesPage />} />
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalPolicyPage />} />
+              <Route path="wallet/prize-settlement" element={<PrizeSettlementPolicyPage />} />
             </Route>
           </Route>
         </Route>
