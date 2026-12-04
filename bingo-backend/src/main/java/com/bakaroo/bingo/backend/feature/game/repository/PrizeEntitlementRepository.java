@@ -82,6 +82,8 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
 
     boolean existsByWinClaimId(Long winClaimId);
 
+    Optional<PrizeEntitlement> findByWinClaimId(Long winClaimId);
+
     boolean existsByTicketIdAndPrizeType(Long ticketId,
             com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType prizeType);
 

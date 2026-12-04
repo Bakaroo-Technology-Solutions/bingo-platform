@@ -110,6 +110,9 @@ public class WithdrawalService {
         } catch (IllegalArgumentException exception) {
             throw new BadRequestException("INVALID_AMOUNT_PRECISION", "Withdrawal amounts must fit two decimal places");
         }
+        if (amount.signum() <= 0) {
+            throw new BadRequestException("WITHDRAWAL_AMOUNT_INVALID", "Withdrawal amount must be greater than zero");
+        }
         var limits = currentLimits();
         if (amount.compareTo(limits.minimumAmount()) < 0 || amount.compareTo(limits.maximumAmount()) > 0) {
             throw new BadRequestException("WITHDRAWAL_AMOUNT_OUT_OF_RANGE",

@@ -613,6 +613,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
                 mockMvc.perform(post("/api/v1/admin/prize-entitlements/" + entitlement.getId() + "/settle")
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "prize-settlement-1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new PrizeEntitlementSettlementRequest("SETTLEMENT-1", "wallet payout"))))

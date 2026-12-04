@@ -30,7 +30,9 @@ class WalletPropertiesTest {
                 "app.wallet.deposit-conversion-rate", "1.000000",
                 "app.wallet.payment-provider-name", "Telebirr",
                 "app.wallet.payment-instructions", "Manual verification",
-                "app.wallet.deposit-maximum-amount", "250000.00"));
+                "app.wallet.deposit-maximum-amount", "250000.00",
+                "app.wallet.withdrawal-minimum-amount", "10.00",
+                "app.wallet.withdrawal-maximum-amount", "5000.00"));
 
         WalletProperties bound = new Binder(source)
                 .bind("app.wallet", Bindable.of(WalletProperties.class))

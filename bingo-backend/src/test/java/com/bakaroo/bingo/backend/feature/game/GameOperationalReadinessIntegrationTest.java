@@ -45,6 +45,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ObjectMapper json;
     private User admin;
+    private User settler;
     private User one;
     private User two;
     private Long room;
@@ -52,6 +53,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach void setup() {
         admin = user(UserRole.ADMIN);
+        settler = user(UserRole.ADMIN);
         one = user(UserRole.PLAYER);
         two = user(UserRole.PLAYER);
         room = games.createRoom(new BingoRoomRequest("Test " + UUID.randomUUID(), "Fixture", new BigDecimal("100.00"),
@@ -186,10 +188,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(new BigDecimal("5.01"), ea.getPrizeAmount()); assertEquals(new BigDecimal("5.00"), eb.getPrizeAmount());
         assertEquals("TICKET_PRIZE_ALREADY_AWARDED", assertThrows(ConflictException.class, () -> claim(first, one)).getCode());
         var request = new PrizeEntitlementSettlementRequest("READY-" + ea.getId(), "Verified wallet credit");
-        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(admin), request);
-        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(admin), request);
+        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler), request);
+        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler), request);
         assertEquals("PAYOUT_ALREADY_SETTLED", assertThrows(ConflictException.class,
-                () -> games.settleEntitlement(ea.getId(), new BingoUserPrincipal(admin),
+                () -> games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler),
                         new PrizeEntitlementSettlementRequest("OTHER-" + ea.getId(), "Different reference"))).getCode());
         assertEquals(new BigDecimal("905.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         var prizeLedger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", ea.getId());
@@ -205,8 +207,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(75);
-        approve(claim(ticket, one).id());
-        var entitlement = prizes.findAll().getFirst();
+        WinClaimResponse approvedClaim = claim(ticket, one);
+        approve(approvedClaim.id());
+        var entitlement = prizes.findByWinClaimId(approvedClaim.id()).orElseThrow();
         BigDecimal balanceBeforeSettlement = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
         var request = new PrizeEntitlementSettlementRequest("CONCURRENT-" + entitlement.getId(), "Concurrent payout");
         var principal = new BingoUserPrincipal(admin);
@@ -244,11 +247,12 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(75);
-        approve(claim(ticket, one).id());
-        PrizeEntitlement entitlement = prizes.findAll().getFirst();
+        WinClaimResponse approvedClaim = claim(ticket, one);
+        approve(approvedClaim.id());
+        PrizeEntitlement entitlement = prizes.findByWinClaimId(approvedClaim.id()).orElseThrow();
         BigDecimal before = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(admin),
+            games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler),
                     new PrizeEntitlementSettlementRequest("ROLLBACK-" + entitlement.getId(), "Rollback fixture"));
             status.setRollbackOnly();
         });
@@ -269,7 +273,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         return games.settleEntitlement(entitlementId, principal, request);
     }
 
-    @Test void settledSessionsCannotAcceptClaimsAndEndTimeIsPreserved() {
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void settledSessionsCannotAcceptClaimsAndEndTimeIsPreserved() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); state(GameSessionState.CLOSED);
         Instant ended = Instant.now().minusSeconds(86401);
         GameSession game = sessions.findById(session).orElseThrow(); game.setEndedAt(ended); sessions.saveAndFlush(game);
@@ -280,17 +286,22 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
                 new WinClaimReviewRequest("Claim window expired; no player claim was received"));
         assertEquals(0, games.getAdminUnclaimedWins().size());
-        assertEquals(WinClaimStatus.EXPIRED, claims.findAll().getFirst().getStatus());
-        assertEquals(PrizeEntitlementStatus.VOID, prizes.findAll().getFirst().getStatus());
+        assertEquals(1, claims.countBySessionIdAndStatus(session, WinClaimStatus.EXPIRED));
+        PrizeEntitlement voidedPrize = prizes.findByStatus(PrizeEntitlementStatus.VOID).stream()
+                .filter(prize -> prize.getSession().getId().equals(session)
+                        && prize.getTicket().getId().equals(ticket))
+                .findFirst().orElseThrow();
+        assertEquals(PrizeEntitlementStatus.VOID, voidedPrize.getStatus());
         assertEquals(balanceBeforeDisposition, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
-                "BINGO_PRIZE", prizes.findAll().getFirst().getId()).isEmpty());
+                "BINGO_PRIZE", voidedPrize.getId()).isEmpty());
         state(GameSessionState.SETTLED);
         assertEquals(ended, sessions.findById(session).orElseThrow().getEndedAt());
         assertEquals("SESSION_NOT_CLAIMABLE", assertThrows(ConflictException.class, () -> claim(ticket, one)).getCode());
     }
 
     @Test void failedValidationClaimRequiresAnAuditedStaffDecision() throws Exception {
+        long existingEntitlements = prizes.count();
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         WinClaimResponse failed = claim(ticket, one);
@@ -308,7 +319,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(WinClaimStatus.REJECTED, rejected.status());
         assertEquals(admin.getId(), rejected.reviewedBy());
         assertEquals("Reviewed evidence; server pattern validation failed", rejected.reviewNote());
-        assertEquals(0, prizes.count());
+        assertEquals(existingEntitlements, prizes.count());
     }
 
     @Test void claimReviewerCannotSettleTheirOwnDecision() throws Exception {
@@ -389,8 +400,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.STARTED); calls(75);
         assertTrue(claim(first, one).serverValidationPassed());
         long before = claims.count();
-        assertEquals("NOT_EARLIEST_WINNER", assertThrows(ConflictException.class, () -> claim(later, two)).getCode());
-        assertEquals(before, claims.count());
+        WinClaimResponse laterClaim = claim(later, two);
+        assertFalse(laterClaim.serverValidationPassed());
+        assertEquals("NOT_EARLIEST_WINNER", laterClaim.serverValidationCode());
+        assertEquals(before + 1, claims.count());
     }
 
     @Test void aNewDrawDoesNotPermitASecondAwardForTheSameTicketAndPattern() throws Exception {

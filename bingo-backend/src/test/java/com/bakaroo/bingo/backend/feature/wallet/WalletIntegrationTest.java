@@ -745,7 +745,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.currency").value("ETB"))
                                 .andExpect(jsonPath("$.availableBalance").value(0))
                                 .andExpect(jsonPath("$.minimumDepositAmount").value(0.01))
-                                .andExpect(jsonPath("$.maximumDepositAmount").value("1000.00"));
+                                .andExpect(jsonPath("$.maximumDepositAmount").value(1000.0));
 
                 Wallet walletBeforeDeposit = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 walletBeforeDeposit.setPromotionalBalance(new BigDecimal("12.00"));

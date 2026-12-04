@@ -491,11 +491,12 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 Instant scheduled = session.scheduledStartAt();
 
                 assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusNanos(1)));
-                assertEquals(1, bingoGameService.startDueScheduledSessions(scheduled));
-                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.plusSeconds(1)));
+                Instant dueAfterPersistencePrecision = scheduled.plusSeconds(1);
+                assertEquals(1, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision));
+                assertEquals(0, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision.plusSeconds(1)));
                 GameSession started = gameSessionRepository.findById(session.id()).orElseThrow();
                 assertEquals(GameSessionState.STARTED, started.getState());
-                assertEquals(scheduled, started.getStartedAt());
+                assertEquals(started.getScheduledStartAt(), started.getStartedAt());
         }
 
         @Test
