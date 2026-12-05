@@ -326,11 +326,18 @@ if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
       failures+=("iOS $identifier: physical device installation failed; check device trust, Developer Mode, and signing")
       continue
     fi
-    if ! xcrun devicectl device info apps --device "$identifier" --bundle-id "$IOS_BUNDLE_ID" --json-output - |
-      python3 -c 'import json,sys; data=json.load(sys.stdin); apps=data.get("result",{}).get("apps",[]); sys.exit(0 if apps else 1)'; then
+    app_info_json="$(mktemp "${TMPDIR:-/tmp}/bingo-device-apps.XXXXXX.json")"
+    if ! xcrun devicectl device info apps --device "$identifier" --bundle-id "$IOS_BUNDLE_ID" --json-output "$app_info_json"; then
+      rm -f "$app_info_json"
       failures+=("iOS $identifier: installed app verification failed")
       continue
     fi
+    if ! python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); apps=data.get("result",{}).get("apps",[]); sys.exit(0 if apps else 1)' "$app_info_json"; then
+      rm -f "$app_info_json"
+      failures+=("iOS $identifier: installed app verification failed")
+      continue
+    fi
+    rm -f "$app_info_json"
     ((installed_ios += 1))
   done
 fi

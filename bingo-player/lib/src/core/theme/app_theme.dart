@@ -208,7 +208,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     listTileTheme: ListTileThemeData(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      iconColor: scheme.secondary,
+      iconColor: isDark ? scheme.onSurfaceVariant : scheme.secondary,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(

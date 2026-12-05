@@ -109,6 +109,9 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
       items.addAll(result.content);
       if (result.last || result.content.isEmpty) break;
       page++;
+      // Starting a page request only after the preceding one completes keeps
+      // pagination bounded and makes disposal prevent any further network IO.
+      if (!mounted) return items;
       currentPage = loadPage(page: page, size: 100);
     }
     return items;

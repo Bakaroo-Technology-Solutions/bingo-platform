@@ -961,7 +961,18 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     final session = snapshot[0] as GameSession;
     final ticketPage = snapshot[1] as PageResult<TicketResponse>;
     final claimPage = snapshot[2] as PageResult<WinClaimRecord>;
-    final missingDraws = snapshot[3] as List<LiveDrawEvent>;
+    var missingDraws = snapshot[3] as List<LiveDrawEvent>;
+    if ({'CLOSED', 'SETTLED', 'CANCELLED'}.contains(
+      session.state.toUpperCase(),
+    )) {
+      // The parallel history read may finish just before the final draw is
+      // persisted while the session read already observes its terminal state.
+      missingDraws = await _repository.getDraws(
+        sessionId,
+        afterSequence: _timeline.lastSequence,
+      );
+      if (_disposed || snapshotGeneration != _snapshotGeneration) return;
+    }
     var allTickets = state.allTickets;
     final activeSession = !{
       'OPEN',

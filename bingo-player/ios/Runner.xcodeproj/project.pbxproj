@@ -319,7 +319,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nif [ \"${PLATFORM_NAME}\" != \"iphoneos\" ]; then exit 0; fi\nif [ -z \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then echo 'Missing Xcode signing identity for embedded iOS frameworks.' >&2; exit 1; fi\nframeworks_dir=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\n[ -d \"$frameworks_dir\" ] || exit 0\nfor framework in \"$frameworks_dir\"/*.framework; do\n  [ -d \"$framework\" ] || continue\n  signature=\"$(/usr/bin/codesign -dv --verbose=2 \"$framework\" 2>&1 || true)\"\n  if ! printf '%s' \"$signature\" | /usr/bin/grep -Fq \"TeamIdentifier=${DEVELOPMENT_TEAM}\"; then\n    echo \"Signing embedded iOS framework with the app team: $(basename \"$framework\")\"\n    /usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$framework\"\n  fi\ndone\n";
+			shellScript = "set -eu\nif [ \"${PLATFORM_NAME}\" != \"iphoneos\" ]; then exit 0; fi\nif [ \"${CODE_SIGNING_ALLOWED:-YES}\" = \"NO\" ]; then exit 0; fi\nif [ -z \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then echo 'Missing Xcode signing identity for embedded iOS frameworks.' >&2; exit 1; fi\nframeworks_dir=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\n[ -d \"$frameworks_dir\" ] || exit 0\nfor framework in \"$frameworks_dir\"/*.framework; do\n  [ -d \"$framework\" ] || continue\n  signature=\"$(/usr/bin/codesign -dv --verbose=2 \"$framework\" 2>&1 || true)\"\n  if ! printf '%s' \"$signature\" | /usr/bin/grep -Fq \"TeamIdentifier=${DEVELOPMENT_TEAM}\"; then\n    echo \"Signing embedded iOS framework with the app team: $(basename \"$framework\")\"\n    /usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$framework\"\n  fi\ndone\n";
 		};
 		9740EEB61CF901F6004384FC /* Run Script */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -701,7 +701,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 5YW3888543;
