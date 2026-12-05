@@ -36,7 +36,12 @@ if [[ "$DEPLOY_ENVIRONMENT" == test && "${MYSQL_HOST:-}" != 127.0.0.1 ]]; then
   echo 'Test deployments must use the provisioned local MySQL server at 127.0.0.1.' >&2
   exit 1
 fi
-work="$(mktemp -d)"
+work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+if ! mkdir -p "$work_root" 2>/dev/null || [[ ! -w "$work_root" ]]; then
+  work_root="$ROOT/.tmp"
+  mkdir -p "$work_root"
+fi
+work="$(mktemp -d "$work_root/bingo-backend.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 umask 077
 python3 - "$work/backend.env" <<'PYENV'
