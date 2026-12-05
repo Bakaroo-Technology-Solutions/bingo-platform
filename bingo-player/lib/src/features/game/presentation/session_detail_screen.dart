@@ -353,6 +353,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         state: state,
                         controller: controller,
                         localizations: localizations,
+                        showAllTickets: isPreGame,
                       ),
                       const SizedBox(height: 16),
                       if (!isPreGame && state.selectedTicket != null)
@@ -1105,7 +1106,15 @@ class _SessionSummaryCard extends ConsumerWidget {
       session.availableSeats,
       playerRemaining,
     ].reduce((a, b) => a < b ? a : b);
-    if (maxQuantity < 1) return;
+    if (maxQuantity < 1) {
+      final message = session.availableSeats < 1
+          ? localizations.ticketsSoldOutTitle
+          : localizations.ticketLimitReachedTitle;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      return;
+    }
     var quantity = 1;
     final selectedQuantity = await showDialog<int>(
       context: context,
@@ -1305,12 +1314,31 @@ class _SessionSummaryCard extends ConsumerWidget {
           if (session.state == 'OPEN')
             FilledButton.icon(
               key: const ValueKey('buy-ticket-button'),
-              onPressed:
-                  !purchasesEnabled ||
-                      state.isPurchasingTicket ||
-                      state.purchaseOutcomeUncertain
+              onPressed: state.isPurchasingTicket
                   ? null
-                  : () => _confirmPurchase(context, ref),
+                  : () {
+                      if (!purchasesEnabled) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizations.ticketPurchaseDisabledBody,
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      if (state.purchaseOutcomeUncertain) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizations.purchaseUnknownOutcome,
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      _confirmPurchase(context, ref);
+                    },
               icon: state.isPurchasingTicket
                   ? const SizedBox(
                       width: 16,
@@ -1443,7 +1471,7 @@ class _TicketsCard extends ConsumerWidget {
       key: const ValueKey('live-tickets'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (tickets.isEmpty)
+        if ((showAllTickets ? allTickets : tickets).isEmpty)
           AppStatusView(
             title: localizations.noTicketsPurchasedTitle,
             message: localizations.noTicketsPurchasedBody,
@@ -1454,7 +1482,7 @@ class _TicketsCard extends ConsumerWidget {
               title: localizations.selectMultipleCards,
               message: localizations.selectMultipleCardsDescription,
             )
-          else if (selectedTicket != null) ...[
+          else if (selectedTicket != null || showAllTickets) ...[
             if (showAllTickets)
               GridView.builder(
                 key: const ValueKey('multi-ticket-board'),
@@ -1480,7 +1508,7 @@ class _TicketsCard extends ConsumerWidget {
               )
             else
               _TicketGridCard(
-                ticket: selectedTicket,
+                ticket: selectedTicket!,
                 calledNumbers: state.calledNumbers,
                 state: state,
                 localizations: localizations,

@@ -714,6 +714,42 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('buy ticket tap opens the purchase quantity dialog', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    await tester.pump();
+    final buy = find.byKey(const ValueKey('buy-ticket-button'));
+    await tester.ensureVisible(buy);
+    await tester.tap(buy);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('purchase-quantity')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('two owned tickets both render in the live ticket list', (
+    tester,
+  ) async {
+    await mount(tester, count: 0, ownedCount: 2);
+    expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('two owned tickets both render before the game starts', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0, ownedCount: 2);
+    controller.state = state(0, ownedCount: 2).copyWith(
+      session: game(status: 'OPEN'),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('BINGO header colors differ from marked and latest numbers', (
     tester,
   ) async {

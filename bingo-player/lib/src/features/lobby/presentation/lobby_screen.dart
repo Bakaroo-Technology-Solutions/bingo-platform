@@ -523,10 +523,23 @@ class _SessionList extends StatelessWidget {
                                 child: FilledButton(
                                   key: ValueKey('buy-tickets-${session.id}'),
                                   onPressed:
-                                      purchasesEnabled &&
-                                          session.availableSeats > 0
+                                      session.availableSeats > 0 &&
+                                          purchasesEnabled
                                       ? () => onBuy!(session)
-                                      : null,
+                                      : () {
+                                          final message =
+                                              session.availableSeats <= 0
+                                              ? localizations.ticketsSoldOutTitle
+                                              : localizations
+                                                    .ticketPurchaseDisabledBody;
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(message),
+                                            ),
+                                          );
+                                        },
                                   child: Text(localizations.buyTicketsButton),
                                 ),
                               ),

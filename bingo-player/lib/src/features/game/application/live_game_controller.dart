@@ -974,15 +974,14 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       if (_disposed || snapshotGeneration != _snapshotGeneration) return;
     }
     var allTickets = state.allTickets;
-    final activeSession = !{
-      'OPEN',
-      'DRAFT',
-    }.contains(session.state.toUpperCase());
     if (ticketPage.content.length == ticketPage.totalElements) {
       allTickets = ticketPage.content;
-    } else if (activeSession || allTickets.length != ticketPage.totalElements) {
+    } else {
+      // The cached list can have the right count but still contain stale or
+      // duplicated entries. When the current page is incomplete, rebuild the
+      // full owned-ticket list from the server for every session state.
       final fetched = <TicketResponse>[];
-      for (var page = 0; page * 100 < ticketPage.totalElements; page++) {
+      for (var page = 0; ; page++) {
         final batch = await _repository.getMyTickets(
           sessionId,
           page: page,
@@ -990,9 +989,20 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         );
         if (_disposed || snapshotGeneration != _snapshotGeneration) return;
         fetched.addAll(batch.content);
+        if (batch.last || batch.content.isEmpty) break;
       }
       allTickets = fetched;
     }
+    // Purchases are confirmed by their response before the read model may
+    // reflect them. Keep locally confirmed, immutable ticket records while
+    // incorporating the freshest server representation for known IDs.
+    final mergedTickets = <int, TicketResponse>{
+      for (final ticket in state.allTickets) ticket.id: ticket,
+      for (final ticket in allTickets) ticket.id: ticket,
+    };
+    allTickets = mergedTickets.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+
     final selectedTicketIndex = selectedTicketId == null
         ? _clampSelectedTicketIndex(ticketPage)
         : _ticketIndexForId(ticketPage, selectedTicketId);
