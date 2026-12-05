@@ -16,12 +16,14 @@ void main() {
     tester,
   ) async {
     final repository = _DepositRepository();
+    _setTestViewport(tester);
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('wallet-open-deposit-form-button')),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('Use the exact player reference.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('deposit-amount-field')),
@@ -31,9 +33,11 @@ void main() {
       find.byKey(const ValueKey('deposit-reference-field')),
       '---',
     );
-    await tester.tap(
-      find.byKey(const ValueKey('wallet-confirm-deposit-button')),
+    final confirmButton = find.byKey(
+      const ValueKey('wallet-confirm-deposit-button'),
     );
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
     await tester.pumpAndSettle();
     expect(repository.calls, 0);
 
@@ -45,9 +49,8 @@ void main() {
       find.byKey(const ValueKey('deposit-reference-field')),
       'TBR-123',
     );
-    await tester.tap(
-      find.byKey(const ValueKey('wallet-confirm-deposit-button')),
-    );
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
     await tester.pumpAndSettle();
     expect(repository.calls, 1);
     expect(
@@ -55,9 +58,8 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(
-      find.byKey(const ValueKey('wallet-confirm-deposit-button')),
-    );
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
     await tester.pumpAndSettle();
     expect(repository.calls, 2);
     expect(repository.keys.first, isNotEmpty);
@@ -69,6 +71,7 @@ void main() {
   testWidgets('deposit field validation is localized in Amharic', (
     tester,
   ) async {
+    _setTestViewport(tester);
     await tester.pumpWidget(
       _app(_DepositRepository(), locale: const Locale('am')),
     );
@@ -85,9 +88,11 @@ void main() {
       find.byKey(const ValueKey('deposit-reference-field')),
       'valid12',
     );
-    await tester.tap(
-      find.byKey(const ValueKey('wallet-confirm-deposit-button')),
+    final confirmButton = find.byKey(
+      const ValueKey('wallet-confirm-deposit-button'),
     );
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
     await tester.pumpAndSettle();
     final l10n = AppLocalizations.of(
       tester.element(find.byType(WalletScreen)),
@@ -95,6 +100,13 @@ void main() {
     expect(find.text(l10n.depositAmountPrecision), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+void _setTestViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
 
 Widget _app(
@@ -120,6 +132,25 @@ Widget _app(
     ),
     walletDepositsProvider.overrideWith(
       (ref, page) async => _emptyPage<DepositClaim>(page),
+    ),
+    walletDepositReceivingAccountsProvider.overrideWith(
+      (ref) async => const [
+        DepositReceivingAccount(
+          id: 2,
+          bankName: 'Test Bank',
+          accountNumber: '12345678',
+          accountHolderName: 'Bingo Platform',
+          currency: 'ETB',
+        ),
+      ],
+    ),
+    walletDepositPaymentInstructionsProvider.overrideWith(
+      (ref) async => const PaymentInstructions(
+        providerName: 'Test provider',
+        businessAccount: 'Bingo Platform',
+        paymentInstructions: 'Use the exact player reference.',
+        currency: 'ETB',
+      ),
     ),
   ],
   child: MaterialApp(

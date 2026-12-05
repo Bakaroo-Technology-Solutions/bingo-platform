@@ -39,6 +39,8 @@ class WalletPropertiesTest {
         assertEquals("ETB", bound.currency());
         assertEquals("Telebirr", bound.paymentProviderName());
         assertEquals(new BigDecimal("250000.00"), bound.depositMaximumAmount());
+        assertEquals(new BigDecimal("10.00"), bound.withdrawalMinimumAmount());
+        assertEquals(new BigDecimal("5000.00"), bound.withdrawalMaximumAmount());
     }
 
     private WalletProperties properties(String rate) {

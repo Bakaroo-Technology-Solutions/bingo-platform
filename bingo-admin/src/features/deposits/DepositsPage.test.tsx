@@ -22,6 +22,7 @@ function depositResponse(status = "PENDING") {
     content: [
       {
         id: 32,
+        receivingBankAccountId: 7,
         operationId: "deposit-operation-32",
         playerId: 14,
         playerDisplayName: "Player Name",
@@ -38,6 +39,7 @@ function depositResponse(status = "PENDING") {
         reviewNote: null,
         verifiedBy: null,
         verifiedAt: null,
+        statementRecordedByUserId: null,
         paymentInstructions: null,
       },
     ],
@@ -154,7 +156,7 @@ describe("DepositsPage", () => {
     writeSessionWithRoles(["SUPPORT"]);
     depositsMock.mockResolvedValue({
       ...depositResponse(),
-      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 6 })),
+      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 6, statementRecordedByUserId: 8 })),
     });
     render(<DepositsPage />, { wrapper: createWrapper });
 
@@ -165,7 +167,7 @@ describe("DepositsPage", () => {
     const user = userEvent.setup();
     depositsMock.mockResolvedValue({
       ...depositResponse(),
-      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 5 })),
+      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 5, statementRecordedByUserId: 8 })),
     });
     render(<DepositsPage />, { wrapper: createWrapper });
 

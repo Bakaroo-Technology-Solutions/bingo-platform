@@ -1,6 +1,6 @@
 # Player and backend performance/resilience suite
 
-This suite exercises only synthetic PLAYER accounts, the Player REST/WebSocket APIs, and (in the explicit Admin settlement race) the wallet prize-entitlement path. It contains no Agent endpoints or Agent fixture logic. It never creates accounts, sessions, tickets, claims, entitlements, or deletes test data. Financial cases are opt-in and require fresh fixtures in an isolated disposable schema.
+This suite exercises only synthetic PLAYER accounts, the Player REST/WebSocket APIs, and (in the explicit Admin settlement race) the wallet prize-entitlement path. It never creates accounts, sessions, tickets, claims, entitlements, or deletes test data. Financial cases are opt-in and require fresh fixtures in an isolated disposable schema.
 
 ## Hard target and resource gates
 
@@ -32,7 +32,7 @@ Use one distinct account and wallet per VU for ordinary purchases. Keep tokens s
 
 ## Scenarios
 
-Run one size at a time, increasing only when the prior run remains within the approved CPU, memory, database connection, and RPS ceilings. Read-only mode holds concurrent authenticated players, reads session and ordered REST draw replay, and opens authenticated STOMP subscriptions. Mutation modes execute exactly one mutation iteration per VU; a duplicate/retry mode intentionally sends concurrent same-actor/same-key requests to test idempotency. The settlement race uses only a wallet entitlement and the existing Admin endpoint; it does not invoke or imitate Agent payouts.
+Run one size at a time, increasing only when the prior run remains within the approved CPU, memory, database connection, and RPS ceilings. Read-only mode holds concurrent authenticated players, reads session and ordered REST draw replay, and opens authenticated STOMP subscriptions. Mutation modes execute exactly one mutation iteration per VU; a duplicate/retry mode intentionally sends concurrent same-actor/same-key requests to test idempotency. The settlement race uses only a wallet entitlement and the existing Admin endpoint.
 
 | Mode | Traffic and invariants |
 |---|---|
@@ -91,7 +91,7 @@ The existing database-backed integration tests and the k6 load suite are differe
 
 - Use a private test-only monitoring path. Scrape Spring Boot/Micrometer metrics without opening Actuator to the load clients or public network. Capture request count/duration by route/status, JVM heap/nonheap, GC pauses, thread count, WebSocket sessions/open/close reasons, Hikari pool active/idle/pending/max, SQL query duration, lock waits, deadlocks, and MySQL connection count. Record sampling interval and missing metrics.
 - Capture host/container CPU, working set/RSS, network bytes/drops, file descriptors/socket count, and database CPU/memory/disk I/O at one-second or five-second intervals. `docker stats --no-stream` is a spot-check, not a time series; prefer approved Prometheus/cAdvisor or orchestrator metrics. Do not exceed the approved CPU/memory/connection envelope.
-- Send a unique `X-Correlation-ID` per REST operation (`<RUN_ID>-vu<id>-it<iteration>-<operation>`). Include `RUN_ID` and mode in the k6 user agent/tags. Record WebSocket run/VU identifiers in the STOMP subscription ID; correlate session ID and sequence number with backend structured logs and the draw table.
+- Send a unique `X-Correlation-ID` per REST operation (`<RUN_ID>-vu<id>-it<iteration>-<operation>`). Include `RUN_ID` and mode in k6 request metadata and tags. Record WebSocket run/VU identifiers in the STOMP subscription ID; correlate session ID and sequence number with backend structured logs and the draw table.
 - Preserve raw k6 summary/event JSON, application logs, MySQL connection/lock snapshots, host metrics, and a redacted run manifest. Do not include bearer tokens, passwords, raw authorization headers, or unrestricted financial/player data in telemetry.
 
 ## Financial and draw reconciliation
@@ -106,4 +106,4 @@ On a separate disposable restore schema/server, rehearse restore before first hi
 
 ## Interpretation and non-goals
 
-No capacity target has been set or met by this implementation. The suite reports measurements; the service owner must approve acceptable p50/p95/p99, throughput, error-rate, recovery-time, and resource ceilings before comparing results to a release target. A passing run means only that the declared scenario, environment and checks completed. It does not establish production capacity, external-provider behavior, agent payout behavior, or mobile behavior on every device/network.
+No capacity target has been set or met by this implementation. The suite reports measurements; the service owner must approve acceptable p50/p95/p99, throughput, error-rate, recovery-time, and resource ceilings before comparing results to a release target. A passing run means only that the declared scenario, environment and checks completed. It does not establish production capacity, external-provider behavior, or mobile behavior on every device/network.

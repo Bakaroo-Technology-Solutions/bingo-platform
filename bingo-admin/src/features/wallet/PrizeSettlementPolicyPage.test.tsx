@@ -1,0 +1,53 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { approvePrizeSettlementResume, changePrizeSettlementPolicy, prizeSettlementPolicy } from "../../api/admin";
+import { PrizeSettlementPolicyPage } from "./PrizeSettlementPolicyPage";
+
+vi.mock("../../api/admin", () => ({
+  approvePrizeSettlementResume: vi.fn(), changePrizeSettlementPolicy: vi.fn(), prizeSettlementPolicy: vi.fn(),
+}));
+vi.mock("../../api/session", () => ({ useSession: () => ({ user: { roles: ["ADMIN"] } }) }));
+
+const policyMock = vi.mocked(prizeSettlementPolicy);
+const changeMock = vi.mocked(changePrizeSettlementPolicy);
+const approveMock = vi.mocked(approvePrizeSettlementResume);
+const policy = {
+  environmentEnabled: true, adminEnabled: false, settlementEnabled: false, productionApprovalRequired: true,
+  resumePending: true, reason: "Pause requested", changedByUserId: 10, changedAt: "2026-12-01T00:00:00Z",
+  resumeRequestId: "request-1", resumeRequestedByUserId: 10, resumeReason: "Ready after review",
+  resumeRequestedAt: "2026-12-02T00:00:00Z", canPause: true, canResume: false, canRequestResume: false,
+  canApproveResume: true,
+};
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><PrizeSettlementPolicyPage /></QueryClientProvider>);
+}
+
+describe("PrizeSettlementPolicyPage", () => {
+  afterEach(cleanup);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    policyMock.mockResolvedValue(policy);
+    approveMock.mockResolvedValue({ ...policy, adminEnabled: true, settlementEnabled: true, resumePending: false, canApproveResume: false });
+    changeMock.mockResolvedValue(policy);
+  });
+
+  it("shows pending approval and offers it to an independent Admin", async () => {
+    renderPage();
+    expect(await screen.findByText(/Resume approval pending from Admin 10/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve resume" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause settlement" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Approval reason (required)"), { target: { value: "Independent check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve resume" }));
+    await waitFor(() => expect(approveMock).toHaveBeenCalledWith("request-1", "Independent check", expect.any(String)));
+  });
+
+  it("explains that the environment gate takes precedence", async () => {
+    policyMock.mockResolvedValue({ ...policy, environmentEnabled: false, canApproveResume: false });
+    renderPage();
+    expect(await screen.findByText(/environment gate blocks prize settlement/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve resume" })).not.toBeInTheDocument();
+  });
+});

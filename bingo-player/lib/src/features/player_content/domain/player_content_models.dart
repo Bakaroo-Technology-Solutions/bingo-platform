@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class PlayerAppContent {
   const PlayerAppContent({
     this.bannerTitleEn,
@@ -66,8 +68,8 @@ class PlayerAnnouncement {
         bodyEn: json['bodyEn']?.toString() ?? '',
         bodyAm: json['bodyAm']?.toString(),
         imageUrl: json['imageUrl']?.toString(),
-        published: json['published'] == true,
-        read: json['read'] == true,
+        published: jsonBool(json['published']),
+        read: jsonBool(json['read']),
         createdAt:
             DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
@@ -104,5 +106,41 @@ class PlayerGameHistoryItem {
         purchasedAt:
             DateTime.tryParse(json['purchasedAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+      );
+}
+
+class PlayerPrizeEntitlement {
+  const PlayerPrizeEntitlement({
+    required this.id,
+    required this.sessionName,
+    required this.ticketCode,
+    required this.prizeType,
+    required this.status,
+    required this.claimStatus,
+    required this.amount,
+    required this.currency,
+    this.settlementPath,
+  });
+  final int id;
+  final String sessionName;
+  final String ticketCode;
+  final String prizeType;
+  final String status;
+  final String claimStatus;
+  final num amount;
+  final String currency;
+  final String? settlementPath;
+
+  factory PlayerPrizeEntitlement.fromJson(Map<String, dynamic> json) =>
+      PlayerPrizeEntitlement(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        sessionName: json['sessionName']?.toString() ?? '',
+        ticketCode: json['ticketCode']?.toString() ?? '',
+        prizeType: json['prizeType']?.toString() ?? '',
+        status: json['status']?.toString() ?? '',
+        claimStatus: json['claimStatus']?.toString() ?? '',
+        amount: (json['amount'] as num?) ?? 0,
+        currency: json['currency']?.toString() ?? '',
+        settlementPath: json['settlementPath']?.toString(),
       );
 }

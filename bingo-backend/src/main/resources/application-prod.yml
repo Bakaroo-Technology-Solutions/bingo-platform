@@ -58,9 +58,10 @@ app:
   wallet:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
-  agent:
-    float-simulation-enabled: false
-    bank-account-encryption-key: ${BINGO_FLOAT_BANK_ENCRYPTION_KEY}
+    bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}
+    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT}
+    withdrawal-minimum-amount: ${APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT}
+    withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT}
   admin-account-email:
     activation-url: ${ADMIN_ACCOUNT_ACTIVATION_URL}
   dev:

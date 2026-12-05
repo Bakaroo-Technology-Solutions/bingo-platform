@@ -64,10 +64,10 @@ describe('session helpers', () => {
 
   it('clears potentially personal list searches when the admin session ends', () => {
     window.sessionStorage.setItem('admin-list-search:players', 'player phone');
-    window.sessionStorage.setItem('admin-list-state:agents:page', '2');
+    window.sessionStorage.setItem('admin-list-state:deposits:page', '2');
     clearSession();
     expect(window.sessionStorage.getItem('admin-list-search:players')).toBeNull();
-    expect(window.sessionStorage.getItem('admin-list-state:agents:page')).toBeNull();
+    expect(window.sessionStorage.getItem('admin-list-state:deposits:page')).toBeNull();
   });
 
   it('applies the saved account language on sign-in and returns to English on sign-out', () => {
@@ -105,7 +105,7 @@ describe('session helpers', () => {
   });
 
   it('matches roles using any allowed role', () => {
-    expect(hasRequiredRole(['SUPPORT', 'AGENT'], ['ADMIN', 'AGENT'])).toBe(true);
+    expect(hasRequiredRole(['SUPPORT', 'AUDITOR'], ['ADMIN', 'AUDITOR'])).toBe(true);
     expect(hasRequiredRole(['PLAYER'], ['ADMIN'])).toBe(false);
     expect(hasRequiredRole(['PLAYER'], [])).toBe(true);
   });

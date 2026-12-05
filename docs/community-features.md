@@ -8,7 +8,7 @@ An active player creates an invite-only game from an active public room template
 
 Each host can have five unfinished rooms. Membership is capped at the smaller of the template capacity and 50. Scheduled starts must be within seven days. Invite codes contain 14 cryptographically random characters, expire after 24 hours, and are stored only as SHA-256 hashes. Generating a new invite invalidates the previous code. Invite attempts are throttled per account. Invite codes are returned only by the invite generation endpoint, never by room listings or idempotency response storage.
 
-Private rooms are excluded from public discovery. Membership is enforced on room/session reads, tickets, draw history, ticket issuance and WebSocket subscriptions. Agents use the existing sale flow with the private session ID and the member's player verification; production purchase restrictions remain in place. At least two distinct ticketed members are required for the host to start. Existing server draw scheduling controls play. Hosts can cancel only an open game with no tickets; funded cancellation remains an administrative support operation.
+Private rooms are excluded from public discovery. Membership is enforced on room/session reads, tickets, draw history, ticket issuance and WebSocket subscriptions. At least two distinct ticketed members are required for the host to start. Existing server draw scheduling controls play. Hosts can cancel only an open game with no tickets; funded cancellation remains an administrative support operation.
 
 Admin disabling closes new entry and ticket sales without reversing payouts or cancelling a funded game. Existing members retain access to their session. Private room display names may repeat; public room names remain unique.
 
@@ -36,8 +36,6 @@ Deploy the backend and apply Flyway migration
 `V23__private_games_and_player_progress.sql` before the updated Admin and
 Player clients. Back up the production database through the normal deployment
 process. Local tests do not authorize a production migration or deployment.
-Existing Agent packages support private ticket sales through their manual
-session-ID flow.
 
 Current execution status belongs in the
 [scenario matrix](qa/platform-e2e-scenario-matrix.md), not in this feature

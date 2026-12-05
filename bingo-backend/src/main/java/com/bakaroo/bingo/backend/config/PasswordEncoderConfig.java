@@ -15,8 +15,4 @@ public class PasswordEncoderConfig {
         return new BCryptPasswordEncoder(12);
     }
 
-    @Bean(name = "agentPinEncoder")
-    public PasswordEncoder agentPinEncoder() {
-        return new BCryptPasswordEncoder(10);
-    }
 }

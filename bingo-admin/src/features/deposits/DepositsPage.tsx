@@ -51,6 +51,7 @@ const statusOptions = [
   "REJECTED",
 ] as const;
 const finalDepositStatuses = new Set(["APPROVED", "REJECTED"]);
+const rejectionReasons = ["PAYMENT_REFERENCE_NOT_FOUND", "PAYMENT_REFERENCE_MISMATCH", "SENDER_PHONE_MISMATCH", "AMOUNT_MISMATCH", "PAYMENT_NOT_SETTLED", "DUPLICATE_OR_ALREADY_USED", "OTHER"];
 
 function displayedDepositStatus(status: string, t: (key: string) => string): string {
   return translateAdminStatus(status, t);
@@ -62,7 +63,7 @@ function maskPaymentReference(reference: string): string {
 }
 
 function canVerifyDeposit(deposit: DepositClaimResponse, isAdmin: boolean, isSupport: boolean): boolean {
-  return deposit.verifiedBy == null && (
+  return deposit.receivingBankAccountId != null && deposit.verifiedBy == null && (
     (isSupport && deposit.status === "PENDING") ||
     (isAdmin && deposit.status === "REJECTED")
   );
@@ -77,8 +78,11 @@ function canApproveDeposit(
   const statusCanBeApproved = deposit.status === "PENDING" || (isAdmin && deposit.status === "REJECTED");
   return (isAdmin || isSupport)
     && statusCanBeApproved
+    && deposit.receivingBankAccountId != null
     && deposit.verifiedBy != null
-    && deposit.verifiedBy !== currentUserId;
+    && deposit.verifiedBy !== currentUserId
+    && deposit.statementRecordedByUserId != null
+    && deposit.statementRecordedByUserId !== currentUserId;
 }
 
 export function DepositsPage() {
@@ -625,15 +629,20 @@ export function DepositsPage() {
                 </Alert>
               ) : null}
               <TextField
+                select={mode === "REJECT"}
                 label={t("Review note")}
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 disabled={actionOutcomeUnknown}
                 fullWidth
-                multiline
-                minRows={3}
+                multiline={mode === "APPROVE"}
+                minRows={mode === "APPROVE" ? 3 : undefined}
                 required
-              />
+              >
+                {mode === "REJECT" ? rejectionReasons.map((item) => (
+                  <MenuItem key={item} value={item}>{t(item)}</MenuItem>
+                )) : null}
+              </TextField>
             </Stack>
           </DialogContent>
           <DialogActions>

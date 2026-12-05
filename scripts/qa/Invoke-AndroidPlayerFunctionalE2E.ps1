@@ -161,7 +161,7 @@ try {
     $mysqlUser = [string]$settings['BINGO_TEST_MYSQL_USERNAME']
     $mysqlPassword = [string]$settings['BINGO_TEST_MYSQL_PASSWORD']
     $mysql = (Get-Command mysql.exe -ErrorAction Stop).Source
-    $null = Assert-AgentAndroidE2EEnvironment `
+    $null = Assert-AndroidTestE2EEnvironment `
         -EnvironmentName 'android-test' `
         -BackendUrl ([string]$backend.backendUrl) `
         -EmulatorBackendUrl ([string]$backend.emulatorBackendUrl) `
@@ -367,7 +367,7 @@ try {
     $accountAfter = Get-AccountStatus $normalizedPhone
     $beforeCounts = @{}; foreach ($item in $snapshotBefore.tableCounts) { $beforeCounts[$item.table] = $item.rowCount }
     $afterCounts = @{}; foreach ($item in $snapshotAfter.tableCounts) { $afterCounts[$item.table] = $item.rowCount }
-    $businessTables = @('bingo_rooms','bingo_sessions','bingo_tickets','bingo_draw_events','bingo_win_claims','bingo_prize_entitlements','wallets','wallet_transactions','deposit_accounting_journals','deposit_accounting_journal_lines','wallet_adjustment_accounting_journals','wallet_adjustment_accounting_journal_lines','float_accounting_journals','float_accounting_journal_lines')
+    $businessTables = @('bingo_rooms','bingo_sessions','bingo_tickets','bingo_draw_events','bingo_win_claims','bingo_prize_entitlements','wallets','wallet_transactions','deposit_accounting_journals','deposit_accounting_journal_lines','wallet_adjustment_accounting_journals','wallet_adjustment_accounting_journal_lines')
     $businessTableCountsUnchanged = $true
     foreach ($table in $businessTables) {
         if ($beforeCounts.ContainsKey($table) -or $afterCounts.ContainsKey($table)) {

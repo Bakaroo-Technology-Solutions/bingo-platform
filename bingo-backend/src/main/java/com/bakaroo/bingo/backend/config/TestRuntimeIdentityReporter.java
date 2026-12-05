@@ -61,7 +61,6 @@ public class TestRuntimeIdentityReporter implements ApplicationRunner {
         requireDisabled("app.game.draw-scheduler-enabled");
         requireDisabled("app.wallet.deposit-simulation-enabled");
         requireDisabled("app.wallet.adjustment-simulation-enabled");
-        requireDisabled("app.agent.float-simulation-enabled");
         requireDisabled("app.qa.synthetic-financial-tests-enabled");
 
         try (Connection connection = dataSource.getConnection()) {
@@ -79,7 +78,7 @@ public class TestRuntimeIdentityReporter implements ApplicationRunner {
             log.info("QA_TEST_RUNTIME_IDENTITY pid={} profiles={} database={} jdbcHost={} jdbcPort={} flyway={} commit={} artifactSha256={} sourceSha256={}",
                     ProcessHandle.current().pid(), String.join(",", environment.getActiveProfiles()), database,
                     uri.getHost(), uri.getPort(), flywayVersion, commit, checksum, sourceChecksum);
-            log.info("QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled agentFloatSimulation=disabled adminCorsOrigin={}",
+            log.info("QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin={}",
                     adminOrigin);
         }
     }

@@ -1,9 +1,71 @@
--- READ ONLY. Run against a schema that has completed V57 (current latest at
+-- READ ONLY. Run against a schema that has completed V59 (current latest at
 -- review time). This script returns counts only; it does not expose row data.
+-- Before retrying V59 on a database, every AGENT-user retained-reference count
+-- below must be zero. V59 deletes the entire user row; a remaining restrictive
+-- foreign key causes error 1451 after the 13 agent tables have already been dropped.
 SELECT version, success, installed_on
 FROM flyway_schema_history
 ORDER BY installed_rank DESC
 LIMIT 10;
+
+-- Inspect every retained, restrictive foreign key to users(id), including
+-- idempotency_records.actor_id and support, deposit, wallet, and win-claim
+-- references. user_roles is included because its FK can also block the DELETE;
+-- cascading/set-null references and tables removed earlier in V59 are excluded.
+SET SESSION group_concat_max_len = 65535;
+SET @agent_user_reference_union = (
+    SELECT GROUP_CONCAT(
+        CONCAT(
+            'SELECT ', QUOTE(CONCAT(kcu.table_name, '.', kcu.column_name)),
+            ' AS reference_column, COUNT(*) AS row_count ',
+            'FROM `', REPLACE(kcu.table_schema, '`', '``'), '`.`',
+            REPLACE(kcu.table_name, '`', '``'), '` child ',
+            'JOIN `', REPLACE(kcu.table_schema, '`', '``'), '`.`users` agent_user ',
+            'ON agent_user.id = child.`', REPLACE(kcu.column_name, '`', '``'), '` ',
+            'WHERE EXISTS (SELECT 1 FROM `', REPLACE(kcu.table_schema, '`', '``'),
+            '`.`user_roles` agent_role WHERE agent_role.user_id = agent_user.id ',
+            'AND agent_role.role = ''AGENT'')'
+        )
+        SEPARATOR ' UNION ALL '
+    )
+    FROM information_schema.key_column_usage kcu
+    JOIN information_schema.referential_constraints rc
+      ON rc.constraint_schema = kcu.constraint_schema
+     AND rc.table_name = kcu.table_name
+     AND rc.constraint_name = kcu.constraint_name
+    WHERE kcu.table_schema = DATABASE()
+      AND kcu.referenced_table_name = 'users'
+      AND kcu.referenced_column_name = 'id'
+      AND kcu.table_name NOT IN (
+          'float_accounting_journal_lines',
+          'float_accounting_journals',
+          'float_top_up_verification_attempts',
+          'payout_verification_records',
+          'agent_operations',
+          'agent_float_top_up_requests',
+          'commission_accruals',
+          'agent_float_transactions',
+          'agent_floats',
+          'commission_rules',
+          'float_bank_statement_entries',
+          'float_receiving_bank_accounts',
+          'bingo_agents'
+      )
+      AND rc.delete_rule NOT IN ('CASCADE', 'SET NULL')
+);
+SET @agent_user_reference_union = COALESCE(
+    @agent_user_reference_union,
+    'SELECT ''NO_RETAINED_USER_FOREIGN_KEYS'' AS reference_column, 0 AS row_count'
+);
+SET @agent_user_reference_check = CONCAT(
+    'SELECT reference_column, row_count FROM (', @agent_user_reference_union,
+    ') retained_agent_user_references ',
+    'UNION ALL SELECT ''AGENT_USER_RETAINED_REFERENCE_BLOCKERS'', SUM(row_count) ',
+    'FROM (', @agent_user_reference_union, ') retained_agent_user_reference_totals'
+);
+PREPARE agent_user_reference_check_statement FROM @agent_user_reference_check;
+EXECUTE agent_user_reference_check_statement;
+DEALLOCATE PREPARE agent_user_reference_check_statement;
 
 SELECT 'FAILED_FLYWAY_MIGRATIONS' AS check_name, COUNT(*) AS row_count
 FROM flyway_schema_history WHERE success = 0
@@ -15,20 +77,6 @@ SELECT 'IDEMPOTENCY_ORPHAN_ACTOR', COUNT(*)
 FROM idempotency_records idem
 LEFT JOIN users actor ON actor.id = idem.actor_id
 WHERE idem.actor_id IS NOT NULL AND actor.id IS NULL
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_ROWS', COUNT(*) FROM payout_verification_records
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_NULL_OR_EMPTY_OPERATION_ID', COUNT(*)
-FROM payout_verification_records
-WHERE operation_id IS NULL OR TRIM(operation_id) = ''
-UNION ALL
-SELECT 'PAYOUT_VERIFICATION_DUPLICATE_OPERATION_ID_GROUPS', COUNT(*)
-FROM (
-    SELECT operation_id
-    FROM payout_verification_records
-    GROUP BY operation_id
-    HAVING COUNT(*) > 1
-) duplicate_operations
 UNION ALL
 SELECT 'WITHDRAWAL_COMPLETED_WITHOUT_RAW_REFERENCE', COUNT(*)
 FROM wallet_withdrawal_requests
@@ -90,16 +138,6 @@ FROM (
     GROUP BY index_name
     HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index) = 'actor_id,idempotency_key'
 ) actor_key
-UNION ALL
-SELECT 'PAYOUT_OPERATION_ID_NOT_NULL', COUNT(*)
-FROM information_schema.columns
-WHERE table_schema = DATABASE() AND table_name = 'payout_verification_records'
-  AND column_name = 'operation_id' AND is_nullable = 'NO'
-UNION ALL
-SELECT 'PAYOUT_OPERATION_ID_UNIQUE_INDEX', COUNT(*)
-FROM information_schema.statistics
-WHERE table_schema = DATABASE() AND table_name = 'payout_verification_records'
-  AND index_name = 'uk_payout_verification_records_operation_id' AND non_unique = 0
 UNION ALL
 SELECT 'V54_PROVIDER_REFERENCE_UNIQUE_INDEX', COUNT(*)
 FROM information_schema.statistics

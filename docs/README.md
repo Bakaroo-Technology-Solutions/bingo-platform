@@ -1,6 +1,6 @@
 # Documentation
 
-Account preferences include a persisted `preferredCalendar` value (`AUTO`, `ETHIOPIAN`, or `GREGORIAN`) returned by authenticated profile APIs. `AUTO` resolves to Ethiopian for Amharic or Tigrigna profile languages and Gregorian otherwise. Ethiopian display dates retain the platform's Ethiopia wall-time convention; API and export date representations remain canonical Gregorian/ISO. Tigrigna resources are incomplete and are not offered as a selectable UI language until localization is complete.
+Account preferences include a persisted `preferredCalendar` value (`AUTO`, `ETHIOPIAN`, or `GREGORIAN`) returned by authenticated profile APIs. `AUTO` resolves to Ethiopian for Amharic or Tigrigna profile languages and Gregorian otherwise. Ethiopian display dates retain the platform's Ethiopia wall-time convention; API and export date representations remain canonical Gregorian/ISO. English, Amharic, and Tigrinya/Tigrigna are supported Player and signed-in Admin language choices. Locale key parity and selected money-flow fallback checks run in component tests; device rendering still requires a separate emulator or device check.
 
 Start with the root [README](../README.md) for prerequisites and local quick start.
 
@@ -20,7 +20,8 @@ Start with the root [README](../README.md) for prerequisites and local quick sta
 - [Production deployment](../deployment/README.md)
 - [One-time Admin bootstrap](../deployment/aws/ADMIN_BOOTSTRAP.md)
 - [Mobile package and store release](../deployment/mobile/README.md)
-- [Local QA V22→V39 schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
+- [Local QA schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
+- [Flyway deployment preflight](engineering/flyway-deployment-preflight.md)
 
 ## Testing and release controls
 

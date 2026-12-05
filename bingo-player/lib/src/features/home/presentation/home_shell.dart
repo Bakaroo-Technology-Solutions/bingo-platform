@@ -139,7 +139,7 @@ class _HomeShellState extends State<HomeShell> {
         'navigation-menu-messages',
         _messages,
       ),
-      (Icons.support_agent_outlined, l.homeSupport, 'support-tab', _support),
+      (Icons.help_outline_rounded, l.homeSupport, 'support-tab', _support),
       (
         Icons.person_outline_rounded,
         l.homeProfile,

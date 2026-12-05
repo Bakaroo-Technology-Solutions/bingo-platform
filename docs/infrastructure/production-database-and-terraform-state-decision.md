@@ -3,9 +3,48 @@
 **Review date:** 2026-11-22
 **Scope:** repository configuration only. No AWS account, production host, database, or Terraform state was queried.
 
+## Owner decision record
+
+| Required decision | Status |
+|---|---|
+| Production database selection (RDS or Lightsail) | **Pending owner decision** |
+| Decision owner, date, and approval/ticket reference | **Pending** |
+| Disposition of the unselected database resource | **Pending; neither resource is gated or removed** |
+| Approved remote-state account, bucket, key, and KMS key | **Pending infrastructure owner** |
+| Authorization to migrate existing Terraform state | **Not granted** |
+
+The recommendation below is review input, not the owner's selection. Until
+this record is completed, the production resource declarations remain
+ungated, and operators must not provision resources or migrate state.
+
+### Files affected after the owner selects a database
+
+For **RDS**, retain the recorded production runtime endpoint only after the
+owner verifies it, and reconcile the Lightsail database declaration in
+`deployment/terraform/main.tf`, its `database_endpoint` output, database
+inputs in `deployment/terraform/variables.tf`, and production outputs and
+commands in `deployment/terraform/README.md` and `deploymentVariables.txt`.
+Decide whether Terraform should manage the existing RDS instance or treat it
+as external before changing resource ownership. Keep and validate the RDS TLS
+setup in `deployment/aws/deploy-backend.sh` and
+`deployment/aws/setup-rds-truststore.sh`.
+
+For **Lightsail**, first approve and rehearse migration of the existing RDS
+data, then update the protected `production` `MYSQL_HOST` value and reconcile
+the RDS-specific trust setup and preflight in
+`deployment/aws/deploy-backend.sh` and
+`deployment/aws/setup-rds-truststore.sh`. Keep the production Lightsail
+database in `deployment/terraform/main.tf` only if its state ownership and
+intended endpoint are confirmed; update its output, input descriptions, and
+operator instructions in `deployment/terraform/variables.tf`,
+`deployment/terraform/README.md`, and `deploymentVariables.txt` to match the
+approved cutover. These file lists identify likely implementation points;
+they do not authorize data migration, environment changes, imports, applies,
+or state edits.
+
 ## What the checkout establishes
 
-- `deploymentVariables.txt` identifies the production `MYSQL_HOST` setting as an RDS endpoint. The deployment workflow reads `MYSQL_HOST` from the protected GitHub Environment variable; that value is write-only/unavailable from this checkout, so the actual configured endpoint and running connection were not verified.
+- `deploymentVariables.txt` records `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` as the existing production `MYSQL_HOST` value and says to move it to the `production` GitHub Environment. The workflow reads `MYSQL_HOST` from that protected environment, whose current value is write-only/unavailable from this checkout; the recorded value, actual configured value, and running connection were not independently verified against GitHub or AWS.
 - `deployment/terraform/main.tf` independently declares a production Lightsail MySQL 8 database (`bingo-prod-mysql`), with bundle `medium_2_0` in the example, `publicly_accessible = false`, and Lightsail automatic backup retention enabled. Its `database_endpoint` output points at that Lightsail database.
 - The production backend deployment requires `MYSQL_HOST` and uses `VERIFY_IDENTITY`. `setup-rds-truststore.sh` downloads and installs the AWS RDS CA bundle. This supports the repository's RDS runtime intent, but is not evidence that the live endpoint is RDS or that a successful TLS connection currently occurs.
 - The production Lightsail DB declaration is not connected to the deployment workflow's runtime endpoint. Applying the current production Terraform configuration could therefore create or manage a second database. Do not apply it until the resource ownership and selected architecture are reconciled.
@@ -32,9 +71,33 @@ If Lightsail is selected instead, first establish a maintenance window and a los
 
 ## Terraform remote state design (proposal; not provisioned)
 
-Use an S3 backend in a dedicated infrastructure/state account or otherwise isolated administrative boundary, with separate state keys for production and test. Use a bucket with versioning, Block Public Access, Bucket Owner Enforced ownership, TLS-only bucket policy, and default SSE-KMS encryption with a customer-managed key whose deletion is protected. Do not put backend credentials, bucket keys, KMS keys, or secrets in Terraform source, `-backend-config` files, plans, or logs. Use short-lived GitHub OIDC and human role sessions rather than long-lived AWS keys.
+The `deployment/terraform` root declares an S3 backend and requires Terraform
+1.10 or later for native S3 lock files. The checked-in
+`state-backend.hcl.example` is
+only a template; actual bucket/key/KMS identifiers are deployment-specific.
+Copy it to the ignored per-environment backend file only after approval. No
+backend has been initialized and no state has been migrated. Use an S3 backend
+in a dedicated infrastructure/state account or otherwise isolated
+administrative boundary, with separate state keys for production and test.
+Use a bucket with versioning, Block Public Access, Bucket Owner Enforced
+ownership, TLS-only bucket policy, and default SSE-KMS encryption with a
+customer-managed key whose deletion is protected. Never put backend
+credentials or secret material in Terraform source, backend config files,
+plans, or logs. Keep deployment-specific backend identifiers in the ignored
+per-environment config files. Use short-lived GitHub OIDC and human role
+sessions rather than long-lived AWS keys.
 
 Use Terraform S3 native lockfiles (`use_lockfile = true`; Terraform 1.10 or later) rather than introducing a new DynamoDB locking table. Grant each environment role only `s3:ListBucket` on the required prefix; `s3:GetObject`/`s3:PutObject` on its state object; and `s3:GetObject`/`s3:PutObject`/`s3:DeleteObject` on that object's `.tflock`. Grant only the required KMS encrypt/decrypt/data-key operations on the one state key. Keep state read access restricted because Terraform state can contain passwords and other sensitive resource attributes even when outputs are marked sensitive. Separate production and test state access policies and require protected production Environment approval for any production plan or write.
+
+The separate `deployment/terraform/test-database` root currently declares no
+backend and its `provision.sh` runs ordinary local `terraform init`. It is not
+covered by the S3 backend template or the production/test workspaces above.
+Before using that root, the owner must approve a distinct S3 state key and
+least-privilege role for the test schema, add and validate an S3 backend for
+that root, and follow the same freeze, backup, and reviewed migration steps if
+any local state exists. Root-specific ignore rules reduce accidental Git
+exposure; they do not encrypt or protect local state. No test-database state
+file was found in this checkout during this review.
 
 ### Safe migration from current local state
 

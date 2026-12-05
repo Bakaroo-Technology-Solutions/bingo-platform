@@ -57,7 +57,6 @@ test("refresh reloads the current paginated list on desktop and narrow layouts",
       user: { id: 9001, displayName: "Visual QA Admin", roles: ["ADMIN"] },
     }));
   });
-
   await page.goto("/players?status=SUSPENDED&page=1&size=10");
   await expect(page.getByRole("link", { name: "Refresh QA Player" })).toHaveAttribute(
     "href", "/players/10?status=SUSPENDED&page=1&size=10",
@@ -85,41 +84,4 @@ test("refresh reloads the current paginated list on desktop and narrow layouts",
   await narrowRefresh.click();
   await expect.poll(() => playerFetches).toBe(playerFetchesBeforeNarrowRefresh + 1);
   await expect(narrowRefresh).toBeFocused();
-});
-
-test("legacy Agent URLs redirect to Players without loading Agent data", async ({ page }) => {
-  const agentRequests: string[] = [];
-  page.on("request", (request) => {
-    const pathname = new URL(request.url()).pathname;
-    if (pathname.startsWith("/api/v1/admin/agents") || pathname.startsWith("/api/v1/admin/float-")) {
-      agentRequests.push(pathname);
-    }
-  });
-  await page.route("**/api/v1/**", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/api/v1/auth/me") {
-      await route.fulfill({ json: { user: {
-        id: 9001, displayName: "Visual QA Admin", phoneNumber: "251900000001",
-        roles: ["ADMIN"], status: "ACTIVE", preferredLanguage: "en",
-      } } });
-    } else if (url.pathname === "/api/v1/admin/players") {
-      await route.fulfill({ json: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, first: true, last: true } });
-    } else {
-      await route.fulfill({ status: 404, json: { message: "No QA fixture" } });
-    }
-  });
-  await page.addInitScript(() => {
-    sessionStorage.setItem("bingo-admin-session", JSON.stringify({
-      accessToken: "synthetic-browser-test-token", tokenType: "Bearer",
-      user: { id: 9001, displayName: "Visual QA Admin", roles: ["ADMIN"] },
-    }));
-  });
-
-  for (const path of ["/agents", "/agents/17"]) {
-    await page.goto(path);
-    await expect(page).toHaveURL(/\/players$/);
-    await expect(page.getByRole("heading", { name: "Players", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Agents" })).toHaveCount(0);
-  }
-  expect(agentRequests).toEqual([]);
 });

@@ -33,5 +33,7 @@ public record WinClaimResponse(
         String prizeCurrency,
         com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus prizeStatus,
         PrizeSettlementPath settlementPath,
-        String payoutCode) {
+        Instant claimDeadline,
+        String nextAction,
+        boolean settlementEnabled) {
 }

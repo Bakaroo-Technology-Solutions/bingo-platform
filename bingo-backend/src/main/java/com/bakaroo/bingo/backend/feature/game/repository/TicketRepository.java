@@ -15,6 +15,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
+    boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
+    boolean existsBySessionIdAndOwnerId(Long sessionId, Long ownerId);
+
     @Query(value = """
             select new com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse(
                 t.id, t.session.id, t.owner.id, t.owner.displayName, t.owner.normalizedPhone,

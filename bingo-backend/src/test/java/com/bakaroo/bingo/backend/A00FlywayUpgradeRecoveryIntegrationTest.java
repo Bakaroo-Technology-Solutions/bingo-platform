@@ -19,6 +19,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
+import com.bakaroo.bingo.backend.config.V59MigrationSafetyCallback;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterAll;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,7 +27,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.net.URI;
 import java.util.concurrent.TimeUnit;
 
-/** Runs first and resets only bingo_qa_test before testing upgrades and recovery. */
+/** Runs first and resets only bingo_qa_maven_test before testing upgrades and recovery. */
 class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
 
     @AfterAll
@@ -49,6 +50,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
         Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .defaultSchema(DATABASE)
@@ -126,11 +128,12 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void upgradesPopulatedV13SchemaThroughLatestWithoutLosingActorsOrPayoutRows() {
+    void upgradesPopulatedV13SchemaWithoutLosingPlayerAndWalletPrizeRows() {
         TestDatabase testDatabase = requireIsolatedTestDatabase();
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
         Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .defaultSchema(DATABASE)
@@ -158,6 +161,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                 """, phone);
         Long userId = jdbc.queryForObject(
                 "select id from users where normalized_phone=?", Long.class, phone);
+        jdbc.update("insert into user_roles(user_id, role) values (?, 'AGENT'), (?, 'PLAYER')", userId, userId);
         String actorOperationId = UUID.randomUUID().toString();
         jdbc.update("""
                 insert into idempotency_records
@@ -165,15 +169,6 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                      operation_id, created_at, updated_at)
                 values (?, ?, 'v13-hash', 200, '{}', ?, now(6), now(6))
                 """, userId, "v13-key-" + suffix, actorOperationId);
-
-        jdbc.update("""
-                insert into bingo_agents
-                    (user_id, status, city, territory, id_document_type, id_document_number,
-                     created_at, updated_at, version)
-                values (?, 'ACTIVE', 'Test City', 'Test Territory', 'TEST', ?, now(6), now(6), 0)
-                """, userId, "DOC-" + suffix);
-        Long agentId = jdbc.queryForObject(
-                "select id from bingo_agents where user_id=?", Long.class, userId);
 
         String roomName = "V13 migration " + suffix;
         jdbc.update("""
@@ -219,34 +214,37 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         Long claimId = jdbc.queryForObject(
                 "select id from bingo_win_claims where operation_id=?", Long.class, claimOperationId);
         String entitlementOperationId = UUID.randomUUID().toString();
-        String payoutCode = "PAY-" + suffix.toUpperCase(java.util.Locale.ROOT);
         jdbc.update("""
                 insert into bingo_prize_entitlements
                     (win_claim_id, session_id, ticket_id, claimant_id, prize_type, settlement_path,
-                     status, prize_amount, currency, operation_id, created_at, payout_code)
-                values (?, ?, ?, ?, 'LINE', 'WALLET', 'APPROVED', 1.00, 'ETB', ?, now(6), ?)
-                """, claimId, sessionId, ticketId, userId, entitlementOperationId, payoutCode);
+                     status, prize_amount, currency, operation_id, created_at)
+                values (?, ?, ?, ?, 'LINE', 'PLAYER_WALLET', 'APPROVED', 1.00, 'ETB', ?, now(6))
+                """, claimId, sessionId, ticketId, userId, entitlementOperationId);
         Long entitlementId = jdbc.queryForObject(
-                "select id from bingo_prize_entitlements where payout_code=?", Long.class, payoutCode);
-        String payoutOperationId = UUID.randomUUID().toString();
-        jdbc.update("""
-                insert into payout_verification_records
-                    (entitlement_id, agent_id, payout_code, status, disbursed_amount,
-                     created_at, updated_at, operation_id)
-                values (?, ?, ?, 'PENDING', 1.00, now(6), now(6), ?)
-                """, entitlementId, agentId, payoutCode, payoutOperationId);
+                "select id from bingo_prize_entitlements where operation_id=?", Long.class,
+                entitlementOperationId);
 
         current.migrate();
         assertDoesNotThrow(current::validate);
-        assertEquals("58", current.info().current().getVersion().getVersion());
+        assertEquals(latestVersion(current), current.info().current().getVersion());
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records
                 where actor_id=? and idempotency_key=? and operation_id=?
                 """, Integer.class, userId, "v13-key-" + suffix, actorOperationId));
+        assertEquals(1, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from user_roles where user_id=? and role='AGENT'",
+                Integer.class, userId));
+        assertEquals(1, jdbc.queryForObject("select count(*) from user_roles where user_id=? and role='PLAYER'",
+                Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("""
-                select count(*) from payout_verification_records
-                where entitlement_id=? and operation_id=? and payout_code=?
-                """, Integer.class, entitlementId, payoutOperationId, payoutCode));
+                select count(*) from bingo_prize_entitlements
+                where id=? and operation_id=? and settlement_path='PLAYER_WALLET'
+                """, Integer.class, entitlementId, entitlementOperationId));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from information_schema.columns
+                where table_schema=database() and table_name='bingo_prize_entitlements'
+                  and column_name='payout_code'
+                """, Integer.class));
         assertEquals(0, jdbc.queryForObject("""
                 select count(*) from idempotency_records record
                 left join users actor on actor.id=record.actor_id
@@ -260,6 +258,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
         Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .defaultSchema(DATABASE)
@@ -313,6 +312,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
         Flyway flyway = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .defaultSchema(DATABASE)
@@ -368,7 +368,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         }
 
         assertDoesNotThrow(flyway::validate);
-        assertEquals("58", flyway.info().current().getVersion().getVersion());
+        assertEquals(latestVersion(flyway), flyway.info().current().getVersion());
         assertEquals(before, dumpRestoreCounts(jdbc));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records
@@ -376,10 +376,18 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                 """, Integer.class, userId, idempotencyKey, operationId));
     }
 
+    private static MigrationVersion latestVersion(Flyway flyway) {
+        return Arrays.stream(flyway.info().all())
+                .map(MigrationInfo::getVersion)
+                .filter(Objects::nonNull)
+                .max(MigrationVersion::compareTo)
+                .orElseThrow();
+    }
+
     private static Map<String, Integer> dumpRestoreCounts(JdbcTemplate jdbc) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (String table : List.of("flyway_schema_history", "users", "idempotency_records",
-                "payout_verification_records", "wallet_withdrawal_requests",
+                "wallet_withdrawal_requests",
                 "deposit_accounting_journals", "deposit_accounting_journal_lines",
                 "withdrawal_transfer_reference_reservations_v57",
                 "withdrawal_transfer_reference_reservation_sources_v57")) {
@@ -435,6 +443,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(
                 testDatabase.url(), testDatabase.username(), testDatabase.password());
         Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .defaultSchema(DATABASE)
@@ -443,11 +452,7 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                 .load();
 
         current.clean();
-        MigrationVersion latestVersion = Arrays.stream(current.info().all())
-                .map(MigrationInfo::getVersion)
-                .filter(Objects::nonNull)
-                .max(MigrationVersion::compareTo)
-                .orElseThrow();
+        MigrationVersion latestVersion = latestVersion(current);
         assertEquals(current.info().pending().length, current.migrate().migrationsExecuted);
         assertEquals(latestVersion, current.info().current().getVersion());
         assertDoesNotThrow(current::validate);
@@ -472,6 +477,18 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         assertEquals(latestVersion, current.info().current().getVersion());
 
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        Map<String, Integer> retainedMigrationChecksums = Map.of(
+                "1", 1774575268,
+                "5", 1189061315,
+                "15", -353813855,
+                "16", -786278998,
+                "17", 1175864490,
+                "18", -1188346441);
+        for (Map.Entry<String, Integer> checksum : retainedMigrationChecksums.entrySet()) {
+            assertEquals(checksum.getValue(), jdbcTemplate.queryForObject(
+                    "select checksum from flyway_schema_history where version=? and success=1",
+                    Integer.class, checksum.getKey()), "historical checksum V" + checksum.getKey());
+        }
         Integer originalChecksum = jdbcTemplate.queryForObject(
                 "select checksum from flyway_schema_history where version = '7'", Integer.class);
         assertNotNull(originalChecksum);

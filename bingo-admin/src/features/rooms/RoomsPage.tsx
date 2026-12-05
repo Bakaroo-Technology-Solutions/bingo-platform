@@ -90,7 +90,7 @@ const patternOptions = [
 ] as const;
 
 type PatternValue = (typeof patternOptions)[number]["value"];
-type SettlementPath = "PLAYER_WALLET" | "AGENT_CASH";
+type SettlementPath = "PLAYER_WALLET";
 
 interface PrizeDraft {
   prizeType: PatternValue;
@@ -146,7 +146,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     version: room.version,
     name: room.name,
     description: room.description ?? "",
-    ticketPrice: room.ticketPrice,
+    ticketPrice: String(room.ticketPrice),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
@@ -160,10 +160,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
-        settlementPath:
-          prize.settlementPath === "AGENT_CASH"
-            ? "AGENT_CASH"
-            : "PLAYER_WALLET",
+        settlementPath: "PLAYER_WALLET",
       })),
   };
 }
@@ -214,9 +211,6 @@ function validateRoomDraft(draft: RoomDraft): string | null {
     )
   ) {
     return "Each prize needs an amount of at least 0.01.";
-  }
-  if (draft.configuredPrizes.some((prize) => prize.settlementPath === "AGENT_CASH")) {
-    return "Cash prize payouts are unavailable for new games. Change this prize to Player wallet. Existing cash entitlements remain pending and unpaid for manual review.";
   }
   return null;
 }
@@ -840,7 +834,6 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12}>
                           <Stack spacing={1.25}>
-                            {draft?.configuredPrizes.some((prize) => prize.settlementPath === "AGENT_CASH") ? <Alert severity="warning">{t("Cash prize payouts are unavailable for new games. Change this prize to Player wallet. Existing cash entitlements remain pending and unpaid for manual review.")}</Alert> : null}
                             <Box
                               display="flex"
                               alignItems="center"
@@ -976,9 +969,6 @@ export function RoomsPage() {
                                           >
                                             <MenuItem value="PLAYER_WALLET">
                                               {t("Player wallet")}
-                                            </MenuItem>
-                                            <MenuItem value="AGENT_CASH" disabled>
-                                              {t("Agent cash (unavailable)")}
                                             </MenuItem>
                                           </TextField>
                                         </Grid>

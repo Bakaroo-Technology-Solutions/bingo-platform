@@ -6,6 +6,8 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  FormControlLabel,
   Grid,
   MenuItem,
   Paper,
@@ -39,7 +41,7 @@ const prizePatterns = [
   "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS",
 ] as const;
 type PrizePattern = (typeof prizePatterns)[number];
-type PrizeSettlement = "PLAYER_WALLET" | "AGENT_CASH";
+type PrizeSettlement = "PLAYER_WALLET";
 
 interface PrizeDraft {
   prizeType: PrizePattern;
@@ -54,6 +56,12 @@ interface SessionDraft {
   scheduledTime: string;
   state: string;
   configuredPrizes: PrizeDraft[];
+  ticketPrice: string;
+  currency: string;
+  sessionCapacity: string;
+  maxTicketsPerPlayer: string;
+  ticketSalesCloseOnSessionStart: boolean;
+  allowMultipleWinnersPerPrize: boolean;
 }
 
 function createInitialDraft(): SessionDraft {
@@ -64,6 +72,12 @@ function createInitialDraft(): SessionDraft {
     scheduledTime: "",
     state: "OPEN",
     configuredPrizes: [],
+    ticketPrice: "",
+    currency: "",
+    sessionCapacity: "",
+    maxTicketsPerPlayer: "",
+    ticketSalesCloseOnSessionStart: true,
+    allowMultipleWinnersPerPrize: true,
   };
 }
 
@@ -80,7 +94,6 @@ export function SessionCreatePage() {
   const [draft, setDraft] = useState<SessionDraft>(createInitialDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const selectedRoom = rooms.find((room) => room.id === Number(draft.roomId));
-  const hasCashPrize = draft.configuredPrizes.some((prize) => prize.settlementPath === "AGENT_CASH");
   const scheduleTime = selectedRoom
     ? resolveEthiopianRoomScheduleTime(draft.scheduledDate, draft.scheduledTime, selectedRoom.timezone)
     : { instant: null, error: null };
@@ -100,6 +113,12 @@ export function SessionCreatePage() {
         sessionName: body.sessionName,
         scheduledStartAt: resolvedStart.instant.toISOString(),
         state: body.state,
+        ticketPrice: body.ticketPrice ? Number(body.ticketPrice) : undefined,
+        currency: body.currency.trim() || undefined,
+        sessionCapacity: body.sessionCapacity ? Number(body.sessionCapacity) : undefined,
+        maxTicketsPerPlayer: body.maxTicketsPerPlayer ? Number(body.maxTicketsPerPlayer) : undefined,
+        ticketSalesCloseOnSessionStart: body.ticketSalesCloseOnSessionStart,
+        allowMultipleWinnersPerPrize: body.allowMultipleWinnersPerPrize,
         configuredPatterns: body.configuredPrizes.map((prize) => prize.prizeType),
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
@@ -121,6 +140,10 @@ export function SessionCreatePage() {
     && draft.sessionName.trim().length <= 120
     && draft.scheduledDate
     && draft.scheduledTime
+    && (!draft.ticketPrice || (/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice) && Number(draft.ticketPrice) >= 0.01))
+    && (!draft.currency.trim() || /^[A-Z]{3}$/.test(draft.currency.trim()))
+    && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0 && Number(draft.sessionCapacity) <= selectedRoom.sessionCapacity))
+    && (!draft.maxTicketsPerPlayer || (/^\d+$/.test(draft.maxTicketsPerPlayer) && Number(draft.maxTicketsPerPlayer) > 0))
     && draft.configuredPrizes.length > 0
     && new Set(draft.configuredPrizes.map((prize) => prize.prizeType)).size ===
       draft.configuredPrizes.length
@@ -128,7 +151,7 @@ export function SessionCreatePage() {
       (prize) =>
         prize.settlementPath === "PLAYER_WALLET" &&
         /^\d+(\.\d{1,2})?$/.test(prize.amount) &&
-        Number(prize.amount) >= (selectedRoom?.sessionCapacity ?? 1) / 100,
+        Number(prize.amount) >= (draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom.sessionCapacity) / 100,
     )
     && scheduleTime.instant
     && initialSessionStates.includes(draft.state),
@@ -173,7 +196,7 @@ export function SessionCreatePage() {
         ...draft.configuredPrizes,
         {
           prizeType: nextPattern,
-          amount: String(Math.max(1, selectedRoom?.sessionCapacity ?? 100) / 100),
+              amount: String(Math.max(1, draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom?.sessionCapacity ?? 100) / 100),
           settlementPath: "PLAYER_WALLET",
         },
       ],
@@ -251,6 +274,11 @@ export function SessionCreatePage() {
                       : { scheduledDate: "", scheduledTime: "" };
                     updateDraft({
                       roomId,
+                      ticketPrice: "",
+                      currency: "",
+                      sessionCapacity: "",
+                      maxTicketsPerPlayer: "",
+                      ticketSalesCloseOnSessionStart: room?.ticketSalesCloseOnSessionStart ?? true,
                       configuredPrizes: room
                         ? room.configuredPrizes
                             .filter((prize) =>
@@ -261,10 +289,7 @@ export function SessionCreatePage() {
                             .map((prize) => ({
                               prizeType: prize.prizeType as PrizePattern,
                               amount: String(prize.amount),
-                              settlementPath:
-                                prize.settlementPath === "AGENT_CASH"
-                                  ? "AGENT_CASH"
-                                  : "PLAYER_WALLET",
+                              settlementPath: "PLAYER_WALLET" as const,
                             }))
                         : [],
                       scheduledDate:
@@ -283,6 +308,14 @@ export function SessionCreatePage() {
                   ))}
                 </TextField>
               </Grid>
+              {selectedRoom ? <>
+                <Grid item xs={12} md={3}><TextField label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`} type="number" value={draft.ticketPrice} placeholder={String(selectedRoom.ticketPrice)} onChange={(event) => updateDraft({ ticketPrice: event.target.value })} inputProps={{ min: 0.01, step: 0.01 }} fullWidth helperText={t("Leave blank to use the room value: {{value}}", { value: selectedRoom.ticketPrice })} /></Grid>
+                <Grid item xs={12} md={3}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
+                <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
+                <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
+                <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.ticketSalesCloseOnSessionStart} onChange={(event) => updateDraft({ ticketSalesCloseOnSessionStart: event.target.checked })} />} label={t("Close ticket sales when session starts")} /></Grid>
+                <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.allowMultipleWinnersPerPrize} onChange={(event) => updateDraft({ allowMultipleWinnersPerPrize: event.target.checked })} />} label={t("Allow multiple winners per prize")} /></Grid>
+              </> : null}
               <Grid item xs={12} md={6}>
                 <TextField
                   label={t("Session name")}
@@ -403,7 +436,6 @@ export function SessionCreatePage() {
                       )}
                     </Typography>
                   </Box>
-                  {hasCashPrize ? <Alert severity="warning">{t("Cash prize payouts are unavailable for new games. Change this prize to Player wallet. Existing cash entitlements remain pending and unpaid for manual review.")}</Alert> : null}
                   <Button
                     size="small"
                     onClick={addPrize}
@@ -487,9 +519,6 @@ export function SessionCreatePage() {
                         >
                           <MenuItem value="PLAYER_WALLET">
                             {t("Player wallet")}
-                          </MenuItem>
-                          <MenuItem value="AGENT_CASH" disabled>
-                            {t("Agent cash (unavailable)")}
                           </MenuItem>
                         </TextField>
                       </Grid>

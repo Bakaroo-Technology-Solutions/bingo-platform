@@ -117,29 +117,27 @@ class AuditLogAspectTest {
     }
 
     @Test
-    void recordsAgentTicketSalesAndSignupRewardGrants() throws Throwable {
-        for (String methodName : new String[] { "sellTicket", "grantForNewPlayer" }) {
-            ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
-            MethodSignature signature = mock(MethodSignature.class);
-            Method method = MutationService.class.getMethod(methodName);
-            when(joinPoint.getSignature()).thenReturn(signature);
-            when(joinPoint.getTarget()).thenReturn(new MutationService());
-            when(joinPoint.getArgs()).thenReturn(new Object[0]);
-            when(signature.getMethod()).thenReturn(method);
-            when(signature.getParameterNames()).thenReturn(new String[0]);
-            when(joinPoint.proceed()).thenReturn(null);
+    void recordsSignupRewardGrants() throws Throwable {
+        ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+        MethodSignature signature = mock(MethodSignature.class);
+        Method method = MutationService.class.getMethod("grantForNewPlayer");
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(joinPoint.getTarget()).thenReturn(new MutationService());
+        when(joinPoint.getArgs()).thenReturn(new Object[0]);
+        when(signature.getMethod()).thenReturn(method);
+        when(signature.getParameterNames()).thenReturn(new String[0]);
+        when(joinPoint.proceed()).thenReturn(null);
 
-            aspect.recordMutations(joinPoint);
+        aspect.recordMutations(joinPoint);
 
-            verify(auditLogService).record(
-                    isNull(),
-                    eq(methodName.equals("sellTicket") ? "SELL_TICKET" : "GRANT_FOR_NEW_PLAYER"),
-                    any(),
-                    isNull(),
-                    isNull(),
-                    any(),
-                    any());
-        }
+        verify(auditLogService).record(
+                isNull(),
+                eq("GRANT_FOR_NEW_PLAYER"),
+                any(),
+                isNull(),
+                isNull(),
+                any(),
+                any());
     }
 
     @Test
@@ -205,9 +203,6 @@ class AuditLogAspectTest {
 
         public AuthResult login(LoginRequest request) {
             return null;
-        }
-
-        public void sellTicket() {
         }
 
         public void grantForNewPlayer() {

@@ -85,24 +85,6 @@ class AdminGameAuthorizationTest {
     }
 
     @Test
-    void agentMayReadSessionThroughAgentServiceButNotAdminApiOrAdminTicket() {
-        authenticate("ROLE_AGENT");
-        AdminGameController controller = context.getBean(AdminGameController.class);
-        BingoGameService service = context.getBean(BingoGameService.class);
-        GameSessionRepository sessions = context.getBean(GameSessionRepository.class);
-        TicketRepository tickets = context.getBean(TicketRepository.class);
-        when(sessions.findById(17L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> controller.session(17L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getAdminTicket(23L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getSession(17L))
-                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
-
-        verify(sessions).findById(17L);
-        verify(tickets, never()).findById(23L);
-    }
-
-    @Test
     void playerCannotReadAdminGameRecordsAtApiOrServiceBoundaries() {
         authenticate("ROLE_PLAYER");
         AdminGameController controller = context.getBean(AdminGameController.class);
@@ -198,8 +180,9 @@ class AdminGameAuthorizationTest {
 
         @Bean
         BingoGameService bingoGameService(GameSessionRepository sessions, TicketRepository tickets) {
-            return new BingoGameService(null, sessions, tickets, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null,
+            return new BingoGameService(null, sessions, tickets, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null, null,
+                    mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class));
         }
 

@@ -10,17 +10,6 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.bakaroo.bingo.backend.feature.agent.entity.Agent;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentFloat;
-import com.bakaroo.bingo.backend.feature.agent.entity.FloatTopUpRequest;
-import com.bakaroo.bingo.backend.feature.agent.entity.FloatTopUpRequestStatus;
-import com.bakaroo.bingo.backend.feature.agent.entity.PayoutVerificationRecord;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.FloatTopUpRequestRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
 import com.bakaroo.bingo.backend.feature.audit.entity.AuditLogEntry;
 import com.bakaroo.bingo.backend.feature.audit.repository.AuditLogRepository;
 import com.bakaroo.bingo.backend.feature.config.BusinessProperties;
@@ -72,7 +61,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -95,16 +83,6 @@ class AdminReadServiceTest {
     @Mock
     GameSessionRepository gameSessionRepository;
     @Mock
-    AgentRepository agentRepository;
-    @Mock
-    AgentFloatRepository agentFloatRepository;
-    @Mock
-    AgentFloatTransactionRepository agentFloatTransactionRepository;
-    @Mock
-    FloatTopUpRequestRepository floatTopUpRequestRepository;
-    @Mock
-    PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-    @Mock
     WinClaimRepository winClaimRepository;
     @Mock
     PrizeEntitlementRepository prizeEntitlementRepository;
@@ -120,9 +98,7 @@ class AdminReadServiceTest {
     User player;
     User pendingPlayer;
     User adminUser;
-    Agent agent;
     Wallet wallet;
-    AgentFloat agentFloat;
     GameSession session;
     SupportTicket supportTicket;
     SupportTicket waitingSupportTicket;
@@ -131,10 +107,12 @@ class AdminReadServiceTest {
     void setUp() {
         service = new AdminReadService(userRepository, walletRepository, walletTransactionRepository,
                 depositClaimRepository, withdrawalRequestRepository, ticketRepository,
-                drawEventRepository, gameSessionRepository, agentRepository, agentFloatRepository,
-                agentFloatTransactionRepository, floatTopUpRequestRepository, payoutVerificationRecordRepository,
-                winClaimRepository, prizeEntitlementRepository, supportTicketRepository, auditLogRepository,
-                businessProperties, new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()));
+                drawEventRepository, gameSessionRepository, winClaimRepository, prizeEntitlementRepository,
+                supportTicketRepository, auditLogRepository,
+                businessProperties, new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()),
+                new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000,
+                        BigDecimal.ZERO, java.time.Duration.ofHours(24), false),
+                org.mockito.Mockito.mock(com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService.class));
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
@@ -145,15 +123,9 @@ class AdminReadServiceTest {
         adminUser = User.create("251911000002", "Admin One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
         ReflectionTestUtils.setField(adminUser, "id", 12L);
 
-        agent = Agent.create(adminUser, AgentStatus.APPROVED, "Addis", "Central", "NID", "A-1", null, null);
-        ReflectionTestUtils.setField(agent, "id", 21L);
-
         wallet = Wallet.create(player, "ETB");
         ReflectionTestUtils.setField(wallet, "id", 31L);
         wallet.setAvailableBalance(new BigDecimal("50.00"));
-
-        agentFloat = AgentFloat.create(agent, "ETB", new BigDecimal("70.00"), new BigDecimal("10.00"));
-        ReflectionTestUtils.setField(agentFloat, "id", 41L);
 
         BingoRoom room = new BingoRoom();
         ReflectionTestUtils.setField(room, "id", 51L);
@@ -186,15 +158,11 @@ class AdminReadServiceTest {
     @Test
     void dashboardMetricsAndPlayerLookupsAreProjected() {
         when(walletRepository.findAll()).thenReturn(List.of(wallet));
-        when(agentFloatRepository.findAll()).thenReturn(List.of(agentFloat));
         when(userRepository.findAll()).thenReturn(List.of(player, pendingPlayer, adminUser));
-        when(agentRepository.countByStatus(AgentStatus.APPROVED)).thenReturn(1L);
         when(supportTicketRepository.findAll()).thenReturn(List.of(supportTicket, waitingSupportTicket));
         when(depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged()))
                 .thenReturn(new PageImpl<>(List.of()));
         when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING)).thenReturn(3L);
-        when(floatTopUpRequestRepository.findByStatusOrderByCreatedAtDesc(FloatTopUpRequestStatus.PENDING))
-                .thenReturn(List.of());
         when(winClaimRepository.findAll()).thenReturn(List.of());
         when(gameSessionRepository.findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
                 List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(List.of(session));
@@ -202,8 +170,6 @@ class AdminReadServiceTest {
         var metrics = service.dashboardMetrics();
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
-        assertThat(metrics.activeAgents()).isEqualTo(1L);
-        assertThat(metrics.openSupportTickets()).isEqualTo(2L);
         assertThat(metrics.supportTicketsNeedingResponse()).isEqualTo(1L);
         assertThat(metrics.pendingWithdrawals()).isEqualTo(3L);
         assertThat(metrics.playerWalletBalanceTotal()).isEqualTo(new BigDecimal("50.00"));
@@ -235,7 +201,7 @@ class AdminReadServiceTest {
     }
 
     @Test
-    void sessionAgentAuditAndReviewQueueViewsAreProjected() {
+    void sessionAuditAndReviewQueueViewsAreProjected() {
         when(gameSessionRepository.searchAdminSessions(isNull(), isNull(), isNull(), isNull(), isNull(),
                 any(Instant.class), eq(PageRequest.of(0, 20))))
                 .thenReturn(new PageImpl<>(List.of(session)));
@@ -247,34 +213,7 @@ class AdminReadServiceTest {
         assertThat(service.sessions(null, null, null, null, PageRequest.of(0, 20))).hasSize(1);
         assertThat(service.liveSessions()).hasSize(1);
 
-        when(agentRepository.searchAdminAgents(isNull(), isNull(), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(agent)));
-        when(agentRepository.findById(agent.getId())).thenReturn(Optional.of(agent));
-        when(ticketRepository.countByOwnerId(adminUser.getId())).thenReturn(12L);
-        when(agentFloatTransactionRepository.countByAgentFloatAgentId(agent.getId())).thenReturn(13L);
-        when(floatTopUpRequestRepository.countByAgentId(agent.getId())).thenReturn(14L);
-        when(payoutVerificationRecordRepository.countByAgentId(agent.getId())).thenReturn(15L);
-        when(ticketRepository.countByOwnerIds(List.of(adminUser.getId())))
-                .thenReturn(List.<Object[]>of(new Object[] { adminUser.getId(), 12L }));
-        when(agentFloatTransactionRepository.countByAgentIds(List.of(agent.getId())))
-                .thenReturn(List.<Object[]>of(new Object[] { agent.getId(), 13L }));
-        when(floatTopUpRequestRepository.countByAgentIds(List.of(agent.getId())))
-                .thenReturn(List.<Object[]>of(new Object[] { agent.getId(), 14L }));
-        when(payoutVerificationRecordRepository.countByAgentIds(List.of(agent.getId())))
-                .thenReturn(List.<Object[]>of(new Object[] { agent.getId(), 15L }));
-        var agentPage = service.agents(null, null, PageRequest.of(0, 20));
-        assertThat(agentPage.getTotalElements()).isEqualTo(1);
-        assertThat(agentPage.getContent().get(0).ticketSalesCount()).isEqualTo(12L);
-        assertThat(agentPage.getContent().get(0).floatTransactionCount()).isEqualTo(13L);
-        assertThat(agentPage.getContent().get(0).topUpRequestCount()).isEqualTo(14L);
-        assertThat(agentPage.getContent().get(0).payoutVerificationCount()).isEqualTo(15L);
-        verify(agentRepository).searchAdminAgents(isNull(), isNull(), eq(PageRequest.of(0, 20,
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")))));
-        assertThat(service.agentDetail(agent.getId()).ticketSalesCount()).isEqualTo(12L);
         verify(ticketRepository, never()).findAll();
-        verify(agentFloatTransactionRepository, never()).findByAgentFloatAgentIdOrderByCreatedAtDesc(agent.getId());
-        verify(floatTopUpRequestRepository, never()).findByAgentIdOrderByCreatedAtDesc(agent.getId());
-        verify(payoutVerificationRecordRepository, never()).findByAgentIdOrderByCreatedAtDesc(agent.getId());
 
         AuditLogEntry entry = AuditLogEntry.create(adminUser, "LOGIN", "USER", player.getId(), "reason",
                 UUID.randomUUID().toString(), "{}");
@@ -311,29 +250,6 @@ class AdminReadServiceTest {
                 .thenReturn(new PageImpl<>(List.of()));
 
         assertThat(service.sessionsReport(from, to, " Morning ", GameSessionState.CLOSED, pageable)).isEmpty();
-    }
-
-    @Test
-    void agentRosterFiltersBeforePagingAndRejectsUnsafePaginationAndSorts() {
-        Pageable requested = PageRequest.of(2, 50, Sort.by(Sort.Order.asc("city")));
-        Pageable stable = PageRequest.of(2, 50,
-                Sort.by(Sort.Order.asc("city"), Sort.Order.desc("id")));
-        when(agentRepository.searchAdminAgents("addis", AgentStatus.PENDING, stable))
-                .thenReturn(new PageImpl<>(List.of(agent), stable, 200));
-        when(ticketRepository.countByOwnerIds(List.of(adminUser.getId()))).thenReturn(List.of());
-        when(agentFloatTransactionRepository.countByAgentIds(List.of(agent.getId()))).thenReturn(List.of());
-        when(floatTopUpRequestRepository.countByAgentIds(List.of(agent.getId()))).thenReturn(List.of());
-        when(payoutVerificationRecordRepository.countByAgentIds(List.of(agent.getId()))).thenReturn(List.of());
-
-        var result = service.agents("  ADDIS ", AgentStatus.PENDING, requested);
-
-        assertThat(result.getTotalElements()).isEqualTo(200);
-        verify(agentRepository).searchAdminAgents("addis", AgentStatus.PENDING, stable);
-        assertThatThrownBy(() -> service.agents(null, null, PageRequest.of(0, 101)))
-                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.BadRequestException.class);
-        assertThatThrownBy(() -> service.agents(null, null,
-                PageRequest.of(0, 20, Sort.by("user.password"))))
-                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.BadRequestException.class);
     }
 
     @Test

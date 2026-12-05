@@ -114,7 +114,10 @@ function runBackend() {
   const url = mavenEnv.BINGO_MAVEN_MYSQL_URL || '';
   const username = mavenEnv.BINGO_MAVEN_MYSQL_USERNAME || '';
   const password = mavenEnv.BINGO_MAVEN_MYSQL_PASSWORD || '';
-  const safeTarget = /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3306\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url)
+  const standardTarget = /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3306\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url);
+  const isolatedTarget = process.env.BINGO_MAVEN_ISOLATED_MYSQL_INSTANCE === 'true'
+    && /^jdbc:mysql:\/\/(127\.0\.0\.1|localhost):3307\/bingo_qa_maven_test(?:\?[^#]*)?$/i.test(url);
+  const safeTarget = (standardTarget || isolatedTarget)
     && !/createDatabaseIfNotExist\s*=\s*true/i.test(url)
     && username === 'bingo_qa_maven_runner' && password.length > 0;
   if (safeTarget) {
@@ -146,7 +149,7 @@ function runInfrastructure() {
   runTerraformChecks();
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
-  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py', 'deployment/terraform/scripts/update_godaddy_test_dns.py'], repoRoot);
+  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py', 'deployment/terraform/scripts/update_godaddy_test_dns.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/mobile', '-p', 'test_*.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/aws/tests', '-p', 'test_*.py'], repoRoot);
   run('python3', ['deployment/terraform/scripts/test_update_godaddy_test_dns.py'], repoRoot);

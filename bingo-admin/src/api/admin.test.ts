@@ -1,23 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adjustWallet,
-  adminAgents,
-  adminAgentFloatBalance,
-  adminAgentFloatHistory,
-  adminFloatBankAccounts,
-  createFloatBankAccount,
-  setFloatBankAccountActive,
-  recordSyntheticFloatBankStatement,
-  verifyFloatTopUp,
-  setFloatBankAccountPlayerDepositsEnabled,
-  floatTopUpVerificationHistory,
-  postVerifiedFloatTopUp,
-  dailyFloatReconciliation,
-  adminFloatTopUpRequests,
   approveDeposit,
   approveWinClaim,
   adminPrizeEntitlement,
   deposits,
+  depositStatementEntries,
+  remediateDepositReceivingAccount,
   listSessions,
   listRooms,
   login,
@@ -30,7 +19,6 @@ import {
   prizeEntitlementsReport,
   rejectDeposit,
   rejectWinClaim,
-  reviewFloatTopUpRequest,
   sessionDraws,
   sessionDetail,
   searchSessionTicketSessions,
@@ -42,7 +30,16 @@ import {
   pendingWalletAdjustmentRequests,
   reviewWalletAdjustmentRequest,
   submitWalletTransfer,
+  submitWithdrawalCompletion,
+  reviewWithdrawal,
+  currentWalletWithdrawalPolicy,
+  saveWalletWithdrawalPolicy,
+  setWalletWithdrawalPolicyStatus,
+  walletWithdrawalPolicyHistory,
   winClaims,
+  prizeSettlementPolicy,
+  changePrizeSettlementPolicy,
+  approvePrizeSettlementResume,
 } from "./admin";
 
 const httpMock = vi.hoisted(() => ({
@@ -135,7 +132,7 @@ describe("admin API client", () => {
   });
 
   it("uses independent bank evidence and maker-checker wallet adjustment routes", async () => {
-    await verifyDeposit(41, "TEL-REF-81", "verify-key");
+    await verifyDeposit(41, 81, "verify-key");
     await submitWalletAdjustmentRequest(6, {
       amount: -12.5,
       currency: "ETB",
@@ -145,12 +142,12 @@ describe("admin API client", () => {
     });
     await walletAdjustmentHistory(6);
     await pendingWalletAdjustmentRequests();
-    await reviewWalletAdjustmentRequest(71, "approve", "Checked");
+    await reviewWalletAdjustmentRequest(71, "approve", "Checked", "review-key");
 
     expect(httpMock.post).toHaveBeenNthCalledWith(
       1,
       "/api/v1/admin/deposits/41/verify",
-      { paymentReference: "TEL-REF-81" },
+      { statementEntryId: 81 },
       { headers: { "Idempotency-Key": "verify-key" } },
     );
     expect(httpMock.post).toHaveBeenNthCalledWith(
@@ -173,6 +170,22 @@ describe("admin API client", () => {
       3,
       "/api/v1/admin/wallet-adjustment-requests/71/approve",
       { reviewNote: "Checked" },
+      { headers: { "Idempotency-Key": "review-key" } },
+    );
+  });
+
+  it("searches paginated statement evidence and records audited legacy account remediation", async () => {
+    await depositStatementEntries(41, "BANKREF42", 2, 10);
+    await remediateDepositReceivingAccount(41, 7, "EVIDENCE-CASE-83", "remediation-key");
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/deposits/41/statement-entries",
+      { params: { query: "BANKREF42", page: 2, size: 10 } },
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/deposits/41/receiving-account-remediation",
+      { receivingBankAccountId: 7, supportingEvidenceReference: "EVIDENCE-CASE-83" },
+      { headers: { "Idempotency-Key": "remediation-key" } },
     );
   });
 
@@ -181,7 +194,7 @@ describe("admin API client", () => {
     await approveWinClaim(21, { reviewNote: "Validated", idempotencyKey: "claim-key" });
     await rejectWinClaim(22, { reviewNote: "Invalid", idempotencyKey: "reject-key" });
     await prizeEntitlements(0, 20, "winner", "PENDING");
-    await settlePrizeEntitlement(24, { settlementReference: "PAYOUT-24", settlementNote: "Paid" });
+    await settlePrizeEntitlement(24, { settlementReference: "PAYOUT-24", settlementNote: "Paid" }, "settlement-key");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/win-claims", {
       params: {
@@ -209,6 +222,7 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenLastCalledWith(
       "/api/v1/admin/prize-entitlements/24/settle",
       { settlementReference: "PAYOUT-24", settlementNote: "Paid" },
+      { headers: { "Idempotency-Key": "settlement-key" } },
     );
   });
 
@@ -294,52 +308,42 @@ describe("admin API client", () => {
     );
   });
 
-  it("lists agents and submits an explicit float-review decision", async () => {
-    await adminAgents(1, 30);
-    await adminFloatTopUpRequests(0, 100, "PENDING", "251911000001");
-    await adminAgentFloatBalance(4);
-    await adminAgentFloatHistory(4, 1, 10);
-    await reviewFloatTopUpRequest(17, { approve: false, reviewNote: "Insufficient evidence" });
+  it("records a payout proposal and submits a separate checker decision", async () => {
+    const proposal = { transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt", idempotencyKey: "maker-key" };
+    const decision = { reviewNote: "Independently checked", idempotencyKey: "checker-key" };
+    await submitWithdrawalCompletion(44, proposal);
+    await reviewWithdrawal(44, "complete", decision);
 
-    expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/agents", { params: { page: 1, size: 30 } });
-    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/agents/float-top-up-requests", {
-      params: { page: 0, size: 100, status: "PENDING", query: "251911000001" },
-    });
-    expect(httpMock.get).toHaveBeenNthCalledWith(3, "/api/v1/admin/agents/4/float");
-    expect(httpMock.get).toHaveBeenNthCalledWith(4, "/api/v1/admin/agents/4/float/history", {
-      params: { page: 1, size: 10 },
-    });
-    expect(httpMock.post).toHaveBeenCalledWith(
-      "/api/v1/admin/agents/float-top-up-requests/17/review",
-      { approve: false, reviewNote: "Insufficient evidence" },
-    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/44/completion", {
+      transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt",
+    }, { headers: { "Idempotency-Key": "maker-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {
+      reviewNote: "Independently checked",
+    }, { headers: { "Idempotency-Key": "checker-key" } });
   });
 
-  it("uses the manual funding verification, posting, and reconciliation routes", async () => {
-    const account = { bankName: "QA Bank", accountNumber: "0000123456", accountHolderName: "QA Synthetic", currency: "ETB" as const };
-    const statement = { receivingBankAccountId: 5, transactionReference: "QA-REF-1", amount: "25.00", currency: "ETB" as const, transactionDate: "2026-10-23", settlementState: "SETTLED" as const };
-    await adminFloatBankAccounts();
-    await createFloatBankAccount(account);
-    await setFloatBankAccountActive(5, false);
-    await setFloatBankAccountPlayerDepositsEnabled(5, true);
-    await recordSyntheticFloatBankStatement(statement);
-    await verifyFloatTopUp(17, { statementEntryId: 9 });
-    await floatTopUpVerificationHistory(17);
-    await postVerifiedFloatTopUp(17, "Independent QA review");
-    await dailyFloatReconciliation("2026-10-23");
+  it("loads, versions, and activates admin withdrawal policies", async () => {
+    const policy = { enabled: true, minimumAmount: 25, maximumAmount: 100, dailyAmountLimit: 500, dailyRequestLimit: 4, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
+    await currentWalletWithdrawalPolicy();
+    await walletWithdrawalPolicyHistory(1, 10, true);
+    await saveWalletWithdrawalPolicy(policy, "save-key");
+    await setWalletWithdrawalPolicyStatus(7, false, "status-key");
 
-    expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/float-bank-accounts");
-    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/float-bank-accounts", account);
-    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/float-bank-accounts/5/active", null, { params: { active: false } });
-    expect(httpMock.put).toHaveBeenCalledWith(
-      "/api/v1/admin/float-bank-accounts/5/player-deposit-eligibility",
-      null,
-      { params: { enabled: true } },
-    );
-    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/float-bank-statements/synthetic", statement);
-    expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/agents/float-top-up-requests/17/verify", { statementEntryId: 9 });
-    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/agents/float-top-up-requests/17/verifications");
-    expect(httpMock.post).toHaveBeenNthCalledWith(4, "/api/v1/admin/agents/float-top-up-requests/17/post", { approve: true, reviewNote: "Independent QA review" });
-    expect(httpMock.get).toHaveBeenNthCalledWith(3, "/api/v1/admin/float-reconciliation/daily", { params: { date: "2026-10-23" } });
+    expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/policy");
+    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/policy/history", { params: { page: 1, size: 10, enabled: true } });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy", policy, { headers: { "Idempotency-Key": "save-key" } });
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy/7/status", { enabled: false }, { headers: { "Idempotency-Key": "status-key" } });
   });
+
+  it("loads and changes the Admin prize-settlement policy with idempotency keys", async () => {
+    await prizeSettlementPolicy();
+    await changePrizeSettlementPolicy("pause", "Operational review", "pause-key");
+    await changePrizeSettlementPolicy("resume", "Verified recovery", "resume-key");
+    await approvePrizeSettlementResume("resume-id", "Independent approval", "approve-key");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/wallet/prize-settlement-policy");
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/prize-settlement-policy/pause", { reason: "Operational review" }, { headers: { "Idempotency-Key": "pause-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/prize-settlement-policy/resume", { reason: "Verified recovery" }, { headers: { "Idempotency-Key": "resume-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/wallet/prize-settlement-policy/resume/resume-id/approve", { reason: "Independent approval" }, { headers: { "Idempotency-Key": "approve-key" } });
+  });
+
 });

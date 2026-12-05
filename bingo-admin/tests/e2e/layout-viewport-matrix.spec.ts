@@ -41,7 +41,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
     "/api/v1/admin/players", "/api/v1/admin/rooms", "/api/v1/admin/sessions", "/api/v1/admin/player-verifications",
     "/api/v1/admin/win-claims", "/api/v1/admin/prize-entitlements", "/api/v1/admin/deposits",
     "/api/v1/admin/wallet/transfers", "/api/v1/admin/audit-logs", "/api/v1/admin/review-queue",
-    "/api/v1/admin/users", "/api/v1/admin/agents", "/api/v1/admin/support/tickets",
+    "/api/v1/admin/users", "/api/v1/admin/support/tickets",
   ]);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/v1/**", async (route) => {
@@ -57,9 +57,9 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
     if (pathname === "/api/v1/admin/dashboard/metrics") {
       await route.fulfill({ json: {
         generatedAt: "2026-11-07T09:00:00Z", businessTimezone: "Africa/Nairobi", activePlayers: 0,
-        activeAgents: 0, openSupportTickets: 0, openDepositReviews: 0, openAgentFloatReviews: 0,
-        openWinClaims: 0, activeSessions: 0, playerWalletBalanceTotal: "0", agentFloatAvailableTotal: "0",
-        agentFloatClearingTotal: "0", pendingWithdrawals: 0, supportTicketsNeedingResponse: 0,
+        openSupportTickets: 0, openDepositReviews: 0,
+        openWinClaims: 0, activeSessions: 0, playerWalletBalanceTotal: "0",
+        pendingWithdrawals: 0, supportTicketsNeedingResponse: 0,
       } });
       return;
     }
@@ -67,7 +67,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
       await route.fulfill({ json: { businessTimezone: "Africa/Nairobi", playerRegistrations: [], supportTicketsCreated: [] } });
       return;
     }
-    if (pathname === "/api/v1/admin/sessions/live" || pathname === "/api/v1/admin/float-bank-accounts") {
+    if (pathname === "/api/v1/admin/sessions/live" || pathname === "/api/v1/admin/deposit-bank-accounts") {
       await route.fulfill({ json: [] });
       return;
     }

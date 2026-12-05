@@ -41,19 +41,20 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 python3 - "$work/backend.env" <<'PYENV'
 import os, sys, base64
-required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD','JWT_SECRET','CORS_ALLOWED_ORIGINS','WEBSOCKET_ALLOWED_ORIGINS','ADMIN_ACCOUNT_ACTIVATION_URL','BINGO_FLOAT_BANK_ENCRYPTION_KEY']
+required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD','JWT_SECRET','CORS_ALLOWED_ORIGINS','WEBSOCKET_ALLOWED_ORIGINS','ADMIN_ACCOUNT_ACTIVATION_URL','BINGO_DEPOSIT_BANK_ENCRYPTION_KEY']
 settings={k:os.environ.get(k,'') for k in required}
 missing=[k for k,v in settings.items() if not v or v.startswith(('REPLACE_','YOUR_'))]
 if missing: raise SystemExit('Missing '+os.environ['DEPLOY_ENVIRONMENT']+' deployment settings: '+', '.join(missing))
 if len(settings['JWT_SECRET']) < 32: raise SystemExit('JWT_SECRET must contain at least 32 characters')
 try:
-    if len(base64.b64decode(settings['BINGO_FLOAT_BANK_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
-except Exception: raise SystemExit('BINGO_FLOAT_BANK_ENCRYPTION_KEY must be Base64 encoding of 32 bytes')
-defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','ADMIN_EMAIL_BOOTSTRAP_ENABLED':'false','ADMIN_BOOTSTRAP_EMAILS':'','ADMIN_BOOTSTRAP_ENABLED':'false','ADMIN_BOOTSTRAP_PHONE':'','ADMIN_BOOTSTRAP_NAME':'','ADMIN_BOOTSTRAP_EMAIL':'','ADMIN_BOOTSTRAP_PASSWORD':'','ADMIN_BOOTSTRAP_APPROVED':'false','ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT':'','ADMIN_BOOTSTRAP_APPROVAL_RUN_ID':'','APP_GAME_PAYOUTS_ENABLED':'false'}
+    if len(base64.b64decode(settings['BINGO_DEPOSIT_BANK_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
+except Exception: raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of 32 bytes')
+defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','ADMIN_EMAIL_BOOTSTRAP_ENABLED':'false','ADMIN_BOOTSTRAP_EMAILS':'','ADMIN_BOOTSTRAP_ENABLED':'false','ADMIN_BOOTSTRAP_PHONE':'','ADMIN_BOOTSTRAP_NAME':'','ADMIN_BOOTSTRAP_EMAIL':'','ADMIN_BOOTSTRAP_PASSWORD':'','ADMIN_BOOTSTRAP_APPROVED':'false','ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT':'','ADMIN_BOOTSTRAP_APPROVAL_RUN_ID':'','APP_GAME_PAYOUTS_ENABLED':'false','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', '')}
 fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_DEV_SEED_ENABLED'}
 for k,v in defaults.items(): settings[k]=v if k in fixed else os.environ.get(k) or v
 for k in ['APP_PAYMENT_PROVIDER_NAME','APP_PAYMENT_BUSINESS_ACCOUNT','APP_PAYMENT_INSTRUCTIONS']:
     if os.environ.get(k): settings[k]=os.environ[k]
+settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']
 with open(sys.argv[1],'w') as f:
     for k,v in settings.items():
         if any(c in v for c in ['\n','\r','\x00']): raise SystemExit('Multiline runtime setting: '+k)
@@ -82,7 +83,7 @@ cleanup() {
 }
 trap cleanup EXIT
 scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$jar" "$SERVER:$remote/backend.jar"
-scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$work/backend.env" "$ROOT/deployment/aws/bingo-backend.service" "$ROOT/deployment/aws/setup-rds-truststore.sh" "$ROOT/deployment/aws/ensure-test-database.py" "$SERVER:$remote/"
+scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$work/backend.env" "$ROOT/deployment/aws/bingo-backend.service" "$ROOT/deployment/aws/setup-rds-truststore.sh" "$ROOT/deployment/aws/ensure-test-database.py" "$ROOT/deployment/aws/flyway-deployment-checks.py" "$SERVER:$remote/"
 ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$SERVER_PORT'" <<'REMOTE'
 set -euo pipefail
 incoming="$1"
@@ -308,14 +309,7 @@ PY
 }
 
 schema_version_before_deploy=""
-if [[ -f /opt/bingo/.env ]]; then
-  command -v mysql >/dev/null 2>&1 ||
-    { echo 'MySQL client is required for the Flyway compatibility preflight.' >&2; exit 1; }
-  [[ -f /etc/bingo/database-ca-bundle.pem ]] ||
-    { echo 'RDS CA bundle is required for the Flyway compatibility preflight.' >&2; exit 1; }
-  repair_failed_removed_v41_migration "$incoming/backend.jar"
-  assert_no_failed_flyway_migrations
-  candidate_schema_version="$(python3 - "$incoming/backend.jar" <<'PY'
+candidate_schema_version="$(python3 - "$incoming/backend.jar" <<'PY'
 import re
 import sys
 import zipfile
@@ -332,12 +326,24 @@ if not versions:
 print(max(versions))
 PY
 )"
+if [[ -f /opt/bingo/.env ]]; then
+  command -v mysql >/dev/null 2>&1 ||
+    { echo 'MySQL client is required for the Flyway compatibility preflight.' >&2; exit 1; }
+  [[ -f /etc/bingo/database-ca-bundle.pem ]] ||
+    { echo 'RDS CA bundle is required for the Flyway compatibility preflight.' >&2; exit 1; }
+  repair_failed_removed_v41_migration "$incoming/backend.jar"
+  assert_no_failed_flyway_migrations
   schema_version_before_deploy="$(read_flyway_schema_version)"
   if (( schema_version_before_deploy > candidate_schema_version )); then
     echo "Refusing deployment: target schema is at Flyway V$schema_version_before_deploy, but the candidate JAR only includes migrations through V$candidate_schema_version." >&2
     echo 'Deploy a backend artifact that includes the current migration history before replacing the running service.' >&2
     exit 1
   fi
+fi
+if (( candidate_schema_version >= 59 )); then
+  command -v mysql >/dev/null 2>&1 || { echo 'MySQL client is required for the V59 preflight.' >&2; exit 1; }
+  [[ -f /etc/bingo/database-ca-bundle.pem ]] || { echo 'RDS CA bundle is required for the V59 preflight.' >&2; exit 1; }
+  python3 "$incoming/flyway-deployment-checks.py" pre-v59 "$incoming/backend.env" --candidate-version "$candidate_schema_version"
 fi
 
 previous_backend_healthy=false
@@ -362,6 +368,8 @@ rollback() {
         echo 'Skipping automatic JAR rollback because the post-failure Flyway schema version could not be verified.' >&2
       elif (( schema_version_after_deploy > schema_version_before_deploy )); then
         echo "Skipping automatic JAR rollback because Flyway advanced from V$schema_version_before_deploy to V$schema_version_after_deploy." >&2
+      elif ! assert_no_failed_flyway_migrations; then
+        echo 'Skipping automatic JAR rollback because Flyway has a failed migration row; reconcile partially applied MySQL DDL before retry.' >&2
       else
         cp -p /opt/bingo/backend.jar.previous /opt/bingo/backend.jar
         cp -p /opt/bingo/.env.previous /opt/bingo/.env
@@ -383,6 +391,9 @@ systemctl enable bingo-backend
 systemctl restart bingo-backend
 for attempt in $(seq 1 60); do
   if curl -fsS --max-time 3 "http://127.0.0.1:$server_port/actuator/health" 2>/dev/null | grep -q '"status":"UP"'; then
+    if [[ -f /opt/bingo/.env ]]; then
+      python3 "$incoming/flyway-deployment-checks.py" post-v59 /opt/bingo/.env
+    fi
     echo 'Bingo backend healthy'
     exit 0
   fi

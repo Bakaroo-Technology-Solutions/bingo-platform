@@ -4,20 +4,24 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminPrizeEntitlement, approveWinClaim, rejectWinClaim, winClaims } from "../../api/admin";
+import { adminPrizeEntitlement, approveWinClaim, expireUnclaimedWin, rejectWinClaim, unclaimedWins, winClaims } from "../../api/admin";
 import i18n from "../../i18n";
 import { ClaimsPage } from "./ClaimsPage";
 
 vi.mock("../../api/admin", () => ({
   approveWinClaim: vi.fn(),
   adminPrizeEntitlement: vi.fn(),
+  expireUnclaimedWin: vi.fn(),
   rejectWinClaim: vi.fn(),
+  unclaimedWins: vi.fn(),
   winClaims: vi.fn(),
 }));
 
 const approveWinClaimMock = vi.mocked(approveWinClaim);
 const adminPrizeEntitlementMock = vi.mocked(adminPrizeEntitlement);
+const expireUnclaimedWinMock = vi.mocked(expireUnclaimedWin);
 const rejectWinClaimMock = vi.mocked(rejectWinClaim);
+const unclaimedWinsMock = vi.mocked(unclaimedWins);
 const winClaimsMock = vi.mocked(winClaims);
 
 function createWrapper({ children }: PropsWithChildren) {
@@ -47,6 +51,9 @@ describe("ClaimsPage", () => {
     approveWinClaimMock.mockReset();
     adminPrizeEntitlementMock.mockReset();
     rejectWinClaimMock.mockReset();
+    expireUnclaimedWinMock.mockReset();
+    unclaimedWinsMock.mockReset();
+    unclaimedWinsMock.mockResolvedValue([]);
     winClaimsMock.mockResolvedValue({
       content: [
         {
@@ -94,6 +101,29 @@ describe("ClaimsPage", () => {
     expect(screen.getByTestId("claim-approve-21")).toHaveClass("MuiButton-containedPrimary");
     expect(screen.getByTestId("claim-reject-21")).toHaveClass("MuiButton-outlinedError");
     expect(winClaimsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
+  });
+
+  it("shows eligible unclaimed liabilities and records a reasoned expired disposition", async () => {
+    unclaimedWinsMock.mockResolvedValue([{
+      sessionId: 15,
+      sessionName: "Friday Game",
+      ticketId: 81,
+      ticketCode: "81",
+      playerId: 10,
+      playerName: "Player One",
+      pattern: "LINE",
+      prizeAmount: "25.00",
+      currency: "ETB",
+      claimDeadline: "2020-01-01T00:00:00Z",
+    }]);
+    expireUnclaimedWinMock.mockResolvedValue({} as Awaited<ReturnType<typeof expireUnclaimedWin>>);
+    render(<ClaimsPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByText("Unclaimed eligible wins")).toBeInTheDocument();
+    expect(screen.getByText("25.00 ETB")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Expired win disposition reason"), "Claim period expired");
+    await userEvent.click(screen.getByRole("button", { name: "Record expired disposition" }));
+    await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired", expect.any(String)));
   });
 
   it("uses the pending review status when opened from the dashboard claim metric", async () => {
@@ -144,7 +174,7 @@ describe("ClaimsPage", () => {
     );
   });
 
-  it("keeps claims that fail server validation ineligible for approval and rejection", async () => {
+  it("keeps failed claims out of approval and allows staff to record a rejection decision", async () => {
     winClaimsMock.mockResolvedValue({
       content: [
         {
@@ -153,7 +183,7 @@ describe("ClaimsPage", () => {
           sessionId: 15,
           claimantId: 10,
           claimedPattern: "LINE",
-          status: "PENDING_REVIEW",
+          status: "FAILED_SERVER_VALIDATION",
           serverValidationPassed: false,
           serverValidationCode: "INVALID_PATTERN",
           serverValidationMessage: "The claim does not match the draw.",
@@ -180,7 +210,7 @@ describe("ClaimsPage", () => {
     await screen.findByTestId("claim-row-21");
 
     expect(screen.getByTestId("claim-approve-21")).toBeDisabled();
-    expect(screen.getByTestId("claim-reject-21")).toBeDisabled();
+    expect(screen.getByTestId("claim-reject-21")).toBeEnabled();
     expect(approveWinClaimMock).not.toHaveBeenCalled();
     expect(rejectWinClaimMock).not.toHaveBeenCalled();
   });

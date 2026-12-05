@@ -77,12 +77,36 @@ class ApiError implements Exception {
     if (code == 'TICKET_PRIZE_ALREADY_AWARDED') {
       return localizations.errorTicketPrizeAwarded;
     }
+    if (code == 'WIN_CLAIM_TERMINAL') {
+      return localizations.errorClaimAlreadyFinal;
+    }
+    if (code == 'CLAIMANT_CANNOT_REVIEW') {
+      return localizations.errorClaimReviewSeparation;
+    }
+    if (code == 'WIN_NOT_UNCLAIMED') {
+      return localizations.errorUnclaimedWinResolved;
+    }
+    if (code == 'CLAIM_WINDOW_OPEN') {
+      return localizations.errorClaimWindowStillOpen;
+    }
+    if (code == 'PRIZE_NOT_PAYABLE' ||
+        code == 'PRIZE_SETTLEMENT_BLOCKED' ||
+        code == 'PRIZE_SETTLEMENT_PATH_UNSUPPORTED') {
+      return localizations.errorPrizeSettlementUnavailable;
+    }
+    if (code == 'CLAIM_REVIEWER_CANNOT_SETTLE' ||
+        code == 'CLAIMANT_CANNOT_SETTLE') {
+      return localizations.errorPrizeSettlementSeparation;
+    }
     if (code == 'SESSION_UNDERFUNDED') return localizations.errorGameFunding;
     if (code == 'SESSION_NOT_CLAIMABLE' || code == 'SESSION_ALREADY_STARTED') {
       return localizations.errorGameClosed;
     }
     if (code == 'SESSION_NOT_DRAWING') return localizations.errorGameNotOpen;
     if (code == 'SESSION_CAPACITY_REACHED') return localizations.errorGameFull;
+    if (code == 'SESSION_SALES_CUTOFF_REACHED') {
+      return localizations.errorTicketSalesCutoffReached;
+    }
     if (code == 'PLAYER_TICKET_LIMIT_REACHED') {
       return localizations.errorPlayerTicketLimitReached;
     }
@@ -105,24 +129,13 @@ class ApiError implements Exception {
         code == 'TELEBIRR_REFERENCE_REQUIRED') {
       return localizations.telebirrReferenceInvalid;
     }
-    if (code == 'FINANCE_SEPARATION_OF_DUTIES_REQUIRED') {
+    if (code == 'WALLET_ADJUSTMENT_SEPARATION_OF_DUTIES_REQUIRED') {
       return localizations.errorFinanceSeparation;
-    }
-    if (code == 'AGENT_NOT_APPROVED') {
-      return localizations.errorAgentApprovalRequired;
-    }
-    if (code == 'AGENT_NOT_ACTIVE') return localizations.errorAgentInactive;
-    if (code == 'AGENT_NOT_ELIGIBLE_FOR_FLOAT') {
-      return localizations.errorAgentFloatIneligible;
-    }
-    if (code == 'TOP_UP_NOT_VERIFIED') {
-      return localizations.errorTopUpNotVerified;
     }
     if (code == 'PAYOUT_ALREADY_SETTLED') {
       return localizations.errorPayoutSettled;
     }
-    if (code == 'TOP_UP_REQUEST_ALREADY_REVIEWED' ||
-        code == 'DEPOSIT_ALREADY_REVIEWED') {
+    if (code == 'DEPOSIT_ALREADY_REVIEWED') {
       return localizations.errorAlreadyReviewed;
     }
     if (code == 'CLOSED_TICKET_TERMINAL') {
@@ -360,6 +373,6 @@ String _pathWithoutQuery(String path) => path.split('?').first;
 bool _isFinancialMutation(String method, String path) =>
     const {'POST', 'PUT', 'PATCH', 'DELETE'}.contains(method) &&
     RegExp(
-      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|payouts?|float(?:-top-up)?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
+      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
       caseSensitive: false,
     ).hasMatch(path);

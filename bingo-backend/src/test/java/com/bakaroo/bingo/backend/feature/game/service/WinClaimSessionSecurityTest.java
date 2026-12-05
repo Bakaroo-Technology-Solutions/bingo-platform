@@ -24,6 +24,9 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.controller.PublicGameController;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
+import com.bakaroo.bingo.backend.feature.game.entity.WinClaim;
+import com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus;
 import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
@@ -94,7 +97,8 @@ class WinClaimSessionSecurityTest {
                 org.mockito.Mockito.mock(com.bakaroo.bingo.backend.feature.community.service.GameAccessService.class),
                 mock(GameFundingService.class), mock(GameWinnerService.class), mock(GameRefundService.class),
                 new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000, java.math.BigDecimal.ZERO,
-                        java.time.Duration.ofHours(24), false), roomSessionCadence,
+                        java.time.Duration.ofHours(24), false), mock(com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService.class),
+                mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,
                 mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class));
 
     }
@@ -152,6 +156,52 @@ class WinClaimSessionSecurityTest {
                 .toArray(String[]::new);
 
         assertArrayEquals(new String[] { "claimedPattern" }, components);
+    }
+
+    @Test
+    void expiredAndVoidClaimsAreTerminalAndCannotBeReviewedAgain() {
+        User admin = mock(User.class);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        GameSession locked = mock(GameSession.class);
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(locked));
+        when(locked.getState()).thenReturn(GameSessionState.CLOSED);
+        for (long id : java.util.List.of(333L, 335L)) {
+            WinClaim claim = mock(WinClaim.class);
+            GameSession claimSession = mock(GameSession.class);
+            when(claim.getSession()).thenReturn(claimSession);
+            when(claimSession.getId()).thenReturn(SESSION_ID);
+            when(claim.getStatus()).thenReturn(id == 333L ? WinClaimStatus.EXPIRED : WinClaimStatus.VOID);
+            when(winClaimRepository.findByIdForUpdate(id)).thenReturn(Optional.of(claim));
+            ConflictException error = assertThrows(ConflictException.class, () -> service.reviewWinClaim(id,
+                    new BingoUserPrincipal(admin), new WinClaimReviewRequest("review"), false));
+            assertEquals("WIN_CLAIM_TERMINAL", error.getCode());
+        }
+        verify(winClaimRepository, never()).save(any());
+    }
+
+    @Test
+    void claimantCannotReviewOwnClaim() {
+        User admin = mock(User.class);
+        when(admin.getId()).thenReturn(700L);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        GameSession locked = mock(GameSession.class);
+        WinClaim claim = mock(WinClaim.class);
+        GameSession claimSession = mock(GameSession.class);
+        when(claim.getSession()).thenReturn(claimSession);
+        when(claimSession.getId()).thenReturn(SESSION_ID);
+        when(claim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
+        when(claim.getClaimant()).thenReturn(admin);
+        when(winClaimRepository.findByIdForUpdate(334L)).thenReturn(Optional.of(claim));
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(locked));
+        when(locked.getState()).thenReturn(GameSessionState.CLOSED);
+
+        ConflictException error = assertThrows(ConflictException.class, () -> service.reviewWinClaim(334L,
+                new BingoUserPrincipal(admin), new WinClaimReviewRequest("review"), false));
+
+        assertEquals("CLAIMANT_CANNOT_REVIEW", error.getCode());
+        verify(winClaimRepository, never()).save(any());
     }
 
     @Test

@@ -13,6 +13,8 @@ import com.bakaroo.bingo.backend.feature.support.entity.SupportTicketStatus;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
+import com.bakaroo.bingo.backend.feature.support.service.SupportService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -25,6 +27,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +92,9 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
         IdempotencyRecordRepository idempotencyRecordRepository;
 
         @Autowired
+        SupportService supportService;
+
+        @Autowired
         org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
         private User player;
@@ -136,7 +144,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 now));
                 support = userRepository.save(User.create(
                                 phoneNormalizer.normalize(String.format("09%08d", (uniqueSeed + 2) % 100_000_000L)),
-                                "Support Agent",
+                                "Support Specialist",
                                 passwordEncoder.encode("SupportPass123!"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
@@ -150,6 +158,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
 
                 String createResponse = mockMvc.perform(post("/api/v1/support/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "support-create-01")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketCreateRequest(
                                                 "Wallet issue",
@@ -159,7 +168,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                                 null,
                                                 null,
                                                 null))))
-                                .andExpect(status().isOk())
+                                .andExpect(status().isCreated())
                                 .andExpect(jsonPath("$.messages[0].body").value("Top-up did not arrive"))
                                 .andExpect(jsonPath("$.internalNotes").isEmpty())
                                 .andReturn()
@@ -168,6 +177,15 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
 
                 JsonNode created = objectMapper.readTree(createResponse);
                 long ticketId = created.get("id").asLong();
+                mockMvc.perform(post("/api/v1/support/tickets")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "support-create-01")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketCreateRequest(
+                                                "Wallet issue", "Top-up did not arrive", SupportTicketCategory.WALLET,
+                                                SupportTicketPriority.HIGH, null, null, null))))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.id").value(ticketId));
 
                 mockMvc.perform(post("/api/v1/admin/support/tickets/" + ticketId + "/notes")
                                 .header("Authorization", "Bearer " + adminToken)
@@ -204,17 +222,86 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void concurrentSameKeyTicketCreationReturnsOneTicketAndOneInitialMessage() throws Exception {
+                var request = new SupportTicketCreateRequest("Concurrent help", "One request", SupportTicketCategory.OTHER,
+                                SupportTicketPriority.NORMAL, null, null, null);
+                var executor = Executors.newFixedThreadPool(2);
+                var ready = new CountDownLatch(2);
+                var start = new CountDownLatch(1);
+                try {
+                        var principal = new BingoUserPrincipal(player);
+                        var first = executor.submit(() -> {
+                                ready.countDown();
+                                start.await(5, TimeUnit.SECONDS);
+                                return supportService.createTicket(principal, request, "concurrent-create-key").body();
+                        });
+                        var second = executor.submit(() -> {
+                                ready.countDown();
+                                start.await(5, TimeUnit.SECONDS);
+                                return supportService.createTicket(principal, request, "concurrent-create-key").body();
+                        });
+                        org.junit.jupiter.api.Assertions.assertTrue(ready.await(5, TimeUnit.SECONDS));
+                        start.countDown();
+                        var firstResult = first.get(15, TimeUnit.SECONDS);
+                        var secondResult = second.get(15, TimeUnit.SECONDS);
+                        assertEquals(firstResult.id(), secondResult.id());
+                        assertEquals(1, supportTicketRepository.countByRequesterId(player.getId()));
+                        assertEquals(1, supportMessageRepository.count());
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+        }
+
+        @Test
+        void reopeningResolvedTicketRetainsResolutionHistoryAndUpdatesTimestamp() throws Exception {
+                String playerToken = loginToken(playerPhoneNumber, "123456");
+                String adminToken = loginToken(adminPhoneNumber, "123456");
+                String response = mockMvc.perform(post("/api/v1/support/tickets")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "reopen-create-key")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketCreateRequest("Reopen test",
+                                                "Need review", SupportTicketCategory.OTHER,
+                                                SupportTicketPriority.NORMAL, null, null, null))))
+                                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+                long ticketId = objectMapper.readTree(response).get("id").asLong();
+                mockMvc.perform(put("/api/v1/admin/support/tickets/{id}/status", ticketId)
+                                .header("Authorization", "Bearer " + adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
+                                                SupportTicketStatus.RESOLVED, "Original resolution"))))
+                                .andExpect(status().isOk());
+                var resolved = supportTicketRepository.findById(ticketId).orElseThrow();
+                Instant resolvedAt = resolved.getResolvedAt();
+                Instant resolvedUpdatedAt = resolved.getUpdatedAt();
+
+                mockMvc.perform(put("/api/v1/admin/support/tickets/{id}/status", ticketId)
+                                .header("Authorization", "Bearer " + adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
+                                                SupportTicketStatus.OPEN, null))))
+                                .andExpect(status().isOk());
+                var reopened = supportTicketRepository.findById(ticketId).orElseThrow();
+                assertEquals(SupportTicketStatus.OPEN, reopened.getStatus());
+                assertEquals("Original resolution", reopened.getResolutionSummary());
+                assertEquals(resolvedAt, reopened.getResolvedAt());
+                org.junit.jupiter.api.Assertions.assertTrue(reopened.getUpdatedAt().isAfter(resolvedUpdatedAt));
+        }
+
+        @Test
         void supportStaffCanMutateDedicatedTicketAndCannotAssignIneligibleAccounts() throws Exception {
                 String playerToken = loginToken(playerPhoneNumber, "123456");
                 String supportToken = jwtService.generateToken(support);
                 String createResponse = mockMvc.perform(post("/api/v1/support/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "support-create-02")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketCreateRequest(
                                                 "QA support assignment", "Dedicated Module 02G test ticket",
                                                 SupportTicketCategory.ACCOUNT, SupportTicketPriority.NORMAL,
                                                 null, null, null))))
-                                .andExpect(status().isOk())
+                                .andExpect(status().isCreated())
                                 .andReturn().getResponse().getContentAsString();
                 long ticketId = objectMapper.readTree(createResponse).get("id").asLong();
 
@@ -244,7 +331,23 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 .content(objectMapper.writeValueAsString(
                                                 new SupportTicketMessageRequest("Support staff public reply"))))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.messages[1].body").value("Support staff public reply"));
+                                .andExpect(jsonPath("$.messages[1].body").value("Support staff public reply"))
+                                .andExpect(jsonPath("$.status").value("WAITING_FOR_CUSTOMER"));
+                mockMvc.perform(post("/api/v1/support/tickets/{id}/messages", ticketId)
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "player-reply-01")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketMessageRequest("More details"))))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.messages[2].body").value("More details"))
+                                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+                mockMvc.perform(post("/api/v1/support/tickets/{id}/messages", ticketId)
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "player-reply-01")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketMessageRequest("More details"))))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.messages.length()").value(3));
                 mockMvc.perform(get("/api/v1/support/tickets/{id}", ticketId)
                                 .header("Authorization", "Bearer " + playerToken))
                                 .andExpect(status().isOk())
@@ -264,6 +367,24 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                                 SupportTicketStatus.OPEN, null))))
                                 .andExpect(status().isConflict())
                                 .andExpect(jsonPath("$.code").value("CLOSED_TICKET_TERMINAL"));
+                mockMvc.perform(post("/api/v1/admin/support/tickets/{id}/assign", ticketId)
+                                .header("Authorization", "Bearer " + supportToken).contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new com.bakaroo.bingo.backend.feature.support.dto.SupportTicketAssignmentRequest(support.getId()))))
+                                .andExpect(status().isConflict());
+                mockMvc.perform(post("/api/v1/admin/support/tickets/{id}/messages", ticketId)
+                                .header("Authorization", "Bearer " + supportToken).contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketMessageRequest("closed reply"))))
+                                .andExpect(status().isConflict());
+                mockMvc.perform(post("/api/v1/admin/support/tickets/{id}/notes", ticketId)
+                                .header("Authorization", "Bearer " + supportToken).contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketMessageRequest("closed note"))))
+                                .andExpect(status().isConflict());
+                mockMvc.perform(post("/api/v1/support/tickets/{id}/messages", ticketId)
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "closed-player-reply")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new SupportTicketMessageRequest("closed customer reply"))))
+                                .andExpect(status().isConflict());
                 mockMvc.perform(get("/api/v1/admin/support/tickets/{id}", ticketId)
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isOk())
@@ -272,8 +393,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                 String otherPlayerToken = loginToken(otherPlayerPhoneNumber, "123456");
                 mockMvc.perform(get("/api/v1/support/tickets/{id}", ticketId)
                                 .header("Authorization", "Bearer " + otherPlayerToken))
-                                .andExpect(status().isBadRequest())
-                                .andExpect(jsonPath("$.code").value("SUPPORT_TICKET_OWNERSHIP_REQUIRED"));
+                                .andExpect(status().isForbidden());
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from audit_log_entries where action='ASSIGN_TICKET' and actor_user_id=? and target_id=? and json_unquote(json_extract(metadata_json,'$.outcome'))='SUCCESS'",
                                 Integer.class, support.getId(), ticketId));

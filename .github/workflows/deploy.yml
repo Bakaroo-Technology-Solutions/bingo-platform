@@ -64,7 +64,7 @@ jobs:
       MICROSOFT_GRAPH_CLIENT_SECRET: ${{ secrets.MICROSOFT_GRAPH_CLIENT_SECRET }}
       APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER }}
       APP_EMAIL_FROM: ${{ vars.APP_EMAIL_FROM }}
-      BINGO_FLOAT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
+      BINGO_DEPOSIT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_DEPOSIT_BANK_ENCRYPTION_KEY }}
       ADMIN_BOOTSTRAP_PASSWORD: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && secrets.ADMIN_BOOTSTRAP_PASSWORD || '' }}
       MYSQL_HOST: ${{ github.ref == 'refs/heads/develop' && '127.0.0.1' || vars.MYSQL_HOST }}
       MYSQL_USER: ${{ vars.MYSQL_USER }}
@@ -96,7 +96,9 @@ jobs:
       APP_PAYMENT_PROVIDER_NAME: ${{ vars.APP_PAYMENT_PROVIDER_NAME }}
       APP_PAYMENT_BUSINESS_ACCOUNT: ${{ vars.APP_PAYMENT_BUSINESS_ACCOUNT }}
       APP_PAYMENT_INSTRUCTIONS: ${{ vars.APP_PAYMENT_INSTRUCTIONS }}
-      APP_GAME_PAYOUTS_ENABLED: ${{ github.ref == 'refs/heads/develop' && 'false' || vars.APP_GAME_PAYOUTS_ENABLED || 'false' }}
+      APP_GAME_PAYOUTS_ENABLED: ${{ github.ref == 'refs/heads/develop' && 'false' || vars.APP_GAME_PAYOUTS_ENABLED || '' }}
+      APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT: ${{ github.ref == 'refs/heads/develop' && '10.00' || vars.APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT || '' }}
+      APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT: ${{ github.ref == 'refs/heads/develop' && '5000.00' || vars.APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT || '' }}
     steps:
       - name: Checkout requested protected branch commit
         uses: actions/checkout@v5
@@ -122,6 +124,16 @@ jobs:
               ;;
             *) echo 'Refusing deployment: only develop/test and confirmed main/production are supported.' >&2; exit 1 ;;
           esac
+      - name: Require payouts enabled before production promotion
+        if: github.ref == 'refs/heads/main'
+        env:
+          APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [[ "${APP_GAME_PAYOUTS_ENABLED,,}" != 'true' ]]; then
+            echo 'Production promotion blocked: configure APP_GAME_PAYOUTS_ENABLED=true in the production GitHub Environment.' >&2
+            exit 1
+          fi
       - name: Detect affected applications
         id: changes
         env:

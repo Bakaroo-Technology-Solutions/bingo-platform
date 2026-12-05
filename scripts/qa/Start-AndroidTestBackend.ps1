@@ -130,20 +130,9 @@ if ($ProvisionAndroidTestFixtures) {
         }
     }
     $fixtureSettings.Admin = $adminSettings
-    # Agent-domain fixture identities are backend/Admin QA data, not credentials
-    # owned by a separate Flutter client. Keep them in the ignored Admin QA file.
-    $fixtureSettings.Agent = $adminSettings
     foreach ($key in @('BINGO_QA_PLAYER_001_PHONE', 'BINGO_QA_PLAYER_001_PIN')) {
         if ([string]::IsNullOrWhiteSpace([string]$fixtureSettings.Player.$key)) {
             throw 'Fixture provisioning local Player configuration is incomplete.'
-        }
-    }
-    foreach ($key in @(
-        'BINGO_QA_APPROVED_AGENT_PHONE', 'BINGO_QA_APPROVED_AGENT_PIN',
-        'BINGO_QA_PENDING_AGENT_PHONE', 'BINGO_QA_PENDING_AGENT_PIN'
-    )) {
-        if ([string]::IsNullOrWhiteSpace([string]$fixtureSettings.Agent[$key])) {
-            throw 'Fixture provisioning local Admin QA configuration is missing Agent-domain test identities.'
         }
     }
     foreach ($key in @('BINGO_ANDROID_TEST_ADMIN_PHONE', 'BINGO_E2E_ADMIN_EMAIL', 'BINGO_E2E_ADMIN_PASSWORD')) {
@@ -202,7 +191,7 @@ $profileOwnerSid = $profileOwner.Translate([Security.Principal.SecurityIdentifie
 if ($activeSid -eq $profileOwnerSid) {
     $mavenSettingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
 } else {
-    # The agent/sandbox token cannot write to the normal user's Maven cache.
+    # A separate process token cannot write to the normal user's Maven cache.
     # Give this invocation its own repository through supported Maven settings.
     $mavenSettingsFile = Join-Path $buildDirectory 'maven-settings.xml'
     $sandboxRepository = Join-Path $repoRoot '.tmp\maven-repository'
@@ -243,12 +232,6 @@ if ($ProvisionAndroidTestFixtures) {
     $env:BINGO_ANDROID_TEST_ADMIN_PHONE = [string]$fixtureSettings.Admin['BINGO_ANDROID_TEST_ADMIN_PHONE']
     $env:BINGO_E2E_ADMIN_EMAIL = [string]$fixtureSettings.Admin['BINGO_E2E_ADMIN_EMAIL']
     $env:BINGO_E2E_ADMIN_PASSWORD = [string]$fixtureSettings.Admin['BINGO_E2E_ADMIN_PASSWORD']
-    foreach ($key in @(
-        'BINGO_QA_APPROVED_AGENT_PHONE', 'BINGO_QA_APPROVED_AGENT_PIN',
-        'BINGO_QA_PENDING_AGENT_PHONE', 'BINGO_QA_PENDING_AGENT_PIN'
-    )) {
-        Set-Item -Path "Env:\$key" -Value ([string]$fixtureSettings.Agent[$key])
-    }
 }
 
 $stdoutLog = Join-Path $logDir 'backend.stdout.log'
@@ -262,7 +245,6 @@ $args = @(
     '--app.game.draw-scheduler-enabled=false',
     '--app.wallet.deposit-simulation-enabled=false',
     '--app.wallet.adjustment-simulation-enabled=false',
-    '--app.agent.float-simulation-enabled=false',
     '--app.qa.synthetic-financial-tests-enabled=false',
     '--CORS_ALLOWED_ORIGINS=http://127.0.0.1:5174',
     "--app.qa.android-test-fixtures-bootstrap-enabled=$($ProvisionAndroidTestFixtures.IsPresent.ToString().ToLowerInvariant())",
@@ -278,9 +260,7 @@ try {
         'BINGO_ANDROID_TEST_FIXTURES_CONFIRMATION', 'BINGO_QA_PLAYER_001_PHONE',
         'BINGO_QA_PLAYER_001_PIN', 'BINGO_ANDROID_TEST_ADMIN_PHONE',
         'BINGO_E2E_ADMIN_EMAIL', 'BINGO_E2E_ADMIN_PASSWORD',
-        'BINGO_QA_BUILD_SOURCE_SHA256',
-        'BINGO_QA_APPROVED_AGENT_PHONE', 'BINGO_QA_APPROVED_AGENT_PIN',
-        'BINGO_QA_PENDING_AGENT_PHONE', 'BINGO_QA_PENDING_AGENT_PIN'
+        'BINGO_QA_BUILD_SOURCE_SHA256'
     )) {
         Remove-Item -Path "Env:\$key" -ErrorAction SilentlyContinue
     }

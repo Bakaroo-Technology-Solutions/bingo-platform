@@ -41,7 +41,11 @@ void main() {
       ],
     );
     final history = _PlayerContentApi([
-      [_historyEntry(1), _historyEntry(2), _historyEntry(2)],
+      [
+        _historyEntry(1),
+        _historyEntry(2, ticketId: 20),
+        _historyEntry(2, ticketId: 21),
+      ],
       [_historyEntry(4), _historyEntry(5)],
     ]);
     await tester.pumpWidget(_app(repository, history: history));
@@ -55,6 +59,10 @@ void main() {
     expect(find.text('Game 3'), findsNothing);
     expect(find.text('Game 5'), findsNothing);
     expect(find.text('Game 6'), findsNothing);
+    expect(find.text('Room'), findsNothing);
+    expect(find.text('Tickets: 2'), findsOneWidget);
+    expect(find.textContaining('Ticket sales close:'), findsNothing);
+    expect(find.textContaining('Available seats:'), findsNothing);
     expect(
       tester.getTopLeft(find.text('Game 2')).dy,
       lessThan(tester.getTopLeft(find.text('Game 4')).dy),
@@ -69,7 +77,26 @@ void main() {
     await _openUpcomingGames(tester);
     expect(find.text('Game 3'), findsOneWidget);
     expect(find.text('Game 6'), findsOneWidget);
+    expect(find.textContaining('Ticket sales close:'), findsWidgets);
+    expect(find.textContaining('Available seats: 29'), findsWidgets);
   });
+
+  testWidgets(
+    'My Games offers a separate Buy more action when sales are open',
+    (tester) async {
+      final history = _PlayerContentApi([
+        [_historyEntry(12), _historyEntry(12, ticketId: 13)],
+      ]);
+      await tester.pumpWidget(
+        _app(_LobbyRepository(), history: history, enableTicketPurchases: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tickets: 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('buy-more-tickets-12')), findsOneWidget);
+      expect(find.textContaining('Available seats:'), findsNothing);
+    },
+  );
 
   testWidgets('My Games reports ticket loading errors and retries', (
     tester,
@@ -108,8 +135,11 @@ void main() {
     await _openUpcomingGames(tester);
 
     expect(find.text('QA Scheduled Session'), findsOneWidget);
+    expect(find.text('Room'), findsNothing);
     expect(find.byKey(const ValueKey('session-details-12')), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
+    expect(find.textContaining('Ticket sales close:'), findsOneWidget);
+    expect(find.textContaining('Available seats: 30'), findsOneWidget);
     expect(find.text('Game patterns: LINE'), findsOneWidget);
     expect(find.text('Prize: LINE 100 ETB'), findsOneWidget);
   });
@@ -540,6 +570,7 @@ class _LobbyRepository extends LobbyRepository {
       sessionName: 'QA Scheduled Session',
       state: sessionState,
       scheduledStartAt: DateTime.utc(2030),
+      ticketSalesCutoffAt: DateTime.utc(2029, 12, 31),
       endedAt: endedAt,
       claimWindowSeconds: claimWindowSeconds,
       ticketPrice: 3.25,
@@ -573,6 +604,7 @@ GameSession _session(
   sessionName: 'Game $id',
   state: state,
   scheduledStartAt: DateTime.utc(2030, 1, day + 1),
+  ticketSalesCutoffAt: DateTime.utc(2030, 1, day),
   ticketPrice: 1,
   currency: 'ETB',
   maxTicketsPerPlayer: maxTicketsPerPlayer,
@@ -604,15 +636,16 @@ class _FakeGameRepository extends GameRepository {
   );
 }
 
-PlayerGameHistoryItem _historyEntry(int sessionId) => PlayerGameHistoryItem(
-  ticketId: sessionId,
-  sessionId: sessionId,
-  roomName: 'Room',
-  sessionName: 'Game $sessionId',
-  sessionState: 'OPEN',
-  ticketCode: 'ticket',
-  purchasedAt: DateTime.utc(2029),
-);
+PlayerGameHistoryItem _historyEntry(int sessionId, {int? ticketId}) =>
+    PlayerGameHistoryItem(
+      ticketId: ticketId ?? sessionId,
+      sessionId: sessionId,
+      roomName: 'Room',
+      sessionName: 'Game $sessionId',
+      sessionState: 'OPEN',
+      ticketCode: 'ticket',
+      purchasedAt: DateTime.utc(2029),
+    );
 
 class _PlayerContentApi extends PlayerContentApi {
   _PlayerContentApi(this.pages) : super(Dio());

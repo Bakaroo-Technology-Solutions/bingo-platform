@@ -16,15 +16,11 @@ const metrics = {
   generatedAt: new Date().toISOString(),
   businessTimezone: "Africa/Addis_Ababa",
   activePlayers: 18,
-  activeAgents: 4,
   openSupportTickets: 3,
   openDepositReviews: 2,
-  openAgentFloatReviews: 0,
   openWinClaims: 1,
   activeSessions: 1,
   playerWalletBalanceTotal: "1234.50",
-  agentFloatAvailableTotal: "500.00",
-  agentFloatClearingTotal: "20.25",
   pendingWithdrawals: 5,
   supportTicketsNeedingResponse: 2,
 };
@@ -93,7 +89,7 @@ async function switchToAmharic(page: import("@playwright/test").Page) {
   await page.goto("/profile");
   await page.getByRole("combobox", { name: /^Language / }).click();
   await page.getByRole("option", { name: "አማርኛ" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "አስቀምጥ", exact: true }).click();
   await expect(page.getByText("የቋንቋ ምርጫዎ ተቀምጧል።")).toBeVisible();
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "ዳሽቦርድ" })).toBeVisible();
@@ -103,7 +99,7 @@ async function switchToEnglish(page: import("@playwright/test").Page) {
   await page.goto("/profile");
   await page.getByRole("combobox", { name: /^ቋንቋ / }).click();
   await page.getByRole("option", { name: "English" }).click();
-  await page.getByRole("button", { name: "አስቀምጥ", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Your language preference has been saved.")).toBeVisible();
 }
 
@@ -170,9 +166,6 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await expect(page.getByText("QA live session")).toBeVisible();
   await expect(page.getByRole("link", { name: /Pending withdrawals/ })).toContainText("5");
   await expect(page.getByRole("link", { name: /Support tickets needing response/ })).toContainText("2");
-  await expect(page.getByText("Active agents")).toHaveCount(0);
-  await expect(page.getByText("Agent float available")).toHaveCount(0);
-  await expect(page.getByText("Agent float clearing")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Recent trends" })).toHaveCount(0);
   await page.waitForLoadState("networkidle");
@@ -291,7 +284,12 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await expect(page.getByRole("heading", { name: "Deposits", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("bingo-admin-session"))).toContain("mocked-visual-test-token");
   await expect.poll(() => page.url()).toContain("/deposits?status=PENDING");
-  await expect(page.getByRole("combobox", { name: "Status" })).toHaveText("PENDING");
+  const statusFilter = page.getByRole("combobox", { name: "Status" });
+  await expect(statusFilter).toHaveText("Pending");
+  await statusFilter.click();
+  const pendingOption = page.getByRole("option", { name: "Pending", exact: true });
+  await expect(pendingOption).toHaveAttribute("data-value", "PENDING");
+  await expect(pendingOption).toHaveAttribute("aria-selected", "true");
 });
 
 test("shows mocked zero and empty states without inventing list data", async ({ page }, testInfo) => {
@@ -299,7 +297,6 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
     metrics: {
         ...metrics,
         activePlayers: 0,
-        activeAgents: 0,
         activeSessions: 0,
         openDepositReviews: 0,
         openSupportTickets: 0,
@@ -307,8 +304,6 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
         supportTicketsNeedingResponse: 0,
         openWinClaims: 0,
         playerWalletBalanceTotal: "0.00",
-        agentFloatAvailableTotal: "0.00",
-        agentFloatClearingTotal: "0.00",
     },
     liveSessions: [],
   });

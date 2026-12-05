@@ -61,8 +61,7 @@ import org.springframework.test.web.servlet.MvcResult;
         "app.game.draw-interval=PT10S",
         "app.game.draw-scheduler-enabled=false",
         "app.wallet.deposit-simulation-enabled=false",
-        "app.wallet.adjustment-simulation-enabled=false",
-        "app.agent.float-simulation-enabled=false"
+        "app.wallet.adjustment-simulation-enabled=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -74,7 +73,7 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
     @org.junit.jupiter.api.BeforeEach
     void arrangePrizeEligibility() {
-        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
     }
 

@@ -82,9 +82,6 @@ public class User {
     @Column(name = "password_reset_email_status_updated_at")
     private Instant passwordResetEmailStatusUpdatedAt;
 
-    @Column(name = "agent_pin_hash", length = 100)
-    private String agentPinHash;
-
     @Column(name = "preferred_language", length = 8)
     private String preferredLanguage;
 
@@ -319,14 +316,6 @@ public class User {
         temporaryPasswordExpiresAt = null;
         accountActivationTokenHash = null;
         accountActivationExpiresAt = null;
-    }
-
-    public String getAgentPinHash() {
-        return agentPinHash;
-    }
-
-    public void setAgentPinHash(String agentPinHash) {
-        this.agentPinHash = agentPinHash;
     }
 
     public String getPreferredLanguage() {

@@ -190,7 +190,6 @@ test('every implemented protected route renders live QA data and detail routes r
     visited,
     detailRoutesUnavailableBecauseNoRecords: [
       ...(players.content?.length ? [] : ['player']),
-      ...(agents.content?.length ? [] : ['agent']),
       ...(sessions.content?.length ? [] : ['session']),
       ...(support.content?.length ? [] : ['support-ticket']),
     ],
@@ -328,7 +327,7 @@ test('admin manages a dedicated synthetic support ticket through the browser', a
   }, null, 2) + '\n', 'utf8');
 });
 
-test('player and agent bearer tokens cannot read or mutate admin resources', async ({ request }) => {
+test('player bearer tokens cannot read or mutate admin resources', async ({ request }) => {
   const playerLogin = await request.post(`${qaBaseUrls().backend}/api/v1/auth/login`, {
     data: {
       phoneNumber: requiredQaEnv('BINGO_QA_PLAYER_001_PHONE'),
@@ -338,58 +337,32 @@ test('player and agent bearer tokens cannot read or mutate admin resources', asy
   expect(playerLogin.ok()).toBeTruthy();
   const player = await playerLogin.json() as { accessToken: string };
 
-  const agentLogin = await request.post(`${qaBaseUrls().backend}/api/v1/agent/login`, {
-    data: {
-      phoneNumber: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PHONE'),
-      password: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PASSWORD'),
-      pin: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PIN'),
-    },
-  });
-  expect(agentLogin.ok()).toBeTruthy();
-  const agent = await agentLogin.json() as { accessToken: string };
   const restrictedPlayerId = '9223372036854775807';
 
   const playerRead = await request.get(`${qaBaseUrls().backend}/api/v1/admin/dashboard/metrics`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
   });
-  const agentRead = await request.get(`${qaBaseUrls().backend}/api/v1/admin/agents`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
-  });
   const playerMutation = await request.put(`${qaBaseUrls().backend}/api/v1/admin/players/${restrictedPlayerId}/status`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
-    data: { status: 'PENDING', reason: 'Module 02 authorization probe' },
-  });
-  const agentMutation = await request.put(`${qaBaseUrls().backend}/api/v1/admin/players/${restrictedPlayerId}/status`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
     data: { status: 'PENDING', reason: 'Module 02 authorization probe' },
   });
   const playerPolicyMutation = await request.post(`${qaBaseUrls().backend}/api/v1/admin/wallet/signup-rewards/settings`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
     data: {},
   });
-  const agentPolicyMutation = await request.post(`${qaBaseUrls().backend}/api/v1/admin/wallet/signup-rewards/settings`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
-    data: {},
-  });
   expect(playerRead.status()).toBe(403);
-  expect(agentRead.status()).toBe(403);
   expect(playerMutation.status()).toBe(403);
-  expect(agentMutation.status()).toBe(403);
   expect(playerPolicyMutation.status()).toBe(403);
-  expect(agentPolicyMutation.status()).toBe(403);
-  for (const response of [playerRead, agentRead, playerMutation, agentMutation, playerPolicyMutation, agentPolicyMutation]) {
+  for (const response of [playerRead, playerMutation, playerPolicyMutation]) {
     const body = await response.text();
-    expect(body).not.toMatch(/passwordHash|agentPinHash|accessToken|secret/i);
+    expect(body).not.toMatch(/passwordHash|accessToken|secret/i);
   }
 
   await mkdir(evidenceDir, { recursive: true });
   await writeFile(path.join(evidenceDir, 'module-02-role-authorization.json'), JSON.stringify({
     playerAdminReadHttp: playerRead.status(),
-    agentAdminReadHttp: agentRead.status(),
     playerAdminMutationHttp: playerMutation.status(),
-    agentAdminMutationHttp: agentMutation.status(),
     playerPolicyMutationHttp: playerPolicyMutation.status(),
-    agentPolicyMutationHttp: agentPolicyMutation.status(),
     deniedResponsesContainSecretFields: false,
   }, null, 2) + '\n', 'utf8');
 });

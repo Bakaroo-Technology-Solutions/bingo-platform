@@ -247,7 +247,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     ticket(session, host);
     postJson("/api/v1/private-games/" + room + "/cancel", host, Map.of(), 409);
     assertThatThrownBy(
-            () -> games.issueTicketForAgent(session, outsider, UUID.randomUUID().toString()))
+            () -> games.purchaseTicket(session, new BingoUserPrincipal(outsider), UUID.randomUUID().toString()))
         .hasMessageContaining("Room not found");
     var code = privateGames.rotate(room, new BingoUserPrincipal(host));
     privateGames.join(
@@ -271,7 +271,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
             put("/api/v1/admin/sessions/" + session + "/state")
                 .header("Authorization", bearer(host))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"state\":\"CLOSED\"}"))
+                .content("{\"state\":\"CLOSED\",\"version\":0}"))
         .andExpect(status().isForbidden());
   }
 

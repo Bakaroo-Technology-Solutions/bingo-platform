@@ -15,6 +15,12 @@ class WalletRepository {
 
   Future<WalletBalance> getBalance() => _api.getBalance();
 
+  Future<List<DepositReceivingAccount>> getDepositReceivingAccounts() =>
+      _api.getDepositReceivingAccounts();
+
+  Future<PaymentInstructions> getDepositPaymentInstructions() =>
+      _api.getDepositPaymentInstructions();
+
   Future<PageResult<WalletTransaction>> getTransactions({
     required int page,
     required int size,
@@ -47,6 +53,8 @@ class WalletRepository {
     required int page,
     required int size,
   }) => _api.getWithdrawals(page: page, size: size);
+  Future<Map<String, dynamic>> getWithdrawalLimits() =>
+      _api.getWithdrawalLimits();
   Future<WalletWithdrawal> submitWithdrawal(
     WithdrawalRequest request,
     String key,

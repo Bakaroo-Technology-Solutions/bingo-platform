@@ -37,10 +37,6 @@ import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentSubmissionRequest;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -110,7 +106,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
     @org.junit.jupiter.api.BeforeEach
     void arrangePrizeEligibility() {
-        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
     }
 
@@ -196,23 +192,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Autowired
         com.bakaroo.bingo.backend.feature.game.config.GameProperties gameProperties;
         @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        AgentFloatRepository agentFloatRepository;
-
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
         org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
         private User adminUser;
         private User playerUser;
-        private User agentUser;
         private User supportUser;
         private User financeMaker;
         private User financeChecker;
@@ -221,19 +204,12 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         void setUp() {
                 jdbcTemplate.update("delete from audit_log_entries");
                 recordingSimpMessagingTemplate.getRecordedMessages().clear();
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAll();
-                agentFloatTransactionRepository.deleteAll();
-                agentFloatRepository.deleteAll();
-                agentRepository.deleteAll();
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
@@ -267,13 +243,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.PLAYER),
-                                now));
-                agentUser = userRepository.save(User.create(
-                                phoneNormalizer.normalize("0911000205"),
-                                "Agent User",
-                                passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.AGENT),
                                 now));
                 supportUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000206"),
@@ -378,7 +347,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
                 String adminToken = loginToken("0911000201", "123456");
                 String playerToken = loginToken("0911000202", "123456");
-                String agentToken = jwtService.generateToken(agentUser);
                 String supportToken = jwtService.generateToken(supportUser);
                 String financeVerifierToken = jwtService.generateToken(financeMaker);
                 String financeApproverToken = jwtService.generateToken(financeChecker);
@@ -388,33 +356,24 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + playerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
-                                .header("Authorization", "Bearer " + agentToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + supportToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + agentToken)
                                 .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + supportToken))
@@ -447,13 +406,16 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN,
+                                                                session.version()))))
                                 .andExpect(status().isOk());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED,
+                                                                gameSessionRepository.findById(session.id())
+                                                                                .orElseThrow().getVersion()))))
                                 .andExpect(status().isOk());
                 Instant startedAt = gameSessionRepository.findById(session.id()).orElseThrow().getStartedAt();
                 assertTrue(startedAt != null);
@@ -462,13 +424,12 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED,
+                                                                gameSessionRepository.findById(session.id())
+                                                                                .orElseThrow().getVersion()))))
                                 .andExpect(status().isConflict());
                 assertEquals(startedAt, gameSessionRepository.findById(session.id()).orElseThrow().getStartedAt());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + agentToken)
                                 .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isForbidden());
                 assertEquals(2L, jdbcTemplate.queryForObject(
@@ -529,12 +490,57 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void scheduledSessionStartIsIdempotentAcrossRepeatedRecoverySweeps() {
+                var room = bingoGameService.createRoom(roomRequest("Scheduled Start Room"));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                Instant scheduled = session.scheduledStartAt();
+
+                assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusSeconds(1)));
+                Instant dueAfterPersistencePrecision = scheduled.plusSeconds(1);
+                assertEquals(1, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision));
+                assertEquals(0, bingoGameService.startDueScheduledSessions(dueAfterPersistencePrecision.plusSeconds(1)));
+                GameSession started = gameSessionRepository.findById(session.id()).orElseThrow();
+                assertEquals(GameSessionState.STARTED, started.getState());
+                assertEquals(started.getScheduledStartAt(), started.getStartedAt());
+        }
+
+        @Test
+        void underfundedDueSessionDoesNotBlockHealthySessionStartOrActiveDraws() {
+                var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
+                var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                org.mockito.Mockito.doAnswer(invocation -> {
+                        GameSession candidate = invocation.getArgument(0);
+                        if (candidate.getId().equals(underfunded.id())) {
+                                throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
+                                        "SESSION_UNDERFUNDED", "Synthetic underfunded session");
+                        }
+                        return null;
+                }).when(funding).requireFunded(org.mockito.ArgumentMatchers.any(GameSession.class));
+
+                Instant due = healthy.scheduledStartAt().plusSeconds(2);
+                assertEquals(1, bingoGameService.startDueScheduledSessions(due));
+                assertEquals(GameSessionState.OPEN,
+                        gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
+                assertEquals(GameSessionState.STARTED,
+                        gameSessionRepository.findById(healthy.id()).orElseThrow().getState());
+
+                GameSession active = startedSession("Draw Continues Room");
+                jdbcTemplate.update("update bingo_sessions set started_at=? where id=?",
+                        Timestamp.from(Instant.now().minusSeconds(120)), active.getId());
+                var draws = gameLiveDrawService.advanceDueDraws(Instant.now());
+                assertTrue(draws.stream().anyMatch(draw -> draw.sessionId().equals(active.getId())));
+                assertTrue(gameSessionRepository.findById(underfunded.id()).orElseThrow().getState()
+                        == GameSessionState.OPEN);
+        }
+
+        @Test
         void restartRecoveryReplayAndExhaustionAreHandled() throws Exception {
                 GameSession session = startedSession("Replay Room");
                 Instant recoveredStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(recoveredStart), session.getId());
-                new GameLiveDrawScheduler(gameLiveDrawService).recoverOnStartup();
+                new GameLiveDrawScheduler(gameLiveDrawService, bingoGameService).recoverOnStartup();
                 var recoveredDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
                                 .orElseThrow();
                 assertEquals(1, recoveredDraw.getSequenceNo());

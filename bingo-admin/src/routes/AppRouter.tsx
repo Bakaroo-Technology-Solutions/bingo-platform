@@ -101,6 +101,12 @@ const ChangePasswordPage = lazy(() =>
 const WalletPoliciesPage = lazy(() =>
   import("../features/wallet/WalletPoliciesPage").then((module) => ({ default: module.WalletPoliciesPage })),
 );
+const WalletWithdrawalPolicyPage = lazy(() =>
+  import("../features/wallet/WalletWithdrawalPolicyPage").then((module) => ({ default: module.WalletWithdrawalPolicyPage })),
+);
+const PrizeSettlementPolicyPage = lazy(() =>
+  import("../features/wallet/PrizeSettlementPolicyPage").then((module) => ({ default: module.PrizeSettlementPolicyPage })),
+);
 const WalletTransfersPage = lazy(() =>
   import("../features/wallet/WalletTransfersPage").then((module) => ({ default: module.WalletTransfersPage })),
 );
@@ -159,8 +165,6 @@ export function AppRouter() {
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
-              <Route path="agents" element={<Navigate to="/players" replace />} />
-              <Route path="agents/:agentId" element={<Navigate to="/players" replace />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransfersPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
@@ -185,6 +189,8 @@ export function AppRouter() {
               <Route path="wallet/signup-reward/new" element={<Navigate to="/wallet/promotional-reward/new" replace />} />
               <Route path="wallet/transfer-policy" element={<WalletPoliciesPage />} />
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
+              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalPolicyPage />} />
+              <Route path="wallet/prize-settlement" element={<PrizeSettlementPolicyPage />} />
             </Route>
           </Route>
         </Route>

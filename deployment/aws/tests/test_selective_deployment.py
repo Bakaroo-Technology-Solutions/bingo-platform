@@ -156,6 +156,59 @@ esac
 
 
 class DeploymentUrlValidationTest(unittest.TestCase):
+    def test_real_payout_deployment_requires_explicit_true_but_test_can_remain_disabled(self):
+        common = {
+            'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
+            'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
+            'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
+            'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'https://admin.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'https://bingo.bakaroo.com',
+            'PUBLIC_SITE_INDEXABLE': 'true',
+            'CORS_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
+            'APP_EMAIL_PROVIDER': 'smtp',
+            'SPRING_MAIL_USERNAME': 'test@example.invalid',
+        }
+        for minimum, maximum in [('', '5000.00'), ('10.001', '5000.00'), ('20.00', '10.00')]:
+            invalid_policy = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
+                env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
+                     'APP_GAME_PAYOUTS_ENABLED': 'true',
+                     'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': minimum,
+                     'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': maximum}, capture_output=True, text=True)
+            self.assertNotEqual(invalid_policy.returncode, 0)
+            self.assertIn(
+                'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values',
+                invalid_policy.stderr,
+            )
+        for value, diagnostic in [('', 'is omitted'), ('false', "is 'false'")]:
+            result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
+                                    env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
+                                         'APP_GAME_PAYOUTS_ENABLED': value}, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('APP_GAME_PAYOUTS_ENABLED ' + diagnostic, result.stderr)
+
+        production = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
+                                     env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
+                                          'APP_GAME_PAYOUTS_ENABLED': 'true'}, capture_output=True, text=True)
+        self.assertEqual(production.returncode, 0, production.stderr)
+
+        test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test', 'MYSQL_SSL_MODE': 'DISABLED',
+                    'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
+                    'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+                    'APP_GAME_PAYOUTS_ENABLED': 'false'}
+        test_result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
+                                     env={**os.environ, **test_env}, capture_output=True, text=True)
+        self.assertEqual(test_result.returncode, 0, test_result.stderr)
+
     def test_database_tls_settings_must_be_explicit_and_environment_appropriate(self):
         base = {
             'DEPLOY_ENVIRONMENT': 'test',
@@ -178,7 +231,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
 
     def test_http_origins_are_allowed_only_for_test(self):
         base_env = {
-            'BINGO_FLOAT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
+            'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'MYSQL_SSL_MODE': 'DISABLED',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
             'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
@@ -224,7 +277,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
 
     def test_email_provider_must_be_explicit_and_graph_aliases_are_rejected(self):
         base_env = {
-            'BINGO_FLOAT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
+            'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'DEPLOY_ENVIRONMENT': 'test',
             'MYSQL_SSL_MODE': 'DISABLED',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
@@ -263,7 +316,10 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_production_admin_bootstrap_requires_explicit_unexpired_short_approval(self):
         base_env = {
             'DEPLOY_ENVIRONMENT': 'prod',
-            'BINGO_FLOAT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
+            'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
+            'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
+            'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
             'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
@@ -300,12 +356,15 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotEqual(expired_result.returncode, 0)
         self.assertIn('unexpired and expire within 60 minutes', expired_result.stderr)
 
-    def test_production_configuration_rejects_missing_or_invalid_float_encryption_key(self):
+    def test_production_configuration_rejects_missing_or_invalid_deposit_encryption_key(self):
         valid = {
             'DEPLOY_ENVIRONMENT': 'prod',
+            'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
+            'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
-            'BINGO_FLOAT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
+            'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
             'ADMIN_PUBLIC_URL': 'https://admin.bingo.bakaroo.com',
             'PUBLIC_SITE_URL': 'https://bingo.bakaroo.com',
@@ -317,18 +376,18 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'SPRING_MAIL_USERNAME': 'admin@example.invalid',
         }
         for override in [
-            {'BINGO_FLOAT_BANK_ENCRYPTION_KEY': ''},
-            {'BINGO_FLOAT_BANK_ENCRYPTION_KEY': 'not-base64'},
-            {'BINGO_FLOAT_BANK_ENCRYPTION_KEY': base64.b64encode(b'too-short').decode()},
+            {'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': ''},
+            {'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': 'not-base64'},
+            {'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'too-short').decode()},
         ]:
             with self.subTest(override=override):
                 result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
                 env={**os.environ, **valid, **override}, capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('BINGO_FLOAT_BANK_ENCRYPTION_KEY must be Base64 encoding of exactly 32 bytes', result.stderr)
+                self.assertIn('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of exactly 32 bytes', result.stderr)
         production_yaml = (ROOT / 'bingo-backend/src/main/resources/application-prod.yml').read_text()
-        self.assertIn('bank-account-encryption-key: ${BINGO_FLOAT_BANK_ENCRYPTION_KEY}', production_yaml)
-        self.assertNotIn('bank-account-encryption-key: ${BINGO_FLOAT_BANK_ENCRYPTION_KEY:}', production_yaml)
+        self.assertIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}', production_yaml)
+        self.assertNotIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}', production_yaml)
 
     def test_production_workflow_has_no_tofu_or_default_admin_recipients(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
@@ -346,6 +405,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                 if line.lstrip().startswith(('ssh ', 'scp ')):
                     self.assertIn('${SSH_OPTIONS[@]}', line, relative + ': ' + line)
         self.assertIn("'ADMIN_BOOTSTRAP_APPROVAL_RUN_ID':'", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
+        self.assertIn("settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
 
 
 class PinnedSshHostKeyTest(unittest.TestCase):

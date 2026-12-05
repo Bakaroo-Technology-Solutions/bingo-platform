@@ -93,6 +93,40 @@ void main() {
     expect(permissionError.userMessage(localizations), isNot(contains('SQL')));
   });
 
+  test(
+    'maps prize and unclaimed-win errors to actionable localized messages',
+    () {
+      ApiError errorFor(String code) => mapDioApiError(
+        responseError(
+          status: 409,
+          path: '/api/v1/player/win-claims',
+          method: 'POST',
+          data: {'code': code},
+        ),
+      );
+      expect(
+        errorFor('WIN_CLAIM_TERMINAL').userMessage(localizations),
+        localizations.errorClaimAlreadyFinal,
+      );
+      expect(
+        errorFor('WIN_NOT_UNCLAIMED').userMessage(localizations),
+        localizations.errorUnclaimedWinResolved,
+      );
+      expect(
+        errorFor('CLAIM_WINDOW_OPEN').userMessage(localizations),
+        localizations.errorClaimWindowStillOpen,
+      );
+      expect(
+        errorFor('PRIZE_SETTLEMENT_BLOCKED').userMessage(localizations),
+        localizations.errorPrizeSettlementUnavailable,
+      );
+      expect(
+        errorFor('CLAIMANT_CANNOT_SETTLE').userMessage(localizations),
+        localizations.errorPrizeSettlementSeparation,
+      );
+    },
+  );
+
   test('localizes safe login and unknown-code fallbacks in Amharic', () async {
     final amharic = await AppLocalizations.delegate.load(const Locale('am'));
     final loginError = mapDioApiError(
@@ -164,6 +198,18 @@ void main() {
     final error = ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409);
 
     expect(error.userMessage(localizations), localizations.errorGameFull);
+  });
+
+  test('maps the scheduled ticket sales cutoff to a localized message', () {
+    final error = ApiError(
+      code: 'SESSION_SALES_CUTOFF_REACHED',
+      statusCode: 409,
+    );
+
+    expect(
+      error.userMessage(localizations),
+      localizations.errorTicketSalesCutoffReached,
+    );
   });
 
   test(

@@ -104,7 +104,7 @@ class HomeScreen extends StatelessWidget {
                     tooltip: l.homeSupport,
                     onPressed: onSupport,
                     color: Colors.white,
-                    icon: const Icon(Icons.support_agent_rounded, size: 27),
+                    icon: const Icon(Icons.help_outline_rounded, size: 27),
                   ),
                 ],
               ),

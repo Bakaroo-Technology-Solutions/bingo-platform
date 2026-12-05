@@ -4,8 +4,12 @@ import 'dart:typed_data';
 import 'package:bingo_player/src/features/auth/data/auth_api.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/game/data/game_api.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
+import 'package:bingo_player/src/features/support/data/support_api.dart';
+import 'package:bingo_player/src/features/support/domain/support_models.dart';
+import 'package:bingo_player/src/features/lobby/data/lobby_api.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -47,94 +51,309 @@ void main() {
 
   tearDown(() => dio.close(force: true));
 
-  group('WalletApi direct HTTP client contract', () {
-    test('posts a deposit with its idempotency key and parses response', () async {
-      adapter.response = {
+  test(
+    'lobby list skips malformed items and accepts tolerant boolean values',
+    () async {
+      adapter.response = [
+        {'id': 'bad-id'},
+        {
+          'id': 12,
+          'roomId': 4,
+          'ticketSalesCloseOnSessionStart': 'true',
+          'allowMultipleWinnersPerPrize': 1,
+          'payoutsEnabled': 'false',
+        },
+      ];
+
+      final sessions = await LobbyApi(dio).getSessions();
+
+      expect(sessions, hasLength(1));
+      expect(sessions.single.id, 12);
+      expect(sessions.single.ticketSalesCloseOnSessionStart, isTrue);
+      expect(sessions.single.allowMultipleWinnersPerPrize, isTrue);
+      expect(sessions.single.payoutsEnabled, isFalse);
+    },
+  );
+
+  test(
+    'win claim exposes the player-safe effective prize-settlement state',
+    () {
+      final claim = WinClaimRecord.fromJson({
         'id': 9,
-        'operationId': 'deposit-op',
-        'playerId': 3,
-        'submittedCashAmount': 25.5,
-        'currency': 'ETB',
-        'conversionRateSnapshot': 1,
-        'calculatedCreditAmount': 25.5,
-        'normalizedTelebirrReference': 'AB123',
-        'status': 'PENDING',
-        'submittedAt': '2026-05-01T10:00:00Z',
-      };
-      final result = await WalletApi(dio).submitDeposit(
-        const DepositRequest(
-          submittedCashAmount: 25.5,
-          currency: 'ETB',
-          telebirrReference: 'AB123',
-        ),
-        'deposit-key',
-      );
-
-      expect(result.id, 9);
-      expect(adapter.requests.single.path, '/api/v1/wallet/deposits');
-      expect(adapter.requests.single.headers['Idempotency-Key'], 'deposit-key');
-      expect(adapter.requests.single.data, {
-        'submittedCashAmount': 25.5,
-        'currency': 'ETB',
-        'telebirrReference': 'AB123',
+        'ticketId': 2,
+        'sessionId': 3,
+        'claimantId': 4,
+        'claimedPattern': 'LINE',
+        'status': 'APPROVED',
+        'serverValidationPassed': true,
+        'drawSequenceSnapshot': 10,
+        'settlementEnabled': false,
       });
-    });
+      expect(claim.settlementEnabled, isFalse);
+    },
+  );
 
-    test('sends wallet transfer key and converts server failures to Dio errors', () async {
+  group('WalletApi direct HTTP client contract', () {
+    test('loads player-scoped effective withdrawal limits', () async {
       adapter.response = {
-        'id': 1,
-        'operationId': 'transfer-op',
-        'senderId': 2,
-        'senderPhoneNumber': '0911000000',
-        'recipientId': 3,
-        'recipientPhoneNumber': '0922000000',
-        'amount': 10,
+        'minimumAmount': 10,
+        'maximumAmount': 5000,
+        'dailyAmountLimit': 10000,
+        'dailyAmountUsed': 100,
+        'dailyRequestLimit': 5,
+        'dailyRequestsUsed': 1,
         'currency': 'ETB',
-        'status': 'COMPLETED',
-        'senderBalanceBefore': 20,
-        'senderBalanceAfter': 10,
-        'recipientBalanceBefore': 0,
-        'recipientBalanceAfter': 10,
-        'createdAt': '2026-05-01T10:00:00Z',
+        'timeZone': 'Africa/Addis_Ababa',
+        'windowStartsAt': '2026-12-03T21:00:00Z',
       };
-      final result = await WalletApi(dio).submitTransfer(
-        const WalletTransferRequest(
-          recipientPhoneNumber: '0922000000',
-          amount: 10,
-          currency: 'ETB',
-        ),
-        'transfer-key',
-      );
-      expect(result.id, 1);
-      expect(adapter.requests.single.headers['Idempotency-Key'], 'transfer-key');
-
-      adapter.statusCode = 503;
-      adapter.response = {'message': 'Unavailable'};
-      await expectLater(
-        WalletApi(dio).getBalance(),
-        throwsA(isA<DioException>()),
-      );
+      final limits = await WalletApi(dio).getWithdrawalLimits();
+      expect(limits['dailyRequestLimit'], 5);
+      expect(limits['timeZone'], 'Africa/Addis_Ababa');
+      expect(adapter.requests.single.path, '/api/v1/wallet/withdrawals/limits');
     });
+
+    test(
+      'loads current receiving accounts and payment instructions before a deposit',
+      () async {
+        adapter.response = [
+          {
+            'id': 7,
+            'bankName': 'Fixture Bank',
+            'accountNumber': '001234',
+            'accountHolderName': 'Bingo Platform',
+            'currency': 'ETB',
+          },
+        ];
+        final accounts = await WalletApi(dio).getDepositReceivingAccounts();
+        expect(accounts.single.id, 7);
+        expect(
+          adapter.requests.single.path,
+          '/api/v1/wallet/deposits/receiving-accounts',
+        );
+
+        adapter.response = {
+          'providerName': 'Bank transfer',
+          'businessAccount': 'Bingo Platform',
+          'paymentInstructions': 'Use the exact player reference.',
+          'currency': 'ETB',
+        };
+        final instructions = await WalletApi(
+          dio,
+        ).getDepositPaymentInstructions();
+        expect(
+          instructions.paymentInstructions,
+          'Use the exact player reference.',
+        );
+        expect(
+          adapter.requests.last.path,
+          '/api/v1/wallet/deposits/payment-instructions',
+        );
+      },
+    );
+
+    test(
+      'posts a deposit with its idempotency key and parses response',
+      () async {
+        adapter.response = {
+          'id': 9,
+          'operationId': 'deposit-op',
+          'playerId': 3,
+          'submittedCashAmount': 25.5,
+          'currency': 'ETB',
+          'conversionRateSnapshot': 1,
+          'calculatedCreditAmount': 25.5,
+          'normalizedTelebirrReference': 'AB123',
+          'status': 'PENDING',
+          'submittedAt': '2026-05-01T10:00:00Z',
+        };
+        final result = await WalletApi(dio).submitDeposit(
+          const DepositRequest(
+            receivingBankAccountId: 3,
+            submittedCashAmount: 25.5,
+            currency: 'ETB',
+            telebirrReference: 'AB123',
+          ),
+          'deposit-key',
+        );
+
+        expect(result.id, 9);
+        expect(adapter.requests.single.path, '/api/v1/wallet/deposits');
+        expect(
+          adapter.requests.single.headers['Idempotency-Key'],
+          'deposit-key',
+        );
+        expect(adapter.requests.single.data, {
+          'receivingBankAccountId': 3,
+          'submittedCashAmount': 25.5,
+          'currency': 'ETB',
+          'telebirrReference': 'AB123',
+        });
+      },
+    );
+
+    test(
+      'posts the retained withdrawal request with its idempotency key',
+      () async {
+        adapter.response = {
+          'id': 10,
+          'amount': 25.5,
+          'currency': 'ETB',
+          'destinationType': 'BANK',
+          'accountName': 'Player',
+          'status': 'PENDING',
+          'createdAt': '2026-05-01T10:00:00Z',
+        };
+        const request = WithdrawalRequest(
+          amount: 25.5,
+          currency: 'ETB',
+          destinationType: 'BANK',
+          accountName: 'Player',
+          bankName: 'Fixture Bank',
+          accountNumber: '0012',
+        );
+        final result = await WalletApi(
+          dio,
+        ).submitWithdrawal(request, 'withdrawal-key');
+        expect(result.id, 10);
+        expect(adapter.requests.single.path, '/api/v1/wallet/withdrawals');
+        expect(
+          adapter.requests.single.headers['Idempotency-Key'],
+          'withdrawal-key',
+        );
+        expect(adapter.requests.single.data, request.toJson());
+      },
+    );
+
+    test(
+      'sends wallet transfer key and converts server failures to Dio errors',
+      () async {
+        adapter.response = {
+          'id': 1,
+          'operationId': 'transfer-op',
+          'senderId': 2,
+          'senderPhoneNumber': '0911000000',
+          'recipientId': 3,
+          'recipientPhoneNumber': '0922000000',
+          'amount': 10,
+          'currency': 'ETB',
+          'status': 'COMPLETED',
+          'senderBalanceBefore': 20,
+          'senderBalanceAfter': 10,
+          'recipientBalanceBefore': 0,
+          'recipientBalanceAfter': 10,
+          'createdAt': '2026-05-01T10:00:00Z',
+        };
+        final result = await WalletApi(dio).submitTransfer(
+          const WalletTransferRequest(
+            recipientPhoneNumber: '0922000000',
+            amount: 10,
+            currency: 'ETB',
+          ),
+          'transfer-key',
+        );
+        expect(result.id, 1);
+        expect(
+          adapter.requests.single.headers['Idempotency-Key'],
+          'transfer-key',
+        );
+
+        adapter.statusCode = 503;
+        adapter.response = {'message': 'Unavailable'};
+        await expectLater(
+          WalletApi(dio).getBalance(),
+          throwsA(isA<DioException>()),
+        );
+      },
+    );
+  });
+
+  group('SupportApi conversation contract', () {
+    test(
+      'posts ticket with stable idempotency key and reads owner conversation',
+      () async {
+        adapter.response = {
+          'id': 17,
+          'ticketNumber': 'SB-17',
+          'subject': 'Wallet',
+          'description': 'Help',
+          'status': 'OPEN',
+          'messages': [
+            {
+              'id': 2,
+              'authorUserId': 4,
+              'body': 'Please help',
+              'createdAt': '2026-12-03T10:00:00Z',
+            },
+          ],
+        };
+        final api = SupportApi(dio);
+        await api.createTicket(
+          const SupportTicketCreateRequest(
+            subject: 'Wallet',
+            description: 'Help',
+            category: 'WALLET',
+            priority: 'NORMAL',
+          ),
+          idempotencyKey: 'same-key',
+        );
+        expect(adapter.requests.last.headers['Idempotency-Key'], 'same-key');
+        final ticket = await api.getMyTicket(17);
+        expect(adapter.requests.last.path, '/api/v1/support/tickets/17');
+        expect(ticket.messages.single.body, 'Please help');
+        adapter.response = {
+          'id': 17,
+          'ticketNumber': 'SB-17',
+          'subject': 'Wallet',
+          'description': 'Help',
+          'status': 'IN_PROGRESS',
+          'messages': [
+            {
+              'id': 3,
+              'authorUserId': 4,
+              'body': 'Thanks',
+              'createdAt': '2026-12-03T10:02:00Z',
+            },
+          ],
+        };
+        final replied = await api.reply(
+          17,
+          'Thanks',
+          idempotencyKey: 'reply-key',
+        );
+        expect(
+          adapter.requests.last.path,
+          '/api/v1/support/tickets/17/messages',
+        );
+        expect(adapter.requests.last.headers['Idempotency-Key'], 'reply-key');
+        expect(replied.messages.single.body, 'Thanks');
+      },
+    );
   });
 
   group('GameApi direct HTTP client contract', () {
-    test('purchases a ticket with a stable retry key and parses the ticket', () async {
-      adapter.response = {
-        'ticket': {
-          'id': 42,
-          'sessionId': 7,
-          'ownerId': 3,
-          'publicTicketCode': 'T-42',
-          'operationId': 'purchase-op',
-          'grid': [],
-          'purchasedAt': '2026-05-01T10:00:00Z',
-        },
-      };
-      final result = await GameApi(dio).purchaseTicket(7, 'purchase-key');
-      expect(result.ticket.id, 42);
-      expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
-      expect(adapter.requests.single.headers['Idempotency-Key'], 'purchase-key');
-    });
+    test(
+      'purchases a ticket with a stable retry key and parses the ticket',
+      () async {
+        adapter.response = {
+          'ticket': {
+            'id': 42,
+            'sessionId': 7,
+            'ownerId': 3,
+            'publicTicketCode': 'T-42',
+            'operationId': 'purchase-op',
+            'grid': [],
+            'purchasedAt': '2026-05-01T10:00:00Z',
+          },
+        };
+        final result = await GameApi(dio).purchaseTicket(7, 'purchase-key');
+        expect(result.ticket.id, 42);
+        expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
+        expect(
+          adapter.requests.single.headers['Idempotency-Key'],
+          'purchase-key',
+        );
+      },
+    );
 
     test('loads live draws after a sequence cursor', () async {
       adapter.response = [
@@ -152,32 +371,35 @@ void main() {
   });
 
   group('AuthApi direct HTTP client contract', () {
-    test('sends login credentials and parses the returned session identity', () async {
-      adapter.response = {
-        'accessToken': 'token-value',
-        'tokenType': 'Bearer',
-        'expiresInSeconds': 300,
-        'user': {
-          'id': 3,
-          'displayName': 'Player',
+    test(
+      'sends login credentials and parses the returned session identity',
+      () async {
+        adapter.response = {
+          'accessToken': 'token-value',
+          'tokenType': 'Bearer',
+          'expiresInSeconds': 300,
+          'user': {
+            'id': 3,
+            'displayName': 'Player',
+            'phoneNumber': '0911000000',
+            'roles': ['PLAYER'],
+            'status': 'ACTIVE',
+            'createdAt': '2026-05-01T10:00:00Z',
+            'updatedAt': '2026-05-01T10:00:00Z',
+          },
+        };
+        final result = await AuthApi(
+          dio,
+        ).login(const LoginRequest(phoneNumber: '0911000000', password: 'pin'));
+        expect(result.accessToken, 'token-value');
+        expect(result.user.isPlayer, isTrue);
+        expect(adapter.requests.single.path, '/api/v1/auth/login');
+        expect(adapter.requests.single.data, {
           'phoneNumber': '0911000000',
-          'roles': ['PLAYER'],
-          'status': 'ACTIVE',
-          'createdAt': '2026-05-01T10:00:00Z',
-          'updatedAt': '2026-05-01T10:00:00Z',
-        },
-      };
-      final result = await AuthApi(dio).login(
-        const LoginRequest(phoneNumber: '0911000000', password: 'pin'),
-      );
-      expect(result.accessToken, 'token-value');
-      expect(result.user.isPlayer, isTrue);
-      expect(adapter.requests.single.path, '/api/v1/auth/login');
-      expect(adapter.requests.single.data, {
-        'phoneNumber': '0911000000',
-        'password': 'pin',
-      });
-    });
+          'password': 'pin',
+        });
+      },
+    );
 
     test('logout calls the revocation endpoint', () async {
       adapter.response = <String, dynamic>{};

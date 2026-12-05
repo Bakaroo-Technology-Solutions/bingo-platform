@@ -18,6 +18,14 @@ describe("Admin translations", () => {
     expect(tigrinyaKeys).toEqual(englishKeys);
   });
 
+  it("removes cash-prize copy from every Admin locale", () => {
+    for (const language of ["en", "am", "ti"] as const) {
+      const keys = Object.keys(i18n.getResourceBundle(language, "translation"));
+      expect(keys.filter((key) => /cash prize|cash entitlements|cash settlement|cash payout/i.test(key))).toEqual([]);
+      expect(keys).toContain("Dashboard");
+    }
+  });
+
   it("keeps interpolation variables and non-empty strings in both signed-in locales", () => {
     const english = i18n.getResourceBundle("en", "translation");
     const interpolation = /{{\s*([^{}\s]+)\s*}}/g;
@@ -54,6 +62,8 @@ describe("Admin translations", () => {
 
   it("translates core Admin workflows and enum statuses into Tigrinya", () => {
     const tigrinya = i18n.getFixedT("ti");
+    const english = i18n.getResourceBundle("en", "translation");
+    const tiBundle = i18n.getResourceBundle("ti", "translation");
 
     for (const key of [
       "Dashboard",
@@ -74,10 +84,85 @@ describe("Admin translations", () => {
     ]) {
       expect(tigrinya(key), key).not.toBe(key);
     }
+    for (const key of [
+      "nav.withdrawalPolicy",
+      "Wallet adjustment requests",
+      "Deposit actions",
+      "Full payment reference",
+      "Confirm settlement",
+    ]) {
+      expect(tiBundle[key], `Untranslated Tigrinya fallback: ${key}`).not.toBe(english[key]);
+    }
 
     expect(translateAdminStatus("PENDING_REVIEW", tigrinya)).toBe(
       "ገና ይግምገም ኣሎ",
     );
+  });
+
+  it("flags English fallbacks in the core Admin money-flow translations", () => {
+    const english = i18n.getResourceBundle("en", "translation");
+    const tigrinya = i18n.getResourceBundle("ti", "translation");
+    const keys = [
+      "Open deposit reviews", "Pending withdrawals", "Review pending deposits",
+      "Verify payment", "Wallet credit", "Wallet policies", "Player deposits",
+      "Transfer reference", "Settlement state", "Enter the full payment reference",
+      "A different finance approver must approve this verified deposit.",
+      "Deposit review activity",
+      "Deposit ID",
+      "Bank statement payment reference",
+      "Bank transaction reference",
+      "Verify and deposit",
+      "Review submitted claims and record validation evidence.",
+      "A player receipt or review note is not payment evidence. Use an independently reconciled bank statement entry.",
+      "PAYMENT_REFERENCE_NOT_FOUND",
+      "PAYMENT_REFERENCE_MISMATCH",
+      "PAYMENT_NOT_SETTLED",
+      "Only create entries from the synthetic QA statement fixture. This does not confirm real settlement.",
+      "Prize settlement is blocked until payout evidence, accounting treatment, and reconciliation controls are approved.",
+      "Prize credit",
+      "Record evidence that you verified the external transfer before completing this withdrawal.",
+      "Enter the external transfer reference before completing this withdrawal.",
+      "This external transfer reference is already recorded for this payout provider. Check the reference and request.",
+      "You cannot review your own withdrawal request.",
+      "This deposit amount is above the current limit. Enter a smaller amount.",
+      "This deposit amount is below the current minimum.",
+      "Enter a deposit amount with no more than two decimal places.",
+      "The selected receiving account is inactive. Choose an active account.",
+      "The selected account is not enabled for player deposits.",
+      "Record a reconciled bank statement entry before verifying this deposit.",
+      "This bank statement entry is already linked to another deposit.",
+      "This deposit is not eligible for verification in its current status. Refresh the record.",
+      "A receiving account is already bound to this deposit.",
+      "Bind and verify the historical receiving account before approval.",
+      "Add supporting evidence before binding a receiving account to this historical deposit.",
+      "This deposit is not eligible for receiving-account remediation.",
+      "Receiving-account management is unavailable until encryption is configured.",
+      "The selected receiving account is not approved for player deposits.",
+    ];
+    const untranslated = keys.filter((key) => english[key] === tigrinya[key]);
+
+    expect(untranslated).toEqual([]);
+  });
+  it("keeps live Admin money workflows translated in Tigrinya", () => {
+    const english = i18n.getResourceBundle("en", "translation");
+    const tigrinya = i18n.getResourceBundle("ti", "translation");
+    const sharedEnglishTerms = new Set([
+      "ETB",
+      "JSON",
+      "PIN",
+      "API",
+      "BINGO!",
+      "Sunset Bingo",
+    ]);
+    const workflowPattern = /deposit|withdraw|wallet|transfer|payment|payout|prize|claim|refund|reference/i;
+    const workflowKeys = Object.keys(english).filter(
+      (key) => workflowPattern.test(key) && !sharedEnglishTerms.has(key),
+    );
+    const untranslated = workflowKeys.filter(
+      (key) => typeof tigrinya[key] !== "string" || tigrinya[key] === english[key],
+    );
+
+    expect(untranslated).toEqual([]);
   });
   it("translates known status values while preserving a humanized fallback for unknown values", () => {
     const amharic = i18n.getFixedT("am");

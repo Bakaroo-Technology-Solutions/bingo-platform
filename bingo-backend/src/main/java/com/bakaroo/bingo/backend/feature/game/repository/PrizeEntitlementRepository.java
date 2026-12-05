@@ -16,13 +16,14 @@ import jakarta.persistence.LockModeType;
 
 public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitlement, Long> {
 
+    boolean existsByIdAndClaimantId(Long id, Long claimantId);
+
     @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
     @Query("""
             select p from PrizeEntitlement p
             where (:status is null or p.status = :status)
               and (:query is null
             or lower(p.operationId) like concat('%', :query, '%')
-            or lower(coalesce(p.payoutCode, '')) like concat('%', :query, '%')
             or lower(p.currency) like concat('%', :query, '%')
             or lower(str(p.prizeType)) like concat('%', :query, '%')
             or lower(str(p.settlementPath)) like concat('%', :query, '%')
@@ -48,7 +49,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
                 and (:status is null or p.status = :status)
                 and (:query is null
                     or lower(p.operationId) like concat('%', :query, '%')
-                    or lower(coalesce(p.payoutCode, '')) like concat('%', :query, '%')
                     or lower(p.currency) like concat('%', :query, '%')
                     or lower(str(p.prizeType)) like concat('%', :query, '%')
                     or lower(str(p.settlementPath)) like concat('%', :query, '%')
@@ -75,6 +75,9 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
 
     List<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId);
 
+    @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
+    Page<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId, Pageable pageable);
+
     @Query("select p.session.id from PrizeEntitlement p where p.id = :id")
     Optional<Long> findSessionIdById(@Param("id") Long id);
 
@@ -82,13 +85,9 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
     @Query("select p from PrizeEntitlement p where p.id = :id")
     Optional<PrizeEntitlement> findByIdForUpdate(@Param("id") Long id);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from PrizeEntitlement p where p.payoutCode = :payoutCode")
-    Optional<PrizeEntitlement> findByPayoutCodeForUpdate(@Param("payoutCode") String payoutCode);
-
-    Optional<PrizeEntitlement> findByPayoutCode(String payoutCode);
-
     boolean existsByWinClaimId(Long winClaimId);
+
+    Optional<PrizeEntitlement> findByWinClaimId(Long winClaimId);
 
     boolean existsByTicketIdAndPrizeType(Long ticketId,
             com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType prizeType);

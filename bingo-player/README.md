@@ -112,7 +112,7 @@ Signed package and store release instructions are in the
 ### Ethiopian dates and times
 
 Player-facing dates use the Ethiopian calendar (including Pagume and its leap
-day), with month names in the selected English or Amharic language. Times use
+day), with month names in the selected English, Amharic, or Tigrinya language. Times use
 Ethiopia's UTC+3 timezone and Ethiopian 12-hour clock, with explicit daytime or
 nighttime labels: 07:00 EAT is 1:00 daytime. The date changes at local midnight.
 Use `EthiopianDateTime` in `src/core/localization/ethiopian_date_time.dart` for

@@ -45,7 +45,7 @@ GROUP BY bt.id, bt.session_id, bt.owner_id, bt.operation_id
 HAVING COUNT(wt.id) <> 1 OR MIN(wt.amount) <> MAX(wt.amount);
 
 -- Each wallet prize entitlement should have at most one corresponding credit.
--- Cash entitlements are excluded; this is not an Agent payout audit.
+-- Reconcile only the wallet prize-entitlement path.
 SELECT pe.id AS entitlement_id, pe.win_claim_id, pe.ticket_id, pe.claimant_id,
        pe.status, pe.prize_amount, COUNT(wt.id) AS prize_credit_count,
        COALESCE(SUM(wt.amount), 0) AS credited_amount

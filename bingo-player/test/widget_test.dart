@@ -6,8 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('renders the app shell on startup', (WidgetTester tester) async {
-    await tester.pumpWidget(const BingoApp());
+  testWidgets('shows API configuration guidance when the URL is missing', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      BingoApp(
+        config: const AppConfig(
+          apiBaseUrl: '',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byType(Scaffold), findsOneWidget);
