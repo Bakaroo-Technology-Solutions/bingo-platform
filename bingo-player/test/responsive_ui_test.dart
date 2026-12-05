@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/storage/session_storage.dart';
+import 'features/auth/auth_screen_test.dart' show MemoryStorage;
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
@@ -30,6 +32,7 @@ Widget harness({
   double keyboard = 0,
 }) => ProviderScope(
   overrides: [
+    sessionStorageProvider.overrideWithValue(MemoryStorage()),
     if (walletRepository != null)
       walletRepositoryProvider.overrideWithValue(walletRepository),
     lobbyRoomsProvider.overrideWith((ref) async => []),

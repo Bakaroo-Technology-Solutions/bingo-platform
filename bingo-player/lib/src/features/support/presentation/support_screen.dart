@@ -102,25 +102,16 @@ class SupportScreen extends ConsumerWidget {
                   : Column(
                       children: page.content
                           .map(
-                            (ticket) => Card(
-                              child: ListTile(
-                                key: ValueKey('support-ticket-${ticket.id}'),
-                                title: Text(ticket.subject),
-                                subtitle: Text(
-                                  '${ticket.ticketNumber} · ${ticket.category} · ${EthiopianDateTime.dateTime(ticket.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
-                                ),
-                                trailing: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(ticket.status),
-                                    Text(
-                                      ticket.priority,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelSmall,
-                                    ),
-                                  ],
+                            (ticket) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Card(
+                                child: ListTile(
+                                  key: ValueKey('support-ticket-${ticket.id}'),
+                                  title: Text(ticket.subject),
+                                  subtitle: Text(
+                                    '${ticket.ticketNumber} · ${ticket.category}\n'
+                                    '${ticket.status} · ${ticket.priority} · ${EthiopianDateTime.dateTime(ticket.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                                  ),
                                 ),
                               ),
                             ),

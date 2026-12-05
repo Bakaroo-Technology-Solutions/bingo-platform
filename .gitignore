@@ -8,12 +8,7 @@ target/
 /bingo-player/lib/l10n/app_localizations*.dart
 /bingo-agent/lib/src/l10n/generated/
 /.idea/
-!.vscode/
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-!.vscode/launch.json
-!.vscode/tasks.json
+.vscode/
 /node_modules/
 **/node_modules/
 **/dist/

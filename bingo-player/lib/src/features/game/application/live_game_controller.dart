@@ -856,24 +856,31 @@ class LiveGameController extends StateNotifier<LiveGameState> {
 
   Future<void> _loadSnapshotAndHistory({int? selectedTicketId}) async {
     final snapshotGeneration = ++_snapshotGeneration;
-    final session = await _repository.getSession(sessionId);
-    if (_disposed || snapshotGeneration != _snapshotGeneration) {
-      return;
-    }
-    final ticketPage = await _repository.getMyTickets(
-      sessionId,
-      page: state.ticketPageIndex,
-      size: _ticketPageSize,
-    );
-    if (_disposed || snapshotGeneration != _snapshotGeneration) {
-      return;
-    }
+    // These reads share no dependencies. Fetch them in one network round trip
+    // window, then publish the snapshot together after checking its generation.
+    final snapshot = await Future.wait<Object>([
+      _repository.getSession(sessionId),
+      _repository.getMyTickets(
+        sessionId,
+        page: state.ticketPageIndex,
+        size: _ticketPageSize,
+      ),
+      _repository.getMyWinClaims(page: 0, size: _claimPageSize),
+      _repository.getDraws(sessionId, afterSequence: _timeline.lastSequence),
+    ]);
+    if (_disposed || snapshotGeneration != _snapshotGeneration) return;
+    final session = snapshot[0] as GameSession;
+    final ticketPage = snapshot[1] as PageResult<TicketResponse>;
+    final claimPage = snapshot[2] as PageResult<WinClaimRecord>;
+    final missingDraws = snapshot[3] as List<LiveDrawEvent>;
     var allTickets = state.allTickets;
     final activeSession = !{
       'OPEN',
       'DRAFT',
     }.contains(session.state.toUpperCase());
-    if (activeSession || allTickets.length != ticketPage.totalElements) {
+    if (ticketPage.content.length == ticketPage.totalElements) {
+      allTickets = ticketPage.content;
+    } else if (activeSession || allTickets.length != ticketPage.totalElements) {
       final fetched = <TicketResponse>[];
       for (var page = 0; page * 100 < ticketPage.totalElements; page++) {
         final batch = await _repository.getMyTickets(
@@ -886,21 +893,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       }
       allTickets = fetched;
     }
-    final claimPage = await _repository.getMyWinClaims(
-      page: 0,
-      size: _claimPageSize,
-    );
-    if (_disposed || snapshotGeneration != _snapshotGeneration) {
-      return;
-    }
-    final missingDraws = await _repository.getDraws(
-      sessionId,
-      afterSequence: _timeline.lastSequence,
-    );
-    if (_disposed || snapshotGeneration != _snapshotGeneration) {
-      return;
-    }
-
     final selectedTicketIndex = selectedTicketId == null
         ? _clampSelectedTicketIndex(ticketPage)
         : _ticketIndexForId(ticketPage, selectedTicketId);

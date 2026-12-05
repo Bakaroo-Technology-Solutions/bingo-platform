@@ -5,6 +5,7 @@ import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -231,6 +232,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  void _showKeyboardAfterTap() {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
@@ -267,12 +277,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     borderRadius: BorderRadius.circular(24),
                     child: AspectRatio(
                       key: const ValueKey('auth-hero-header'),
-                      aspectRatio: 1,
-                      child: Image.asset(
-                        'assets/images/bingo-ethiopia-hero.png',
-                        key: const ValueKey('auth-hero-image'),
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
+                      aspectRatio: 16 / 9,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Image.asset(
+                          'assets/images/bingo-ethiopia-hero.png',
+                          key: const ValueKey('auth-hero-image'),
+                          cacheWidth:
+                              (constraints.maxWidth *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .round()
+                                  .clamp(1, 1448),
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
+                        ),
                       ),
                     ),
                   ),
@@ -330,6 +347,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               key: const ValueKey('auth-display-name-field'),
                               controller: _displayNameController,
                               enabled: !_busy,
+                              onTap: _showKeyboardAfterTap,
                               textInputAction: TextInputAction.next,
                               maxLength: 120,
                               onChanged: (_) => _clearStaleErrors(),
@@ -354,6 +372,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               key: const ValueKey('auth-referral-code-field'),
                               controller: _referralCodeController,
                               enabled: !_busy,
+                              onTap: _showKeyboardAfterTap,
                               textCapitalization: TextCapitalization.characters,
                               maxLength: 6,
                               inputFormatters: [
@@ -373,6 +392,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             key: const ValueKey('auth-phone-field'),
                             controller: _phoneController,
                             enabled: !_busy,
+                            onTap: _showKeyboardAfterTap,
                             textInputAction: TextInputAction.next,
                             keyboardType: TextInputType.phone,
                             maxLength: 10,
@@ -408,6 +428,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             key: const ValueKey('auth-password-field'),
                             controller: _pinController,
                             enabled: !_busy,
+                            onTap: _showKeyboardAfterTap,
                             obscureText: !_showPin,
                             keyboardType: TextInputType.number,
                             maxLength: 6,

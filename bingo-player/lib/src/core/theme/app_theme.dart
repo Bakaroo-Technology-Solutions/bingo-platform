@@ -20,44 +20,45 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor:
-        isDark ? const Color(0xFF101725) : const Color(0xFFF4F6FA),
+    scaffoldBackgroundColor: isDark
+        ? const Color(0xFF101725)
+        : const Color(0xFFF4F6FA),
     materialTapTargetSize: MaterialTapTargetSize.padded,
     textTheme: ThemeData(brightness: brightness).textTheme.copyWith(
-          headlineMedium: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.8,
-          ),
-          headlineSmall: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.5,
-          ),
-          titleLarge: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.3,
-          ),
-          titleMedium: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-          bodyLarge: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 16,
-            height: 1.5,
-          ),
-          bodyMedium: const TextStyle(
-            fontFamily: 'Roboto',
-            fontSize: 14,
-            height: 1.45,
-          ),
-        ),
+      headlineMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.8,
+      ),
+      headlineSmall: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 24,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.5,
+      ),
+      titleLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.3,
+      ),
+      titleMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+      ),
+      bodyLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 16,
+        height: 1.5,
+      ),
+      bodyMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 14,
+        height: 1.45,
+      ),
+    ),
     cardTheme: CardThemeData(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -76,8 +77,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor:
-          isDark ? const Color(0xFF27344B) : const Color(0xFFF1F5FB),
+      backgroundColor: isDark
+          ? const Color(0xFF27344B)
+          : const Color(0xFFF1F5FB),
       side: BorderSide.none,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       labelStyle: const TextStyle(
@@ -165,7 +167,16 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    listTileTheme: ListTileThemeData(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      iconColor: scheme.secondary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+    ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
 }

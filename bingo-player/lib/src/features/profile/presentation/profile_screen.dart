@@ -48,6 +48,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _refreshProfile() async {
+    if (_contentFuture != null && _isRefreshing) return;
     setState(() {
       _isRefreshing = true;
       _hasRefreshError = false;
@@ -937,7 +938,15 @@ class _ProfileBannerCarouselState extends State<_ProfileBannerCarousel> {
     _timer?.cancel();
     if (_slideCount > 1) {
       _timer = Timer.periodic(const Duration(seconds: 6), (_) {
-        if (!_controller.hasClients || !mounted) return;
+        if (!mounted ||
+            !_controller.hasClients ||
+            !TickerMode.valuesOf(context).enabled ||
+            MediaQuery.disableAnimationsOf(context) ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed ||
+            !(ModalRoute.of(context)?.isCurrent ?? true)) {
+          return;
+        }
         final next = (_index + 1) % _slideCount;
         _controller.animateToPage(
           next,
@@ -1049,6 +1058,9 @@ class _ProfileBannerCarouselState extends State<_ProfileBannerCarousel> {
               headers: {'Authorization': 'Bearer ${widget.accessToken}'},
               width: double.infinity,
               height: 96,
+              cacheHeight: (96 * MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(96, 768),
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),

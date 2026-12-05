@@ -2,6 +2,9 @@
 /// Run with --dart-define=STORE_SCREENSHOT_DIR=/absolute/output/path.
 library;
 
+import 'package:bingo_player/src/core/storage/session_storage.dart';
+import 'features/auth/auth_screen_test.dart' show MemoryStorage;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -135,8 +138,11 @@ List<BingoRoom> rooms() => [
 
 Widget app() => ProviderScope(
   overrides: [
+    sessionStorageProvider.overrideWithValue(MemoryStorage()),
     communityRepositoryProvider.overrideWithValue(_ScreenshotCommunity()),
     lobbyRoomsProvider.overrideWith((ref) async => rooms()),
+    activeSessionsProvider.overrideWith((ref) async => []),
+    myGameSessionIdsProvider.overrideWith((ref) async => {}),
   ],
   child: RepaintBoundary(
     key: captureKey,
