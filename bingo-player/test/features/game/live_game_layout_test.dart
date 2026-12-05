@@ -30,6 +30,10 @@ GameSession game({String status = 'DRAWING'}) => GameSession(
   sessionName: 'Evening Bingo',
   state: status,
   scheduledStartAt: DateTime.utc(2026, 11, 11),
+  endedAt: status == 'CLOSED'
+      ? DateTime.now().subtract(const Duration(minutes: 1))
+      : null,
+  claimWindowSeconds: 3600,
   ticketPrice: 5,
   currency: 'ETB',
   sessionCapacity: 50,
@@ -747,6 +751,24 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('claim action is visible when reopening a closed winning game', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'CLOSED'));
+    await tester.pump();
+    final claim = find.byKey(const ValueKey('claim-submit-button'));
+    expect(claim, findsOneWidget);
+    expect(tester.widget<FilledButton>(claim).onPressed, isNotNull);
+    expect(
+      tester.getTopLeft(claim).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
+      ),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

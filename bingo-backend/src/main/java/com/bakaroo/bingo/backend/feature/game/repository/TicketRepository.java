@@ -76,6 +76,15 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     List<Ticket> findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(Long sessionId, Long ownerId);
 
+    @Query("""
+            select distinct t.session from Ticket t
+            where t.owner.id = :ownerId
+                and t.session.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED
+            order by t.session.scheduledStartAt asc, t.session.id asc
+            """)
+    List<com.bakaroo.bingo.backend.feature.game.entity.GameSession> findOwnedClosedSessions(
+            @Param("ownerId") Long ownerId);
+
     Optional<Ticket> findByIdAndOwnerId(Long id, Long ownerId);
 
     List<Ticket> findBySessionIdOrderByIdAsc(Long sessionId);

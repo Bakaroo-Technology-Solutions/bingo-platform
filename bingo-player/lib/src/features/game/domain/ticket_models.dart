@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/network/api_error.dart';
+
 class TicketResponse {
   const TicketResponse({
     required this.id,
@@ -86,11 +88,15 @@ class TicketBulkPurchaseResponse {
     required this.tickets,
     this.chargedAmountMinor,
     this.currency,
+    this.failure,
   });
 
   final List<TicketResponse> tickets;
   final int? chargedAmountMinor;
   final String? currency;
+  /// Set only when a compatibility fallback confirmed some tickets but a
+  /// later per-ticket request failed.
+  final ApiError? failure;
 
   factory TicketBulkPurchaseResponse.fromJson(Map<String, dynamic> json) {
     return TicketBulkPurchaseResponse(

@@ -375,10 +375,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     ApiError? error;
     try {
       error = await _purchaseBulk(count);
-      if (error == null) {
-        ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
-        purchasedCount = ticketIds.length;
-      }
+      ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
+      purchasedCount = ticketIds.length;
     } finally {
       _purchaseFlowInProgress = false;
       if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
@@ -498,6 +496,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       _lastConfirmedPurchaseTicketIds = purchase.tickets.map((ticket) => ticket.id).toList(growable: false);
       _lastConfirmedPurchaseChargeMinor = purchase.chargedAmountMinor;
       _lastConfirmedPurchaseCurrency = purchase.currency;
+      final purchaseFailure = purchase.failure;
       await _removePendingPurchaseKey(accountId);
       if (_disposed) {
         return null;
@@ -513,7 +512,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           ...state.allTickets,
           ...purchase.tickets.where((ticket) => !state.allTickets.any((item) => item.id == ticket.id)),
         ],
-        infoMessage: 'TICKET_PURCHASED',
+        infoMessage: purchaseFailure == null
+            ? 'TICKET_PURCHASED'
+            : 'TICKET_PURCHASE_PARTIAL',
       );
       try {
         await _loadSnapshotAndHistory(selectedTicketId: purchase.tickets.isEmpty ? null : purchase.tickets.last.id);
@@ -528,10 +529,12 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           pendingPurchaseCount: null,
           purchaseOutcomeUncertain: false,
           purchaseRecoveryBlocked: false,
-          infoMessage: 'TICKET_PURCHASED',
+          infoMessage: purchaseFailure == null
+              ? 'TICKET_PURCHASED'
+              : 'TICKET_PURCHASE_PARTIAL',
         );
       }
-      return null;
+      return purchaseFailure;
     } catch (error) {
       if (_isAuthError(error)) {
         await _expireSession(reason: _sessionExpiryReason(error));
@@ -1003,9 +1006,49 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     allTickets = mergedTickets.values.toList()
       ..sort((a, b) => a.id.compareTo(b.id));
 
-    final selectedTicketIndex = selectedTicketId == null
+    var selectedTicketIndex = selectedTicketId == null
         ? _clampSelectedTicketIndex(ticketPage)
         : _ticketIndexForId(ticketPage, selectedTicketId);
+    var selectedClaimPattern =
+        state.selectedClaimPattern ?? _defaultClaimPattern(session);
+    final openingClaimWindow =
+        session.state.toUpperCase() == 'CLOSED' &&
+        state.session?.state.toUpperCase() != 'CLOSED' &&
+        selectedTicketId == null;
+    if (openingClaimWindow) {
+      bool hasUnclaimedWinningPattern(TicketResponse ticket) =>
+          ticket.eligibleClaimPatterns.any(
+            (pattern) => !claimPage.content.any(
+              (claim) =>
+                  claim.ticketId == ticket.id &&
+                  claim.claimedPattern == pattern,
+            ),
+          );
+
+      final selected = selectedTicketIndex < ticketPage.content.length
+          ? ticketPage.content[selectedTicketIndex]
+          : null;
+      if (selected == null || !hasUnclaimedWinningPattern(selected)) {
+        final winnerIndex = ticketPage.content.indexWhere(
+          hasUnclaimedWinningPattern,
+        );
+        if (winnerIndex >= 0) selectedTicketIndex = winnerIndex;
+      }
+      if (selectedTicketIndex < ticketPage.content.length) {
+        final selected = ticketPage.content[selectedTicketIndex];
+        for (final pattern in selected.eligibleClaimPatterns) {
+          final alreadyClaimed = claimPage.content.any(
+            (claim) =>
+                claim.ticketId == selected.id &&
+                claim.claimedPattern == pattern,
+          );
+          if (!alreadyClaimed) {
+            selectedClaimPattern = pattern;
+            break;
+          }
+        }
+      }
+    }
 
     if (snapshotGeneration != _snapshotGeneration) {
       return;
@@ -1025,8 +1068,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           .toList(),
       selectedTicketIndex: selectedTicketIndex,
       claimPage: claimPage,
-      selectedClaimPattern:
-          state.selectedClaimPattern ?? _defaultClaimPattern(session),
+      selectedClaimPattern: selectedClaimPattern,
       infoMessage: null,
       errorMessage: null,
     );

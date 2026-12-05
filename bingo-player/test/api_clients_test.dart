@@ -17,6 +17,8 @@ class ApiTestAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   int statusCode = 200;
   Object response = <String, dynamic>{};
+  final statusCodes = <int>[];
+  final responses = <Object>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -25,10 +27,16 @@ class ApiTestAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    final body = jsonEncode(response);
+    final selectedStatus = statusCodes.isEmpty
+        ? statusCode
+        : statusCodes.removeAt(0);
+    final selectedResponse = responses.isEmpty
+        ? response
+        : responses.removeAt(0);
+    final body = jsonEncode(selectedResponse);
     return ResponseBody.fromString(
       body,
-      statusCode,
+      selectedStatus,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -371,6 +379,76 @@ void main() {
       expect(result.tickets.single.id, 43);
       expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
       expect(adapter.requests.single.headers['Idempotency-Key'], 'single-key');
+    });
+
+    test('falls back to stable per-ticket requests when bulk purchase is unavailable', () async {
+      adapter.statusCodes.addAll([404, 201, 201]);
+      adapter.responses.addAll([
+        {'code': 'NOT_FOUND'},
+        {
+          'ticket': {
+            'id': 51,
+            'sessionId': 7,
+            'ownerId': 3,
+            'publicTicketCode': 'T-51',
+            'operationId': 'purchase-op-51',
+            'grid': [],
+            'purchasedAt': '2026-05-01T10:00:00Z',
+          },
+        },
+        {
+          'ticket': {
+            'id': 52,
+            'sessionId': 7,
+            'ownerId': 3,
+            'publicTicketCode': 'T-52',
+            'operationId': 'purchase-op-52',
+            'grid': [],
+            'purchasedAt': '2026-05-01T10:00:00Z',
+          },
+        },
+      ]);
+
+      final result = await GameApi(dio).purchaseTickets(7, 2, 'batch-key');
+
+      expect(result.tickets.map((ticket) => ticket.id), [51, 52]);
+      expect(result.failure, isNull);
+      expect(
+        adapter.requests.map((request) => request.path),
+        [
+          '/api/v1/sessions/7/tickets/bulk',
+          '/api/v1/sessions/7/tickets',
+          '/api/v1/sessions/7/tickets',
+        ],
+      );
+      expect(
+        adapter.requests.skip(1).map((request) => request.headers['Idempotency-Key']),
+        ['batch-key-1', 'batch-key-2'],
+      );
+    });
+
+    test('returns confirmed tickets and error when a fallback batch partially succeeds', () async {
+      adapter.statusCodes.addAll([404, 201, 409]);
+      adapter.responses.addAll([
+        {'code': 'NOT_FOUND'},
+        {
+          'ticket': {
+            'id': 53,
+            'sessionId': 7,
+            'ownerId': 3,
+            'publicTicketCode': 'T-53',
+            'operationId': 'purchase-op-53',
+            'grid': [],
+            'purchasedAt': '2026-05-01T10:00:00Z',
+          },
+        },
+        {'code': 'SESSION_CAPACITY_REACHED'},
+      ]);
+
+      final result = await GameApi(dio).purchaseTickets(7, 2, 'partial-key');
+
+      expect(result.tickets.map((ticket) => ticket.id), [53]);
+      expect(result.failure?.code, 'SESSION_CAPACITY_REACHED');
     });
 
     test('loads live draws after a sequence cursor', () async {

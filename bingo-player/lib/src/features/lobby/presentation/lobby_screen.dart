@@ -18,6 +18,7 @@ import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
@@ -47,9 +48,14 @@ final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
 });
 
 final myGameSessionTicketCountsProvider =
-    FutureProvider.autoDispose<Map<int, int>>((ref) async {
+    FutureProvider.autoDispose<
+      ({Map<int, int> ticketCounts, Set<int> unclaimedWinSessionIds})
+    >((ref) async {
       ref.watch(authSessionControllerProvider);
       final api = ref.read(playerContentApiProvider);
+      final unclaimedWinSessionIdsFuture = ref
+          .read(gameApiProvider)
+          .getMyUnclaimedWinSessionIds();
       final ticketCounts = <int, int>{};
       var page = 0;
       while (true) {
@@ -64,7 +70,11 @@ final myGameSessionTicketCountsProvider =
         if (result.last || result.content.isEmpty) break;
         page++;
       }
-      return ticketCounts;
+      final unclaimedWinSessionIds = await unclaimedWinSessionIdsFuture;
+      return (
+        ticketCounts: ticketCounts,
+        unclaimedWinSessionIds: unclaimedWinSessionIds,
+      );
     });
 
 final lobbySessionUpdatesTransportProvider =
@@ -323,17 +333,20 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                         onAction: () =>
                             ref.invalidate(myGameSessionTicketCountsProvider),
                       ),
-                      data: (ticketCounts) => _SessionList(
+                      data: (myGames) => _SessionList(
                         sessions:
                             sessions
                                 .where(
                                   (s) =>
-                                      ticketCounts.containsKey(s.id) &&
-                                      const {
-                                        'OPEN',
-                                        'STARTED',
-                                        'DRAWING',
-                                      }.contains(s.state.toUpperCase()),
+                                      myGames.ticketCounts.containsKey(s.id) &&
+                                      (const {
+                                            'OPEN',
+                                            'STARTED',
+                                            'DRAWING',
+                                          }.contains(s.state.toUpperCase()) ||
+                                          (s.state.toUpperCase() == 'CLOSED' &&
+                                              myGames.unclaimedWinSessionIds
+                                                  .contains(s.id))),
                                 )
                                 .toList()
                               ..sort(
@@ -341,7 +354,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                                   b.scheduledStartAt,
                                 ),
                               ),
-                        ownedTicketCounts: ticketCounts,
+                        ownedTicketCounts: myGames.ticketCounts,
                         onBuyMore: (session) =>
                             _buyTickets(context, ref, session),
                         emptyTitle: localizations.noMyGames,
@@ -656,7 +669,12 @@ Future<void> _buyTickets(
                 TextFormField(
                   key: const ValueKey('ticket-quantity-input'),
                   initialValue: quantityInput,
-                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: false,
+                    decimal: false,
+                  ),
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: InputDecoration(
                     labelText: localizations.ticketCountLabel,

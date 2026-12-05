@@ -567,13 +567,6 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                   finished: state.isTerminalSession,
                 ),
                 const SizedBox(height: 8),
-                _TicketsCard(
-                  state: state,
-                  controller: controller,
-                  localizations: localizations,
-                  showAllTickets: true,
-                ),
-                const SizedBox(height: 8),
                 _ClaimReviewCard(state: state, controller: controller),
                 if (state.selectedTicket != null)
                   _ClaimCard(
@@ -582,6 +575,13 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                     localizations: localizations,
                     compact: true,
                   ),
+                const SizedBox(height: 8),
+                _TicketsCard(
+                  state: state,
+                  controller: controller,
+                  localizations: localizations,
+                  showAllTickets: true,
+                ),
               ],
             ),
           ),

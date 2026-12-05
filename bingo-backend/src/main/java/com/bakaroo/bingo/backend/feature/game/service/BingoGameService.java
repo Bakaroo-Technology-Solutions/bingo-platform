@@ -954,6 +954,18 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
+    public List<UnclaimedWinResponse> getPlayerUnclaimedWins(BingoUserPrincipal principal) {
+        User player = requirePlayer(principal);
+        Instant now = Instant.now();
+        return ticketRepository.findOwnedClosedSessions(player.getId()).stream()
+                .filter(session -> session.getEndedAt() != null && session.getClaimWindowSeconds() != null
+                        && session.getEndedAt().plusSeconds(session.getClaimWindowSeconds()).isAfter(now))
+                .flatMap(session -> unclaimedWinningTickets(session).stream())
+                .filter(win -> win.playerId().equals(player.getId()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public UnclaimedWinSweepCounts countOverdueUnclaimedWinsForSweep() {
         Instant now = Instant.now();
         int overdue = 0;
