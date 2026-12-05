@@ -1046,6 +1046,9 @@ public class BingoGameService {
             throw new ConflictException("SERVER_VALIDATION_FAILED",
                     "Server validation failed for this claim and cannot be overridden");
         }
+        if (claim.getStatus() == WinClaimStatus.APPROVED || claim.getStatus() == WinClaimStatus.REJECTED) {
+            throw new ConflictException("WIN_CLAIM_ALREADY_REVIEWED", "This claim has already been reviewed");
+        }
         if (!claim.getStatus().isReviewable()) {
             throw new ConflictException("WIN_CLAIM_TERMINAL", "This claim is terminal and cannot be reviewed again");
         }

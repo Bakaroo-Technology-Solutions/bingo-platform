@@ -32,7 +32,11 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepositor
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +46,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class WalletService {
@@ -201,6 +207,7 @@ public class WalletService {
                     "Deposits require a configured 1:1 cash-to-credit conversion rate");
         }
         String normalizedReference = telebirrReferenceNormalizer.normalize(request.telebirrReference());
+        lockDepositReference(normalizedReference);
         String requestHash = requestHashService.hash("POST", "/api/v1/wallet/deposits", request);
         String operationId = UUID.randomUUID().toString();
 
@@ -244,6 +251,33 @@ public class WalletService {
             }
             throw exception;
         }
+    }
+
+    private void lockDepositReference(String normalizedReference) {
+        String lockName;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(normalizedReference.getBytes(StandardCharsets.UTF_8));
+            lockName = "deposit:" + HexFormat.of().formatHex(digest, 0, 28);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable for deposit reference locking", exception);
+        }
+
+        Integer acquired = jdbc.queryForObject("SELECT GET_LOCK(?, 30)", Integer.class, lockName);
+        if (!Integer.valueOf(1).equals(acquired)) {
+            throw new ConflictException("DEPOSIT_REFERENCE_BUSY",
+                    "Another deposit using this reference is still being processed");
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            jdbc.queryForObject("SELECT RELEASE_LOCK(?)", Integer.class, lockName);
+            throw new IllegalStateException("Deposit reference locking requires an active transaction");
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                jdbc.queryForObject("SELECT RELEASE_LOCK(?)", Integer.class, lockName);
+            }
+        });
     }
 
     private boolean isDuplicateTelebirrReference(Throwable failure) {

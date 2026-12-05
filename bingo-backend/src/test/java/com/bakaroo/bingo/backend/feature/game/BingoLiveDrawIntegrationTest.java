@@ -406,13 +406,16 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN,
+                                                                session.version()))))
                                 .andExpect(status().isOk());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED,
+                                                                gameSessionRepository.findById(session.id())
+                                                                                .orElseThrow().getVersion()))))
                                 .andExpect(status().isOk());
                 Instant startedAt = gameSessionRepository.findById(session.id()).orElseThrow().getStartedAt();
                 assertTrue(startedAt != null);
