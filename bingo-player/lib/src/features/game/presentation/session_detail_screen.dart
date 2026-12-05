@@ -1354,15 +1354,27 @@ class _SessionSummaryCard extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           const SizedBox(height: 8),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(top: 8),
+          ListTile(
+            key: const ValueKey('session-rules-button'),
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
-            subtitle: const Text(
-              'How to play, winning patterns, and prize rules',
+            subtitle: const Text('How to play, winning patterns, and prize rules'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              showDragHandle: true,
+              builder: (sheetContext) => FractionallySizedBox(
+                heightFactor: .8,
+                child: SingleChildScrollView(
+                  key: const ValueKey('session-rules-sheet-scroll'),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: _GameRulesCard(session: session),
+                ),
+              ),
             ),
-            children: [_GameRulesCard(session: session)],
           ),
           if (state.purchaseOutcomeUncertain) ...[
             const SizedBox(height: 8),
@@ -1392,23 +1404,40 @@ class _SessionSummaryCard extends ConsumerWidget {
                         return;
                       }
                       final result = await controller.resolvePendingPurchase();
-                      if (result.error == null && context.mounted) {
+                      if ((result.purchasedCount > 0 || result.error == null) && context.mounted) {
                         try {
                           await ref.read(walletRepositoryProvider).getBalance();
                         } catch (_) {}
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(localizations.purchaseOutcomeSummary(
-                                result.purchasedCount,
-                                1,
-                                result.ticketIds.join(', '),
-                                result.remainingCount,
-                                (result.chargedAmountMinor / 100).toStringAsFixed(2),
-                                result.currency,
-                              )),
-                            ),
+                          final summary = localizations.purchaseOutcomeSummary(
+                            result.purchasedCount,
+                            1,
+                            result.ticketIds.join(', '),
+                            result.remainingCount,
+                            (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                            result.currency,
                           );
+                          if (result.error == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(summary)),
+                            );
+                          } else {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: Text(localizations.errorGeneric),
+                                content: Text(
+                                  '$summary\n\n${result.error!.userMessage(localizations)}',
+                                ),
+                                actions: [
+                                  FilledButton(
+                                    onPressed: () => Navigator.of(dialogContext).pop(),
+                                    child: Text(localizations.claimDialogDismiss),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
                         }
                       } else if (result.error?.outcomeUnknown != true && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(

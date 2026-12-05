@@ -554,6 +554,41 @@ void main() {
     },
   );
 
+  test('purchase recovery returns confirmed tickets with the remaining error', () async {
+    final repo = _FakeRepo()
+      ..purchaseErrorOnCall = 1
+      ..purchaseError = ApiError(code: 'OUTCOME_UNKNOWN', outcomeUnknown: true);
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(apiBaseUrl: 'https://example.com', apiBaseUrlLabel: 'API_BASE_URL'),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    await controller.purchaseTickets(2);
+    repo.purchaseError = null;
+    repo.partialPurchaseFailure = ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409);
+    repo.returnedTicketCount = 1;
+
+    final result = await controller.resolvePendingPurchase();
+
+    expect(result.purchasedCount, 1);
+    expect(result.ticketIds, [200]);
+    expect(result.remainingCount, 1);
+    expect(result.error?.code, 'SESSION_CAPACITY_REACHED');
+    expect(controller.state.purchaseOutcomeUncertain, isFalse);
+  });
+
   test('concurrent claim taps submit one individual claim', () async {
     final repo = _FakeRepo()
       ..ownedTickets.add(_ticket())
@@ -785,6 +820,15 @@ class _FakeRepo implements LiveGameRepository {
     if (shouldFail) throw purchaseError!;
     return response;
   }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+  }) => purchaseTickets(sessionId, count, idempotencyKey);
 
   @override
   Future<WinClaimRecord> submitWinClaim(

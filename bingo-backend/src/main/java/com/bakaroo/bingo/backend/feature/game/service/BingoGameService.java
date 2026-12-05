@@ -957,12 +957,33 @@ public class BingoGameService {
     public List<UnclaimedWinResponse> getPlayerUnclaimedWins(BingoUserPrincipal principal) {
         User player = requirePlayer(principal);
         Instant now = Instant.now();
-        return ticketRepository.findOwnedClosedSessions(player.getId()).stream()
-                .filter(session -> session.getEndedAt() != null && session.getClaimWindowSeconds() != null
-                        && session.getEndedAt().plusSeconds(session.getClaimWindowSeconds()).isAfter(now))
-                .flatMap(session -> unclaimedWinningTickets(session).stream())
-                .filter(win -> win.playerId().equals(player.getId()))
-                .toList();
+        List<UnclaimedWinResponse> result = new ArrayList<>();
+        for (GameSession session : ticketRepository.findOwnedClosedSessions(player.getId())) {
+            if (session.getEndedAt() == null || session.getClaimWindowSeconds() == null) continue;
+            Instant deadline = session.getEndedAt().plusSeconds(session.getClaimWindowSeconds());
+            if (!deadline.isAfter(now)) continue;
+            Map<Long, Ticket> ownedTickets = ticketRepository
+                    .findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(session.getId(), player.getId()).stream()
+                    .collect(java.util.stream.Collectors.toMap(Ticket::getId, ticket -> ticket));
+            for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+                List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
+                        session.isAllowMultipleWinnersPerPrize()).ticketIds();
+                if (winnersForPattern.isEmpty()) continue;
+                BigDecimal pool = readPrizes(session.getPrizesSnapshotJson()).stream()
+                        .filter(prize -> prize.prizeType() == pattern).map(BingoPrizeConfig::amount)
+                        .findFirst().orElse(BigDecimal.ZERO);
+                for (int index = 0; index < winnersForPattern.size(); index++) {
+                    Long ticketId = winnersForPattern.get(index);
+                    Ticket ticket = ownedTickets.get(ticketId);
+                    if (ticket == null || winClaimRepository.existsByTicketIdAndClaimedPattern(ticketId, pattern)) continue;
+                    result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticketId,
+                            ticket.getPublicTicketCode(), player.getId(), player.getDisplayName(), pattern,
+                            GameWinnerService.split(pool, winnersForPattern.size(), index),
+                            session.getCurrencySnapshot(), deadline));
+                }
+            }
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

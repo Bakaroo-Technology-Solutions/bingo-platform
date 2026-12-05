@@ -62,27 +62,32 @@ final myGameSessionTicketCountsProvider =
       final sessionsFuture = ref.watch(activeSessionsProvider.future);
       final api = ref.read(playerContentApiProvider);
       final gameApi = ref.read(gameApiProvider);
-      final unclaimedWinSessionIdsFuture = ref.watch(
-        myUnclaimedWinSessionIdsProvider.future,
-      );
-      final ticketCounts = <int, int>{};
-      var page = 0;
-      while (true) {
-        final result = await api.getGameHistory(page: page, size: 100);
-        for (final entry in result.content) {
-          ticketCounts.update(
-            entry.sessionId,
-            (count) => count + 1,
-            ifAbsent: () => 1,
-          );
+      final unclaimedWinSessionIdsFuture = ref
+          .watch(myUnclaimedWinSessionIdsProvider.future)
+          .then<Set<int>?>((ids) => ids, onError: (Object _) => null);
+      final ticketCountsFuture = () async {
+        final ticketCounts = <int, int>{};
+        var page = 0;
+        while (true) {
+          final result = await api.getGameHistory(page: page, size: 100);
+          for (final entry in result.content) {
+            ticketCounts.update(
+              entry.sessionId,
+              (count) => count + 1,
+              ifAbsent: () => 1,
+            );
+          }
+          if (result.last || result.content.isEmpty) break;
+          page++;
         }
-        if (result.last || result.content.isEmpty) break;
-        page++;
-      }
+        return ticketCounts;
+      }();
+      final ticketCounts = await ticketCountsFuture;
       Set<int> unclaimedWinSessionIds;
-      try {
-        unclaimedWinSessionIds = await unclaimedWinSessionIdsFuture;
-      } on Object {
+      final unclaimedIds = await unclaimedWinSessionIdsFuture;
+      if (unclaimedIds != null) {
+        unclaimedWinSessionIds = unclaimedIds;
+      } else {
         // Older backend deployments may not expose the player-wide endpoint
         // yet. Reconstruct the same result through the existing ticket APIs.
         final sessions = await sessionsFuture;

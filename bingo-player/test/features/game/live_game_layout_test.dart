@@ -718,6 +718,27 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('pregame rules open in a bounded scroll sheet', (tester) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    await tester.pump();
+    final rulesButton = find.byKey(const ValueKey('session-rules-button'));
+    await tester.ensureVisible(rulesButton);
+    await tester.tap(rulesButton);
+    await tester.pumpAndSettle();
+
+    final rulesScroll = find.byKey(const ValueKey('session-rules-sheet-scroll'));
+    expect(rulesScroll, findsOneWidget);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: rulesScroll, matching: find.byType(Scrollable)).first,
+    );
+    expect(scrollable.position.maxScrollExtent.isFinite, isTrue);
+    await tester.ensureVisible(find.text('Important rules'));
+    expect(find.text('Important rules'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('buy ticket tap opens the purchase quantity dialog', (
     tester,
   ) async {

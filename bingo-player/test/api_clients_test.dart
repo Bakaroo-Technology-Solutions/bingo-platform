@@ -381,6 +381,43 @@ void main() {
       expect(adapter.requests.single.headers['Idempotency-Key'], 'single-key');
     });
 
+    test('replays a legacy bulk purchase after single-route key conflict', () async {
+      adapter.statusCodes.addAll([409, 201]);
+      adapter.responses.addAll([
+        {'code': 'IDEMPOTENCY_KEY_REUSED'},
+        {'tickets': [{'id': 44, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-44',
+          'operationId': 'legacy-op', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}]},
+      ]);
+
+      final result = await GameApi(dio).purchaseTickets(7, 1, 'legacy-key');
+
+      expect(result.tickets.single.id, 44);
+      expect(adapter.requests.map((request) => request.path), [
+        '/api/v1/sessions/7/tickets', '/api/v1/sessions/7/tickets/bulk',
+      ]);
+      expect(adapter.requests.every((request) => request.headers['Idempotency-Key'] == 'legacy-key'), isTrue);
+    });
+
+    test('persists sequential fallback before retryable ticket requests', () async {
+      adapter.statusCodes.addAll([404, 201, 201]);
+      adapter.responses.addAll([
+        {'code': 'NOT_FOUND'},
+        {'ticket': {'id': 54, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-54',
+          'operationId': 'purchase-op-54', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}},
+        {'ticket': {'id': 55, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-55',
+          'operationId': 'purchase-op-55', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}},
+      ]);
+      var fallbackPersisted = false;
+
+      final result = await GameApi(dio).purchaseTickets(7, 2, 'stable-batch-key',
+        onSequentialFallback: () async => fallbackPersisted = true);
+
+      expect(fallbackPersisted, isTrue);
+      expect(result.tickets.map((ticket) => ticket.id), [54, 55]);
+      expect(adapter.requests.skip(1).map((request) => request.headers['Idempotency-Key']),
+          ['stable-batch-key-1', 'stable-batch-key-2']);
+    });
+
     test('falls back to stable per-ticket requests when bulk purchase is unavailable', () async {
       adapter.statusCodes.addAll([404, 201, 201]);
       adapter.responses.addAll([

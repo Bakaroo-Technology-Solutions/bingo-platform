@@ -32,8 +32,13 @@ class GameApi {
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
-    String idempotencyKey,
-  ) async {
+    String idempotencyKey, {
+    Future<void> Function()? onSequentialFallback,
+    String strategy = 'auto',
+  }) async {
+    if (strategy == 'sequential') {
+      return _purchaseSequentially(sessionId, count, idempotencyKey);
+    }
     if (count == 1) {
       try {
         final purchase = await purchaseTicket(sessionId, idempotencyKey);
@@ -41,14 +46,20 @@ class GameApi {
       } on ApiError catch (error) {
         // Support deployments that expose the bulk route but no longer expose
         // the original single-ticket route.
-        if (error.statusCode != 404) rethrow;
+        if (error.statusCode != 404 && error.code != 'IDEMPOTENCY_KEY_REUSED') {
+          rethrow;
+        }
         return _purchaseBulkRequest(sessionId, count, idempotencyKey);
       }
+    }
+    if (strategy == 'bulk') {
+      return _purchaseBulkRequest(sessionId, count, idempotencyKey);
     }
     try {
       return await _purchaseBulkRequest(sessionId, count, idempotencyKey);
     } on ApiError catch (error) {
       if (error.statusCode != 404) rethrow;
+      await onSequentialFallback?.call();
       return _purchaseSequentially(sessionId, count, idempotencyKey);
     }
   }
