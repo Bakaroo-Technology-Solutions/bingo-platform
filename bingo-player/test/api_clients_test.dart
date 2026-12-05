@@ -355,6 +355,24 @@ void main() {
       },
     );
 
+    test('routes a single-ticket quantity through the compatible endpoint', () async {
+      adapter.response = {
+        'ticket': {
+          'id': 43,
+          'sessionId': 7,
+          'ownerId': 3,
+          'publicTicketCode': 'T-43',
+          'operationId': 'purchase-op-43',
+          'grid': [],
+          'purchasedAt': '2026-05-01T10:00:00Z',
+        },
+      };
+      final result = await GameApi(dio).purchaseTickets(7, 1, 'single-key');
+      expect(result.tickets.single.id, 43);
+      expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
+      expect(adapter.requests.single.headers['Idempotency-Key'], 'single-key');
+    });
+
     test('loads live draws after a sequence cursor', () async {
       adapter.response = [
         {

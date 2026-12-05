@@ -33,6 +33,13 @@ class GameApi {
     int count,
     String idempotencyKey,
   ) async {
+    // Keep the common single-ticket flow on the long-standing endpoint. Some
+    // deployed API versions predate the bulk route, while both routes honor
+    // the same idempotency contract for a single ticket.
+    if (count == 1) {
+      final purchase = await purchaseTicket(sessionId, idempotencyKey);
+      return TicketBulkPurchaseResponse(tickets: [purchase.ticket]);
+    }
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/sessions/$sessionId/tickets/bulk',
