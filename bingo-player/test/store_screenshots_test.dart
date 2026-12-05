@@ -143,7 +143,10 @@ Widget app() => ProviderScope(
     lobbyRoomsProvider.overrideWith((ref) async => rooms()),
     activeSessionsProvider.overrideWith((ref) async => []),
     upcomingSessionsProvider.overrideWith((ref) async => []),
-    myGameSessionTicketCountsProvider.overrideWith((ref) async => {}),
+    myGameSessionTicketCountsProvider.overrideWith(
+      (ref) async =>
+          (ticketCounts: <int, int>{}, unclaimedWinSessionIds: <int>{}),
+    ),
   ],
   child: RepaintBoundary(
     key: captureKey,

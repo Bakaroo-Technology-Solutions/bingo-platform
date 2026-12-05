@@ -19,6 +19,7 @@ import 'package:bingo_player/src/features/game/application/live_game_controller.
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
@@ -52,9 +53,10 @@ final myGameSessionTicketCountsProvider =
       ({Map<int, int> ticketCounts, Set<int> unclaimedWinSessionIds})
     >((ref) async {
       ref.watch(authSessionControllerProvider);
+      final sessionsFuture = ref.watch(activeSessionsProvider.future);
       final api = ref.read(playerContentApiProvider);
-      final unclaimedWinSessionIdsFuture = ref
-          .read(gameApiProvider)
+      final gameApi = ref.read(gameApiProvider);
+      final unclaimedWinSessionIdsFuture = gameApi
           .getMyUnclaimedWinSessionIds();
       final ticketCounts = <int, int>{};
       var page = 0;
@@ -70,7 +72,57 @@ final myGameSessionTicketCountsProvider =
         if (result.last || result.content.isEmpty) break;
         page++;
       }
-      final unclaimedWinSessionIds = await unclaimedWinSessionIdsFuture;
+      Set<int> unclaimedWinSessionIds;
+      try {
+        unclaimedWinSessionIds = await unclaimedWinSessionIdsFuture;
+      } on Object {
+        // Older backend deployments may not expose the player-wide endpoint
+        // yet. Reconstruct the same result through the existing ticket APIs.
+        final sessions = await sessionsFuture;
+        final claims = <WinClaimRecord>[];
+        for (var claimPage = 0; ; claimPage++) {
+          final result = await gameApi.getMyWinClaims(
+            page: claimPage,
+            size: 100,
+          );
+          claims.addAll(result.content);
+          if (result.last || result.content.isEmpty) break;
+        }
+
+        unclaimedWinSessionIds = <int>{};
+        final now = DateTime.now();
+        for (final session in sessions.where((session) {
+          final endedAt = session.endedAt;
+          final claimWindowSeconds = session.claimWindowSeconds;
+          return session.state.toUpperCase() == 'CLOSED' &&
+              ticketCounts.containsKey(session.id) &&
+              endedAt != null &&
+              claimWindowSeconds != null &&
+              now.isBefore(endedAt.add(Duration(seconds: claimWindowSeconds)));
+        })) {
+          for (var ticketPage = 0; ; ticketPage++) {
+            final result = await gameApi.getMyTickets(
+              session.id,
+              page: ticketPage,
+              size: 100,
+            );
+            final hasUnclaimedWin = result.content.any(
+              (ticket) => ticket.eligibleClaimPatterns.any(
+                (pattern) => !claims.any(
+                  (claim) =>
+                      claim.ticketId == ticket.id &&
+                      claim.claimedPattern == pattern,
+                ),
+              ),
+            );
+            if (hasUnclaimedWin) {
+              unclaimedWinSessionIds.add(session.id);
+              break;
+            }
+            if (result.last || result.content.isEmpty) break;
+          }
+        }
+      }
       return (
         ticketCounts: ticketCounts,
         unclaimedWinSessionIds: unclaimedWinSessionIds,
@@ -542,15 +594,14 @@ class _SessionList extends StatelessWidget {
                                       : () {
                                           final message =
                                               session.availableSeats <= 0
-                                              ? localizations.ticketsSoldOutTitle
+                                              ? localizations
+                                                    .ticketsSoldOutTitle
                                               : localizations
                                                     .ticketPurchaseDisabledBody;
                                           ScaffoldMessenger.of(
                                             context,
                                           ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(message),
-                                            ),
+                                            SnackBar(content: Text(message)),
                                           );
                                         },
                                   child: Text(localizations.buyTicketsButton),
