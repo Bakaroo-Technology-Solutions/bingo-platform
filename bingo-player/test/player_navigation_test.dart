@@ -74,6 +74,7 @@ Widget app({
 }) => ProviderScope(
   overrides: [
     activeSessionsProvider.overrideWith((ref) async => sessions ?? [session]),
+    upcomingSessionsProvider.overrideWith((ref) async => sessions ?? [session]),
     myGameSessionTicketCountsProvider.overrideWith(
       (ref) async => {session.id: 1},
     ),
