@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
 import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
@@ -56,34 +57,35 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
   _loadHistoryAndClaims() async {
     final historyApi = ref.read(playerContentApiProvider);
     final gameApi = ref.read(gameApiProvider);
-    final entries = <PlayerGameHistoryItem>[];
-    var page = 0;
-    while (true) {
-      final result = await historyApi.getGameHistory(page: page, size: 100);
-      entries.addAll(result.content);
-      if (result.last || result.content.isEmpty) break;
-      page++;
-    }
-    final claims = <WinClaimRecord>[];
-    page = 0;
-    while (true) {
-      final result = await gameApi.getMyWinClaims(page: page, size: 100);
-      claims.addAll(result.content);
-      if (result.last || result.content.isEmpty) break;
-      page++;
-    }
-    final entitlements = <PlayerPrizeEntitlement>[];
-    page = 0;
-    while (true) {
-      final result = await historyApi.getPrizeEntitlements(
-        page: page,
-        size: 100,
+    final entriesFuture = _loadAllPages(historyApi.getGameHistory);
+    final claimsFuture = _loadAllPages(gameApi.getMyWinClaims);
+    final entries = await entriesFuture;
+    final claims = await claimsFuture;
+    if (!mounted) {
+      return (
+        entries: entries,
+        claims: claims,
+        entitlements: <PlayerPrizeEntitlement>[],
       );
-      entitlements.addAll(result.content);
+    }
+    final entitlements = await _loadAllPages(historyApi.getPrizeEntitlements);
+    return (entries: entries, claims: claims, entitlements: entitlements);
+  }
+
+  Future<List<T>> _loadAllPages<T>(
+    Future<PageResult<T>> Function({required int page, required int size})
+    loadPage,
+  ) async {
+    final items = <T>[];
+    var page = 0;
+    while (mounted) {
+      final result = await loadPage(page: page, size: 100);
+      if (!mounted) return items;
+      items.addAll(result.content);
       if (result.last || result.content.isEmpty) break;
       page++;
     }
-    return (entries: entries, claims: claims, entitlements: entitlements);
+    return items;
   }
 
   @override

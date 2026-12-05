@@ -731,28 +731,59 @@ Future<void> _buyTickets(
     if (!context.mounted) return;
     if (result == null) {
       final total = session.ticketPrice * selected;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: Icon(
+            Icons.account_balance_wallet_outlined,
+            color: Theme.of(dialogContext).colorScheme.error,
+          ),
+          title: Text(localizations.balanceTitle),
           content: Text(
             localizations.insufficientTicketBalance(
               total.toStringAsFixed(2),
               session.currency,
             ),
           ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(localizations.confirm),
+            ),
+          ],
         ),
       );
       return;
     }
     ref.invalidate(walletBalanceProvider);
     ref.invalidate(activeSessionsProvider);
+    ref.invalidate(upcomingSessionsProvider);
     ref.invalidate(myGameSessionTicketCountsProvider);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          result.error == null
-              ? localizations.ticketsPurchasedCount(result.purchasedCount)
-              : '${result.purchasedCount > 0 ? '${localizations.ticketsPurchasedCount(result.purchasedCount)}. ' : ''}${result.error!.userMessage(localizations)}',
+    final purchased = result.purchasedCount > 0;
+    final resultMessage = result.error == null
+        ? localizations.ticketsPurchasedCount(result.purchasedCount)
+        : '${purchased ? '${localizations.ticketsPurchasedCount(result.purchasedCount)}. ' : ''}${result.error!.userMessage(localizations)}';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          purchased ? Icons.check_circle_outline : Icons.error_outline,
+          color: purchased
+              ? Theme.of(dialogContext).colorScheme.primary
+              : Theme.of(dialogContext).colorScheme.error,
         ),
+        title: Text(
+          purchased
+              ? localizations.purchaseSuccess
+              : localizations.errorGeneric,
+        ),
+        content: Text(resultMessage),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(localizations.confirm),
+          ),
+        ],
       ),
     );
     if (result.purchasedCount > 0 && context.mounted) {

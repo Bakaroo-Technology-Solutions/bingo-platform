@@ -69,7 +69,28 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 16,
+        height: 1.45,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
@@ -108,8 +129,26 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF081D46),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      backgroundColor: isDark
+          ? const Color(0xFF2B3850)
+          : const Color(0xFF081D46),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+      actionTextColor: isDark
+          ? const Color(0xFFFFC078)
+          : const Color(0xFFFFB46A),
+      closeIconColor: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isDark ? const Color(0xFF53627A) : const Color(0xFF081D46),
+        ),
+      ),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Color(0xFF081D46),

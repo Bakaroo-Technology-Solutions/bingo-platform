@@ -70,6 +70,20 @@ class ContentApi extends PlayerContentApi {
     historyCalls++;
     return historyDone.future;
   }
+
+  @override
+  Future<PageResult<PlayerPrizeEntitlement>> getPrizeEntitlements({
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: const <PlayerPrizeEntitlement>[],
+    page: page,
+    size: size,
+    totalElements: 0,
+    totalPages: 0,
+    first: page == 0,
+    last: true,
+  );
 }
 
 class ClaimsApi extends GameApi {
