@@ -424,7 +424,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED,
+                                                                gameSessionRepository.findById(session.id())
+                                                                                .orElseThrow().getVersion()))))
                                 .andExpect(status().isConflict());
                 assertEquals(startedAt, gameSessionRepository.findById(session.id()).orElseThrow().getStartedAt());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
