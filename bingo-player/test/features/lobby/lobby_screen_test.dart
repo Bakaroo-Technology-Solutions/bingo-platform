@@ -487,6 +487,7 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     lobbyRepositoryProvider.overrideWithValue(repository),
+    myUnclaimedWinSessionIdsProvider.overrideWith((ref) async => <int>{}),
     playerContentApiProvider.overrideWithValue(
       history ??
           _PlayerContentApi([

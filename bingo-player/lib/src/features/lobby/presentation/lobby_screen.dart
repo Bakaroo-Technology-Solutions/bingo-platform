@@ -48,6 +48,12 @@ final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
       .toList();
 });
 
+final myUnclaimedWinSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
+  ref,
+) {
+  return ref.read(gameApiProvider).getMyUnclaimedWinSessionIds();
+});
+
 final myGameSessionTicketCountsProvider =
     FutureProvider.autoDispose<
       ({Map<int, int> ticketCounts, Set<int> unclaimedWinSessionIds})
@@ -56,8 +62,9 @@ final myGameSessionTicketCountsProvider =
       final sessionsFuture = ref.watch(activeSessionsProvider.future);
       final api = ref.read(playerContentApiProvider);
       final gameApi = ref.read(gameApiProvider);
-      final unclaimedWinSessionIdsFuture = gameApi
-          .getMyUnclaimedWinSessionIds();
+      final unclaimedWinSessionIdsFuture = ref.watch(
+        myUnclaimedWinSessionIdsProvider.future,
+      );
       final ticketCounts = <int, int>{};
       var page = 0;
       while (true) {
