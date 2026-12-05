@@ -627,6 +627,15 @@ class FakeLiveGameRepository implements LiveGameRepository {
       TicketBulkPurchaseResponse(tickets: const []);
 
   @override
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+  }) => purchaseTickets(sessionId, count, idempotencyKey);
+
+  @override
   Future<WinClaimRecord> submitWinClaim(
     int ticketId,
     String claimedPattern,

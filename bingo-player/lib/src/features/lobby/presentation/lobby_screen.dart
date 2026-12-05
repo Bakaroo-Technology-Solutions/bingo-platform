@@ -18,6 +18,8 @@ import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
@@ -46,25 +48,97 @@ final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
       .toList();
 });
 
+final myUnclaimedWinSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
+  ref,
+) {
+  return ref.read(gameApiProvider).getMyUnclaimedWinSessionIds();
+});
+
 final myGameSessionTicketCountsProvider =
-    FutureProvider.autoDispose<Map<int, int>>((ref) async {
+    FutureProvider.autoDispose<
+      ({Map<int, int> ticketCounts, Set<int> unclaimedWinSessionIds})
+    >((ref) async {
       ref.watch(authSessionControllerProvider);
+      final sessionsFuture = ref.watch(activeSessionsProvider.future);
       final api = ref.read(playerContentApiProvider);
-      final ticketCounts = <int, int>{};
-      var page = 0;
-      while (true) {
-        final result = await api.getGameHistory(page: page, size: 100);
-        for (final entry in result.content) {
-          ticketCounts.update(
-            entry.sessionId,
-            (count) => count + 1,
-            ifAbsent: () => 1,
-          );
+      final gameApi = ref.read(gameApiProvider);
+      final unclaimedWinSessionIdsFuture = ref
+          .watch(myUnclaimedWinSessionIdsProvider.future)
+          .then<Set<int>?>((ids) => ids, onError: (Object _) => null);
+      final ticketCountsFuture = () async {
+        final ticketCounts = <int, int>{};
+        var page = 0;
+        while (true) {
+          final result = await api.getGameHistory(page: page, size: 100);
+          for (final entry in result.content) {
+            ticketCounts.update(
+              entry.sessionId,
+              (count) => count + 1,
+              ifAbsent: () => 1,
+            );
+          }
+          if (result.last || result.content.isEmpty) break;
+          page++;
         }
-        if (result.last || result.content.isEmpty) break;
-        page++;
+        return ticketCounts;
+      }();
+      final ticketCounts = await ticketCountsFuture;
+      Set<int> unclaimedWinSessionIds;
+      final unclaimedIds = await unclaimedWinSessionIdsFuture;
+      if (unclaimedIds != null) {
+        unclaimedWinSessionIds = unclaimedIds;
+      } else {
+        // Older backend deployments may not expose the player-wide endpoint
+        // yet. Reconstruct the same result through the existing ticket APIs.
+        final sessions = await sessionsFuture;
+        final claims = <WinClaimRecord>[];
+        for (var claimPage = 0; ; claimPage++) {
+          final result = await gameApi.getMyWinClaims(
+            page: claimPage,
+            size: 100,
+          );
+          claims.addAll(result.content);
+          if (result.last || result.content.isEmpty) break;
+        }
+
+        unclaimedWinSessionIds = <int>{};
+        final now = DateTime.now();
+        for (final session in sessions.where((session) {
+          final endedAt = session.endedAt;
+          final claimWindowSeconds = session.claimWindowSeconds;
+          return session.state.toUpperCase() == 'CLOSED' &&
+              ticketCounts.containsKey(session.id) &&
+              endedAt != null &&
+              claimWindowSeconds != null &&
+              now.isBefore(endedAt.add(Duration(seconds: claimWindowSeconds)));
+        })) {
+          for (var ticketPage = 0; ; ticketPage++) {
+            final result = await gameApi.getMyTickets(
+              session.id,
+              page: ticketPage,
+              size: 100,
+            );
+            final hasUnclaimedWin = result.content.any(
+              (ticket) => ticket.eligibleClaimPatterns.any(
+                (pattern) => !claims.any(
+                  (claim) =>
+                      claim.ticketId == ticket.id &&
+                      claim.claimedPattern == pattern,
+                ),
+              ),
+            );
+            if (hasUnclaimedWin) {
+              unclaimedWinSessionIds.add(session.id);
+              break;
+            }
+            if (result.last || result.content.isEmpty) break;
+          }
+        }
       }
-      return ticketCounts;
+      return (
+        ticketCounts: ticketCounts,
+        unclaimedWinSessionIds: unclaimedWinSessionIds,
+      );
     });
 
 final lobbySessionUpdatesTransportProvider =
@@ -323,17 +397,20 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                         onAction: () =>
                             ref.invalidate(myGameSessionTicketCountsProvider),
                       ),
-                      data: (ticketCounts) => _SessionList(
+                      data: (myGames) => _SessionList(
                         sessions:
                             sessions
                                 .where(
                                   (s) =>
-                                      ticketCounts.containsKey(s.id) &&
-                                      const {
-                                        'OPEN',
-                                        'STARTED',
-                                        'DRAWING',
-                                      }.contains(s.state.toUpperCase()),
+                                      myGames.ticketCounts.containsKey(s.id) &&
+                                      (const {
+                                            'OPEN',
+                                            'STARTED',
+                                            'DRAWING',
+                                          }.contains(s.state.toUpperCase()) ||
+                                          (s.state.toUpperCase() == 'CLOSED' &&
+                                              myGames.unclaimedWinSessionIds
+                                                  .contains(s.id))),
                                 )
                                 .toList()
                               ..sort(
@@ -341,7 +418,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                                   b.scheduledStartAt,
                                 ),
                               ),
-                        ownedTicketCounts: ticketCounts,
+                        ownedTicketCounts: myGames.ticketCounts,
                         onBuyMore: (session) =>
                             _buyTickets(context, ref, session),
                         emptyTitle: localizations.noMyGames,
@@ -523,10 +600,22 @@ class _SessionList extends StatelessWidget {
                                 child: FilledButton(
                                   key: ValueKey('buy-tickets-${session.id}'),
                                   onPressed:
-                                      purchasesEnabled &&
-                                          session.availableSeats > 0
+                                      session.availableSeats > 0 &&
+                                          purchasesEnabled
                                       ? () => onBuy!(session)
-                                      : null,
+                                      : () {
+                                          final message =
+                                              session.availableSeats <= 0
+                                              ? localizations
+                                                    .ticketsSoldOutTitle
+                                              : localizations
+                                                    .ticketPurchaseDisabledBody;
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(content: Text(message)),
+                                          );
+                                        },
                                   child: Text(localizations.buyTicketsButton),
                                 ),
                               ),
@@ -643,7 +732,12 @@ Future<void> _buyTickets(
                 TextFormField(
                   key: const ValueKey('ticket-quantity-input'),
                   initialValue: quantityInput,
-                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: false,
+                    decimal: false,
+                  ),
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: InputDecoration(
                     labelText: localizations.ticketCountLabel,

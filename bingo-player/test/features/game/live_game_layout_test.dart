@@ -30,6 +30,10 @@ GameSession game({String status = 'DRAWING'}) => GameSession(
   sessionName: 'Evening Bingo',
   state: status,
   scheduledStartAt: DateTime.utc(2026, 11, 11),
+  endedAt: status == 'CLOSED'
+      ? DateTime.now().subtract(const Duration(minutes: 1))
+      : null,
+  claimWindowSeconds: 3600,
   ticketPrice: 5,
   currency: 'ETB',
   sessionCapacity: 50,
@@ -711,6 +715,81 @@ void main() {
     );
     expect(tester.widget<FilledButton>(buy).onPressed, isNotNull);
     expect(find.byKey(const ValueKey('live-call-panel')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('pregame rules open in a bounded scroll sheet', (tester) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    await tester.pump();
+    final rulesButton = find.byKey(const ValueKey('session-rules-button'));
+    await tester.ensureVisible(rulesButton);
+    await tester.tap(rulesButton);
+    await tester.pumpAndSettle();
+
+    final rulesScroll = find.byKey(const ValueKey('session-rules-sheet-scroll'));
+    expect(rulesScroll, findsOneWidget);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: rulesScroll, matching: find.byType(Scrollable)).first,
+    );
+    expect(scrollable.position.maxScrollExtent.isFinite, isTrue);
+    await tester.ensureVisible(find.text('Important rules'));
+    expect(find.text('Important rules'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('buy ticket tap opens the purchase quantity dialog', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    await tester.pump();
+    final buy = find.byKey(const ValueKey('buy-ticket-button'));
+    await tester.ensureVisible(buy);
+    await tester.tap(buy);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('purchase-quantity')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('two owned tickets both render in the live ticket list', (
+    tester,
+  ) async {
+    await mount(tester, count: 0, ownedCount: 2);
+    expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('two owned tickets both render before the game starts', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0, ownedCount: 2);
+    controller.state = state(0, ownedCount: 2).copyWith(
+      session: game(status: 'OPEN'),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('claim action is visible when reopening a closed winning game', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'CLOSED'));
+    await tester.pump();
+    final claim = find.byKey(const ValueKey('claim-submit-button'));
+    expect(claim, findsOneWidget);
+    expect(tester.widget<FilledButton>(claim).onPressed, isNotNull);
+    expect(
+      tester.getTopLeft(claim).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
+      ),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

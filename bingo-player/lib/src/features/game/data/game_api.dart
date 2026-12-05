@@ -1,5 +1,6 @@
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/network/api_client.dart' show mapDioError;
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
@@ -31,6 +32,41 @@ class GameApi {
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
+    String idempotencyKey, {
+    Future<void> Function()? onSequentialFallback,
+    String strategy = 'auto',
+  }) async {
+    if (strategy == 'sequential') {
+      return _purchaseSequentially(sessionId, count, idempotencyKey);
+    }
+    if (count == 1) {
+      try {
+        final purchase = await purchaseTicket(sessionId, idempotencyKey);
+        return TicketBulkPurchaseResponse(tickets: [purchase.ticket]);
+      } on ApiError catch (error) {
+        // Support deployments that expose the bulk route but no longer expose
+        // the original single-ticket route.
+        if (error.statusCode != 404 && error.code != 'IDEMPOTENCY_KEY_REUSED') {
+          rethrow;
+        }
+        return _purchaseBulkRequest(sessionId, count, idempotencyKey);
+      }
+    }
+    if (strategy == 'bulk') {
+      return _purchaseBulkRequest(sessionId, count, idempotencyKey);
+    }
+    try {
+      return await _purchaseBulkRequest(sessionId, count, idempotencyKey);
+    } on ApiError catch (error) {
+      if (error.statusCode != 404) rethrow;
+      await onSequentialFallback?.call();
+      return _purchaseSequentially(sessionId, count, idempotencyKey);
+    }
+  }
+
+  Future<TicketBulkPurchaseResponse> _purchaseBulkRequest(
+    int sessionId,
+    int count,
     String idempotencyKey,
   ) async {
     try {
@@ -45,6 +81,29 @@ class GameApi {
     } on DioException catch (error) {
       throw mapDioError(error);
     }
+  }
+
+  Future<TicketBulkPurchaseResponse> _purchaseSequentially(
+    int sessionId,
+    int count,
+    String idempotencyKey,
+  ) async {
+    final tickets = <TicketResponse>[];
+    for (var index = 0; index < count; index++) {
+      try {
+        final purchase = await purchaseTicket(
+          sessionId,
+          '$idempotencyKey-${index + 1}',
+        );
+        tickets.add(purchase.ticket);
+      } on ApiError catch (error) {
+        // A timeout may hide a committed debit. Keep the batch key so retrying
+        // replays the same per-ticket keys and recovers the authoritative result.
+        if (error.outcomeUnknown || tickets.isEmpty) rethrow;
+        return TicketBulkPurchaseResponse(tickets: tickets, failure: error);
+      }
+    }
+    return TicketBulkPurchaseResponse(tickets: tickets);
   }
 
   Future<GameSession> getSession(int sessionId) async {
@@ -127,6 +186,15 @@ class GameApi {
       response.data ?? const <String, dynamic>{},
       WinClaimRecord.fromJson,
     );
+  }
+
+  Future<Set<int>> getMyUnclaimedWinSessionIds() async {
+    final response = await _dio.get<List<dynamic>>('/api/v1/me/unclaimed-wins');
+    return (response.data ?? const <dynamic>[])
+        .whereType<Map>()
+        .map((win) => (win['sessionId'] as num?)?.toInt())
+        .whereType<int>()
+        .toSet();
   }
 
   Future<WinClaimRecord> submitWinClaim(

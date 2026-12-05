@@ -168,6 +168,15 @@ void main() {
     expect(find.text('Total: 1.00 ETB'), findsOneWidget);
 
     final quantityInput = find.byKey(const ValueKey('ticket-quantity-input'));
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: quantityInput, matching: find.byType(EditableText)),
+    );
+    expect(
+      editable.keyboardType,
+      const TextInputType.numberWithOptions(signed: false, decimal: false),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
     await tester.enterText(quantityInput, '3');
     await tester.pumpAndSettle();
 
@@ -478,6 +487,7 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     lobbyRepositoryProvider.overrideWithValue(repository),
+    myUnclaimedWinSessionIdsProvider.overrideWith((ref) async => <int>{}),
     playerContentApiProvider.overrideWithValue(
       history ??
           _PlayerContentApi([

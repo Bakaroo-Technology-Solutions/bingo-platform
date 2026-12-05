@@ -14,22 +14,26 @@ import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-GameSession _session() {
+GameSession _session({
+  String state = 'STARTED',
+  DateTime? endedAt,
+}) {
   return GameSession(
     id: 42,
     roomId: 8,
     roomName: 'Main Hall',
     sessionName: 'Friday Night',
-    state: 'STARTED',
+    state: state,
     scheduledStartAt: DateTime.utc(2026, 1, 1, 12),
     startedAt: DateTime.utc(2026, 1, 1, 12),
-    endedAt: null,
+    endedAt: endedAt,
     ticketPrice: 100,
     currency: 'ETB',
     sessionCapacity: 20,
     maxTicketsPerPlayer: 5,
     ticketSalesCloseOnSessionStart: true,
     allowMultipleWinnersPerPrize: true,
+    claimWindowSeconds: 3600,
     configuredPatterns: const ['LINE', 'FULL_HOUSE'],
     configuredPrizes: const [],
     ticketCount: 1,
@@ -66,13 +70,16 @@ LiveDrawEvent _draw({required int sequenceNo, required int numberDrawn}) =>
       operationId: 'draw-$sequenceNo',
     );
 
-TicketResponse _ticket() {
+TicketResponse _ticket({
+  int id = 101,
+  List<String> eligibleClaimPatterns = const ['LINE', 'FULL_HOUSE'],
+}) {
   return TicketResponse(
-    id: 101,
+    id: id,
     sessionId: 42,
     ownerId: 7,
-    publicTicketCode: 'TICKET-101',
-    eligibleClaimPatterns: const ['LINE', 'FULL_HOUSE'],
+    publicTicketCode: 'TICKET-$id',
+    eligibleClaimPatterns: eligibleClaimPatterns,
     operationId: 'ticket-op-101',
     grid: const [
       [1, 16, 31, 46, 61],
@@ -129,6 +136,71 @@ void main() {
       expect(controller.state.isSubmittingClaim, false);
     });
   }
+
+  test('refreshes every owned ticket when an OPEN session page is incomplete', () async {
+    final repo = _FakeRepo()
+      ..sessionOverride = _session(state: 'OPEN')
+      ..maxTicketPageSize = 1
+      ..ownedTickets.addAll([_ticket(id: 101), _ticket(id: 102)]);
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: () => _authState(),
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    // Simulate a stale cache with a matching count but an incomplete page.
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(state: 'OPEN'),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+      allTickets: [_ticket(id: 101), _ticket(id: 101)],
+    );
+
+    await controller.refresh();
+
+    expect(controller.state.ticketPage?.totalElements, 2);
+    expect(controller.state.allTickets.map((ticket) => ticket.id), [101, 102]);
+    expect(repo.ticketPageSizes, contains(100));
+    expect(repo.ticketPages, contains(1));
+  });
+
+  test('selects an unclaimed winning ticket when reopening a closed game', () async {
+    final repo = _FakeRepo()
+      ..sessionOverride = _session(
+        state: 'CLOSED',
+        endedAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      )
+      ..ownedTickets.addAll([
+        _ticket(id: 101, eligibleClaimPatterns: const []),
+        _ticket(id: 102, eligibleClaimPatterns: const ['LINE']),
+      ]);
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.start();
+
+    expect(controller.state.selectedTicket?.id, 102);
+    expect(controller.state.selectedClaimPattern, 'LINE');
+    expect(controller.state.canSubmitClaim, isTrue);
+  });
 
   test(
     'retains the pending claim idempotency key after a failed submit and reuses it on retry',
@@ -314,6 +386,73 @@ void main() {
     expect(result.currency, 'ETB');
   });
 
+  test('reports confirmed fallback tickets when the rest of a batch fails', () async {
+    final repo = _FakeRepo()
+      ..returnedTicketCount = 1
+      ..partialPurchaseFailure = ApiError(
+        code: 'SESSION_CAPACITY_REACHED',
+        statusCode: 409,
+      );
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    final result = await controller.purchaseTickets(2);
+
+    expect(result.purchasedCount, 1);
+    expect(result.ticketIds, [200]);
+    expect(result.remainingCount, 1);
+    expect(result.error?.code, 'SESSION_CAPACITY_REACHED');
+    expect(controller.state.allTickets.map((ticket) => ticket.id), [200]);
+  });
+
+  test('keeps both tickets after buying one, then another, during stale reads', () async {
+    final repo = _FakeRepo()..maxTicketPageSize = 1;
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    final first = await controller.purchaseTickets(1);
+    final second = await controller.purchaseTickets(1);
+
+    expect(first.purchasedCount, 1);
+    expect(second.purchasedCount, 1);
+    expect(controller.state.ticketPage?.totalElements, 2);
+    expect(controller.state.allTickets.map((ticket) => ticket.id), [200, 201]);
+  });
+
   test(
     'bulk purchase commits all selected tickets with one idempotency key',
     () async {
@@ -346,6 +485,7 @@ void main() {
       expect(result.remainingCount, 0);
       expect(result.chargedAmountMinor, 40000);
       expect(repo.ownedTickets, hasLength(4));
+      expect(controller.state.allTickets, hasLength(4));
       expect(repo.purchaseKeys, hasLength(1));
     },
   );
@@ -413,6 +553,41 @@ void main() {
       );
     },
   );
+
+  test('purchase recovery returns confirmed tickets with the remaining error', () async {
+    final repo = _FakeRepo()
+      ..purchaseErrorOnCall = 1
+      ..purchaseError = ApiError(code: 'OUTCOME_UNKNOWN', outcomeUnknown: true);
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(apiBaseUrl: 'https://example.com', apiBaseUrlLabel: 'API_BASE_URL'),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    await controller.purchaseTickets(2);
+    repo.purchaseError = null;
+    repo.partialPurchaseFailure = ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409);
+    repo.returnedTicketCount = 1;
+
+    final result = await controller.resolvePendingPurchase();
+
+    expect(result.purchasedCount, 1);
+    expect(result.ticketIds, [200]);
+    expect(result.remainingCount, 1);
+    expect(result.error?.code, 'SESSION_CAPACITY_REACHED');
+    expect(controller.state.purchaseOutcomeUncertain, isFalse);
+  });
 
   test('concurrent claim taps submit one individual claim', () async {
     final repo = _FakeRepo()
@@ -505,6 +680,7 @@ class _FakeRepo implements LiveGameRepository {
   var _failNext = true;
   ApiError? forcedError;
   ApiError? purchaseError;
+  ApiError? partialPurchaseFailure;
   int? purchaseErrorOnCall;
   bool commitBeforeUncertainError = false;
   int? returnedTicketCount;
@@ -515,9 +691,14 @@ class _FakeRepo implements LiveGameRepository {
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
   final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
   Completer<void>? claimGate;
+  GameSession? sessionOverride;
+  int? maxTicketPageSize;
+  final List<int> ticketPageSizes = [];
+  final List<int> ticketPages = [];
 
   @override
-  Future<GameSession> getSession(int sessionId) async => _session();
+  Future<GameSession> getSession(int sessionId) async =>
+      sessionOverride ?? _session();
 
   @override
   Future<List<LiveDrawEvent>> getDraws(
@@ -547,18 +728,23 @@ class _FakeRepo implements LiveGameRepository {
     required int page,
     required int size,
   }) async {
-    final start = page * size;
-    final end = (start + size).clamp(0, ownedTickets.length);
+    ticketPageSizes.add(size);
+    ticketPages.add(page);
+    final effectiveSize = maxTicketPageSize == null || maxTicketPageSize! > size
+        ? size
+        : maxTicketPageSize!;
+    final start = page * effectiveSize;
+    final end = (start + effectiveSize).clamp(0, ownedTickets.length);
     final content = start >= ownedTickets.length
         ? <TicketResponse>[]
         : ownedTickets.sublist(start, end);
     final pages = ownedTickets.isEmpty
         ? 0
-        : (ownedTickets.length / size).ceil();
+        : (ownedTickets.length / effectiveSize).ceil();
     return PageResult<TicketResponse>(
       content: content,
       page: page,
-      size: size,
+      size: effectiveSize,
       totalElements: ownedTickets.length,
       totalPages: pages,
       first: page == 0,
@@ -628,11 +814,21 @@ class _FakeRepo implements LiveGameRepository {
       tickets: tickets,
       chargedAmountMinor: authoritativeChargeMinor,
       currency: 'ETB',
+      failure: partialPurchaseFailure,
     );
     bulkPurchaseResponses[idempotencyKey] = response;
     if (shouldFail) throw purchaseError!;
     return response;
   }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+  }) => purchaseTickets(sessionId, count, idempotencyKey);
 
   @override
   Future<WinClaimRecord> submitWinClaim(

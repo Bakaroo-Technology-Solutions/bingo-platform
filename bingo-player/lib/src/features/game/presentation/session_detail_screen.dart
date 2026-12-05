@@ -353,6 +353,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         state: state,
                         controller: controller,
                         localizations: localizations,
+                        showAllTickets: isPreGame,
                       ),
                       const SizedBox(height: 16),
                       if (!isPreGame && state.selectedTicket != null)
@@ -566,13 +567,6 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                   finished: state.isTerminalSession,
                 ),
                 const SizedBox(height: 8),
-                _TicketsCard(
-                  state: state,
-                  controller: controller,
-                  localizations: localizations,
-                  showAllTickets: true,
-                ),
-                const SizedBox(height: 8),
                 _ClaimReviewCard(state: state, controller: controller),
                 if (state.selectedTicket != null)
                   _ClaimCard(
@@ -581,6 +575,13 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                     localizations: localizations,
                     compact: true,
                   ),
+                const SizedBox(height: 8),
+                _TicketsCard(
+                  state: state,
+                  controller: controller,
+                  localizations: localizations,
+                  showAllTickets: true,
+                ),
               ],
             ),
           ),
@@ -1105,7 +1106,15 @@ class _SessionSummaryCard extends ConsumerWidget {
       session.availableSeats,
       playerRemaining,
     ].reduce((a, b) => a < b ? a : b);
-    if (maxQuantity < 1) return;
+    if (maxQuantity < 1) {
+      final message = session.availableSeats < 1
+          ? localizations.ticketsSoldOutTitle
+          : localizations.ticketLimitReachedTitle;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      return;
+    }
     var quantity = 1;
     final selectedQuantity = await showDialog<int>(
       context: context,
@@ -1305,12 +1314,31 @@ class _SessionSummaryCard extends ConsumerWidget {
           if (session.state == 'OPEN')
             FilledButton.icon(
               key: const ValueKey('buy-ticket-button'),
-              onPressed:
-                  !purchasesEnabled ||
-                      state.isPurchasingTicket ||
-                      state.purchaseOutcomeUncertain
+              onPressed: state.isPurchasingTicket
                   ? null
-                  : () => _confirmPurchase(context, ref),
+                  : () {
+                      if (!purchasesEnabled) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizations.ticketPurchaseDisabledBody,
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      if (state.purchaseOutcomeUncertain) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizations.purchaseUnknownOutcome,
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      _confirmPurchase(context, ref);
+                    },
               icon: state.isPurchasingTicket
                   ? const SizedBox(
                       width: 16,
@@ -1326,15 +1354,27 @@ class _SessionSummaryCard extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           const SizedBox(height: 8),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(top: 8),
+          ListTile(
+            key: const ValueKey('session-rules-button'),
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
-            subtitle: const Text(
-              'How to play, winning patterns, and prize rules',
+            subtitle: const Text('How to play, winning patterns, and prize rules'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              showDragHandle: true,
+              builder: (sheetContext) => FractionallySizedBox(
+                heightFactor: .8,
+                child: SingleChildScrollView(
+                  key: const ValueKey('session-rules-sheet-scroll'),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: _GameRulesCard(session: session),
+                ),
+              ),
             ),
-            children: [_GameRulesCard(session: session)],
           ),
           if (state.purchaseOutcomeUncertain) ...[
             const SizedBox(height: 8),
@@ -1364,23 +1404,40 @@ class _SessionSummaryCard extends ConsumerWidget {
                         return;
                       }
                       final result = await controller.resolvePendingPurchase();
-                      if (result.error == null && context.mounted) {
+                      if ((result.purchasedCount > 0 || result.error == null) && context.mounted) {
                         try {
                           await ref.read(walletRepositoryProvider).getBalance();
                         } catch (_) {}
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(localizations.purchaseOutcomeSummary(
-                                result.purchasedCount,
-                                1,
-                                result.ticketIds.join(', '),
-                                result.remainingCount,
-                                (result.chargedAmountMinor / 100).toStringAsFixed(2),
-                                result.currency,
-                              )),
-                            ),
+                          final summary = localizations.purchaseOutcomeSummary(
+                            result.purchasedCount,
+                            1,
+                            result.ticketIds.join(', '),
+                            result.remainingCount,
+                            (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                            result.currency,
                           );
+                          if (result.error == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(summary)),
+                            );
+                          } else {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: Text(localizations.errorGeneric),
+                                content: Text(
+                                  '$summary\n\n${result.error!.userMessage(localizations)}',
+                                ),
+                                actions: [
+                                  FilledButton(
+                                    onPressed: () => Navigator.of(dialogContext).pop(),
+                                    child: Text(localizations.claimDialogDismiss),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
                         }
                       } else if (result.error?.outcomeUnknown != true && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1443,7 +1500,7 @@ class _TicketsCard extends ConsumerWidget {
       key: const ValueKey('live-tickets'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (tickets.isEmpty)
+        if ((showAllTickets ? allTickets : tickets).isEmpty)
           AppStatusView(
             title: localizations.noTicketsPurchasedTitle,
             message: localizations.noTicketsPurchasedBody,
@@ -1454,7 +1511,7 @@ class _TicketsCard extends ConsumerWidget {
               title: localizations.selectMultipleCards,
               message: localizations.selectMultipleCardsDescription,
             )
-          else if (selectedTicket != null) ...[
+          else if (selectedTicket != null || showAllTickets) ...[
             if (showAllTickets)
               GridView.builder(
                 key: const ValueKey('multi-ticket-board'),
@@ -1480,7 +1537,7 @@ class _TicketsCard extends ConsumerWidget {
               )
             else
               _TicketGridCard(
-                ticket: selectedTicket,
+                ticket: selectedTicket!,
                 calledNumbers: state.calledNumbers,
                 state: state,
                 localizations: localizations,

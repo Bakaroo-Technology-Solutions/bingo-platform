@@ -13,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.UnclaimedWinResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerTicketRegistrationRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerTicketRegistrationResponse;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
@@ -155,6 +156,12 @@ public class PublicGameController {
     public PageResponse<WinClaimResponse> myWinClaims(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(bingoGameService.getMyWinClaims(principal, pageable));
+    }
+
+    @GetMapping("/me/unclaimed-wins")
+    @PreAuthorize("hasRole('PLAYER')")
+    public List<UnclaimedWinResponse> myUnclaimedWins(@AuthenticationPrincipal BingoUserPrincipal principal) {
+        return bingoGameService.getPlayerUnclaimedWins(principal);
     }
 
     @GetMapping("/me/prize-entitlements")
