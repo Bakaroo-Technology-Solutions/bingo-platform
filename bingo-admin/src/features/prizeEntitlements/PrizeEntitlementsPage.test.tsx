@@ -36,8 +36,9 @@ const entitlement = {
   ticketId: 44,
   claimantId: 31,
   prizeType: "FULL_HOUSE",
-  settlementPath: "EXTERNAL_AGENT",
+  settlementPath: "PLAYER_WALLET",
   status: "PENDING",
+  claimStatus: "APPROVED",
   prizeAmount: "500.00",
   currency: "ETB",
   operationId: "entitlement-op-24",
@@ -97,27 +98,74 @@ describe("PrizeEntitlementsPage", () => {
     render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
 
     await screen.findByTestId("entitlement-row-24");
-    expect(screen.getByRole("alert")).toHaveTextContent("Payout availability follows the operating configuration");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Claim approval creates an entitlement only",
+    );
     expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
     expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();
     expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
   });
 
-  it("credits only enabled pending wallet prizes and leaves cash settlement to agents", async () => {
+  it("does not offer settlement for an unsupported payout path", async () => {
+    prizeEntitlementsMock.mockResolvedValue({
+      content: [{ ...entitlement, settlementPath: "MANUAL_BANK", payoutsEnabled: true }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
+    await screen.findByTestId("entitlement-row-24");
+    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
+    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer settlement before the claim is approved", async () => {
+    prizeEntitlementsMock.mockResolvedValue({
+      content: [{ ...entitlement, claimStatus: "PENDING_REVIEW", payoutsEnabled: true }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
+    await screen.findByTestId("entitlement-row-24");
+    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
+    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
+  });
+
+  it("credits only enabled pending wallet prizes", async () => {
     prizeEntitlementsMock.mockResolvedValueOnce({
       content: [
         { ...entitlement, settlementPath: "PLAYER_WALLET", payoutsEnabled: true },
-        { ...entitlement, id: 25, settlementPath: "AGENT_CASH", payoutsEnabled: true },
-      ], page: 0, size: 20, totalElements: 2, totalPages: 1, first: true, last: true,
+      ], page: 0, size: 20, totalElements: 1, totalPages: 1, first: true, last: true,
     });
     render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
     await screen.findByTestId("entitlement-row-24");
     expect(screen.getByTestId("entitlement-settle-24")).toBeEnabled();
-    expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();
+    expect(screen.queryByText(/cash/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("entitlement-settle-24"));
     fireEvent.change(screen.getByRole("textbox", { name: "Settlement reference" }), { target: { value: "CREDIT-24" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm settlement" }));
-    await waitFor(() => expect(settlePrizeEntitlementMock).toHaveBeenCalledWith(24, { settlementReference: "CREDIT-24", settlementNote: undefined }));
+    await waitFor(() => expect(settlePrizeEntitlementMock).toHaveBeenCalledWith(24, { settlementReference: "CREDIT-24", settlementNote: undefined }, expect.any(String)));
+  });
+
+  it("displays settlement reference and who/when/note audit data", async () => {
+    prizeEntitlementsMock.mockResolvedValueOnce({
+      content: [{ ...entitlement, settlementPath: "PLAYER_WALLET", status: "SETTLED",
+        settledAt: "2026-10-20T16:00:00Z", settledBy: 7,
+        settlementReference: "BANK-REF-24", settlementNote: "Reconciled" }],
+      page: 0, size: 20, totalElements: 1, totalPages: 1, first: true, last: true,
+    });
+    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
+    const row = await screen.findByTestId("entitlement-row-24");
+    expect(within(row).getByText("BANK-REF-24")).toBeInTheDocument();
+    expect(within(row).getByText(/Settled by user #7/)).toBeInTheDocument();
+    expect(within(row).getByText("Reconciled")).toBeInTheDocument();
   });
 
   it("does not submit a settlement request when an operator activates the disabled action", async () => {
@@ -185,6 +233,7 @@ describe("PrizeEntitlementsPage", () => {
     });
     adminSessionDetailMock.mockResolvedValue({
       id: 8,
+      version: 0,
       roomId: 3,
       roomName: "Evening Room",
       sessionName: "Evening Draw",

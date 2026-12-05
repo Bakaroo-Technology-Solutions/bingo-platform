@@ -90,7 +90,7 @@ const patternOptions = [
 ] as const;
 
 type PatternValue = (typeof patternOptions)[number]["value"];
-type SettlementPath = "PLAYER_WALLET" | "AGENT_CASH";
+type SettlementPath = "PLAYER_WALLET";
 
 interface PrizeDraft {
   prizeType: PatternValue;
@@ -146,7 +146,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     version: room.version,
     name: room.name,
     description: room.description ?? "",
-    ticketPrice: room.ticketPrice,
+    ticketPrice: String(room.ticketPrice),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
@@ -160,10 +160,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
-        settlementPath:
-          prize.settlementPath === "AGENT_CASH"
-            ? "AGENT_CASH"
-            : "PLAYER_WALLET",
+        settlementPath: "PLAYER_WALLET",
       })),
   };
 }
@@ -973,9 +970,6 @@ export function RoomsPage() {
                                             <MenuItem value="PLAYER_WALLET">
                                               {t("Player wallet")}
                                             </MenuItem>
-                                            <MenuItem value="AGENT_CASH">
-                                              {t("Agent cash")}
-                                            </MenuItem>
                                           </TextField>
                                         </Grid>
                                       </Grid>
@@ -1160,6 +1154,7 @@ export function RoomsPage() {
           description={t("Your changes have not been saved. Discard them?")}
           confirmLabel={t("Discard")}
           cancelLabel={t("Keep editing")}
+          destructive
           onCancel={() => setDiscardOpen(false)}
           onConfirm={() => navigate(`/rooms${location.search}`)}
         />

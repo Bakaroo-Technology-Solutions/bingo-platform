@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class PrivateGame {
   const PrivateGame({
     required this.roomId,
@@ -20,8 +22,8 @@ class PrivateGame {
     sessionId: (j['sessionId'] as num).toInt(),
     name: j['name'] as String,
     state: j['state'] as String,
-    host: j['host'] == true,
-    active: j['active'] == true,
+    host: jsonBool(j['host']),
+    active: jsonBool(j['active']),
     memberCount: (j['memberCount'] as num).toInt(),
     capacity: (j['capacity'] as num).toInt(),
     scheduledStartAt: DateTime.parse(j['scheduledStartAt'] as String),
@@ -45,8 +47,8 @@ class DailyChallenge {
     target: (j['target'] as num).toInt(),
     progress: (j['progress'] as num).toInt(),
     points: (j['points'] as num).toInt(),
-    completed: j['completed'] == true,
-    claimed: j['claimed'] == true,
+    completed: jsonBool(j['completed']),
+    claimed: jsonBool(j['claimed']),
   );
 }
 
@@ -89,7 +91,7 @@ class RankingEntry {
     rank: (j['rank'] as num).toInt(),
     alias: j['alias'] as String,
     points: (j['points'] as num).toInt(),
-    me: j['me'] == true,
+    me: jsonBool(j['me']),
   );
 }
 
@@ -125,7 +127,7 @@ class Ranking {
       myPoints: (j['myPoints'] as num).toInt(),
       myRank: (j['myRank'] as num?)?.toInt(),
       alias: profile['alias'] as String?,
-      visible: profile['visible'] == true,
+      visible: jsonBool(profile['visible']),
       timezone: j['timezone'] as String,
     );
   }

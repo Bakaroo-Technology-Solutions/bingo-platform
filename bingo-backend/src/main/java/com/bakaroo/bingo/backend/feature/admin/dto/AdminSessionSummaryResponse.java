@@ -13,6 +13,7 @@ public record AdminSessionSummaryResponse(
         String sessionName,
         GameSessionState state,
         Instant scheduledStartAt,
+        Instant ticketSalesCutoffAt,
         Instant startedAt,
         Instant endedAt,
         BigDecimal ticketPrice,
@@ -20,15 +21,25 @@ public record AdminSessionSummaryResponse(
         int sessionCapacity,
         long ticketCount,
         long drawCount,
+        boolean payoutsEnabled,
         long winClaimCount,
         long supportTicketCount,
-        List<BingoPrizeConfig> configuredPrizes) {
+        List<BingoPrizeConfig> configuredPrizes,
+        long version) {
 
     public AdminSessionSummaryResponse(Long id, Long roomId, String roomName, String sessionName,
             GameSessionState state, Instant scheduledStartAt, Instant startedAt, Instant endedAt,
             BigDecimal ticketPrice, String currency, int sessionCapacity, long ticketCount, long drawCount,
             long winClaimCount, long supportTicketCount) {
-        this(id, roomId, roomName, sessionName, state, scheduledStartAt, startedAt, endedAt, ticketPrice,
-                currency, sessionCapacity, ticketCount, drawCount, winClaimCount, supportTicketCount, List.of());
+        this(id, roomId, roomName, sessionName, state, scheduledStartAt, null, startedAt, endedAt, ticketPrice,
+                currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount, supportTicketCount, List.of(), 0);
+    }
+
+    public AdminSessionSummaryResponse(Long id, Long roomId, String roomName, String sessionName,
+            GameSessionState state, Instant scheduledStartAt, Instant startedAt, Instant endedAt,
+            BigDecimal ticketPrice, String currency, int sessionCapacity, long ticketCount, long drawCount,
+            long winClaimCount, long supportTicketCount, long version) {
+        this(id, roomId, roomName, sessionName, state, scheduledStartAt, null, startedAt, endedAt, ticketPrice,
+                currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount, supportTicketCount, List.of(), version);
     }
 }

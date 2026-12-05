@@ -7,7 +7,7 @@ const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
 
 const adminRoutes = [
   '/dashboard', '/admin-users', '/rooms', '/sessions', '/players', '/claims',
-  '/prize-entitlements', '/deposits', '/agents', '/wallet/signup-reward',
+  '/prize-entitlements', '/deposits', '/wallet/signup-reward',
   '/wallet/transfer-policy', '/wallet/transfers', '/support/tickets',
   '/audit-logs', '/profile', '/change-password',
 ];
@@ -29,7 +29,7 @@ test('admin portal route closure sweep renders each page at desktop and mobile w
 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileWidths: Array<{ route: string; viewport: number; document: number }> = [];
-  for (const route of ['/dashboard', '/players', '/agents', '/deposits', '/wallet/transfers', '/support/tickets']) {
+  for (const route of ['/dashboard', '/players', '/deposits', '/wallet/transfers', '/support/tickets']) {
     await navigateTo(page, route);
     await expect(page.locator('main')).toBeVisible();
     const widths = await page.evaluate(() => ({
@@ -54,7 +54,7 @@ test('admin portal route closure sweep renders each page at desktop and mobile w
   await page.screenshot({ path: path.join(evidenceDir, 'module-02c-mobile-support-tickets.png'), fullPage: true });
   await writeFile(path.join(evidenceDir, 'module-02c-browser-route-results.json'), JSON.stringify({
     desktopRoutes: adminRoutes,
-    mobileRoutes: ['/dashboard', '/players', '/agents', '/deposits', '/wallet/transfers', '/support/tickets'],
+    mobileRoutes: ['/dashboard', '/players', '/deposits', '/wallet/transfers', '/support/tickets'],
     mobileViewport: { width: 390, height: 844 },
     mobileWidths,
     pageErrors,
@@ -79,7 +79,7 @@ test('dashboard metrics endpoint is admin-only and live metrics render in the da
   });
   expect(metricsResponse.ok()).toBeTruthy();
   const metrics = await metricsResponse.json();
-  for (const key of ['activePlayers', 'activeAgents', 'openSupportTickets', 'openAgentFloatReviews', 'agentFloatAvailableTotal']) {
+  for (const key of ['activePlayers', 'openSupportTickets']) {
     expect(metrics).toHaveProperty(key);
   }
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();

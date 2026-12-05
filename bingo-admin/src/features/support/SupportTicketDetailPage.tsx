@@ -78,6 +78,7 @@ export function SupportTicketDetailPage() {
   }, [ticketQuery.data]);
 
   const ticket = ticketQuery.data;
+  const isClosed = ticket?.status === "CLOSED";
 
   const assignMutation = useMutation({
     mutationFn: () => {
@@ -270,6 +271,7 @@ export function SupportTicketDetailPage() {
                     select
                     label={t("Assignee")}
                     value={assignedToUserId}
+                    disabled={isClosed}
                     onChange={(event) =>
                       setAssignedToUserId(event.target.value)
                     }
@@ -285,7 +287,7 @@ export function SupportTicketDetailPage() {
                   <Button
                     variant="outlined"
                     onClick={() => assignMutation.mutate()}
-                    disabled={!assignedToUserId || assignMutation.isPending}
+                    disabled={isClosed || !assignedToUserId || assignMutation.isPending}
                   >
                     {t("Save assignment")}
                   </Button>
@@ -301,6 +303,7 @@ export function SupportTicketDetailPage() {
                     select
                     label={t("New status")}
                     value={status}
+                    disabled={isClosed}
                     onChange={(event) =>
                       setStatus(
                         event.target.value as (typeof statusOptions)[number],
@@ -317,6 +320,7 @@ export function SupportTicketDetailPage() {
                   <TextField
                     label={t("Resolution summary")}
                     value={resolutionSummary}
+                    disabled={isClosed}
                     onChange={(event) =>
                       setResolutionSummary(event.target.value)
                     }
@@ -334,7 +338,7 @@ export function SupportTicketDetailPage() {
                     variant="contained"
                     onClick={() => setStatusConfirmOpen(true)}
                     disabled={
-                      statusMutation.isPending ||
+                      isClosed || statusMutation.isPending ||
                       (requiresResolutionSummary && !resolutionSummary.trim())
                     }
                   >
@@ -351,6 +355,7 @@ export function SupportTicketDetailPage() {
                   <TextField
                     label={t("Reply body")}
                     value={replyBody}
+                    disabled={isClosed}
                     onChange={(event) => setReplyBody(event.target.value)}
                     fullWidth
                     multiline
@@ -359,7 +364,7 @@ export function SupportTicketDetailPage() {
                   <Button
                     variant="outlined"
                     onClick={() => replyMutation.mutate()}
-                    disabled={!replyBody.trim() || replyMutation.isPending}
+                    disabled={isClosed || !replyBody.trim() || replyMutation.isPending}
                   >
                     {t("Send public reply")}
                   </Button>
@@ -374,6 +379,7 @@ export function SupportTicketDetailPage() {
                   <TextField
                     label={t("Internal note")}
                     value={noteBody}
+                    disabled={isClosed}
                     onChange={(event) => setNoteBody(event.target.value)}
                     fullWidth
                     multiline
@@ -382,7 +388,7 @@ export function SupportTicketDetailPage() {
                   <Button
                     variant="outlined"
                     onClick={() => noteMutation.mutate()}
-                    disabled={!noteBody.trim() || noteMutation.isPending}
+                    disabled={isClosed || !noteBody.trim() || noteMutation.isPending}
                   >
                     {t("Add internal note")}
                   </Button>

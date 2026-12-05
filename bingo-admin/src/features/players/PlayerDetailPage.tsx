@@ -9,7 +9,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -30,6 +29,8 @@ import {
   walletAdjustmentHistory,
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
 import {
@@ -119,6 +120,8 @@ export function PlayerDetailPage() {
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
   const queryClient = useQueryClient();
+  const adjustmentIdempotency = useIdempotencyKey();
+  const reviewIdempotency = useIdempotencyKey();
   const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activity, setActivity] = useState<PlayerActivityType | null>(null);
@@ -152,6 +155,7 @@ export function PlayerDetailPage() {
         currency: player?.walletCurrency ?? body.currency,
         reason: body.reason.trim(),
         supportingReference: body.reference.trim(),
+        idempotencyKey: adjustmentIdempotency.getKey(),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -159,8 +163,10 @@ export function PlayerDetailPage() {
       });
       setDraft(null);
       setConfirmOpen(false);
+      adjustmentIdempotency.resetKey();
     },
     onError: async (error) => {
+      if (!parseApiError(error).outcomeUnknown) adjustmentIdempotency.resetKey();
       if (parseApiError(error).outcomeUnknown) {
         await queryClient.invalidateQueries({
           queryKey: ["wallet-adjustment-history", id],
@@ -177,6 +183,7 @@ export function PlayerDetailPage() {
         reviewRequestId,
         reviewDecision,
         reviewNote.trim(),
+        reviewIdempotency.getKey(),
       );
     },
     onSuccess: async () => {
@@ -186,8 +193,10 @@ export function PlayerDetailPage() {
       await queryClient.invalidateQueries({ queryKey: ["player", id] });
       setReviewRequestId(null);
       setReviewNote("");
+      reviewIdempotency.resetKey();
     },
     onError: async (error) => {
+      if (!parseApiError(error).outcomeUnknown) reviewIdempotency.resetKey();
       if (parseApiError(error).outcomeUnknown && reviewRequestId != null) {
         setUncertainReviewRequestIds((current) =>
           new Set(current).add(reviewRequestId),
@@ -287,18 +296,10 @@ export function PlayerDetailPage() {
             flexWrap="wrap"
           >
             <Typography variant="h4">{player.displayName}</Typography>
-            <Chip
+            <AdminStatusChip
+              status={player.status}
               label={translateAdminStatus(player.status, t)}
               size="small"
-              color={
-                player.status === "ACTIVE"
-                  ? "success"
-                  : player.status === "PENDING"
-                    ? "warning"
-                    : player.status === "SUSPENDED"
-                      ? "error"
-                      : "default"
-              }
             />
           </Stack>
           <Typography color="text.secondary">
@@ -895,10 +896,9 @@ export function PlayerDetailPage() {
             name: player.displayName,
           },
         )}
-        confirmLabel={t("Submit request")}
+        confirmLabel={adjustmentOutcomeUnknown ? t("Retry same request") : t("Submit request")}
         cancelLabel={t("Back")}
         confirming={adjustmentMutation.isPending}
-        disableConfirm={adjustmentOutcomeUnknown}
         error={
           adjustmentMutation.isError
             ? t(

@@ -92,13 +92,30 @@ unreachable directly: port 8091 is not opened in the EC2 security group.
 
 ## Safety and state
 
-Terraform workspaces isolate `prod` and `test`. Configure a remote encrypted
-backend before team use; local state is intentionally ignored and must never be
-committed. Copy `env/prod.tfvars.example` or `env/test.tfvars.example` to its
-matching ignored `.tfvars` file. For production, do not put the database
-administrator password in a `.tfvars` file; supply it as
-`TF_VAR_database_admin_password`. Test application credentials are configured
-in the test GitHub Environment and are not Terraform inputs.
+Terraform workspaces isolate `prod` and `test` in the `deployment/terraform`
+root. That root declares an S3 backend with native lock files (Terraform
+1.10+). Per-environment backend settings are intentionally untracked and must
+be approved before creation. The separate `test-database` root currently has
+no remote backend and uses local state; it is not covered by the production/test
+workspaces. Approve and configure its own remote backend and distinct state key
+before using it where local state is not acceptable.
+The `provision.sh` wrapper refuses to initialize without the matching backend
+config and refuses to migrate detected local state. Complete the documented
+freeze, backup, and owner-authorized `terraform init -migrate-state` procedure in
+[`docs/infrastructure/production-database-and-terraform-state-decision.md`](../../docs/infrastructure/production-database-and-terraform-state-decision.md).
+Do not initialize a remote backend until its bucket, KMS policy, versioning,
+and lockfile permissions have been provisioned and reviewed. Copy
+`state-backend.hcl.example` to `state-backend-prod.hcl` or
+`state-backend-test.hcl` and fill only owner-approved settings. Copy
+`env/prod.tfvars.example` or `env/test.tfvars.example` to its matching ignored `.tfvars` file. For
+production, do not put the database administrator password in a `.tfvars` file;
+supply it as `TF_VAR_database_admin_password`. Test application credentials are
+configured in the test GitHub Environment and are not Terraform inputs.
+
+The checked-in production Terraform root provisions a Lightsail database,
+while the deployment inventory/runtime path references RDS. This discrepancy
+is unresolved; do not apply the production root or change the runtime database
+until the architecture decision and Terraform state ownership are reconciled.
 
 The stack defaults to `us-east-2` and selects the first available availability
 zone in that region. Set `aws_region` or `availability_zone` in an environment

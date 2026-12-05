@@ -27,9 +27,6 @@ Keep test credentials only in Git-ignored local files:
 - Backend connection: `bingo-backend/.env.test`.
 - Player runner: `bingo-player/e2e-secrets.json`, with
   `BINGO_QA_PLAYER_001_PHONE` and `BINGO_QA_PLAYER_001_PIN`.
-- Agent runner: `bingo-agent/e2e-secrets.json`, with
-  `BINGO_QA_APPROVED_AGENT_PHONE`, `BINGO_QA_APPROVED_AGENT_PIN`,
-  `BINGO_QA_PENDING_AGENT_PHONE`, and `BINGO_QA_PENDING_AGENT_PIN`.
 - Admin runner: `bingo-admin/.env.qa`, with `BINGO_E2E_ADMIN_EMAIL` and
   `BINGO_E2E_ADMIN_PASSWORD`. The guarded Admin script expects those two values
   in the current PowerShell process; it does not load `.env.qa` itself.
@@ -101,19 +98,6 @@ calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
 
 ## Guarded client procedures
 
-### Agent Android authentication
-
-After the backend identity file is fresh, run:
-
-```powershell
-.\scripts\qa\Invoke-AgentAndroidAuthenticationE2E.ps1 -EnvironmentName 'android-test'
-```
-
-The launcher verifies the runtime database identity and requires the exact
-approved and pending Agent fixtures. It does not create accounts or enable
-financial posting. Missing fixtures are a BLOCKED result, not a reason to use
-different accounts or write to persistent `bingo_qa`.
-
 ### Player Android
 
 After the same preflight, run:
@@ -153,13 +137,12 @@ account is missing or uncertain, do not run database-backed Maven tests.
 
 Player ticket purchases are permitted in the current QA schema and use the
 normal production API path. Do not run deposits, wallet credits/adjustments,
-transfers, Agent float funding, prize settlement/payout, external payments, or
+transfers, prize settlement/payout, external payments, or
 other synthetic financial posting without a separately provisioned and
 explicitly approved financial test environment, approved fixtures,
 idempotency/reconciliation controls, and read-only before/after checks.
 
-Do not create a claim ticket by purchase or Agent sale: those paths debit wallet
-or float and may accrue commission. Any future nonfinancial claim fixture must
+Do not create a claim ticket by purchase: that path debits a wallet. Any future nonfinancial claim fixture must
 meet the [fixture constraints and approvals](qa-blockers-and-approvals.md#nonfinancial-claim-fixture-constraints).
 Never inject draw numbers or fabricate draw history.
 
@@ -174,7 +157,6 @@ Safe database-free checks may be run independently:
 
 ```powershell
 Push-Location bingo-admin; npm test; npm run lint; npm run build; Pop-Location
-Push-Location bingo-agent; flutter test; flutter analyze; Pop-Location
 Push-Location bingo-player; flutter test; flutter analyze; Pop-Location
 ```
 

@@ -10,15 +10,16 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
-  Chip,
   Dialog,
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   Link,
   MenuItem,
   Paper,
   Stack,
+  SvgIcon,
   Table,
   TableBody,
   TableCell,
@@ -37,12 +38,14 @@ import {
 import { listRooms, listSessions, updateSessionState } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -61,11 +64,9 @@ const sessionStates = [
   "CANCELLED",
 ];
 
-function availableTransitions(session: { state: string; ticketCount: number }) {
+function availableTransitions(session: { state: string; ticketCount: number; drawCount: number }) {
   const transitions = allowedStates[session.state] ?? [];
-  return session.ticketCount > 0
-    ? transitions.filter((state) => state !== "CANCELLED")
-    : transitions;
+  return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 
 export function SessionsPage() {
@@ -112,6 +113,7 @@ export function SessionsPage() {
   const [pendingTransition, setPendingTransition] = useState<{
     sessionId: number;
     nextState: string;
+    version: number;
   } | null>(null);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
@@ -142,10 +144,12 @@ export function SessionsPage() {
     mutationFn: ({
       sessionId,
       nextState,
+      version,
     }: {
       sessionId: number;
       nextState: string;
-    }) => updateSessionState(sessionId, nextState),
+      version: number;
+    }) => updateSessionState(sessionId, nextState, version),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -292,7 +296,7 @@ export function SessionsPage() {
           <TableContainer component={Paper} variant="outlined">
             <Table
               size="small"
-              sx={{ minWidth: 1150 }}
+              sx={{ minWidth: 1500 }}
               aria-label={t("Sessions")}
             >
               <TableHead>
@@ -313,7 +317,7 @@ export function SessionsPage() {
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id} hover>
-                    <TableCell component="th" scope="row">
+                    <TableCell component="th" scope="row" sx={{ whiteSpace: "nowrap" }}>
                       <Link
                         component={RouterLink}
                         to={`/sessions/${session.id}${location.search}`}
@@ -322,7 +326,7 @@ export function SessionsPage() {
                         {session.sessionName}
                       </Link>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ whiteSpace: "nowrap" }}>
                       <Link
                         component="button"
                         type="button"
@@ -356,9 +360,9 @@ export function SessionsPage() {
                       </Stack>
                     </TableCell>
                     <TableCell>
-                      <Chip
+                      <AdminStatusChip
+                        status={session.state}
                         label={translateAdminStatus(session.state, t)}
-                        color="primary"
                         size="small"
                       />
                     </TableCell>
@@ -367,6 +371,7 @@ export function SessionsPage() {
                     <TableCell align="right">{session.drawCount}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
                       {formatEthiopianDateTime(session.scheduledStartAt)}
+                      {session.ticketSalesCutoffAt ? ` · ${t("Sales close")}: ${formatEthiopianDateTime(session.ticketSalesCutoffAt)}` : ""}
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.75}>
@@ -380,6 +385,7 @@ export function SessionsPage() {
                               setPendingTransition({
                                 sessionId: session.id,
                                 nextState,
+                                version: session.version,
                               });
                               setConfirmOpen(true);
                             }}
@@ -387,11 +393,11 @@ export function SessionsPage() {
                             {translateAdminStatus(nextState, t)}
                           </Button>
                         ))}
-                        {availableTransitions(session).length === 0 ? (
+                        {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
                           <Typography variant="body2" color="text.secondary">
-                            {t("—")}
+                            {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
                           </Typography>
-                        ) : null}
+                        ) : availableTransitions(session).length === 0 ? <Typography variant="body2" color="text.secondary">{t("—")}</Typography> : null}
                         {session.ticketCount > 0 &&
                         (allowedStates[session.state] ?? []).includes(
                           "CANCELLED",
@@ -478,8 +484,20 @@ export function SessionsPage() {
           maxWidth="sm"
           aria-labelledby="session-room-dialog-title"
         >
-          <DialogTitle id="session-room-dialog-title">
+          <DialogTitle
+            id="session-room-dialog-title"
+            sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}
+          >
             {selectedRoom?.name ?? t("Room information")}
+            <IconButton
+              aria-label={t("Close")}
+              onClick={() => setSelectedRoomId(null)}
+              size="small"
+            >
+              <SvgIcon fontSize="small" aria-hidden="true">
+                <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+              </SvgIcon>
+            </IconButton>
           </DialogTitle>
           <DialogContent dividers>
             {selectedRoom ? (
@@ -556,6 +574,7 @@ export function SessionsPage() {
           })}
           confirmLabel={t("Confirm")}
           cancelLabel={t("Back")}
+          destructive={pendingTransition?.nextState === "CANCELLED"}
           confirming={transitionMutation.isPending}
           error={transitionError ? t(transitionError) : undefined}
           onCancel={() => {

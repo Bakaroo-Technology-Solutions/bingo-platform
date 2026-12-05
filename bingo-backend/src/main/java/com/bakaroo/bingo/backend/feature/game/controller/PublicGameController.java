@@ -7,6 +7,8 @@ import com.bakaroo.bingo.backend.feature.game.dto.PlayerRoomResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketPurchaseResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
@@ -96,6 +98,17 @@ public class PublicGameController {
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
+    @PostMapping("/sessions/{id}/tickets/bulk")
+    @PreAuthorize("hasRole('PLAYER')")
+    public ResponseEntity<TicketBulkPurchaseResponse> purchaseTickets(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody TicketBulkPurchaseRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<TicketBulkPurchaseResponse> result = bingoGameService.purchaseTickets(id, principal,
+                request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
     @GetMapping("/sessions/{id}/my-tickets")
     @PreAuthorize("hasRole('PLAYER')")
     public PageResponse<TicketResponse> myTickets(@PathVariable Long id,
@@ -142,6 +155,14 @@ public class PublicGameController {
     public PageResponse<WinClaimResponse> myWinClaims(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(bingoGameService.getMyWinClaims(principal, pageable));
+    }
+
+    @GetMapping("/me/prize-entitlements")
+    @PreAuthorize("hasRole('PLAYER')")
+    public PageResponse<com.bakaroo.bingo.backend.feature.game.dto.PlayerPrizeEntitlementResponse> myPrizeEntitlements(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return PageResponse.from(bingoGameService.getMyPrizeEntitlements(principal, pageable));
     }
 
     @GetMapping("/me/game-history")

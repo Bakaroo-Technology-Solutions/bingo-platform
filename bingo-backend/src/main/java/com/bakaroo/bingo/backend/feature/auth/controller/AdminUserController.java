@@ -3,10 +3,8 @@ package com.bakaroo.bingo.backend.feature.auth.controller;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
-import com.bakaroo.bingo.backend.feature.auth.dto.SetAgentPinRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserSummaryResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
-import com.bakaroo.bingo.backend.feature.auth.service.AgentPinService;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminUserService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import jakarta.validation.Valid;
@@ -28,11 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminUserController {
 
     private final AdminUserService adminUserService;
-    private final AgentPinService agentPinService;
-
-    public AdminUserController(AdminUserService adminUserService, AgentPinService agentPinService) {
+    public AdminUserController(AdminUserService adminUserService) {
         this.adminUserService = adminUserService;
-        this.agentPinService = agentPinService;
     }
 
     @GetMapping
@@ -71,8 +66,4 @@ public class AdminUserController {
                 principal.getUser().getDisplayName());
     }
 
-    @PostMapping("/{userId}/agent-pin")
-    public void setAgentPin(@PathVariable Long userId, @Valid @RequestBody SetAgentPinRequest request) {
-        agentPinService.setAgentPin(userId, request);
-    }
 }

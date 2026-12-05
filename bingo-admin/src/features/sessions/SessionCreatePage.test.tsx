@@ -68,6 +68,7 @@ describe("SessionCreatePage", () => {
     ]);
     createSessionMock.mockResolvedValue({
       id: 15,
+      version: 0,
       roomId: 4,
       roomName: "Evening Room",
       sessionName: "Friday Draw",
@@ -97,6 +98,10 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
+    await user.type(screen.getByRole("spinbutton", { name: "Ticket price (ETB)" }), "12.50");
+    await user.type(screen.getByRole("textbox", { name: "Currency override" }), "USD");
+    await user.type(screen.getByRole("spinbutton", { name: "Session capacity override" }), "90");
+    await user.type(screen.getByRole("spinbutton", { name: "Maximum tickets per player override" }), "8");
     await user.click(screen.getByRole("button", { name: "Create session" }));
 
     await waitFor(() =>
@@ -106,10 +111,26 @@ describe("SessionCreatePage", () => {
           sessionName: "Friday Draw",
           state: "OPEN",
           scheduledStartAt: expect.any(String),
+          ticketPrice: 12.5,
+          currency: "USD",
+          sessionCapacity: 90,
+          maxTicketsPerPlayer: 8,
+          ticketSalesCloseOnSessionStart: true,
+          allowMultipleWinnersPerPrize: true,
         }),
       ),
     );
     expect(await screen.findByText("Created session details")).toBeInTheDocument();
+  });
+
+  it("offers only wallet settlement for a new session", async () => {
+    const user = userEvent.setup();
+    render(<SessionCreatePage />, { wrapper: createWrapper });
+    await user.click(await screen.findByRole("combobox", { name: "Room" }));
+    await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+    await user.click(screen.getByRole("combobox", { name: "Settlement" }));
+    expect(await screen.findByRole("option", { name: "Player wallet" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /cash/i })).not.toBeInTheDocument();
   });
 
   it("rejects invalid Ethiopian calendar dates and translates the guidance to Amharic", async () => {

@@ -198,11 +198,6 @@ public class AdminUserService {
             String actorDisplayName) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
-        if (user.hasRole(UserRole.AGENT)) {
-            throw new ConflictException("AGENT_LIFECYCLE_REQUIRED",
-                    "Agent account status and role must be changed through the agent lifecycle workflow");
-        }
-
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
         if (!normalizedEmail.equals(user.getEmail())) {

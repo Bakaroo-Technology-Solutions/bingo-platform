@@ -6,6 +6,7 @@ APP_DIR="$SCRIPT_DIR/bingo-player"
 PRODUCTION_CONFIG="$SCRIPT_DIR/deployment/mobile/production.json"
 ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
 IOS_APP="$APP_DIR/build/ios/iphonesimulator/Runner.app"
+IOS_DEVICE_APP="$APP_DIR/build/ios/iphoneos/Runner.app"
 ANDROID_PACKAGE="com.bakaroo.bingo_app"
 IOS_BUNDLE_ID="com.bakaroo.bingo.bingoApp"
 TARGET_PLATFORM="${1:-both}"
@@ -13,7 +14,7 @@ API_HOST="api.bingo.bakaroo.com"
 ANDROID_EMULATOR_DNS_SERVERS="${ANDROID_EMULATOR_DNS_SERVERS:-8.8.8.8,1.1.1.1}"
 
 usage() {
-  echo "Usage: $(basename "$0") {android|ios|both}" >&2
+  echo "Usage: $(basename "$0") {android|ios|ios-physical|both}" >&2
   echo "Android emulator DNS fallback: ANDROID_EMULATOR_DNS_SERVERS (default: 8.8.8.8,1.1.1.1)" >&2
 }
 
@@ -98,14 +99,22 @@ case "$TARGET_PLATFORM" in
   android)
     install_android=true
     install_ios=false
+    install_ios_simulators=false
     ;;
   ios)
     install_android=false
     install_ios=true
+    install_ios_simulators=true
+    ;;
+  ios-physical)
+    install_android=false
+    install_ios=true
+    install_ios_simulators=false
     ;;
   both)
     install_android=true
     install_ios=true
+    install_ios_simulators=true
     ;;
   *)
     usage
@@ -178,6 +187,9 @@ for device in json.load(sys.stdin):
     ((ios_physical_device_count += 1))
   done <<<"$ios_physical_identifiers"
 
+fi
+
+if [[ "$install_ios_simulators" == true ]]; then
   while IFS= read -r identifier; do
     ios_devices+=("$identifier")
     ((ios_device_count += 1))
@@ -277,7 +289,7 @@ if [[ "$install_android" == true ]]; then
   done
 fi
 
-if [[ "$install_ios" == true && $ios_device_count -gt 0 ]]; then
+if [[ "$install_ios" == true && "$install_ios_simulators" == true && $ios_device_count -gt 0 ]]; then
   echo "Building iOS simulator app with https://api.bingo.bakaroo.com..."
   flutter build ios --simulator --debug \
     --dart-define-from-file="$PRODUCTION_CONFIG" \
@@ -310,8 +322,13 @@ if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
 
   for identifier in "${ios_physical_devices[@]}"; do
     echo "Installing iOS release on physical device $identifier..."
-    if ! flutter install --release --device-id="$identifier"; then
+    if ! xcrun devicectl device install app --device "$identifier" "$IOS_DEVICE_APP"; then
       failures+=("iOS $identifier: physical device installation failed; check device trust, Developer Mode, and signing")
+      continue
+    fi
+    if ! xcrun devicectl device info apps --device "$identifier" --bundle-id "$IOS_BUNDLE_ID" --json-output - |
+      python3 -c 'import json,sys; data=json.load(sys.stdin); apps=data.get("result",{}).get("apps",[]); sys.exit(0 if apps else 1)'; then
+      failures+=("iOS $identifier: installed app verification failed")
       continue
     fi
     ((installed_ios += 1))

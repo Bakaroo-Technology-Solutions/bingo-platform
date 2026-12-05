@@ -10,6 +10,10 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReceivingAccountRemediationRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliationRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
@@ -45,15 +49,16 @@ public class AdminDepositController {
     }
 
     @GetMapping
-    public PageResponse<DepositClaimResponse> list(@RequestParam(required = false) DepositClaimStatus status,
+    public PageResponse<DepositClaimResponse> list(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(required = false) DepositClaimStatus status,
             @RequestParam(required = false) String query,
             @PageableDefault(size = 20) Pageable pageable) {
-        return PageResponse.from(walletService.getAdminDeposits(status, query, pageable));
+        return PageResponse.from(walletService.getAdminDeposits(status, query, pageable, principal));
     }
 
     @GetMapping("/{id}")
-    public DepositClaimResponse get(@PathVariable Long id) {
-        return walletService.getAdminDeposit(id);
+    public DepositClaimResponse get(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return walletService.getAdminDeposit(id, principal);
     }
 
     @GetMapping("/report")
@@ -91,15 +96,48 @@ public class AdminDepositController {
 
     @PostMapping("/{id}/verify")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public DepositVerificationResponse verify(@PathVariable Long id,
+    public ResponseEntity<DepositVerificationResponse> verify(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody DepositVerificationRequest request) {
-        return depositFinancialService.verify(id, principal, request);
+            @Valid @RequestBody DepositVerificationRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<DepositVerificationResponse> result = depositFinancialService.verify(id, principal, request,
+                idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PostMapping("/statement-entries")
+    public ResponseEntity<DepositStatementEntryResponse> reconcileStatementEntry(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody DepositStatementReconciliationRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<DepositStatementEntryResponse> result = depositFinancialService
+                .reconcileStatementEntry(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @GetMapping("/{id}/statement-entries")
+    public PageResponse<DepositStatementEntryResponse> statementEntries(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(required = false) String query,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return PageResponse.from(depositFinancialService.searchStatementEntries(id, principal, query, pageable));
+    }
+
+    @PostMapping("/{id}/receiving-account-remediation")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DepositClaimResponse> remediateReceivingAccount(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody DepositReceivingAccountRemediationRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<DepositClaimResponse> result = depositFinancialService.remediateReceivingAccount(
+                id, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/{id}/verifications")
-    public List<DepositVerificationResponse> verificationHistory(@PathVariable Long id) {
-        return depositFinancialService.verificationHistory(id);
+    public List<DepositVerificationResponse> verificationHistory(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return depositFinancialService.verificationHistory(id, principal);
     }
 
     @GetMapping("/{id}/posting")

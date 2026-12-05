@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class BingoPrizeConfig {
   const BingoPrizeConfig({
     required this.prizeType,
@@ -17,7 +19,6 @@ class BingoPrizeConfig {
     );
   }
 }
-
 class BingoRoom {
   const BingoRoom({
     required this.id,
@@ -66,16 +67,27 @@ class BingoRoom {
       scheduleRule: json['scheduleRule']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt() ?? 0,
-      ticketSalesCloseOnSessionStart: json['ticketSalesCloseOnSessionStart'] == true,
-      allowMultipleWinnersPerPrize: json['allowMultipleWinnersPerPrize'] == true,
-      active: json['active'] == true,
-      configuredPatterns: (json['configuredPatterns'] as List? ?? const []).map((item) => item.toString()).toList(),
+      ticketSalesCloseOnSessionStart:
+          jsonBool(json['ticketSalesCloseOnSessionStart']),
+      allowMultipleWinnersPerPrize:
+          jsonBool(json['allowMultipleWinnersPerPrize']),
+      active: jsonBool(json['active']),
+      configuredPatterns: (json['configuredPatterns'] as List? ?? const [])
+          .map((item) => item.toString())
+          .toList(),
       configuredPrizes: (json['configuredPrizes'] as List? ?? const [])
           .whereType<Map>()
-          .map((item) => BingoPrizeConfig.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) =>
+                BingoPrizeConfig.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      createdAt:
+          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }
@@ -88,6 +100,7 @@ class GameSession {
     required this.sessionName,
     required this.state,
     required this.scheduledStartAt,
+    this.ticketSalesCutoffAt,
     required this.ticketPrice,
     required this.currency,
     required this.sessionCapacity,
@@ -114,6 +127,7 @@ class GameSession {
   final String sessionName;
   final String state;
   final DateTime scheduledStartAt;
+  final DateTime? ticketSalesCutoffAt;
   final DateTime? startedAt;
   final DateTime? endedAt;
   final num ticketPrice;
@@ -129,35 +143,52 @@ class GameSession {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  int get availableSeats => (sessionCapacity - ticketCount).clamp(0, sessionCapacity);
+  int get availableSeats =>
+      (sessionCapacity - ticketCount).clamp(0, sessionCapacity);
 
   factory GameSession.fromJson(Map<String, dynamic> json) {
     return GameSession(
       claimWindowSeconds: (json['claimWindowSeconds'] as num?)?.toInt(),
-      payoutsEnabled: json['payoutsEnabled'] == true,
+      payoutsEnabled: jsonBool(json['payoutsEnabled']),
       id: (json['id'] as num?)?.toInt() ?? 0,
       roomId: (json['roomId'] as num?)?.toInt() ?? 0,
       roomName: json['roomName']?.toString() ?? '',
       sessionName: json['sessionName']?.toString() ?? '',
       state: json['state']?.toString() ?? '',
-      scheduledStartAt: DateTime.tryParse(json['scheduledStartAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      scheduledStartAt:
+          DateTime.tryParse(json['scheduledStartAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      ticketSalesCutoffAt: DateTime.tryParse(json['ticketSalesCutoffAt']?.toString() ?? ''),
       startedAt: DateTime.tryParse(json['startedAt']?.toString() ?? ''),
       endedAt: DateTime.tryParse(json['endedAt']?.toString() ?? ''),
       ticketPrice: json['ticketPrice'] as num? ?? 0,
       currency: json['currency']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt(),
-      ticketSalesCloseOnSessionStart: json['ticketSalesCloseOnSessionStart'] as bool?,
-      allowMultipleWinnersPerPrize: json['allowMultipleWinnersPerPrize'] as bool?,
-      configuredPatterns: (json['configuredPatterns'] as List? ?? const []).map((item) => item.toString()).toList(),
+      ticketSalesCloseOnSessionStart: jsonBoolOrNull(
+        json['ticketSalesCloseOnSessionStart'],
+      ),
+      allowMultipleWinnersPerPrize: jsonBoolOrNull(
+        json['allowMultipleWinnersPerPrize'],
+      ),
+      configuredPatterns: (json['configuredPatterns'] as List? ?? const [])
+          .map((item) => item.toString())
+          .toList(),
       configuredPrizes: (json['configuredPrizes'] as List? ?? const [])
           .whereType<Map>()
-          .map((item) => BingoPrizeConfig.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) =>
+                BingoPrizeConfig.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
       ticketCount: (json['ticketCount'] as num?)?.toInt() ?? 0,
       drawCount: (json['drawCount'] as num?)?.toInt() ?? 0,
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      createdAt:
+          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }

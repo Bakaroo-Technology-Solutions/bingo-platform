@@ -248,47 +248,10 @@ void main() {
     expect(controller.state.isPurchasingTicket, false);
   });
 
-  test(
-    'purchase batch stops on failure and reports confirmed partial success',
-    () async {
-      final repo = _FakeRepo()
-        ..purchaseErrorOnCall = 2
-        ..purchaseError = ApiError(
-          code: 'INSUFFICIENT_BALANCE',
-          statusCode: 409,
-        );
-      final controller = LiveGameController(
-        sessionId: 42,
-        repository: repo,
-        readAuthSession: _authState,
-        clearAuthSession: ({String? reason}) async {},
-        appConfig: const AppConfig(
-          apiBaseUrl: 'https://example.com',
-          apiBaseUrlLabel: 'API_BASE_URL',
-        ),
-        transport: _NoopTransport(),
-      );
-      addTearDown(controller.dispose);
-      controller.state = LiveGameState(
-        isLoading: false,
-        connectionState: LiveGameConnectionState.connected,
-        session: _session(),
-        ticketPageIndex: 0,
-        selectedTicketIndex: 0,
-      );
-
-      final result = await controller.purchaseTickets(3);
-
-      expect(result.purchasedCount, 1);
-      expect(result.error?.code, 'INSUFFICIENT_BALANCE');
-      expect(repo.ownedTickets, hasLength(1));
-      expect(repo.purchaseKeys, hasLength(2));
-      expect(controller.state.isPurchasingTicket, false);
-    },
-  );
-
-  test('purchase batch commits every selected ticket with distinct keys', () async {
-    final repo = _FakeRepo();
+  test('bulk purchase failure reports no unconfirmed tickets', () async {
+    final repo = _FakeRepo()
+      ..purchaseErrorOnCall = 1
+      ..purchaseError = ApiError(code: 'INSUFFICIENT_BALANCE', statusCode: 409);
     final controller = LiveGameController(
       sessionId: 42,
       repository: repo,
@@ -309,16 +272,86 @@ void main() {
       selectedTicketIndex: 0,
     );
 
-    final result = await controller.purchaseTickets(4);
+    final result = await controller.purchaseTickets(3);
 
-    expect(result.error, isNull);
-    expect(result.purchasedCount, 4);
-    expect(repo.ownedTickets, hasLength(4));
-    expect(repo.purchaseKeys.toSet(), hasLength(4));
+    expect(result.purchasedCount, 0);
+    expect(result.ticketIds, isEmpty);
+    expect(result.remainingCount, 3);
+    expect(result.chargedAmountMinor, 0);
+    expect(result.error?.code, 'INSUFFICIENT_BALANCE');
+    expect(repo.ownedTickets, isEmpty);
+    expect(repo.purchaseKeys, hasLength(1));
+    expect(controller.state.isPurchasingTicket, false);
+  });
+
+  test('purchase summary uses returned ticket count and authoritative charge', () async {
+    final repo = _FakeRepo()
+      ..returnedTicketCount = 2
+      ..authoritativeChargeMinor = 375;
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(apiBaseUrl: 'https://example.com', apiBaseUrlLabel: 'API_BASE_URL'),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    final result = await controller.purchaseTickets(3);
+
+    expect(result.purchasedCount, 2);
+    expect(result.ticketIds, hasLength(2));
+    expect(result.remainingCount, 1);
+    expect(result.chargedAmountMinor, 375);
+    expect(result.currency, 'ETB');
   });
 
   test(
-    'uncertain purchase reconciles with the same backend idempotency key',
+    'bulk purchase commits all selected tickets with one idempotency key',
+    () async {
+      final repo = _FakeRepo();
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authState,
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: _NoopTransport(),
+      );
+      addTearDown(controller.dispose);
+      controller.state = LiveGameState(
+        isLoading: false,
+        connectionState: LiveGameConnectionState.connected,
+        session: _session(),
+        ticketPageIndex: 0,
+        selectedTicketIndex: 0,
+      );
+
+      final result = await controller.purchaseTickets(4);
+
+      expect(result.error, isNull);
+      expect(result.purchasedCount, 4);
+      expect(result.ticketIds, [200, 201, 202, 203]);
+      expect(result.remainingCount, 0);
+      expect(result.chargedAmountMinor, 40000);
+      expect(repo.ownedTickets, hasLength(4));
+      expect(repo.purchaseKeys, hasLength(1));
+    },
+  );
+
+  test(
+    'network timeout keeps the key and duplicate response confirms the batch once',
     () async {
       final repo = _FakeRepo()
         ..purchaseErrorOnCall = 1
@@ -349,15 +382,28 @@ void main() {
 
       final result = await controller.purchaseTickets(2);
       expect(result.purchasedCount, 0);
+      expect(result.ticketIds, isEmpty);
+      expect(result.remainingCount, 2);
+      expect(result.chargedAmountMinor, 0);
       expect(result.error?.outcomeUnknown, true);
       expect(controller.state.purchaseOutcomeUncertain, true);
       expect(repo.purchaseKeys, hasLength(1));
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'player.pendingPurchase.7.42',
+        ),
+        repo.purchaseKeys.single,
+      );
 
-      final resolveError = await controller.resolvePendingPurchase();
-      expect(resolveError, isNull);
+      final resolved = await controller.resolvePendingPurchase();
+      expect(resolved.error, isNull);
+      expect(resolved.purchasedCount, 2);
+      expect(resolved.ticketIds, [200, 201]);
+      expect(resolved.chargedAmountMinor, 20000);
       expect(repo.purchaseKeys, hasLength(2));
       expect(repo.purchaseKeys[1], repo.purchaseKeys.first);
-      expect(repo.ownedTickets, hasLength(1));
+      expect(repo.ownedTickets, hasLength(2));
+      expect(repo.bulkPurchaseResponses, hasLength(1));
       expect(controller.state.purchaseOutcomeUncertain, false);
       expect(
         (await SharedPreferences.getInstance()).getString(
@@ -461,10 +507,13 @@ class _FakeRepo implements LiveGameRepository {
   ApiError? purchaseError;
   int? purchaseErrorOnCall;
   bool commitBeforeUncertainError = false;
+  int? returnedTicketCount;
+  int? authoritativeChargeMinor;
   int _purchaseCalls = 0;
   final List<String> purchaseKeys = [];
   final List<TicketResponse> ownedTickets = [];
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
+  final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
   Completer<void>? claimGate;
 
   @override
@@ -543,6 +592,44 @@ class _FakeRepo implements LiveGameRepository {
     final response = TicketPurchaseResponse(ticket: ticket);
     ownedTickets.add(ticket);
     purchaseResponses[idempotencyKey] = response;
+    if (shouldFail) throw purchaseError!;
+    return response;
+  }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(
+    int sessionId,
+    int count,
+    String idempotencyKey,
+  ) async {
+    purchaseKeys.add(idempotencyKey);
+    _purchaseCalls++;
+    final saved = bulkPurchaseResponses[idempotencyKey];
+    if (saved != null) return saved;
+    final shouldFail =
+        purchaseError != null &&
+        (purchaseErrorOnCall == null || purchaseErrorOnCall == _purchaseCalls);
+    if (shouldFail && !commitBeforeUncertainError) throw purchaseError!;
+
+    final tickets = List<TicketResponse>.generate(returnedTicketCount ?? count, (index) {
+      final id = 200 + ownedTickets.length + index;
+      return TicketResponse(
+        id: id,
+        sessionId: 42,
+        ownerId: 7,
+        publicTicketCode: 'T-$id',
+        operationId: 'operation-$idempotencyKey-$index',
+        grid: _ticket().grid,
+        purchasedAt: DateTime.utc(2026, 1, 1),
+      );
+    });
+    ownedTickets.addAll(tickets);
+    final response = TicketBulkPurchaseResponse(
+      tickets: tickets,
+      chargedAmountMinor: authoritativeChargeMinor,
+      currency: 'ETB',
+    );
+    bulkPurchaseResponses[idempotencyKey] = response;
     if (shouldFail) throw purchaseError!;
     return response;
   }

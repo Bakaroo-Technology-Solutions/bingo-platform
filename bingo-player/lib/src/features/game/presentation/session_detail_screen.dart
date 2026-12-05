@@ -8,6 +8,7 @@ import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/device/screen_awake.dart';
+import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
@@ -713,6 +714,25 @@ class _ClaimReviewCard extends ConsumerWidget {
         title: Text(l.claimReviewTitle(candidates.length)),
         subtitle: Text(l.claimReviewHint),
         children: [
+          if (state.session?.endedAt != null &&
+              state.session?.claimWindowSeconds != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                l.claimDeadlineReminder(
+                  EthiopianDateTime.dateTime(
+                    state.session!.endedAt!.add(Duration(
+                      seconds: state.session!.claimWindowSeconds!,
+                    )),
+                    languageCode: Localizations.localeOf(context).languageCode,
+                  ),
+                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
           for (final ticket in candidates)
             ListTile(
               title: Text(ticket.publicTicketCode),
@@ -757,7 +777,11 @@ String _claimReviewPatternStatus(
   final status = claim == null
       ? l.winningTicketReady(_patternLabel(l, pattern))
       : _claimStatusLabel(l, claim.status);
-  return '${_patternLabel(l, pattern)} · $status';
+  final amount = ticket.winningPrizeAmounts[pattern];
+  final prize = amount == null
+      ? ''
+      : ' · ${amount.toStringAsFixed(2)} ${ticket.prizeCurrency}';
+  return '${_patternLabel(l, pattern)}$prize · $status';
 }
 
 class _GameSettingsSheet extends ConsumerWidget {
@@ -1169,9 +1193,14 @@ class _SessionSummaryCard extends ConsumerWidget {
       };
       if (purchaseError == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(localizations.ticketsPurchasedCount(purchased)),
-          ),
+          SnackBar(content: Text(localizations.purchaseOutcomeSummary(
+            purchased,
+            selectedQuantity,
+            result.ticketIds.join(', '),
+            result.remainingCount,
+            (result.chargedAmountMinor / 100).toStringAsFixed(2),
+            result.currency,
+          ))),
         );
         return;
       }
@@ -1180,7 +1209,16 @@ class _SessionSummaryCard extends ConsumerWidget {
         builder: (dialogContext) => AlertDialog(
           title: Text(title ?? localizations.errorGeneric),
           content: Text(
-            '${purchased > 0 ? '${localizations.ticketsPurchasedCount(purchased)}\n\n' : ''}'
+            '${localizations.purchaseOutcomeSummary(
+              purchased,
+              selectedQuantity,
+              result.ticketIds.join(', '),
+              result.remainingCount,
+              (result.chargedAmountMinor / 100).toStringAsFixed(2),
+              result.currency,
+            )}\n\n'
+            '${purchaseError.outcomeUnknown ? localizations.purchaseUnknownOutcome : ''}'
+            '${purchaseError.outcomeUnknown ? '\n\n' : ''}'
             '${body ?? purchaseError.userMessage(localizations)}',
           ),
           actions: [
@@ -1304,6 +1342,7 @@ class _SessionSummaryCard extends ConsumerWidget {
               state.apiError?.userMessage(localizations) ??
                   localizations.errorTransactionUnknown,
             ),
+            Text(localizations.purchaseUnknownOutcome),
             OutlinedButton(
               key: const ValueKey('resolve-purchase-button'),
               onPressed:
@@ -1324,18 +1363,29 @@ class _SessionSummaryCard extends ConsumerWidget {
                         }
                         return;
                       }
-                      final error = await controller.resolvePendingPurchase();
-                      if (error == null && context.mounted) {
+                      final result = await controller.resolvePendingPurchase();
+                      if (result.error == null && context.mounted) {
                         try {
                           await ref.read(walletRepositoryProvider).getBalance();
                         } catch (_) {}
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(localizations.purchaseSuccess),
+                              content: Text(localizations.purchaseOutcomeSummary(
+                                result.purchasedCount,
+                                1,
+                                result.ticketIds.join(', '),
+                                result.remainingCount,
+                                (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                                result.currency,
+                              )),
                             ),
                           );
                         }
+                      } else if (result.error?.outcomeUnknown != true && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(result.error!.userMessage(localizations))),
+                        );
                       }
                     },
               child: Text(localizations.resolvePurchase),
@@ -2097,11 +2147,7 @@ class _ClaimHistoryCard extends StatelessWidget {
                             ),
                           if (claim.prizeAmount != null)
                             Text(
-                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : localizations.prizeAwaitingPayment}',
-                            ),
-                          if (claim.payoutCode != null)
-                            SelectableText(
-                              '${localizations.prizeCashCode}: ${claim.payoutCode}',
+                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : claim.prizeStatus == "PENDING" && !claim.settlementEnabled ? localizations.prizeSettlementPaused : localizations.prizeAwaitingPayment}',
                             ),
                           if (claim.entitlementId != null)
                             Text(

@@ -62,7 +62,6 @@ class ProductionAdminBootstrapServiceTest {
         assertEquals("bcrypt-hash", created.getPasswordHash());
         assertEquals(AccountStatus.ACTIVE, created.getStatus());
         assertEquals(Set.of(UserRole.ADMIN), created.getRoles());
-        assertNull(created.getAgentPinHash());
     }
 
     @Test

@@ -45,7 +45,7 @@ public class AuditLogAspect {
             "create", "update", "delete", "approve", "reject", "settle", "review", "assign", "submit",
             "record", "purchase", "transfer", "save", "close", "open", "disable", "enable", "reply", "add",
             "topUp", "withdraw", "deposit", "send", "upsert", "verify", "suspend", "activate", "cancel",
-            "adminSuspend", "adminApprove", "register", "setAgentPin", "issue", "advance", "adjust", "changePassword",
+            "adminSuspend", "adminApprove", "register", "issue", "advance", "adjust", "changePassword",
             "reset", "revoke", "login", "logout", "configure", "start", "stop", "post", "deactivate", "sell",
             "grant");
     private static final List<String> SENSITIVE_KEY_PARTS = List.of(
@@ -339,7 +339,7 @@ public class AuditLogAspect {
                 }
             }
         }
-        for (String accessor : List.of("id", "getId", "agentId", "getAgentId")) {
+        for (String accessor : List.of("id", "getId")) {
             try {
                 Method method = value.getClass().getMethod(accessor);
                 Object id = method.invoke(value);

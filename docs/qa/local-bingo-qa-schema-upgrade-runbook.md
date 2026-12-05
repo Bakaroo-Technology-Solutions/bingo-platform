@@ -185,7 +185,7 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
        '--spring.profiles.active=android-test','--server.address=127.0.0.1','--server.port=0',
        '--app.qa.test-runtime-identity-reporting-enabled=false','--app.game.draw-scheduler-enabled=false',
        '--app.wallet.deposit-simulation-enabled=false','--app.wallet.adjustment-simulation-enabled=false',
-       '--app.agent.float-simulation-enabled=false','--app.qa.synthetic-financial-tests-enabled=false',
+       '--app.qa.synthetic-financial-tests-enabled=false',
        '--app.qa.android-test-fixtures-bootstrap-enabled=false','--spring.jpa.hibernate.ddl-auto=validate',
        '--spring.flyway.clean-disabled=true','--spring.flyway.validate-on-migrate=true')
    $migrationProcess = Start-Process java -ArgumentList $javaArgs -WorkingDirectory $backendRoot `
@@ -218,7 +218,7 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
    ```
 
    Require the application log to contain successful startup and Hibernate validation as well as Flyway V40. Stop only the exact `migrationProcess` after capturing health/log evidence; preserve the clone until DBA signs off. The 5-minute bound is a stop condition, not a runtime promise.
-6. Require startup success, exactly successful Flyway versions through V40, Hibernate validation, 48 base tables (40 at V22 plus 4 at V23, 1 at V25, and 3 at V38), and read-only postchecks: V23's four tables and room privacy semantics; V27 phone trigger definitions and role/phone uniqueness; V30 expected role mapping with no legacy finance roles; V35 uniqueness/index/FKs and intentional defaults; V36 no duplicate entitlements and expected session defaults; V37 check absence; V38 settings singleton and empty announcements/read tables; V39 absence of `rules_version`; V40 referral-code uniqueness/non-null checks, null referral attribution for legacy rows, and trigger-reference uniqueness/backfill checks. Compare all unaffected source data fingerprints. Explicitly reconcile V27/V30/V31 changes and V38's intentional singleton. Verify wallets, transactions, float, journals, prize entitlements, tickets, and all unrelated rows are unchanged. Have DBA review the before/after report.
+6. Require startup success, exactly successful Flyway versions through V40, Hibernate validation, 48 base tables (40 at V22 plus 4 at V23, 1 at V25, and 3 at V38), and read-only postchecks: V23's four tables and room privacy semantics; V27 phone trigger definitions and role/phone uniqueness; V30 expected role mapping with no legacy finance roles; V35 uniqueness/index/FKs and intentional defaults; V36 no duplicate entitlements and expected session defaults; V37 check absence; V38 settings singleton and empty announcements/read tables; V39 absence of `rules_version`; V40 referral-code uniqueness/non-null checks, null referral attribution for legacy rows, and trigger-reference uniqueness/backfill checks. Compare all unaffected source data fingerprints. Explicitly reconcile V27/V30/V31 changes and V38's intentional singleton. Verify wallets, deposits, transactions, accounting journals, prize entitlements, tickets, and all unrelated rows are unchanged. Have DBA review the before/after report.
 7. On any error, timeout, partial Flyway history, or startup/validation failure: stop only the exact process started by this task; preserve original backup/hash, failed clone, logs, and exact DB identity. Do not run `flyway repair`, `clean`, retry, manual DDL, rollback, or drop. DBA reviews. A retry requires a newly named clone restored from the unchanged V22 backup. Clone deletion requires a separate approval and exact identity check.
 8. Keep the existing `bingo_qa_test` at V22. Do not migrate, restore over, clean, or repoint it. After the V22→V40 rehearsal passes, the same isolated V40 clone may be used for feature acceptance only after the clone-specific guarded runtime path is reviewed and approved, the backend is started from the owner's normal interactive Windows session, and the required synthetic purchase/claim execution approvals are in place. If clone migration partially applies, preserve that clone and backup for DBA review; any retry uses a newly named clone restored from the unchanged V22 backup.
 
@@ -358,7 +358,7 @@ and `WALLET-CREDIT-<player id>` for the one wallet-credit award per campaign.
 The latter key intentionally does not contain a deposit id, so additional
 qualifying deposits cannot produce another grant for the same player/campaign.
 On the V26 clone, reconcile all intentional V27–V40 data changes and prove
-wallets, grant amounts, transactions, float, journals, tickets, entitlements,
+wallets, grant amounts, transactions, deposit and adjustment journals, tickets, entitlements,
 and unrelated rows match the approved change inventory. On the empty schema,
 the zero-grant assertion is expected. Preserve SQL output without secrets.
 

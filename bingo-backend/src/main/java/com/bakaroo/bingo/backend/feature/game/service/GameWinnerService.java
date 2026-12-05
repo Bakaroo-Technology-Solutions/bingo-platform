@@ -23,6 +23,10 @@ public class GameWinnerService {
     }
 
     public Winners winners(Long sessionId, BingoPatternType pattern) {
+        return winners(sessionId, pattern, true);
+    }
+
+    public Winners winners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
         List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
         Map<Long, BingoCard> cards = new LinkedHashMap<>();
         for (Ticket ticket : sold) cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
@@ -32,13 +36,15 @@ public class GameWinnerService {
             List<Long> matching = cards.entrySet().stream()
                     .filter(entry -> evaluator.matches(entry.getValue(), called, pattern))
                     .map(Map.Entry::getKey).toList();
-            if (!matching.isEmpty()) return new Winners(draw.getSequenceNo(), matching);
+            if (!matching.isEmpty()) return new Winners(draw.getSequenceNo(),
+                    allowMultipleWinners ? matching : List.of(matching.get(0)));
         }
         return new Winners(0, List.of());
     }
 
     public BigDecimal share(WinClaim claim) {
-        Winners result = winners(claim.getSession().getId(), claim.getClaimedPattern());
+        Winners result = winners(claim.getSession().getId(), claim.getClaimedPattern(),
+                claim.getSession().isAllowMultipleWinnersPerPrize());
         int index = result.ticketIds().indexOf(claim.getTicket().getId());
         if (index < 0 || claim.getDrawSequenceSnapshot() < result.sequence()) {
             throw new ConflictException("NOT_EARLIEST_WINNER", "Only tickets completing this pattern on its earliest call qualify");

@@ -21,7 +21,10 @@ import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+const int _maxTicketPurchaseQuantity = 10;
 
 final lobbyRoomsProvider = FutureProvider.autoDispose<List<BingoRoom>>((ref) {
   return ref.read(lobbyRepositoryProvider).getRooms();
@@ -33,21 +36,26 @@ final activeSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
   return ref.read(lobbyRepositoryProvider).getSessions();
 });
 
-final myGameSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
-  ref,
-) async {
-  ref.watch(authSessionControllerProvider);
-  final api = ref.read(playerContentApiProvider);
-  final sessionIds = <int>{};
-  var page = 0;
-  while (true) {
-    final result = await api.getGameHistory(page: page, size: 100);
-    sessionIds.addAll(result.content.map((entry) => entry.sessionId));
-    if (result.last || result.content.isEmpty) break;
-    page++;
-  }
-  return sessionIds;
-});
+final myGameSessionTicketCountsProvider =
+    FutureProvider.autoDispose<Map<int, int>>((ref) async {
+      ref.watch(authSessionControllerProvider);
+      final api = ref.read(playerContentApiProvider);
+      final ticketCounts = <int, int>{};
+      var page = 0;
+      while (true) {
+        final result = await api.getGameHistory(page: page, size: 100);
+        for (final entry in result.content) {
+          ticketCounts.update(
+            entry.sessionId,
+            (count) => count + 1,
+            ifAbsent: () => 1,
+          );
+        }
+        if (result.last || result.content.isEmpty) break;
+        page++;
+      }
+      return ticketCounts;
+    });
 
 final lobbySessionUpdatesTransportProvider =
     Provider<LobbySessionUpdatesTransport>((ref) {
@@ -128,7 +136,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   void _refreshSessions() {
     if (!mounted || !_isAppActive || !_isLobbyVisible) return;
     ref.invalidate(activeSessionsProvider);
-    ref.invalidate(myGameSessionIdsProvider);
+    ref.invalidate(myGameSessionTicketCountsProvider);
   }
 
   void _connectSessionUpdates() {
@@ -288,7 +296,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             data: (sessions) => TabBarView(
               children: [
                 ref
-                    .watch(myGameSessionIdsProvider)
+                    .watch(myGameSessionTicketCountsProvider)
                     .when(
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
@@ -296,14 +304,14 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                         title: localizations.errorGeneric,
                         message: localizations.gameHistoryLoadError,
                         onAction: () =>
-                            ref.invalidate(myGameSessionIdsProvider),
+                            ref.invalidate(myGameSessionTicketCountsProvider),
                       ),
-                      data: (ownedIds) => _SessionList(
+                      data: (ticketCounts) => _SessionList(
                         sessions:
                             sessions
                                 .where(
                                   (s) =>
-                                      ownedIds.contains(s.id) &&
+                                      ticketCounts.containsKey(s.id) &&
                                       const {
                                         'OPEN',
                                         'STARTED',
@@ -311,18 +319,14 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                                       }.contains(s.state.toUpperCase()),
                                 )
                                 .toList()
-                              ..sort((a, b) {
-                                final aUpcoming =
-                                    a.state.toUpperCase() == 'OPEN';
-                                final bUpcoming =
-                                    b.state.toUpperCase() == 'OPEN';
-                                if (aUpcoming != bUpcoming) {
-                                  return aUpcoming ? 1 : -1;
-                                }
-                                return a.scheduledStartAt.compareTo(
+                              ..sort(
+                                (a, b) => a.scheduledStartAt.compareTo(
                                   b.scheduledStartAt,
-                                );
-                              }),
+                                ),
+                              ),
+                        ownedTicketCounts: ticketCounts,
+                        onBuyMore: (session) =>
+                            _buyTickets(context, ref, session),
                         emptyTitle: localizations.noMyGames,
                         emptyBody: localizations.myGamesEmptyBody,
                         onRefresh: _refreshSessions,
@@ -362,6 +366,8 @@ class _SessionList extends StatelessWidget {
     required this.onRefresh,
     required this.onBuy,
     required this.purchasesEnabled,
+    this.ownedTicketCounts,
+    this.onBuyMore,
   });
   final List<GameSession> sessions;
   final String emptyTitle;
@@ -369,6 +375,8 @@ class _SessionList extends StatelessWidget {
   final VoidCallback onRefresh;
   final ValueChanged<GameSession>? onBuy;
   final bool purchasesEnabled;
+  final Map<int, int>? ownedTicketCounts;
+  final ValueChanged<GameSession>? onBuyMore;
 
   @override
   Widget build(BuildContext context) {
@@ -396,6 +404,23 @@ class _SessionList extends StatelessWidget {
                   'STARTED',
                   'DRAWING',
                 }.contains(session.state.toUpperCase());
+                final ownedTicketCount = ownedTicketCounts?[session.id];
+                final salesCutoff =
+                    session.ticketSalesCutoffAt ??
+                    (session.ticketSalesCloseOnSessionStart == true
+                        ? session.scheduledStartAt
+                        : null);
+                final canBuyMore =
+                    ownedTicketCount != null &&
+                    onBuyMore != null &&
+                    purchasesEnabled &&
+                    session.state.toUpperCase() == 'OPEN' &&
+                    session.availableSeats > 0 &&
+                    ownedTicketCount <
+                        (session.maxTicketsPerPlayer ??
+                            _maxTicketPurchaseQuantity) &&
+                    (salesCutoff == null ||
+                        DateTime.now().isBefore(salesCutoff));
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: SectionCard(
@@ -406,10 +431,19 @@ class _SessionList extends StatelessWidget {
                           session.sessionName,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        Text(session.roomName),
                         Text(
                           '${localizations.gameStarts}: ${EthiopianDateTime.dateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),
+                        if (ownedTicketCount != null)
+                          Text(
+                            '${localizations.ticketCountLabel}: $ownedTicketCount',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (onBuy != null &&
+                            session.ticketSalesCutoffAt != null)
+                          Text(
+                            '${localizations.ticketSalesClose}: ${EthiopianDateTime.dateTime(session.ticketSalesCutoffAt!, languageCode: Localizations.localeOf(context).languageCode)}',
+                          ),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 12,
@@ -423,11 +457,11 @@ class _SessionList extends StatelessWidget {
                               '${localizations.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            Text(
-                              '${localizations.availableSeatsLabel}: ${session.availableSeats}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
                             if (onBuy != null) ...[
+                              Text(
+                                '${localizations.availableSeatsLabel}: ${session.availableSeats}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                               Text(
                                 '${localizations.gamePatterns}: ${session.configuredPatterns.isEmpty ? localizations.ticketPatternsUnavailable : session.configuredPatterns.map((pattern) => pattern.replaceAll('_', ' ')).join(', ')}',
                                 style: Theme.of(context).textTheme.bodySmall,
@@ -490,6 +524,18 @@ class _SessionList extends StatelessWidget {
                             ],
                           ],
                         ),
+                        if (canBuyMore)
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              key: ValueKey('buy-more-tickets-${session.id}'),
+                              onPressed: () => onBuyMore!(session),
+                              icon: const Icon(
+                                Icons.add_shopping_cart_outlined,
+                              ),
+                              label: Text(localizations.buyMoreTicketsButton),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -522,10 +568,13 @@ Future<void> _buyTickets(
     return;
   }
   final remainingPlayerLimit = session.maxTicketsPerPlayer == null
-      ? 10
-      : (session.maxTicketsPerPlayer! - owned).clamp(0, 10);
+      ? _maxTicketPurchaseQuantity
+      : (session.maxTicketsPerPlayer! - owned).clamp(
+          0,
+          _maxTicketPurchaseQuantity,
+        );
   final maxQuantity = [
-    10,
+    _maxTicketPurchaseQuantity,
     session.availableSeats,
     remainingPlayerLimit,
   ].reduce((a, b) => a < b ? a : b);
@@ -541,48 +590,90 @@ Future<void> _buyTickets(
     return;
   }
   if (!context.mounted) return;
-  var quantity = 1;
+  var quantityInput = '1';
   final selected = await showDialog<int>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(localizations.purchaseTicketTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DropdownButton<int>(
-              value: quantity,
-              items: [
-                for (var i = 1; i <= maxQuantity; i++)
-                  DropdownMenuItem(
-                    value: i,
-                    child: Text(localizations.purchaseQuantityLabel(i)),
+      builder: (context, setState) {
+        final quantity = int.tryParse(quantityInput);
+        final isQuantityValid =
+            quantity != null && quantity >= 1 && quantity <= maxQuantity;
+        final colors = Theme.of(context).colorScheme;
+
+        return AlertDialog(
+          title: Text(localizations.purchaseTicketTitle),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(localizations.purchaseQuantityMaximum(maxQuantity)),
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const ValueKey('ticket-quantity-input'),
+                  initialValue: quantityInput,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: localizations.ticketCountLabel,
+                    prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                    border: const OutlineInputBorder(),
+                    errorText: isQuantityValid
+                        ? null
+                        : localizations.purchaseQuantityInvalid(maxQuantity),
                   ),
+                  onChanged: (value) => setState(() => quantityInput = value),
+                ),
+                if (isQuantityValid) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            localizations.purchaseTotalLabel(
+                              (session.ticketPrice * quantity).toStringAsFixed(
+                                2,
+                              ),
+                              session.currency,
+                            ),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
-              onChanged: (value) {
-                if (value != null) setState(() => quantity = value);
-              },
             ),
-            Text(
-              localizations.purchaseTotalLabel(
-                (session.ticketPrice * quantity).toStringAsFixed(2),
-                session.currency,
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(localizations.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-ticket-purchase'),
+              onPressed: isQuantityValid
+                  ? () => Navigator.pop(dialogContext, quantity)
+                  : null,
+              child: Text(localizations.buyTicketsButton),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(localizations.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, quantity),
-            child: Text(localizations.buyTicketsButton),
-          ),
-        ],
-      ),
+        );
+      },
     ),
   );
   if (selected == null || !context.mounted) return;
@@ -624,7 +715,7 @@ Future<void> _buyTickets(
     }
     ref.invalidate(walletBalanceProvider);
     ref.invalidate(activeSessionsProvider);
-    ref.invalidate(myGameSessionIdsProvider);
+    ref.invalidate(myGameSessionTicketCountsProvider);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(

@@ -46,7 +46,8 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                 (select count(d) from DrawEvent d where d.session.id = s.id),
                                 (select count(c) from WinClaim c where c.session.id = s.id),
                                 (select count(st) from SupportTicket st
-                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id))
+                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id),
+                                s.version)
                         from GameSession s
                         where s.scheduledStartAt >= :from and s.scheduledStartAt < :to
                                 and (:state is null or s.state = :state)
@@ -82,7 +83,7 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                 and r.active = true and r.privateRoom = false
                         order by s.scheduledStartAt asc, s.id asc
                         """)
-        List<GameSession> findOpenPublicRoomSessionsForAgents();
+        List<GameSession> findOpenPublicRoomSessions();
 
         @Query("""
                         select s from GameSession s join fetch s.room r
@@ -93,6 +94,11 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         List<GameSession> findPlayerVisibleSessions();
 
         List<GameSession> findByRoomIdOrderByScheduledStartAtDesc(Long roomId);
+
+        List<GameSession> findByStateAndScheduledStartAtLessThanEqualOrderByScheduledStartAtAscIdAsc(
+                        GameSessionState state, Instant scheduledStartAt);
+
+    List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 
         List<GameSession> findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
                         List<GameSessionState> states);

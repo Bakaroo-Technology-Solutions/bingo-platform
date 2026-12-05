@@ -73,8 +73,8 @@ only; message bodies, recipients, and activation/reset links are not logged.
 
 The local datasource defaults to `jdbc:mysql://localhost:3306/bingo` and may
 create the development database. Development account seeding is disabled by
-default; enabling it requires unique `DEV_ADMIN_*`, `DEV_AGENT_*`, and
-`DEV_PLAYER_*` values in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
+default; enabling it requires unique `DEV_ADMIN_*` and `DEV_PLAYER_*` values
+in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
 `DEV_PLAYER_THREE_*` settings seed two additional players when each phone and
 six-digit PIN pair is configured. Never use these development
 settings for QA or production.
@@ -97,13 +97,8 @@ operations and fields directly from that generated contract; they do not
 compare the entire generated document with this snapshot, so harmless
 Springdoc output changes cannot block deployment. Refresh `openapi.json` when
 publishing a deliberate API documentation update.
-The Admin agent roster uses zero-based Spring Data pages with a default size of
-20 and a maximum size of 100. Search (`query`) and status filtering are applied
-by the database before pagination; results default to `createdAt DESC, id DESC`
-ordering.
-Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Agent consumes
-`/api/v1/agent/**`, `/api/v1/support/**`, and shared auth/game/wallet
-operations; Player consumes public auth/game/wallet/support operations.
+Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Player
+consumes public auth/game/wallet/support operations.
 
 The Admin-only player verification endpoints provide a manual outcome tracker:
 `GET /api/v1/admin/player-verifications`,
@@ -132,7 +127,7 @@ intervals resume. Scheduler checks run every second to honor that timing.
 
 ## Security and operations
 
-- Public registration creates only `PLAYER` accounts. Admin and Agent roles
+- Public registration creates only `PLAYER` accounts. Administrative roles
   cannot be assigned through public registration.
 - Password/PIN hashes and JWT secrets are never returned by the API. Login
   attempts are rate-limited with shared MySQL-backed counters.

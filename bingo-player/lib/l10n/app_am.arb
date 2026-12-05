@@ -1,12 +1,24 @@
 {
   "@@locale": "am",
+  "ticketSalesClose": "የቲኬት ሽያጭ የሚዘጋበት ጊዜ",
+  "depositReceivingAccount": "ተቀባይ የባንክ ሂሳብ",
+  "depositReceivingAccountsLoading": "የአሁኑ የተቀማጭ መመሪያዎች በመጫን ላይ…",
+  "depositReceivingAccountsUnavailable": "የተቀማጭ መመሪያዎች አልተገኙም። ቆይተው እንደገና ይሞክሩ።",
+  "depositPaymentInstructionsTitle": "የክፍያ መመሪያዎች",
+  "depositPaymentInstructionsLoading": "የክፍያ መመሪያዎችን በመጫን ላይ…",
+  "noDepositReceivingAccounts": "ንቁ የተቀማጭ ተቀባይ ሂሳቦች የሉም። ቆይተው እንደገና ይሞክሩ።",
   "appTitle": "Sunset Bingo",
   "referralCodeOptional": "የሪፈራል ኮድ (አማራጭ)",
   "yourReferralCode": "የእርስዎ ሪፈራል ኮድ",
   "inviteFriendsTitle": "ጓደኞችን ይጋብዙ",
   "inviteFriendsDescription": "የሪፈራል ሊንክዎን ያጋሩ። ጓደኛዎ በኮድዎ ሲመዘገብ የሪፈራል ሽልማት ያገኛሉ።",
   "inviteFriendsMessage": "ከእኔ ጋር Sunset Bingo ይጫወቱ! መተግበሪያውን ይጫኑና በዚህ የሪፈራል ኮድ ይመዝገቡ {code}: {link}",
-  "@inviteFriendsMessage": {"placeholders": {"code": {}, "link": {}}},
+  "@inviteFriendsMessage": {
+    "placeholders": {
+      "code": {},
+      "link": {}
+    }
+  },
   "shareInvitation": "ግብዣውን ያጋሩ",
   "inviteCopied": "ግብዣው ተቀድቷል። ወደ መልዕክት መለጠፍ ይችላሉ።",
   "patternLine": "መስመር",
@@ -19,22 +31,94 @@
   "patternLShape": "L ቅርጽ",
   "patternOuterFrame": "ውጫዊ ፍሬም",
   "patternToGo": "{pattern} · {count} ይቀራሉ",
-  "@patternToGo": {"placeholders": {"pattern": {}, "count": {"type": "int"}}},
+  "@patternToGo": {
+    "placeholders": {
+      "pattern": {},
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "patternWaitingForServer": "ቅርጹ ተሟልቷል · የጨዋታውን ማረጋገጫ በመጠባበቅ ላይ",
   "prizeClosed": "ሽልማቱ ተዘግቷል",
   "selectionColorOption": "የምርጫ ቀለም {index}",
-  "@selectionColorOption": {"placeholders": {"index": {"type": "int"}}},
+  "@selectionColorOption": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
   "claimReviewTitle": "{count} ብቁ ቲኬት(ቶች)ን ይመልከቱ",
-  "@claimReviewTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@claimReviewTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "claimReviewHint": "ቲኬት ይምረጡና የሽልማት ጥያቄውን በተናጠል ይላኩ።",
+  "claimDeadlineReminder": "ይህን ሽልማት እስከ {deadline} ድረስ ይጠይቁ።",
+  "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "በዚህ ጨዋታ ውስጥ በቲኬቶች ላይ የተመለከቱ ቁጥሮችን ሁሉ ያጽዱ? አዲስ የሚጠሩ ቁጥሮች በራስ-ሰር መመልከታቸው ይቀጥላል።",
   "ticketsPurchasedCount": "{count} ቲኬት(ቶች) ተገዝተዋል።",
-  "@ticketsPurchasedCount": {"placeholders": {"count": {"type": "int"}}},
+  "@ticketsPurchasedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseOutcomeSummary": "ከ{requested} ቲኬቶች {purchased} ተገዝተዋል። የቲኬት መለያዎች፦ {ticketIds}። የቀሩ፦ {remaining}። የተከፈለ፦ {amount} {currency}።",
+  "@purchaseOutcomeSummary": {
+    "placeholders": {
+      "purchased": {
+        "type": "int"
+      },
+      "requested": {
+        "type": "int"
+      },
+      "ticketIds": {},
+      "remaining": {
+        "type": "int"
+      },
+      "amount": {},
+      "currency": {}
+    }
+  },
+  "purchaseUnknownOutcome": "የመጨረሻው የቲኬት ግዢ ገና አልተረጋገጠም። በደህና ለማረጋገጥ ወይም እንደገና ለመሞከር የተቀመጠው ቁልፍ ይጠቀማል፤ እባክዎ እስኪጣራ ድረስ ሌላ ግዢ አይጀምሩ።",
   "resolvePurchase": "የግዢውን ሁኔታ በደህና ያረጋግጡ",
   "purchaseQuantityLabel": "{count} ቲኬት(ቶች)",
-  "@purchaseQuantityLabel": {"placeholders": {"count": {"type": "int"}}},
+  "@purchaseQuantityLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityMaximum": "ከፍተኛ የሚገዙት ቲኬቶች: {count}",
+  "@purchaseQuantityMaximum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityInvalid": "ከ1 እስከ {count} ያለ ሙሉ ቁጥር ያስገቡ።",
+  "@purchaseQuantityInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "purchaseTotalLabel": "ጠቅላላ፦ {amount} {currency}",
-  "@purchaseTotalLabel": {"placeholders": {"amount": {}, "currency": {}}},
+  "@purchaseTotalLabel": {
+    "placeholders": {
+      "amount": {},
+      "currency": {}
+    }
+  },
   "languageSelectorLabel": "ቋንቋ ይምረጡ",
   "languageEnglish": "English",
   "languageAmharic": "አማርኛ",
@@ -66,6 +150,7 @@
   "errorInvalidReference": "ትክክለኛ የግብይት ማጣቀሻ ያስገቡ።",
   "errorGameNotOpen": "ይህ ጨዋታ አሁን ለዕጣ ማውጣት ክፍት አይደለም።",
   "errorGameFull": "ይህ ጨዋታ ሞልቷል። ሌላ ጨዋታ ይምረጡ።",
+  "errorTicketSalesCutoffReached": "ትኬት ሽያጭ በታቀደው የጨዋታ መጀመሪያ ሰዓት ተዘግቷል።",
   "errorPlayerTicketLimitReached": "ለዚህ ሴሽን የተፈቀደውን የቲኬት ገደብ ደርሰዋል።",
   "ticketLimitReachedTitle": "የቲኬት ገደብ ደርሰዋል",
   "ticketLimitReachedBody": "ለዚህ ሴሽን እስከ {maxTickets} ቲኬቶች መግዛት ይችላሉ።",
@@ -80,9 +165,6 @@
   "ticketsSoldOutBody": "ለዚህ ሴሽን ያሉ ቲኬቶች ሁሉ ተሽጠዋል።",
   "errorDepositVerificationRequired": "ይህ ተቀማጭ ከመጽደቁ በፊት በገለልተኛ ሁኔታ መረጋገጥ አለበት።",
   "errorFinanceSeparation": "ይህን ጥያቄ የተለየ የፋይናንስ ባለሥልጣን መገምገም አለበት።",
-  "errorAgentApprovalRequired": "ይህን ተግባር ከማከናወንዎ በፊት ኤጀንቱ መጽደቅ አለበት።",
-  "errorAgentInactive": "የኤጀንቱ መለያ ንቁ አይደለም።",
-  "errorAgentFloatIneligible": "ይህ ኤጀንት ፍሎት ለመቀበል ብቁ አይደለም።",
   "errorTopUpNotVerified": "ይህ ጥያቄ ከመለጠፉ በፊት በገለልተኛ ሁኔታ መረጋገጥ አለበት።",
   "errorPayoutSettled": "ይህ ክፍያ አስቀድሞ ተፈጽሟል። የቅርብ ሁኔታውን ለማየት ያድሱ።",
   "errorAlreadyReviewed": "ይህ ጥያቄ አስቀድሞ ተገምግሟል። የቅርብ ሁኔታውን ለማየት ያድሱ።",
@@ -132,6 +214,17 @@
   "supportSubmit": "ጥያቄ ላክ",
   "supportEmpty": "እስካሁን የድጋፍ ጥያቄ የለዎትም።",
   "supportSubmitted": "የድጋፍ ጥያቄዎ ተልኳል።",
+  "supportConversationTitle": "የድጋፍ ውይይት",
+  "supportLoadError": "ይህን ትኬት መክፈት አልተቻለም።",
+  "supportStatus": "ሁኔታ፦ {status}",
+  "@supportStatus": { "placeholders": { "status": { "type": "String" } } },
+  "supportYou": "እርስዎ",
+  "supportTeam": "የሰንሴት ቢንጎ ድጋፍ",
+  "supportReply": "ምላሽ",
+  "supportSendReply": "ምላሽ ላክ",
+  "supportReplyError": "ምላሹን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  "supportReplySaveError": "ምላሹን በደህና ማስቀመጥ አልተቻለም። ከመላክዎ በፊት ይሞክሩ።",
+  "supportLoadMore": "ተጨማሪ ትኬቶችን አሳይ",
   "roomsTitle": "ክፍሎች",
   "liveGameTitle": "የቀጥታ ጨዋታ",
   "prizeLabel": "ሽልማት",
@@ -146,7 +239,7 @@
   "claimHistoryTitle": "የጥያቄ ታሪክ",
   "claimPatternLabel": "የጥያቄ አይነት",
   "claimSettlementLabel": "የሽልማት ክፍያ",
-  "claimSettlementUnavailableBody": "ክፍያ ሲፈቀድ የጸደቁ ሽልማቶች በተዋቀረው የኪስ ቦርሳ ወይም የወኪል ጥሬ ገንዘብ መንገድ ይከፈላሉ። ስለሚጠበቅ ክፍያ ድጋፍን ያነጋግሩ።",
+  "claimSettlementUnavailableBody": "ክፍያ ሲነቃ የጸደቁ ሽልማቶች ወደ የኪስ ቦርሳዎ ይከፈላሉ። ስለሚጠበቅ ክፍያ ድጋፍን ያነጋግሩ።",
   "claimSubmitted": "ጥያቄ ተልኳል።",
   "submitClaim": "ጥያቄ ላክ",
   "previous": "ቀዳሚ",
@@ -192,8 +285,14 @@
   "noUpcomingGames": "የታቀደ ቀጣይ ጨዋታ የለም።",
   "noPreviousGames": "እስካሁን የተጠናቀቀ ወይም የተሰረዘ ጨዋታ የለም።",
   "buyTicketsButton": "ቲኬቶችን ይግዙ",
+  "buyMoreTicketsButton": "ተጨማሪ ቲኬቶችን ይግዙ",
   "insufficientTicketBalance": "እነዚህን ቲኬቶች ለመግዛት {amount} {currency} ያህል የሚገኝ ቀሪ ሂሳብ ያስፈልጋል።",
-  "@insufficientTicketBalance": {"placeholders": {"amount": {}, "currency": {}}},
+  "@insufficientTicketBalance": {
+    "placeholders": {
+      "amount": {},
+      "currency": {}
+    }
+  },
   "lobbyLoadError": "ክፍሎችን መጫን አልተቻለም። ግንኙነትዎን ይመርምሩና ይድገሙ።",
   "roomDetailsLoadError": "የክፍል ዝርዝርን መጫን አልተቻለም። ግንኙነትዎን ይመርምሩና ይድገሙ።",
   "sessionsLoadError": "ሴሽኖችን መጫን አልተቻለም። ግንኙነትዎን ይመርምሩና ይድገሙ።",
@@ -279,7 +378,19 @@
   "telebirrReferenceLabel": "Telebirr ማስታወቂያ ቁጥር",
   "currencyLabel": "ገንዘብ አይነት",
   "submitDeposit": "ተቀማጭ ላክ",
-  "depositAmountPositive": "ከዜሮ በላይ የሆነ መጠን ያስገቡ።",
+  "depositAmountPositive": "ቢያንስ 0.01 የሆነ መጠን ያስገቡ።",
+  "depositAmountPrecision": "ከ2 የአስርዮሽ ቦታዎች ያልበለጠ መጠን ያስገቡ።",
+  "depositAmountMaximum": "ከፍተኛው የተቀማጭ መጠን {maximum} ነው።",
+  "depositAmountAboveMaximum": "የተቀማጭ መጠኑ ከተፈቀደው ከፍተኛ መጠን በላይ ነው። ከዚያ ያነሰ መጠን ያስገቡ።",
+  "@depositAmountMaximum": {
+    "placeholders": {
+      "maximum": {
+        "type": "String"
+      }
+    }
+  },
+  "depositAmountLimitChanged": "የተቀማጭ ገደቡ ተቀይሯል። የኪስ ቦርሳውን አድስና እንደገና ሞክር።",
+  "telebirrReferenceInvalid": "ወደ 1 እስከ 120 ፊደላት ወይም ቁጥሮች የሚቀየር ማጣቀሻ ያስገቡ።",
   "telebirrInstructionsTitle": "Telebirr መመሪያ",
   "telebirrInstructionsBody": "ከbackend የሚመጡትን የአቅራቢ መረጃዎች ተጠቅመው በተቀባይነት ደረሰኝ ላይ እንደሚታይ ትክክለኛውን ማስታወቂያ ቁጥር ያስገቡ።",
   "profileTitle": "መገለጫ",
@@ -358,7 +469,6 @@
   "privateCreate": "ጨዋታ ይፍጠሩ",
   "privateJoin": "በኮድ ይቀላቀሉ",
   "privateEmpty": "የግል ጨዋታዎችዎ እዚህ ይታያሉ። ይፍጠሩ ወይም ከጓደኛዎ ኮድ ይጠይቁ።",
-  "privateAgentReference": "ትኬት ለማግኘት ይህን የጨዋታ ቁጥር ለወኪልዎ ይስጡ። መጀመሪያ ክፍሉን ይቀላቀሉ።",
   "privateRulesFixed": "አዘጋጁ የትኬት ዋጋን፣ ቅጦችን፣ ሽልማቶችን ወይም የሚወጡ ቁጥሮችን መቀየር አይችልም። የግል ጨዋታዎች የፈተና ወይም የደረጃ ነጥብ አያስገኙም።",
   "privateOpenRoom": "ክፍሉንና ትኬቶችን ይክፈቱ",
   "privateStartHelp": "ቢያንስ ሁለት አባላት ትኬት ሲኖራቸው አዘጋጁ መጀመር ይችላል። ቁጥሮች በራስ ሰር ይወጣሉ።",
@@ -423,7 +533,7 @@
   "errorGameFunding": "ይህ ጨዋታ ከመጀመሩ በፊት ተጨማሪ በገንዘብ የተደገፈ የቲኬት ሽያጭ ያስፈልገዋል።",
   "prizePaid": "ተከፍሏል",
   "prizeAwaitingPayment": "ክፍያ በመጠባበቅ ላይ",
-  "prizeCashCode": "የወኪል ጥሬ ገንዘብ ክፍያ ኮድ",
+  "prizeSettlementPaused": "የሽልማት ክፍያ ለጊዜው ቆሟል",
   "currentNumber": "የአሁኑ ቁጥር",
   "recentCalls": "የቅርብ ጥሪዎች",
   "viewAllCalls": "ሁሉንም {count} አሳይ",
@@ -502,13 +612,25 @@
     }
   },
   "accountBalance": "መለያ · {phone}",
-  "@accountBalance": { "placeholders": { "phone": { "type": "String" } } },
+  "@accountBalance": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
   "totalBalance": "ጠቅላላ ቀሪ ሂሳብ",
   "withdrawableBalance": "ሊወጣ የሚችል",
   "contactUs": "ያግኙን",
   "termsAndConditions": "ውሎች እና ሁኔታዎች",
   "phoneLabelWithNumbers": "ስልክ፦ {numbers}",
-  "@phoneLabelWithNumbers": { "placeholders": { "numbers": { "type": "String" } } },
+  "@phoneLabelWithNumbers": {
+    "placeholders": {
+      "numbers": {
+        "type": "String"
+      }
+    }
+  },
   "settingsTitle": "ቅንብሮች",
   "themeTitle": "ገጽታ",
   "themeLight": "ብርሃን",
@@ -525,7 +647,13 @@
   "notificationWin": "ካርድ ለማሸነፍ ዝግጁ ሲሆን",
   "winningNotificationAlert": "ከካርዶችዎ አንዱ ሽልማት ለመጠየቅ ዝግጁ ነው።",
   "newCalledNumberAlert": "የቢንጎ ቁጥር {number} ተጠርቷል።",
-  "@newCalledNumberAlert": {"placeholders": {"number": {"type": "int"}}},
+  "@newCalledNumberAlert": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "messagesTitle": "መልዕክቶች",
   "messagesLoadError": "መልዕክቶችን መጫን አልተቻለም።",
   "messagesEmpty": "እስካሁን መልዕክት የለዎትም።",
@@ -548,13 +676,28 @@
   "gameSettingsTitle": "የጨዋታ ቅንብሮች",
   "unregisteredCard": "ያልተመዘገበ ካርድ",
   "missedCallCount": "በካርዶችዎ ላይ የተጠሩ ቁጥሮች ሳይምሉ ቀርተዋል: {count}።",
-  "@missedCallCount": {"placeholders": {"count": {"type": "int"}}},
+  "@missedCallCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "markCalledNumbers": "ሁሉንም ምልክት አድርግ",
   "playerStatisticsTitle": "የጨዋታ ስታቲስቲክስዎ",
   "gamesPlayed": "የተጫወቱ ጨዋታዎች",
   "ticketsPlayed": "የተጫወቱ ቲኬቶች",
   "winningGames": "ያሸነፉባቸው ጨዋታዎች",
   "prizesWon": "የተሸለሙ ሽልማቶች",
+  "myPrizeEntitlements": "የእኔ ሽልማቶች",
+  "prizeExpired": "ጊዜው ያለፈ",
+  "prizeVoid": "የተሰረዘ",
+  "errorClaimAlreadyFinal": "ይህ ጥያቄ ተጠናቋል። የጥያቄ ታሪክዎን ያድሱ።",
+  "errorClaimReviewSeparation": "ይህን ጥያቄ ሌላ ፈቃድ ያለው ሰራተኛ መገምገም አለበት።",
+  "errorUnclaimedWinResolved": "ይህ ድል አስቀድሞ ጥያቄ ወይም ውሳኔ አለው። የጨዋታ ታሪክዎን ያድሱ።",
+  "errorClaimWindowStillOpen": "የጥያቄ ጊዜው ገና አልተጠናቀቀም። እስኪያበቃ ይጠብቁ።",
+  "errorPrizeSettlementUnavailable": "ይህ ሽልማት አሁን መክፈል አይቻልም። ከቀጠለ ድጋፍን ያነጋግሩ።",
+  "errorPrizeSettlementSeparation": "ይህን ሽልማት ሌላ ፈቃድ ያለው ሰራተኛ መክፈል አለበት።",
   "profileCalendarPreference": "የቀን መቁጠሪያ ምርጫ",
   "calendarAutomatic": "ራስ-ሰር (በቋንቋ መሠረት)",
   "calendarEthiopian": "የኢትዮጵያ",
@@ -566,5 +709,11 @@
   "calendarPreferenceSaving": "የቀን መቁጠሪያ ምርጫ በማስቀመጥ ላይ...",
   "myActiveGamesTitle": "የሚመጡ እና በቀጥታ የሚካሄዱ ጨዋታዎችዎ",
   "playingCardsCount": "በአንድ ጊዜ የሚጫወቱት ካርዶች: {count}",
-  "@playingCardsCount": {"placeholders": {"count": {"type": "int"}}}
+  "@playingCardsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

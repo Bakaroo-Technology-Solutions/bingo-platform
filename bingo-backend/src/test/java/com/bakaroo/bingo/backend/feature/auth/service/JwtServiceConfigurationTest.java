@@ -80,20 +80,20 @@ class JwtServiceConfigurationTest {
     }
 
     @Test
-    void agentTokensRemainValidUntilTheirUserTokenVersionIsRevoked() {
+    void userTokensRemainValidUntilTheirTokenVersionIsRevoked() {
         contextRunner.withPropertyValues("app.security.jwt.secret=01234567890123456789012345678901")
                 .run(context -> {
                     JwtService jwtService = context.getBean(JwtService.class);
-                    User agent = User.create("251911000002", "Test agent", "hash", AccountStatus.ACTIVE,
-                            Set.of(UserRole.AGENT), Instant.now());
-                    ReflectionTestUtils.setField(agent, "id", 42L);
+                    User user = User.create("251911000002", "Test user", "hash", AccountStatus.ACTIVE,
+                            Set.of(UserRole.SUPPORT), Instant.now());
+                    ReflectionTestUtils.setField(user, "id", 42L);
 
-                    String token = jwtService.generateToken(agent);
-                    assertThat(jwtService.isTokenValidForUser(token, 42L, agent.getSecurityTokenVersion())).isTrue();
+                    String token = jwtService.generateToken(user);
+                    assertThat(jwtService.isTokenValidForUser(token, 42L, user.getSecurityTokenVersion())).isTrue();
 
-                    agent.revokeSecurityTokens();
+                    user.revokeSecurityTokens();
 
-                    assertThat(jwtService.isTokenValidForUser(token, 42L, agent.getSecurityTokenVersion())).isFalse();
+                    assertThat(jwtService.isTokenValidForUser(token, 42L, user.getSecurityTokenVersion())).isFalse();
                 });
     }
 

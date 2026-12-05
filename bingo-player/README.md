@@ -38,8 +38,8 @@ backend origin `http://127.0.0.1:8080` through the local launcher's ADB
 reverse tunnel in the emulator and
 `http://localhost:8080` in Chrome/Windows. REST routes are under `/api/v1`;
 live draws use `ws://<backend-host>:8080/ws`. Chrome authentication is stored
-for its origin; logout clears that app's saved session. Chrome's localhost
-origin is separate from the Agent app's origin on port 5181.
+for its origin; logout clears that app's saved session. Chrome runs on port
+5180.
 
 The Player's current browser target is for local development and browser QA.
 The repository deploys the public information website, but has no configured
@@ -112,7 +112,7 @@ Signed package and store release instructions are in the
 ### Ethiopian dates and times
 
 Player-facing dates use the Ethiopian calendar (including Pagume and its leap
-day), with month names in the selected English or Amharic language. Times use
+day), with month names in the selected English, Amharic, or Tigrinya language. Times use
 Ethiopia's UTC+3 timezone and Ethiopian 12-hour clock, with explicit daytime or
 nighttime labels: 07:00 EAT is 1:00 daytime. The date changes at local midnight.
 Use `EthiopianDateTime` in `src/core/localization/ethiopian_date_time.dart` for

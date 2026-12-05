@@ -22,6 +22,7 @@ function depositResponse(status = "PENDING") {
     content: [
       {
         id: 32,
+        receivingBankAccountId: 7,
         operationId: "deposit-operation-32",
         playerId: 14,
         playerDisplayName: "Player Name",
@@ -38,6 +39,7 @@ function depositResponse(status = "PENDING") {
         reviewNote: null,
         verifiedBy: null,
         verifiedAt: null,
+        statementRecordedByUserId: null,
         paymentInstructions: null,
       },
     ],
@@ -134,21 +136,59 @@ describe("DepositsPage", () => {
 
     expect(screen.getByText("****8842")).toBeInTheDocument();
     expect(screen.getByTestId("deposit-verify-32")).toBeInTheDocument();
-    expect(screen.queryByTestId("deposit-reject-32")).not.toBeInTheDocument();
+    expect(screen.getByTestId("deposit-reject-32")).toBeInTheDocument();
   });
 
-  it("displays only canonical deposit statuses", async () => {
+  it("uses a filled destructive confirmation when support rejects a deposit", async () => {
+    writeSessionWithRoles(["SUPPORT"]);
+    const user = userEvent.setup();
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByTestId("deposit-details-32"));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
+
+    await screen.findByRole("dialog");
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveClass("MuiButton-containedError");
+    expect(screen.getByRole("button", { name: "Cancel" })).not.toHaveClass("MuiButton-containedError");
+  });
+
+  it("lets support approve only a deposit verified by another user", async () => {
+    writeSessionWithRoles(["SUPPORT"]);
+    depositsMock.mockResolvedValue({
+      ...depositResponse(),
+      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 6, statementRecordedByUserId: 8 })),
+    });
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByTestId("deposit-approve-32")).toBeEnabled();
+  });
+
+  it("disables self-approval and explains that another staff member must approve", async () => {
+    const user = userEvent.setup();
+    depositsMock.mockResolvedValue({
+      ...depositResponse(),
+      content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 5, statementRecordedByUserId: 8 })),
+    });
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    const approveButton = await screen.findByTestId("deposit-approve-32");
+    expect(approveButton).toBeDisabled();
+    await user.hover(approveButton.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A different authorized staff member must approve this verified deposit.");
+  });
+
+  it("displays localized labels for canonical deposit statuses", async () => {
     depositsMock.mockResolvedValue(depositResponse("PENDING"));
     const user = userEvent.setup();
     render(<DepositsPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("PENDING")).toBeInTheDocument();
+    expect(await screen.findByText("Pending")).toBeInTheDocument();
     expect(screen.queryByText("VERIFIED")).not.toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: "Status" }));
 
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(["All statuses", "PENDING", "APPROVED", "REJECTED"]);
+    ).toEqual(["All statuses", "Pending", "Approved", "Rejected"]);
   });
 
   it("routes support to deposit details for verification and review actions", async () => {
@@ -158,10 +198,10 @@ describe("DepositsPage", () => {
 
     await user.click(await screen.findByTestId("deposit-verify-32"));
     expect(await screen.findByTestId("deposit-detail-route")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("deposit-reject-32")).not.toBeInTheDocument();
   });
 
-  it("lets administrators inspect rejected deposits as read-only records", async () => {
+  it("lets administrators inspect and verify rejected deposits", async () => {
     depositsMock.mockResolvedValue(depositResponse("REJECTED"));
     const user = userEvent.setup();
     render(<DepositsPage />, { wrapper: createWrapper });
@@ -173,7 +213,7 @@ describe("DepositsPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Deposit details #32" }),
     ).toBeInTheDocument();
-    expect(screen.queryByTestId("deposit-verify-32")).not.toBeInTheDocument();
+    expect(screen.getByTestId("deposit-verify-32")).toBeInTheDocument();
   });
 
   it("uses the pending status when opened from the dashboard review metric", async () => {
@@ -195,7 +235,7 @@ describe("DepositsPage", () => {
     await waitFor(() => expect(depositsMock).toHaveBeenLastCalledWith(0, 20, "TXN", undefined));
 
     await user.click(screen.getByRole("combobox", { name: "Status" }));
-    await user.click(await screen.findByRole("option", { name: "APPROVED" }));
+    await user.click(await screen.findByRole("option", { name: "Approved" }));
     await waitFor(() => expect(depositsMock).toHaveBeenLastCalledWith(0, 20, "TXN", "APPROVED"));
   });
 

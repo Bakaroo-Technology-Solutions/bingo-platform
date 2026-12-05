@@ -66,6 +66,12 @@ void main() {
     controller.dispose();
   });
 
+  test('resolves unsupported account preferences to English', () {
+    expect(AppLocaleController.localeFor('fr'), const Locale('en'));
+    expect(AppLocaleController.localeFor(null), const Locale('en'));
+    expect(AppLocaleController.localeFor('ti'), const Locale('ti'));
+  });
+
   testWidgets('switches language without losing form input', (tester) async {
     await tester.pumpWidget(ProviderScope(child: const _LocalizedTestApp()));
     await tester.pumpAndSettle();

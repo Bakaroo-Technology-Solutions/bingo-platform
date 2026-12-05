@@ -1,18 +1,19 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { adminUiTranslations } from "./adminUiTranslations";
+import { adminUiTigrinya } from "./adminUiTigrinya";
 
 const sessionStorageKey = "bingo-admin-session";
 const adminUiEnglish = Object.fromEntries(
   Object.keys(adminUiTranslations).map((text) => [text, text]),
 );
 
-export const SUPPORTED_LANGUAGES = ["en", "am"] as const;
+export const SUPPORTED_LANGUAGES = ["en", "am", "ti"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: SupportedLanguage = "en";
 
 export function resolvePreferredLanguage(value: unknown): SupportedLanguage {
-  return value === "am" ? value : DEFAULT_LANGUAGE;
+  return value === "am" || value === "ti" ? value : DEFAULT_LANGUAGE;
 }
 
 // The unauthenticated login screen is always English. An authenticated user's
@@ -69,7 +70,7 @@ void i18n.use(initReactI18next).init({
         "nav.overview": "Overview",
         "nav.operations": "Operations",
         "nav.reviews": "Reviews & Support",
-        "nav.accounts": "Players & Agents",
+        "nav.accounts": "Player management",
         "nav.finance": "Finance",
         "nav.administration": "Administration",
         "nav.dashboard": "Dashboard",
@@ -84,7 +85,6 @@ void i18n.use(initReactI18next).init({
         "nav.reports": "Reports",
         "nav.adminUsers": "Admin users",
         "nav.playerApp": "Player app",
-        "nav.agents": "Agents",
         "nav.players": "Players",
         "nav.verification": "Player verification",
         "nav.signupReward": "Promotional rewards",
@@ -93,6 +93,7 @@ void i18n.use(initReactI18next).init({
         "Refreshing": "Refreshing",
         "Refresh results": "Refresh results",
         "nav.transferPolicy": "Transfer policy",
+        "nav.withdrawalPolicy": "Withdrawal policy",
         "nav.transfers": "Transfer history",
         "nav.withdrawals": "Withdrawals",
         "nav.entitlements": "Prize entitlements",
@@ -110,6 +111,9 @@ void i18n.use(initReactI18next).init({
         "menu.expandNavigation": "Expand navigation",
         "login.sessionExpired": "Your session has expired. Please sign in again.",
         "login.adminConsole": "ADMIN CONSOLE",
+        "login.brandHeading": "Bingo operations in one place",
+        "login.brandDescription": "Manage sessions, review claims, and support players from one focused operations console.",
+        "login.signInHeading": "Sign in to Sunset Bingo Admin",
         "login.welcome": "Welcome to Sunset Bingo's operations hub. Sign in to keep every game running smoothly and every player smiling.",
         "login.email": "Email address",
         "login.password": "Password",
@@ -204,7 +208,7 @@ void i18n.use(initReactI18next).init({
         "nav.overview": "አጠቃላይ እይታ",
         "nav.operations": "ክዋኔዎች",
         "nav.reviews": "ግምገማና ድጋፍ",
-        "nav.accounts": "ተጫዋቾችና ወኪሎች",
+        "nav.accounts": "የተጫዋች አስተዳደር",
         "nav.finance": "ፋይናንስ",
         "nav.administration": "አስተዳደር",
         "nav.dashboard": "ዳሽቦርድ",
@@ -219,7 +223,6 @@ void i18n.use(initReactI18next).init({
         "nav.reports": "ሪፖርቶች",
         "nav.adminUsers": "የአስተዳዳሪ ተጠቃሚዎች",
         "nav.playerApp": "የተጫዋች መተግበሪያ",
-        "nav.agents": "ወኪሎች",
         "nav.players": "ተጫዋቾች",
         "nav.verification": "የተጫዋች ማረጋገጫ",
         "nav.signupReward": "የማስታወቂያ ሽልማቶች",
@@ -228,6 +231,7 @@ void i18n.use(initReactI18next).init({
         "Refreshing": "በማደስ ላይ",
         "Refresh results": "ውጤቶችን አድስ",
         "nav.transferPolicy": "የዝውውር መመሪያ",
+        "nav.withdrawalPolicy": "የወጪ መመሪያ",
         "nav.transfers": "የዝውውር ታሪክ",
         "nav.withdrawals": "የወጪ ገንዘብ ጥያቄዎች",
         "nav.entitlements": "የሽልማት መብቶች",
@@ -245,6 +249,9 @@ void i18n.use(initReactI18next).init({
         "menu.expandNavigation": "የአሰሳ ምናሌን ዘርጋ",
         "login.sessionExpired": "የመግቢያ ጊዜዎ አልፏል። እባክዎ እንደገና ይግቡ።",
         "login.adminConsole": "የአስተዳደር ማዕከል",
+        "login.brandHeading": "የቢንጎ ክዋኔዎች በአንድ ቦታ",
+        "login.brandDescription": "ጨዋታዎችን ያስተዳድሩ፣ የሽልማት ጥያቄዎችን ይገምግሙ፣ ተጫዋቾችንም ይደግፉ።",
+        "login.signInHeading": "ወደ Sunset Bingo Admin ይግቡ",
         "login.welcome": "ወደ Sunset Bingo የክዋኔ ማዕከል እንኳን በደህና መጡ። ጨዋታዎች በተቀላጠፈ እንዲሄዱ ለመግባት ይምረጡ።",
         "login.email": "የኢሜይል አድራሻ",
         "login.password": "የይለፍ ቃል",
@@ -314,6 +321,7 @@ void i18n.use(initReactI18next).init({
     ti: {
       translation: {
         ...adminUiEnglish,
+        ...adminUiTigrinya,
         "language.label": "ቋንቋ",
         "language.helper": "ኣብ መተግበሪ ኣስተዳደር ዝርአ ቋንቋ ይቆጻጸር።",
         "language.saving": "ይዕቀብ ኣሎ...",
@@ -328,7 +336,7 @@ void i18n.use(initReactI18next).init({
         "nav.overview": "ሓፈሻዊ ትርኢት",
         "nav.operations": "ስራሕቲ",
         "nav.reviews": "ግምገማን ደገፍን",
-        "nav.accounts": "ተጻወትትን ወከልትን",
+        "nav.accounts": "ምሕደራ ተጻወትቲ",
         "nav.finance": "ፋይናንስ",
         "nav.administration": "ምምሕዳር",
         "nav.dashboard": "ዳሽቦርድ",
@@ -343,7 +351,6 @@ void i18n.use(initReactI18next).init({
         "nav.reports": "ጸብጻባት",
         "nav.adminUsers": "ተጠቀምቲ ኣስተዳደር",
         "nav.playerApp": "መተግበሪ ተጻወቲ",
-        "nav.agents": "ወከልቲ",
         "nav.players": "ተጻወትቲ",
         "account": "ሕሳብ",
         "noRole": "ሚና የለን",
@@ -442,12 +449,7 @@ const displayValueLabels: Record<string, string> = {
   ...displayStatusLabels,
   ACCOUNT: "Account",
   ADMIN: "Administrator",
-  AGENT: "Agent",
-  AGENT_CASH: "Agent cash",
-  AGENT_FLOAT_TOP_UP_CREDIT: "Agent float top-up credit",
-  AGENT_FLOAT_TRANSFER_CREDIT: "Agent float transfer credit",
   BILLING: "Billing",
-  COMMISSION_CREDIT: "Commission credit",
   DEPOSIT_CREDIT: "Deposit credit",
   FOUR_CORNERS: "Four corners",
   FULL_HOUSE: "Full house",
@@ -462,8 +464,6 @@ const displayValueLabels: Record<string, string> = {
   OPENING_BALANCE: "Opening balance",
   OTHER: "Other",
   POSTAGE_STAMP: "Postage stamp",
-  PAYOUT_CLEARING_CREDIT: "Payout clearing credit",
-  PAYOUT_DISBURSEMENT_DEBIT: "Payout disbursement debit",
   PLAYER: "Player",
   PLAYER_WALLET: "Player wallet",
   PLAYER_WALLET_TRANSFER_DEBIT: "Player wallet transfer debit",
@@ -486,7 +486,6 @@ const displayValueLabels: Record<string, string> = {
 
 const displayRoleLabels: Record<string, string> = {
   ADMIN: "Administrator",
-  AGENT: "Agent",
   SUPPORT: "Support staff",
   PLAYER: "Player",
 };

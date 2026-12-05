@@ -47,21 +47,21 @@ logging:
 
 springdoc:
   api-docs:
+    enabled: true
     path: /v3/api-docs
   swagger-ui:
+    enabled: true
     path: /swagger-ui.html
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,env,beans
+        include: health
   endpoint:
     health:
-      show-components: always
+      show-components: never
       show-details: never
-    env:
-      show-values: never
   health:
     mail:
       enabled: false
@@ -95,6 +95,9 @@ app:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
     deposit-conversion-rate: ${APP_WALLET_DEPOSIT_CONVERSION_RATE:1.000000}
+    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT:10000.00}
+    withdrawal-minimum-amount: ${APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT:10.00}
+    withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT:5000.00}
     payment-provider-name: ${APP_PAYMENT_PROVIDER_NAME:Telebirr}
     business-account: ${APP_PAYMENT_BUSINESS_ACCOUNT:}
     payment-instructions: ${APP_PAYMENT_INSTRUCTIONS:Submit the telebirr reference after payment for manual verification.}
@@ -109,9 +112,3 @@ app:
     ticket-sales-close-on-session-start: ${APP_GAME_TICKET_SALES_CLOSE_ON_SESSION_START:true}
     draw-interval: ${APP_GAME_DRAW_INTERVAL:PT10S}
     draw-check-interval: ${APP_GAME_DRAW_CHECK_INTERVAL:PT1S}
-  agent:
-    pin-reconfirm-threshold: ${APP_AGENT_PIN_RECONFIRM_THRESHOLD:1000.00}
-    login-attempt-limit: ${APP_AGENT_LOGIN_ATTEMPT_LIMIT:5}
-    pin-attempt-limit: ${APP_AGENT_PIN_ATTEMPT_LIMIT:5}
-    payout-code-attempt-limit: ${APP_AGENT_PAYOUT_CODE_ATTEMPT_LIMIT:5}
-    attempt-window: ${APP_AGENT_ATTEMPT_WINDOW:PT15M}

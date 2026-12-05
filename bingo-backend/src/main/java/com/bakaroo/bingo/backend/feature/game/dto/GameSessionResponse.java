@@ -14,6 +14,7 @@ public record GameSessionResponse(
         String sessionName,
         GameSessionState state,
         Instant scheduledStartAt,
+        Instant ticketSalesCutoffAt,
         Instant startedAt,
         Instant endedAt,
         BigDecimal ticketPrice,
@@ -31,5 +32,6 @@ public record GameSessionResponse(
         Integer minimumHouseMarginBps,
         Long claimWindowSeconds,
         boolean payoutsEnabled,
-        com.bakaroo.bingo.backend.feature.game.service.GameFundingService.FundingSummary funding) {
+        com.bakaroo.bingo.backend.feature.game.service.GameFundingService.FundingSummary funding,
+        long version) {
 }

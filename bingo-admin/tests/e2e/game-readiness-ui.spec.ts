@@ -31,7 +31,7 @@ test('existing admin lifecycle presents funding, rules, review and wallet settle
     configuredPrizes: [{ prizeType: 'LINE', amount: '500.00', settlementPath: 'PLAYER_WALLET' }],
     ticketCount: 10, drawCount: 0, createdAt: '2026-11-11', updatedAt: '2026-11-11',
     minimumHouseMarginBps: 2000, claimWindowSeconds: 86400, payoutsEnabled: true,
-    funding: { cashBackedRevenue: '1000.00', commissionLiability: '50.00', prizeLiability: '500.00', costReserve: '25.00', requiredHouseRetention: '200.00', totalRequired: '775.00', funded: true },
+    funding: { cashBackedRevenue: '1000.00', prizeLiability: '500.00', costReserve: '25.00', requiredHouseRetention: '200.00', totalRequired: '725.00', funded: true },
   });
   const paged = (content: unknown[]) => ({ content, page: 0, size: 20, totalElements: content.length, totalPages: 1, first: true, last: true });
   const entitlement = () => ({ id: 24, winClaimId: 12, sessionId: 9, ticketId: 44, claimantId: 31, claimantDisplayName: 'Test player',

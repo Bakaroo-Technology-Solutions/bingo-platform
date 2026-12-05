@@ -1,7 +1,7 @@
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Alert,
@@ -24,8 +24,9 @@ import {
   Typography,
 } from "@mui/material";
 import { keepPreviousData } from "@tanstack/react-query";
-import { approveWinClaim, rejectWinClaim, winClaims } from "../../api/admin";
+import { approveWinClaim, expireUnclaimedWin, rejectWinClaim, unclaimedWins, winClaims } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -44,6 +45,8 @@ const statusOptions = [
   "APPROVED",
   "REJECTED",
   "FAILED_SERVER_VALIDATION",
+  "EXPIRED",
+  "VOID",
 ] as const;
 const patternOptions = [
   "LINE",
@@ -116,12 +119,16 @@ export function ClaimsPage() {
       ),
     placeholderData: keepPreviousData,
   });
+  const unclaimedQuery = useQuery({ queryKey: ["unclaimed-wins"], queryFn: unclaimedWins });
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [mode, setMode] = useState<"APPROVE" | "REJECT">("APPROVE");
   const [reference, setReference] = useState<EntitlementReference | null>(null);
+  const [approvedEntitlementId, setApprovedEntitlementId] = useState<number | null>(null);
+  const [dispositionReason, setDispositionReason] = useState("");
   const idempotency = useIdempotencyKey();
+  const dispositionKeys = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (searchParams.has("status"))
@@ -147,7 +154,8 @@ export function ClaimsPage() {
         idempotencyKey: idempotency.getKey(),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      setApprovedEntitlementId(mode === "APPROVE" ? result.entitlementId ?? null : null);
       await queryClient.invalidateQueries({ queryKey: ["win-claims"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       idempotency.resetKey();
@@ -157,6 +165,23 @@ export function ClaimsPage() {
     },
     onError: (error) => {
       if (!parseApiError(error).outcomeUnknown) idempotency.resetKey();
+    },
+  });
+  const expireMutation = useMutation({
+    mutationFn: ({ ticketId, pattern, reason }: { ticketId: number; pattern: string; reason: string }) => {
+      const key = `${ticketId}:${pattern}`;
+      const requestKey = dispositionKeys.current.get(key) ?? crypto.randomUUID();
+      dispositionKeys.current.set(key, requestKey);
+      return expireUnclaimedWin(ticketId, pattern, reason, requestKey);
+    },
+    onSuccess: async (_, variables) => {
+      dispositionKeys.current.delete(`${variables.ticketId}:${variables.pattern}`);
+      setDispositionReason("");
+      await queryClient.invalidateQueries({ queryKey: ["unclaimed-wins"] });
+      await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
+    },
+    onError: (error) => {
+      if (!parseApiError(error).outcomeUnknown) dispositionKeys.current.clear();
     },
   });
   const actionOutcomeUnknown =
@@ -193,7 +218,7 @@ export function ClaimsPage() {
         <AdminPageHeader
           title={t("Win claims")}
           description={t(
-            "Review submitted claims and record validation evidence.",
+            "Server validation establishes claim eligibility. Admin approval creates a prize entitlement; wallet settlement is a separate action.",
           )}
           refresh={{
             isFetching: claimsQuery.isFetching,
@@ -202,6 +227,25 @@ export function ClaimsPage() {
             onRefresh: () => claimsQuery.refetch(),
           }}
         />
+
+        <Box>
+          <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {t("These wins remain liabilities until the player claims them or staff records an expired-win disposition after the deadline.")}
+          </Typography>
+          <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
+          {unclaimedQuery.isError ? <Alert severity="error">{t("Unable to load unclaimed wins.")}</Alert> : null}
+          {unclaimedQuery.data?.length === 0 ? <Alert severity="info">{t("There are no unclaimed eligible wins.")}</Alert> : null}
+          {unclaimedQuery.data?.length ? <Table size="small"><TableHead><TableRow>
+            <TableCell>{t("Session")}</TableCell><TableCell>{t("Player")}</TableCell><TableCell>{t("Ticket")}</TableCell>
+            <TableCell>{t("Pattern")}</TableCell><TableCell align="right">{t("Prize amount")}</TableCell><TableCell>{t("Claim deadline")}</TableCell><TableCell>{t("Disposition")}</TableCell>
+          </TableRow></TableHead><TableBody>{unclaimedQuery.data.map((win) => <TableRow key={`${win.ticketId}-${win.pattern}`}>
+            <TableCell>{win.sessionName} (#{win.sessionId})</TableCell><TableCell>{win.playerName} (#{win.playerId})</TableCell>
+            <TableCell>{win.ticketCode}</TableCell><TableCell>{translateAdminValue(win.pattern, t)}</TableCell>
+            <TableCell align="right">{win.prizeAmount} {win.currency}</TableCell><TableCell>{formatEthiopianDateTime(win.claimDeadline)}</TableCell>
+            <TableCell><Button size="small" color="error" disabled={expireMutation.isPending || !dispositionReason.trim() || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
+          </TableRow>)}</TableBody></Table> : null}
+        </Box>
 
         <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
           <TextField
@@ -266,6 +310,15 @@ export function ClaimsPage() {
         {claimsQuery.isFetching && !claimsQuery.isLoading ? (
           <Alert severity="info">{t("Updating claim results...")}</Alert>
         ) : null}
+        {approvedEntitlementId != null ? (
+          <Alert severity="success" action={
+            <Button color="inherit" size="small" onClick={() => setReference({ kind: "entitlement", id: approvedEntitlementId })}>
+              {t("View prize entitlement #")}{approvedEntitlementId}
+            </Button>
+          }>
+            {t("Claim approved and entitlement created. The player's wallet has not been credited; settlement is separate.")}
+          </Alert>
+        ) : null}
 
         <Box sx={{ overflowX: "auto" }}>
           <Table size="small" aria-label={t("win claims table")}>
@@ -277,6 +330,7 @@ export function ClaimsPage() {
                 <TableCell>{t("Pattern")}</TableCell>
                 <TableCell>{t("Status")}</TableCell>
                 <TableCell>{t("Validation")}</TableCell>
+                <TableCell>{t("Entitlement / settlement")}</TableCell>
                 <TableCell align="right">{t("Draw seq.")}</TableCell>
                 <TableCell>{t("Submitted")}</TableCell>
                 <TableCell align="right">{t("Actions")}</TableCell>
@@ -365,7 +419,8 @@ export function ClaimsPage() {
                     {translateAdminValue(claim.claimedPattern, t)}
                   </TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={claim.status}
                       label={translateAdminStatus(claim.status, t)}
                       size="small"
                     />
@@ -379,6 +434,21 @@ export function ClaimsPage() {
                       variant="outlined"
                       size="small"
                     />
+                  </TableCell>
+                  <TableCell>
+                    {claim.entitlementId == null ? t("Not approved") : (
+                      <Stack spacing={0.5}>
+                        <Link component="button" type="button" underline="hover"
+                          aria-label={t("View prize entitlement {{id}}", { id: claim.entitlementId })}
+                          onClick={() => setReference({ kind: "entitlement", id: claim.entitlementId! })}>
+                          {t("Entitlement #")}{claim.entitlementId}
+                        </Link>
+                        <Typography variant="caption" color="text.secondary">
+                          {translateAdminStatus(claim.prizeStatus ?? "PENDING", t)}
+                          {claim.prizeAmount ? ` · ${claim.prizeAmount} ${claim.prizeCurrency ?? ""}` : ""}
+                        </Typography>
+                      </Stack>
+                    )}
                   </TableCell>
                   <TableCell align="right">
                     {claim.drawSequenceSnapshot}
@@ -414,10 +484,11 @@ export function ClaimsPage() {
                       <Button
                         data-testid={`claim-reject-${claim.id}`}
                         size="small"
+                        color="error"
                         variant="outlined"
                         disabled={
-                          !claim.serverValidationPassed ||
-                          claim.status !== "PENDING_REVIEW"
+                          claim.status !== "PENDING_REVIEW" &&
+                          claim.status !== "FAILED_SERVER_VALIDATION"
                         }
                         onClick={() => {
                           idempotency.resetKey();
@@ -436,7 +507,7 @@ export function ClaimsPage() {
               ))}
               {claimsQuery.data && claimsQuery.data.content.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={10}>
                     <Alert severity="info">
                       {t("No claims match the current search and filters.")}
                     </Alert>
@@ -484,6 +555,9 @@ export function ClaimsPage() {
                   )}
                 </Alert>
               ) : null}
+              {mode === "APPROVE" ? <Alert severity="info">
+                {t("Approval validates the claim and creates a prize entitlement. It does not credit the player's wallet. Settlement is a separate authorized action.")}
+              </Alert> : null}
               <TextField
                 label={
                   mode === "APPROVE"
@@ -508,6 +582,7 @@ export function ClaimsPage() {
               {t("Cancel")}
             </Button>
             <Button
+              color={mode === "REJECT" ? "error" : "primary"}
               variant="contained"
               onClick={() => actionMutation.mutate()}
               disabled={!reason.trim() || actionMutation.isPending}

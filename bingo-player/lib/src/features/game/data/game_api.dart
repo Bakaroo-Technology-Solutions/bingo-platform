@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_client.dart' show mapDioError;
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
@@ -20,6 +21,25 @@ class GameApi {
         options: Options(headers: {'Idempotency-Key': idempotencyKey}),
       );
       return TicketPurchaseResponse.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } on DioException catch (error) {
+      throw mapDioError(error);
+    }
+  }
+
+  Future<TicketBulkPurchaseResponse> purchaseTickets(
+    int sessionId,
+    int count,
+    String idempotencyKey,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/sessions/$sessionId/tickets/bulk',
+        data: {'count': count},
+        options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+      );
+      return TicketBulkPurchaseResponse.fromJson(
         response.data ?? const <String, dynamic>{},
       );
     } on DioException catch (error) {
@@ -57,7 +77,7 @@ class GameApi {
     );
     final data = response.data ?? const <String, dynamic>{};
     return (
-      initialized: data['initialized'] == true,
+      initialized: jsonBool(data['initialized']),
       ticketIds: (data['ticketIds'] as List<dynamic>? ?? const [])
           .whereType<num>()
           .map((id) => id.toInt())

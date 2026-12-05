@@ -80,3 +80,28 @@ class TicketPurchaseResponse {
     );
   }
 }
+
+class TicketBulkPurchaseResponse {
+  const TicketBulkPurchaseResponse({
+    required this.tickets,
+    this.chargedAmountMinor,
+    this.currency,
+  });
+
+  final List<TicketResponse> tickets;
+  final int? chargedAmountMinor;
+  final String? currency;
+
+  factory TicketBulkPurchaseResponse.fromJson(Map<String, dynamic> json) {
+    return TicketBulkPurchaseResponse(
+      tickets: (json['tickets'] as List? ?? const [])
+          .whereType<Map>()
+          .map((ticket) => TicketResponse.fromJson(Map<String, dynamic>.from(ticket)))
+          .toList(growable: false),
+      chargedAmountMinor: json['chargedAmount'] == null
+          ? null
+          : ((double.tryParse(json['chargedAmount'].toString()) ?? 0) * 100).round(),
+      currency: json['currency']?.toString(),
+    );
+  }
+}

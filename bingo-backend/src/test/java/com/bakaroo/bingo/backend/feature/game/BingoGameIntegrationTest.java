@@ -36,10 +36,6 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -77,6 +73,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.dao.OptimisticLockingFailureException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -126,18 +123,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         @Autowired
         PrizeEntitlementRepository prizeEntitlementRepository;
         @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        AgentFloatRepository agentFloatRepository;
-
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
         IdempotencyRecordRepository idempotencyRecordRepository;
 
         @Autowired
@@ -182,19 +167,12 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         @BeforeEach
         void setUp() {
                 jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAll();
-                agentFloatTransactionRepository.deleteAll();
-                agentFloatRepository.deleteAll();
-                agentRepository.deleteAll();
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
@@ -257,7 +235,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         private void fundWallet(User player, String reference) {
                 var request = walletAdjustmentService.submit(player.getId(), new BingoUserPrincipal(financeMaker),
                                 new WalletAdjustmentSubmissionRequest(new BigDecimal("1000.00"), "ETB",
-                                                "Approved integration fixture funding", reference));
+                                                "Approved integration fixture funding", reference), "fixture-funding-" + reference).body();
                 walletAdjustmentService.approve(request.id(), new BingoUserPrincipal(financeChecker),
                                 new WalletAdjustmentReviewRequest("Independent integration fixture approval"));
         }
@@ -309,10 +287,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 String playerToken = loginToken("0911000202", "123456");
                 String adminToken = loginToken("0911000201", "123456");
-                User agent = userRepository.save(User.create(phoneNormalizer.normalize("0911000998"), "Agent Test",
-                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE, Set.of(UserRole.AGENT),
-                                Instant.now()));
-                String agentToken = jwtService.generateToken(agent);
                 User suspendedPlayer = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000997"), "Suspended Player",
                                 passwordEncoder.encode("123456"), AccountStatus.SUSPENDED,
@@ -328,9 +302,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/rooms")
-                                .header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/rooms")
                                 .header("Authorization", "Bearer " + suspendedToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
@@ -339,10 +310,6 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
                                 .header("Authorization", "Bearer " + adminToken)
                                 .header("Idempotency-Key", "admin-ticket"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
-                                .header("Authorization", "Bearer " + agentToken)
-                                .header("Idempotency-Key", "agent-ticket"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/sessions/" + session.id()))
                                 .andExpect(status().isUnauthorized());
@@ -628,6 +595,13 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 true);
                 var entitlement = prizeEntitlementRepository.findAll().get(0);
                 assertEquals(PrizeEntitlementStatus.PENDING, entitlement.getStatus());
+                mockMvc.perform(get("/api/v1/admin/prize-entitlements/" + entitlement.getId())
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(entitlement.getId()))
+                                .andExpect(jsonPath("$.status").value("PENDING"))
+                                .andExpect(jsonPath("$.payoutsEnabled").value(false))
+                                .andExpect(jsonPath("$.settlementReference").value(org.hamcrest.Matchers.nullValue()));
                 var duplicateReview = assertThrows(ConflictException.class,
                                 () -> bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal,
                                                 new WinClaimReviewRequest("duplicate review"), true));
@@ -639,6 +613,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
                 mockMvc.perform(post("/api/v1/admin/prize-entitlements/" + entitlement.getId() + "/settle")
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "prize-settlement-1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new PrizeEntitlementSettlementRequest("SETTLEMENT-1", "wallet payout"))))
@@ -666,8 +641,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 long idempotencyBefore = idempotencyRecordRepository.count();
                 int accountingJournalsBefore = jdbcTemplate.queryForObject(
                                 "select (select count(*) from deposit_accounting_journals)"
-                                                + " + (select count(*) from wallet_adjustment_accounting_journals)"
-                                                + " + (select count(*) from float_accounting_journals)",
+                                                + " + (select count(*) from wallet_adjustment_accounting_journals)",
                                 Integer.class);
 
                 var draftFailure = assertThrows(ConflictException.class,
@@ -688,8 +662,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(idempotencyBefore, idempotencyRecordRepository.count());
                 assertEquals(accountingJournalsBefore, jdbcTemplate.queryForObject(
                                 "select (select count(*) from deposit_accounting_journals)"
-                                                + " + (select count(*) from wallet_adjustment_accounting_journals)"
-                                                + " + (select count(*) from float_accounting_journals)",
+                                                + " + (select count(*) from wallet_adjustment_accounting_journals)",
                                 Integer.class));
                 Wallet walletAfter = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 assertEquals(transferableBefore, walletAfter.getAvailableBalance());
@@ -1044,7 +1017,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + playerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN))))
+                                                new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 assertEquals(GameSessionState.DRAFT,
                                 gameSessionRepository.findById(session.id()).orElseThrow().getState());
@@ -1073,11 +1046,11 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var admin = new BingoUserPrincipal(userRepository.findById(adminUser.getId()).orElseThrow());
                 var purchased = bingoGameService.purchaseTicket(session.id(), player, "unverified-claim-ticket");
                 bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
-                var failure = assertThrows(ConflictException.class,
-                                () -> bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
-                                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key"));
-                assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", failure.getCode());
-                assertTrue(winClaimRepository.findAll().isEmpty());
+                var failure = bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
+                                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key");
+                assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", failure.body().serverValidationCode());
+                assertFalse(failure.body().serverValidationPassed());
+                assertEquals(WinClaimStatus.FAILED_SERVER_VALIDATION, winClaimRepository.findAll().getFirst().getStatus());
                 assertTrue(prizeEntitlementRepository.findAll().isEmpty());
                 assertTrue(walletTransactionRepository.findAll().stream().noneMatch(transaction ->
                                 transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT));

@@ -201,24 +201,11 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
   expect(suspendedLogin.status()).toBe(401);
   evidence.suspendedPlayer = { id: suspendedPlayer.id, oldToken: 401, newLogin: 401 };
 
-  // Player/admin cross-role access and an existing approved agent cannot access admin records.
+  // Player/admin cross-role access cannot reach admin records.
   const forbiddenPlayerRead = await page.request.get(`${api}/api/v1/admin/players/${walletPlayer.id}`, {
     headers: { Authorization: `Bearer ${approvalPlayer.token}` },
   });
   expect(forbiddenPlayerRead.status()).toBe(403);
-  const agentLogin = await page.request.post(`${api}/api/v1/agent/login`, {
-    data: {
-      phoneNumber: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PHONE'),
-      password: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PASSWORD'),
-      pin: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PIN'),
-    },
-  });
-  expect(agentLogin.ok()).toBeTruthy();
-  const agentJwt = (await agentLogin.json()).accessToken as string;
-  const forbiddenAgentRead = await page.request.get(`${api}/api/v1/admin/players/${walletPlayer.id}`, {
-    headers: { Authorization: `Bearer ${agentJwt}` },
-  });
-  expect(forbiddenAgentRead.status()).toBe(403);
 
   // A verifier submits a maker request; a distinct finance approver posts it once.
   await verifierPage.goto(`/players/${walletPlayer.id}`);
@@ -337,39 +324,6 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     additionalPlayers.push(await registerPlayer(page, `QA_M02D_FINANCE_PLAYER_00${index + 1}_${runId}`, `2519${suffix}`));
   }
   const [mismatchPlayer, rejectionPlayer, concurrentPlayer] = additionalPlayers;
-  const verifierJwt = await adminToken(verifierPage);
-  const bankAccountResponse = await page.request.post(`${api}/api/v1/admin/float-bank-accounts`, {
-    headers: { Authorization: `Bearer ${adminJwt}` },
-    data: {
-      bankName: `QA M02D Synthetic Bank ${runId}`,
-      accountNumber: `QA-M02D-${runId}`,
-      accountHolderName: `QA M02D Deposits ${runId}`,
-      currency: 'ETB',
-    },
-  });
-  expect(bankAccountResponse.status()).toBe(200);
-  const bankAccount = await bankAccountResponse.json() as { id: number };
-  const depositEligibility = await page.request.put(
-    `${api}/api/v1/admin/float-bank-accounts/${bankAccount.id}/player-deposit-eligibility?enabled=true`,
-    { headers: { Authorization: `Bearer ${adminJwt}` } },
-  );
-  expect(depositEligibility.status()).toBe(200);
-  expect((await depositEligibility.json()).playerDepositsEnabled).toBe(true);
-
-  const createSyntheticStatement = async (reference: string, amount: number) => {
-    const response = await verifierPage.request.post(`${api}/api/v1/admin/float-bank-statements/synthetic`, {
-      headers: { Authorization: `Bearer ${verifierJwt}` },
-      data: {
-        receivingBankAccountId: bankAccount.id,
-        transactionReference: reference,
-        amount,
-        currency: 'ETB',
-        transactionDate: new Date().toISOString().slice(0, 10),
-        settlementState: 'SETTLED',
-      },
-    });
-    return response;
-  };
   const submitDeposit = async (player: SyntheticPlayer, reference: string, amount: number, key: string) => {
     const response = await page.request.post(`${api}/api/v1/wallet/deposits`, {
       headers: { Authorization: `Bearer ${player.token}`, 'Idempotency-Key': key },
@@ -380,16 +334,21 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     expect(claim.status).toBe('PENDING');
     return claim;
   };
-  const verifyInBrowser = async (reviewerPage: Page, claimId: number, reference: string, statementEntryId: number) => {
+  const verifyInBrowser = async (
+    reviewerPage: Page,
+    claimId: number,
+    reference: string,
+    submittedReference = reference,
+  ) => {
     await reviewerPage.goto('/deposits');
     await reviewerPage.getByLabel('Search deposit, player, payment reference, or operation').fill(reference);
     const row = reviewerPage.getByTestId(`deposit-row-${claimId}`);
     await expect(row).toBeVisible();
     await row.getByTestId(`deposit-verify-${claimId}`).click();
-    await reviewerPage.getByLabel('Bank statement entry ID').fill(String(statementEntryId));
+    await reviewerPage.getByLabel('Full payment reference').fill(submittedReference);
     const responsePromise = reviewerPage.waitForResponse(response =>
       response.url().endsWith(`/api/v1/admin/deposits/${claimId}/verify`) && response.request().method() === 'POST');
-    await reviewerPage.getByRole('button', { name: 'Verify payment' }).click();
+    await reviewerPage.getByRole('button', { name: 'Verify payment reference' }).click();
     const response = await responsePromise;
     expect(response.status()).toBe(200);
     return response.json();
@@ -420,32 +379,23 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
   expect(Number((await unverifiedBalance.json()).availableBalance)).toBe(0);
   const unauthorizedVerification = await page.request.post(
     `${api}/api/v1/admin/deposits/${submittedDeposit.id}/verify`,
-    { headers: { Authorization: `Bearer ${adminJwt}` }, data: { statementEntryId: 1 } },
+    { headers: { Authorization: `Bearer ${adminJwt}` }, data: { paymentReference: depositReference } },
   );
   expect(unauthorizedVerification.status()).toBe(403);
   const playerVerification = await page.request.post(
     `${api}/api/v1/admin/deposits/${submittedDeposit.id}/verify`,
-    { headers: { Authorization: `Bearer ${depositPlayer.token}` }, data: { statementEntryId: 1 } },
+    { headers: { Authorization: `Bearer ${depositPlayer.token}` }, data: { paymentReference: depositReference } },
   );
   expect(playerVerification.status()).toBe(403);
 
-  const statementResponse = await createSyntheticStatement(depositReference, 2.5);
-  expect(statementResponse.status(), await statementResponse.text()).toBe(200);
-  const statement = await statementResponse.json() as { statementEntryId: number; synthetic: boolean };
-  expect(statement.synthetic).toBe(true);
-  const duplicateStatement = await createSyntheticStatement(depositReference, 2.5);
-  expect(duplicateStatement.status()).toBe(409);
   const verified = await verifyInBrowser(
-    verifierPage,
-    submittedDeposit.id,
-    submittedDeposit.normalizedTelebirrReference,
-    statement.statementEntryId,
+    verifierPage, submittedDeposit.id, submittedDeposit.normalizedTelebirrReference,
   ) as { outcome: string };
   expect(verified.outcome).toBe('MATCHED');
   await expect(verifierPage.getByTestId(`deposit-row-${submittedDeposit.id}`)).toContainText('VERIFIED');
   await verifierPage.screenshot({ path: path.join(evidenceDir, 'module-02d-deposit-verified.png'), fullPage: true });
 
-  const reviewNote = 'QA synthetic statement independently matched; not real settlement';
+  const reviewNote = 'QA verified the player-submitted payment reference';
   await approverPage.goto('/deposits');
   await approverPage.getByLabel('Search deposit, player, payment reference, or operation').fill(submittedDeposit.normalizedTelebirrReference);
   await approverPage.getByRole('combobox', { name: 'Status' }).click();
@@ -503,11 +453,8 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
 
   const mismatchReference = `QA-M02D-${runId}-MISMATCH`;
   const mismatchDeposit = await submitDeposit(mismatchPlayer, mismatchReference, 3, `m02d-mismatch-${runId}`);
-  const mismatchStatementResponse = await createSyntheticStatement(mismatchReference, 2.99);
-  expect(mismatchStatementResponse.status(), await mismatchStatementResponse.text()).toBe(200);
-  const mismatchStatement = await mismatchStatementResponse.json() as { statementEntryId: number };
   const mismatchVerification = await verifyInBrowser(
-    verifierPage, mismatchDeposit.id, mismatchDeposit.normalizedTelebirrReference, mismatchStatement.statementEntryId,
+    verifierPage, mismatchDeposit.id, mismatchDeposit.normalizedTelebirrReference, `${mismatchReference}-wrong`,
   ) as { outcome: string };
   expect(mismatchVerification.outcome).not.toBe('MATCHED');
   await expect(verifierPage.getByTestId(`deposit-row-${mismatchDeposit.id}`)).toContainText('VERIFICATION_EXCEPTION');
@@ -552,11 +499,8 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
 
   const concurrentReference = `QA-M02D-${runId}-CONCURRENT`;
   const concurrentDeposit = await submitDeposit(concurrentPlayer, concurrentReference, 4.25, `m02d-concurrent-${runId}`);
-  const concurrentStatementResponse = await createSyntheticStatement(concurrentReference, 4.25);
-  expect(concurrentStatementResponse.status()).toBe(200);
-  const concurrentStatement = await concurrentStatementResponse.json() as { statementEntryId: number };
   const concurrentVerification = await verifyInBrowser(
-    verifierPage, concurrentDeposit.id, concurrentDeposit.normalizedTelebirrReference, concurrentStatement.statementEntryId,
+    verifierPage, concurrentDeposit.id, concurrentDeposit.normalizedTelebirrReference,
   ) as { outcome: string };
   expect(concurrentVerification.outcome).toBe('MATCHED');
   const concurrentApprovals = await Promise.all([1, 2].map(index => approverPage.request.post(
@@ -592,7 +536,7 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     id: submittedDeposit.id,
     playerId: depositPlayer.id,
     status: approvedDeposit.status,
-    statementEntryId: statement.statementEntryId,
+    verificationOutcome: verified.outcome,
     journalId: posting.journalId,
     verifierUserId: posting.verifierUserId,
     approverUserId: posting.approverUserId,
@@ -600,7 +544,6 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     balanceAfter: posting.walletBalanceAfter,
     unverifiedApproval: unverifiedApproval.status(),
     unauthorizedVerification: unauthorizedVerification.status(),
-    duplicateBankReference: duplicateStatement.status(),
     approvalRetry: approvalReplay.status(),
     mismatchStatus: 'VERIFICATION_EXCEPTION',
     mismatchBalance: 0,
@@ -610,7 +553,6 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     concurrentApprovalStatuses: concurrentApprovals.map(response => response.status()),
     concurrentJournalId: concurrentJournal.journalId,
     networkFailure: 503,
-    receivingBankAccountId: bankAccount.id,
   };
   evidence.walletAdjustment = { ...evidence.walletAdjustment, makerUserId: verifier.id, checkerUserId: approver.id };
   await verifierSession.context.close();
@@ -696,12 +638,6 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     data: { body: 'must be denied' },
   });
   expect(ticketPlayerReply.status()).toBe(403);
-  const ticketAgentReply = await page.request.post(`${api}/api/v1/admin/support/tickets/${ticket.id}/messages`, {
-    headers: { Authorization: `Bearer ${agentJwt}` },
-    data: { body: 'must be denied' },
-  });
-  expect(ticketAgentReply.status()).toBe(403);
-
   await page.getByRole('combobox', { name: 'Assignee' }).click();
   await page.getByRole('option', { name: qaAdmin.displayName, exact: true }).click();
   const assignResponsePromise = page.waitForResponse(response =>
@@ -775,7 +711,6 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
     anonymousDetail: ticketUnauthenticated.status(),
     crossAccountDetail: ticketOtherPlayer.status(),
     playerAdminReply: ticketPlayerReply.status(),
-    agentAdminReply: ticketAgentReply.status(),
     finalStatus: supportDetail.status,
     messages: supportDetail.messages.length,
     internalNotes: supportDetail.internalNotes.length,

@@ -13,6 +13,7 @@ public record PlayerGameSessionResponse(
         String sessionName,
         GameSessionState state,
         Instant scheduledStartAt,
+        Instant ticketSalesCutoffAt,
         Instant startedAt,
         Instant endedAt,
         BigDecimal ticketPrice,

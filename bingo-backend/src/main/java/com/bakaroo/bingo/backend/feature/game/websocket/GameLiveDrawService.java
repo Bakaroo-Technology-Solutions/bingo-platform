@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.security.SecureRandom;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,9 +30,13 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class GameLiveDrawService {
+
+    private static final Logger log = LoggerFactory.getLogger(GameLiveDrawService.class);
 
     private static final List<Integer> BINGO_POOL = IntStream.rangeClosed(1, 75).boxed().toList();
 
@@ -44,6 +50,7 @@ public class GameLiveDrawService {
     private final GameSnapshotMapper snapshots;
     private final RoomSessionCadenceService roomSessionCadence;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final ConcurrentHashMap<Long, AtomicInteger> consecutiveDrawFailures = new ConcurrentHashMap<>();
 
     public GameLiveDrawService(GameSessionRepository gameSessionRepository,
             DrawEventRepository drawEventRepository,
@@ -73,7 +80,22 @@ public class GameLiveDrawService {
                 .toList();
 
         for (Long sessionId : sessionIds) {
-            advanceSessionDrawIfDue(sessionId, now).ifPresent(draws::add);
+            try {
+                Optional<DrawEventResponse> draw = advanceSessionDrawIfDue(sessionId, now);
+                if (draw.isPresent()) {
+                    consecutiveDrawFailures.remove(sessionId);
+                    draws.add(draw.get());
+                }
+            } catch (RuntimeException exception) {
+                int failures = consecutiveDrawFailures.computeIfAbsent(sessionId, ignored -> new AtomicInteger())
+                        .incrementAndGet();
+                log.atError().addKeyValue("operation", "scheduled_session_draw")
+                        .addKeyValue("outcome", "failed").addKeyValue("sessionId", sessionId)
+                        .addKeyValue("consecutiveFailures", failures)
+                        .addKeyValue("alert", failures >= 3 ? "REPEATED_SESSION_DRAW_FAILURE" : "NONE")
+                        .addKeyValue("failureType", exception.getClass().getSimpleName())
+                        .setCause(exception).log("Due session draw failed; sweep continues to other sessions");
+            }
         }
         return draws;
     }
@@ -184,7 +206,8 @@ public class GameLiveDrawService {
     private boolean configuredPatternsComplete(GameSession session) {
         var patterns = snapshots.readPatterns(session.getPatternsSnapshotJson());
         return !patterns.isEmpty() && patterns.stream()
-                .allMatch(pattern -> !winners.winners(session.getId(), pattern).ticketIds().isEmpty());
+                .allMatch(pattern -> !winners.winners(session.getId(), pattern,
+                        session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty());
     }
 
     private List<Integer> remainingNumbers(Long sessionId) {

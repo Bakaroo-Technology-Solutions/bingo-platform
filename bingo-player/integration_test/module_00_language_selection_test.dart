@@ -66,10 +66,21 @@ void main() {
       '0911000000',
     );
 
+    final tigrinya = await AppLocalizations.delegate.load(const Locale('ti'));
+    await tester.tap(find.byKey(const ValueKey('player-language-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tigrinya.languageTigrinya).last);
+    await tester.pumpAndSettle();
+    expect(find.text(tigrinya.loginSubtitle), findsOneWidget);
+    expect(
+      tester.widget<TextFormField>(phoneField).controller!.text,
+      '0911000000',
+    );
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(const BingoApp(config: config));
     await _waitFor(tester, find.byKey(const ValueKey('auth-phone-field')));
-    expect(find.text(amharic.loginSubtitle), findsOneWidget);
+    expect(find.text(tigrinya.loginSubtitle), findsOneWidget);
   });
 }
 

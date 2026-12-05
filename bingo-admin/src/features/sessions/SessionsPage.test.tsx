@@ -61,6 +61,7 @@ describe("SessionsPage", () => {
       content: [
         {
           id: 15,
+          version: 0,
           roomId: 4,
           roomName: "Evening Room",
           sessionName: "Friday Draw",
@@ -128,6 +129,20 @@ describe("SessionsPage", () => {
 
     await waitFor(() =>
       expect(listSessionsMock).toHaveBeenLastCalledWith(1, 20, undefined, undefined, undefined, undefined),
+    );
+  });
+
+  it("closes room information from the close button", async () => {
+    const user = userEvent.setup();
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("button", { name: "Evening Room" }));
+    expect(await screen.findByRole("dialog", { name: "Evening Room" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Evening Room" })).not.toBeInTheDocument(),
     );
   });
 

@@ -29,9 +29,11 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -45,9 +47,7 @@ function availableTransitions(session: GameSessionResponse) {
   const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
-      state !== "CANCELLED" ||
-      (session.drawCount === 0 &&
-        (session.ticketCount === 0 || session.payoutsEnabled === true)),
+      state !== "CANCELLED" || canCancelSession(session),
   );
 }
 
@@ -170,7 +170,7 @@ export function SessionDetailPage() {
   });
 
   const stateMutation = useMutation({
-    mutationFn: (nextState: string) => updateSessionState(id, nextState),
+    mutationFn: (nextState: string) => updateSessionState(id, nextState, sessionQuery.data?.version ?? -1),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["session", id] });
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
@@ -235,9 +235,9 @@ export function SessionDetailPage() {
           </Typography>
         </div>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-          <Chip
+          <AdminStatusChip
+            status={session.state}
             label={translateAdminStatus(session.state, t)}
-            color="primary"
           />
           <Button
             component={RouterLink}
@@ -280,6 +280,7 @@ export function SessionDetailPage() {
                   {t("Scheduled start:")}{" "}
                   {formatEthiopianDateTime(session.scheduledStartAt)}
                 </Typography>
+                {session.ticketSalesCutoffAt ? <Typography>{t("Sales close:")} {formatEthiopianDateTime(session.ticketSalesCutoffAt)}</Typography> : null}
                 <Typography>
                   {t("Started:")}{" "}
                   {session.startedAt
@@ -345,8 +346,7 @@ export function SessionDetailPage() {
                     {t("Cash-backed sales:")}{" "}
                     {session.funding.cashBackedRevenue} {session.currency}
                     <br />
-                    {t("Prize pools:")} {session.funding.prizeLiability} ·{" "}
-                    {t("Commissions:")} {session.funding.commissionLiability}
+                    {t("Prize pools:")} {session.funding.prizeLiability}
                     <br />
                     {t("Cost reserve:")} {session.funding.costReserve} ·{" "}
                     {t("Required house retention:")}{" "}
@@ -388,9 +388,7 @@ export function SessionDetailPage() {
                   {!sessionTransitions.includes("CANCELLED") &&
                   (allowedStates[session.state] ?? []).includes("CANCELLED") ? (
                     <Typography variant="caption" color="text.secondary">
-                      {t(
-                        "Cancellation requires an undrawn game and enabled refunds when tickets have been sold.",
-                      )}
+                      {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
                     </Typography>
                   ) : null}
                 </Stack>
@@ -541,7 +539,7 @@ export function SessionDetailPage() {
         description={
           pendingState === "CANCELLED" && session.ticketCount > 0
             ? t(
-                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance. Agent ticket refunds go to the player’s wallet.",
+                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
               )
             : t("Transition the session to {{status}}?", {
                 status: translateAdminStatus(pendingState ?? "", t),
@@ -549,6 +547,7 @@ export function SessionDetailPage() {
         }
         confirmLabel={t("Confirm")}
         cancelLabel={t("Back")}
+        destructive={pendingState === "CANCELLED"}
         confirming={stateMutation.isPending}
         error={stateError ? t(stateError) : undefined}
         onCancel={() => {

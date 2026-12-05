@@ -34,6 +34,7 @@ describe("SessionDetailPage automatic draws", () => {
     sessionState.roles = ["ADMIN"];
     vi.mocked(sessionDetail).mockResolvedValue({
       id: 9,
+      version: 0,
       roomId: 2,
       roomName: "Main Hall",
       sessionName: "Evening Bingo",

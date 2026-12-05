@@ -10,20 +10,23 @@ fit together.
 
 - Terraform infrastructure is provisioned manually from a developer/operator
   machine. The application workflow never runs Terraform.
-- The **Build and Deploy Bingo** GitHub Actions workflow builds changed
-  backend/Admin/website components and deploys them to the host over SSH.
-- A merged in-repository PR to `develop` selects the `test` GitHub Environment.
-  A merged in-repository PR to `release` selects `production`; the production
-  job waits for approval if that Environment has required reviewers.
-- A manual dispatch of the same workflow is available on either branch. Use
-  `target=all` for the first deployment or to reconcile all artifacts.
+- The **Build and Deploy Bingo** workflow is manual-dispatch only. It builds
+  and deploys selected backend/Admin/website components over SSH; merging a PR
+  does not itself deploy an application.
+- Dispatch from `develop` targets the `test` Environment. Dispatch from `main`
+  requires `confirm_production=true` and targets `production`. The workflow
+  requests Environment approval; whether approval is enforced depends on the
+  GitHub Environment settings and must be verified there.
+- PRs promote code through `feature/fix -> develop -> release -> main` under
+  the branch-flow workflow. PR validation runs on PRs targeting those branches.
+  Dispatch `target=all` for first deployment or full artifact reconciliation.
 - Android Play and iOS TestFlight/App Store workflows are separate manual
-  workflows. A production store release must use a successful `release`-branch
-  candidate and pass the provenance check.
+  workflows. Their dispatch refs and provenance requirements are documented
+  in step 11.
 
 Test is HTTP-only and must use test data and accounts. Production is HTTPS-only.
-The production database decision described in step 8 is currently a hard stop
-for a production application release.
+The production database and encrypted remote-state decisions in steps 8 and 9
+are hard stops for production provisioning and application release.
 
 ## 2. Confirm access, prerequisites, and policy
 
@@ -46,13 +49,12 @@ Before creating resources, confirm you have:
    relying on a narrow static CIDR. Include your operator IP as well if you
    will connect from your workstation to wait for bootstrap or perform host
    setup.
-6. A decision about the production database before applying production
-   Terraform. The current repository setting points the application at RDS,
+6. A recorded owner decision about the production database before applying
+   production Terraform. The current repository setting points the application at RDS,
    while production Terraform also provisions a Lightsail MySQL database.
    The workflow does not migrate data or create the production application
-   account. Applying the production stack without deciding whether that
-   Lightsail database is intended can create a database that the application
-   does not use and still incurs cost.
+   account. Applying the production stack without the decision can create a
+   database that the application does not use and still incurs cost.
 
 Review current GitHub settings without reading secret values:
 
@@ -64,7 +66,7 @@ gh secret list --repo equar/bingo-platform
 
 GitHub does not reveal existing secret contents. Retrieve existing values
 from their approved password manager/source, or rotate them only when that is
-safe. In particular, never replace `BINGO_FLOAT_BANK_ENCRYPTION_KEY` for data
+safe. In particular, never replace `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` for data
 already encrypted with it, and do not change `MYSQL_PASSWORD` without changing
 the matching database account.
 
@@ -247,7 +249,7 @@ these test-specific values:
 - Select `APP_EMAIL_PROVIDER=graph` or `smtp` and fill only the corresponding
   credentials. See [email provider setup](./deployment/aws/EMAIL_PROVIDERS.md).
 - Generate a test `JWT_SECRET`. Use an independent test
-  `BINGO_FLOAT_BANK_ENCRYPTION_KEY`; preserve it if any data is encrypted.
+  `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY`; preserve it if any data is encrypted.
 - Keep `ADMIN_BOOTSTRAP_ENABLED=false` and
   `ADMIN_EMAIL_BOOTSTRAP_ENABLED=false` unless a specific one-time setup has
   been approved. Keep test payouts disabled.
@@ -291,9 +293,9 @@ gh workflow run deploy.yml --repo equar/bingo-platform --ref develop -f target=a
 
 The workflow validates the selected Environment settings, builds all three
 components, establishes SSH, and deploys the backend, Admin, and public
-website. Later in-repository PRs merged into `develop` deploy changed
-components automatically. The deployment workflow skips backend tests; PR
-validation is the test gate.
+website. Later PR merges do not deploy automatically: dispatch this workflow
+again from `develop` and choose the desired target. The deployment workflow
+skips backend tests; PR validation is the test gate.
 
 Verify:
 
@@ -321,10 +323,20 @@ and verified:
    backups, rollback, and which deployment version is compatible with the
    schema.
 4. Preserve the existing production
-   `BINGO_FLOAT_BANK_ENCRYPTION_KEY` from its approved secure source.
+   `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` from its approved secure source.
 5. Configure the production application variables and secrets in the
    `production` Environment; do not assume a repository-level secret can be
    read back from GitHub.
+
+**Owner decision record (required before selecting or gating either option):**
+
+| Decision field | Value |
+| --- | --- |
+| Decision owner and approval reference | PENDING |
+| Date | PENDING |
+| Selected production database | PENDING: existing RDS or Terraform Lightsail MySQL |
+| Selected endpoint, schema, and TLS requirements | PENDING |
+| Disposition of unselected database resource | PENDING; no resource is gated until approved |
 
 Current code does not perform this database migration or create the
 production application account. Terraform's `database_admin_password` is
@@ -333,7 +345,37 @@ application `MYSQL_PASSWORD`. If keeping RDS, do not replace `MYSQL_HOST` with
 the Lightsail Terraform output. If selecting Lightsail, do not point the app
 at it until the data and application-user plan is complete.
 
-## 9. Provision production infrastructure
+## 9. Provision production infrastructure and protect Terraform state
+
+**Remote state must be configured before any plan or apply.** Terraform is
+prepared for an S3 backend with server-side encryption and S3 lock files. The
+backend bucket, key, region, and AWS account are deployment-specific and must
+be approved and provisioned by the infrastructure owner. No state migration
+or infrastructure provisioning is authorized by this guide update.
+
+Create `deployment/terraform/state-backend-prod.hcl` (ignored by Git) from the
+example only after the owner provides the approved backend settings. Create
+the matching test backend file before test Terraform operations as well. Set a
+unique state key and use an S3 bucket with versioning, public access blocked,
+TLS-only bucket policy, and SSE-KMS or approved SSE-S3. Grant operators only
+the bucket/key and KMS permissions they need; the S3 lock file requires
+read/write/delete access for the matching `.tflock` object. Restrict state
+read access as carefully as secret access. Never print state, backend
+credentials, plan files, or secret values in CI logs.
+
+Before one-time migration, inventory local state and all workspaces, make an
+encrypted backup outside the repository, verify the target bucket policy and
+lock behavior, and obtain explicit owner authorization. Then run
+`terraform init -migrate-state -backend-config=state-backend-prod.hcl`,
+review the workspace migration prompts, verify state serial/resource counts
+with a non-sensitive plan, and retain the protected backup until recovery is
+signed off. Recovery is: stop all Terraform writers, acquire the backend lock,
+identify the last valid versioned state object and matching workspace/key,
+restore only after owner approval, then run a reviewed plan before any apply.
+Never delete a lock file until the lock holder is confirmed inactive.
+
+Do not continue to plan or apply until the database decision in step 8 and
+the remote-state backend have both been approved and verified.
 
 Only proceed after reviewing costs and choosing whether the provisioned
 Lightsail database is intended. From the repository root:
@@ -440,7 +482,7 @@ permissions to `600`, and fill values from the inventory. Configure:
 - The production database `MYSQL_HOST`, `MYSQL_USER`, and `MYSQL_PASSWORD`
   only after step 8 is complete.
 - Independent production `JWT_SECRET` and email provider credentials.
-- `BINGO_FLOAT_BANK_ENCRYPTION_KEY` from the existing approved key source;
+- `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` from the existing approved key source;
   never generate a replacement for existing encrypted data.
 - `ADMIN_EMAIL_BOOTSTRAP_ENABLED=false` unless production bootstrap emails
   are explicitly intended. Keep `ADMIN_BOOTSTRAP_ENABLED=false` except during
@@ -493,11 +535,14 @@ rm deployment/aws/github-actions-prod.env
 ```
 
 Before production deploy, verify DNS and HTTPS, the database decision and
-credentials, backups, monitoring, and all production Environment settings.
-Merge a reviewed PR into `release`. The production workflow starts and waits
-for a reviewer in the protected `production` Environment; approve only after
-checking the run and change. For an intentional manual redeploy, dispatch
-**Build and Deploy Bingo** from `release` and choose the required target.
+credentials, backups, monitoring, remote-state authorization, and all
+production Environment settings. Promote reviewed code through the
+`develop -> release -> main` PR path and confirm PR validation and branch
+policy checks. Then manually dispatch **Build and Deploy Bingo** from `main`,
+set `confirm_production=true`, and choose the required target. The job requests
+the `production` Environment; approve only after reviewing the run if GitHub
+has required reviewers configured. A PR merge by itself does not start
+deployment.
 
 Verify the production site, Admin, API health, TLS, CORS, WebSockets, email,
 database persistence, and sanitized deployment logs. Take a database snapshot
@@ -515,15 +560,21 @@ Mobile publishing is separate from the web/backend deployment:
 2. Add the listed Android/iOS secrets. Create and protect
    `bingo-app-android-production` and `bingo-app-ios-production` before
    production promotion/submission.
-3. For test builds, dispatch Android internal testing or TestFlight from
-   `develop` with the default `http://api.test.bakaroo.com`.
+3. Dispatch Android internal testing or iOS TestFlight from `main` with the
+   default `http://api.test.bakaroo.com` for a test-backend build. These upload
+   workflows use `bingo-app-android-internal` and
+   `bingo-app-ios-testflight`, respectively.
 4. To create a production candidate, dispatch the same upload workflow from
-   `release` with
-   `https://api.bingo.bakaroo.com`. This uploads to the testing track or
-   TestFlight and records provenance; it does not yet publish to consumers.
-5. Promote/submit that exact candidate using its build/version identifiers and
-   source workflow run ID. The production Environment approval and provenance
-   checks must pass. Never promote a test-backend build.
+   `main` with `https://api.bingo.bakaroo.com`. This uploads to the testing
+   track or TestFlight and records provenance; it does not publish to
+   consumers. Keep the source run ID and exact build/version identifiers.
+5. For Android, manually dispatch **Bingo Player Android Production Promotion**
+   from `main` with the version code, source workflow run ID, and
+   `confirm_production=true`. For iOS, manually dispatch **Bingo Player iOS App
+   Store Submission** from `main` with the build number, app version, source
+   TestFlight run ID, and `confirm_production=true`. Each uses its production
+   Environment and checks that the selected artifact's provenance targets the
+   production API. GitHub approval settings must be verified independently.
 
 ## 12. Ongoing operation and cleanup
 

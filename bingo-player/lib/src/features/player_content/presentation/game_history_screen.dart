@@ -5,8 +5,6 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
-import 'package:bingo_player/src/core/widgets/app_status_view.dart';
-import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -19,8 +17,12 @@ class GameHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
-  late Future<
-    ({List<PlayerGameHistoryItem> entries, List<WinClaimRecord> claims})
+  late final Future<
+    ({
+      List<PlayerGameHistoryItem> entries,
+      List<WinClaimRecord> claims,
+      List<PlayerPrizeEntitlement> entitlements,
+    })
   >
   _history = _loadHistoryAndClaims();
 
@@ -44,220 +46,256 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
     }
   }
 
-  Future<({List<PlayerGameHistoryItem> entries, List<WinClaimRecord> claims})>
+  Future<
+    ({
+      List<PlayerGameHistoryItem> entries,
+      List<WinClaimRecord> claims,
+      List<PlayerPrizeEntitlement> entitlements,
+    })
+  >
   _loadHistoryAndClaims() async {
-    // Independent feeds start together; totals still include every page.
-    final (entries, claims) = await (_loadEntries(), _loadClaims()).wait;
-    return (entries: entries, claims: claims);
-  }
-
-  Future<List<PlayerGameHistoryItem>> _loadEntries() async {
-    final api = ref.read(playerContentApiProvider);
+    final historyApi = ref.read(playerContentApiProvider);
+    final gameApi = ref.read(gameApiProvider);
     final entries = <PlayerGameHistoryItem>[];
-    for (var page = 0; mounted; page++) {
-      final result = await api.getGameHistory(page: page, size: 100);
+    var page = 0;
+    while (true) {
+      final result = await historyApi.getGameHistory(page: page, size: 100);
       entries.addAll(result.content);
       if (result.last || result.content.isEmpty) break;
+      page++;
     }
-    return entries;
-  }
-
-  Future<List<WinClaimRecord>> _loadClaims() async {
-    final api = ref.read(gameApiProvider);
     final claims = <WinClaimRecord>[];
-    for (var page = 0; mounted; page++) {
-      final result = await api.getMyWinClaims(page: page, size: 100);
+    page = 0;
+    while (true) {
+      final result = await gameApi.getMyWinClaims(page: page, size: 100);
       claims.addAll(result.content);
       if (result.last || result.content.isEmpty) break;
+      page++;
     }
-    return claims;
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _history = _loadHistoryAndClaims());
-    try {
-      await _history;
-    } catch (_) {
-      // The status view provides a retry without an uncaught refresh error.
+    final entitlements = <PlayerPrizeEntitlement>[];
+    page = 0;
+    while (true) {
+      final result = await historyApi.getPrizeEntitlements(
+        page: page,
+        size: 100,
+      );
+      entitlements.addAll(result.content);
+      if (result.last || result.content.isEmpty) break;
+      page++;
     }
+    return (entries: entries, claims: claims, entitlements: entitlements);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(AppLocalizations.of(context)!.gameHistoryTitle)),
-    body: ResponsiveContent(
-      child: FutureBuilder(
-        future: _history,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              !snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return AppStatusView(
-              title: AppLocalizations.of(context)!.gameHistoryLoadError,
-              message: AppLocalizations.of(context)!.errorGeneric,
-              onAction: _refresh,
-            );
-          }
-          final data = snapshot.data;
-          final l = AppLocalizations.of(context)!;
-          final entries = data?.entries ?? const <PlayerGameHistoryItem>[];
-          final claims = data?.claims ?? const <WinClaimRecord>[];
-          if (entries.isEmpty) {
-            return AppStatusView(
-              title: l.gameHistoryTitle,
-              message: l.gameHistoryEmpty,
-              icon: Icons.history_rounded,
-              actionLabel: l.refresh,
-              onAction: _refresh,
-            );
-          }
-          final activeGames = <int, List<PlayerGameHistoryItem>>{};
-          final historyEntries = <PlayerGameHistoryItem>[];
-          for (final entry in entries) {
-            if (const {
-              'OPEN',
-              'STARTED',
-              'DRAWING',
-            }.contains(entry.sessionState.toUpperCase())) {
-              activeGames.putIfAbsent(entry.sessionId, () => []).add(entry);
-            } else {
-              historyEntries.add(entry);
-            }
-          }
-          final wonSessions = claims
-              .where((claim) => claim.serverValidationPassed)
-              .map((claim) => claim.sessionId)
-              .toSet();
-          final winnings = claims
-              .where((claim) => claim.serverValidationPassed)
-              .fold<num>(0, (sum, claim) => sum + (claim.prizeAmount ?? 0));
-          final currency = claims
-              .where((claim) => claim.prizeCurrency?.isNotEmpty == true)
-              .map((claim) => claim.prizeCurrency!)
-              .firstOrNull;
-          final completedGames = historyEntries
-              .map((entry) => entry.sessionId)
-              .toSet();
-          return RefreshIndicator(
-            onRefresh: _refresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                if (snapshot.connectionState == ConnectionState.waiting)
-                  const SliverToBoxAdapter(child: LinearProgressIndicator()),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  sliver: SliverList.list(
-                    children: [
-                      Card(
-                        key: const ValueKey('player-game-statistics'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l.playerStatisticsTitle,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 20,
-                                runSpacing: 12,
-                                children: [
-                                  _StatValue(
-                                    label: l.gamesPlayed,
-                                    value: '${completedGames.length}',
-                                  ),
-                                  _StatValue(
-                                    label: l.ticketsPlayed,
-                                    value: '${historyEntries.length}',
-                                  ),
-                                  _StatValue(
-                                    label: l.winningGames,
-                                    value: '${wonSessions.length}',
-                                  ),
-                                  _StatValue(
-                                    label: l.prizesWon,
-                                    value:
-                                        '${winnings.toStringAsFixed(2)} ${currency ?? ''}',
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (activeGames.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          l.myActiveGamesTitle,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        for (final gameEntries in activeGames.values) ...[
-                          Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                child: Icon(Icons.sports_esports_outlined),
-                              ),
-                              title: Text(
-                                gameEntries.first.sessionName.isEmpty
-                                    ? gameEntries.first.roomName
-                                    : gameEntries.first.sessionName,
-                              ),
-                              subtitle: Text(
-                                '${gameEntries.first.roomName}\n'
-                                '${l.sessionStatusLabel}: '
-                                '${_localizedSessionState(l, gameEntries.first.sessionState)} · '
-                                '${l.ticketCountLabel}: ${gameEntries.length}',
-                              ),
-                              isThreeLine: true,
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => _openGame(gameEntries.first),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.all(16),
-                  sliver: SliverList.separated(
-                    itemCount: historyEntries.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final entry = historyEntries[index];
-                      return Card(
-                        child: ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.sports_esports_outlined),
-                          ),
-                          title: Text(
-                            entry.sessionName.isEmpty
-                                ? entry.roomName
-                                : entry.sessionName,
-                          ),
-                          subtitle: Text(
-                            '${entry.roomName} · ${entry.ticketCode}\n${EthiopianDateTime.date(entry.purchasedAt, languageCode: Localizations.localeOf(context).languageCode)}',
-                          ),
-                          isThreeLine: true,
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => _openGame(entry),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
+    body: FutureBuilder(
+      future: _history,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(AppLocalizations.of(context)!.gameHistoryLoadError),
           );
-        },
-      ),
+        }
+        final data = snapshot.data;
+        final l = AppLocalizations.of(context)!;
+        final entries = data?.entries ?? const <PlayerGameHistoryItem>[];
+        final claims = data?.claims ?? const <WinClaimRecord>[];
+        final entitlements =
+            data?.entitlements ?? const <PlayerPrizeEntitlement>[];
+        if (entries.isEmpty && claims.isEmpty && entitlements.isEmpty) {
+          return Center(
+            child: Text(AppLocalizations.of(context)!.gameHistoryEmpty),
+          );
+        }
+        final activeGames = <int, List<PlayerGameHistoryItem>>{};
+        final historyEntries = <PlayerGameHistoryItem>[];
+        for (final entry in entries) {
+          if (const {
+            'OPEN',
+            'STARTED',
+            'DRAWING',
+          }.contains(entry.sessionState.toUpperCase())) {
+            activeGames.putIfAbsent(entry.sessionId, () => []).add(entry);
+          } else {
+            historyEntries.add(entry);
+          }
+        }
+        final wonSessions = claims
+            .where((claim) => claim.serverValidationPassed)
+            .map((claim) => claim.sessionId)
+            .toSet();
+        final winnings = claims
+            .where((claim) => claim.prizeStatus == 'SETTLED')
+            .fold<num>(0, (sum, claim) => sum + (claim.prizeAmount ?? 0));
+        final currency = claims
+            .where((claim) => claim.prizeCurrency?.isNotEmpty == true)
+            .map((claim) => claim.prizeCurrency!)
+            .firstOrNull;
+        final completedGames = historyEntries
+            .map((entry) => entry.sessionId)
+            .toSet();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              key: const ValueKey('player-game-statistics'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l.playerStatisticsTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 20,
+                      runSpacing: 12,
+                      children: [
+                        _StatValue(
+                          label: l.gamesPlayed,
+                          value: '${completedGames.length}',
+                        ),
+                        _StatValue(
+                          label: l.ticketsPlayed,
+                          value: '${historyEntries.length}',
+                        ),
+                        _StatValue(
+                          label: l.winningGames,
+                          value: '${wonSessions.length}',
+                        ),
+                        _StatValue(
+                          label: l.prizesWon,
+                          value:
+                              '${winnings.toStringAsFixed(2)} ${currency ?? ''}',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (activeGames.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                l.myActiveGamesTitle,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final gameEntries in activeGames.values) ...[
+                Card(
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.sports_esports_outlined),
+                    ),
+                    title: Text(
+                      gameEntries.first.sessionName.isEmpty
+                          ? gameEntries.first.roomName
+                          : gameEntries.first.sessionName,
+                    ),
+                    subtitle: Text(
+                      '${gameEntries.first.roomName}\n'
+                      '${l.sessionStatusLabel}: '
+                      '${_localizedSessionState(l, gameEntries.first.sessionState)} · '
+                      '${l.ticketCountLabel}: ${gameEntries.length}',
+                    ),
+                    isThreeLine: true,
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _openGame(gameEntries.first),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+            if (claims.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'My prize claims',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final claim in claims)
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      claim.prizeStatus == 'SETTLED'
+                          ? Icons.check_circle_outline
+                          : Icons.emoji_events_outlined,
+                    ),
+                    title: Text(
+                      '${claim.claimedPattern} · ${claim.prizeAmount?.toStringAsFixed(2) ?? '—'} ${claim.prizeCurrency ?? ''}',
+                    ),
+                    subtitle: Text(
+                      [
+                        'Status: ${claim.prizeStatus ?? claim.status}',
+                        if (claim.serverValidationPassed &&
+                            claim.prizeStatus == 'PENDING' &&
+                            !claim.settlementEnabled)
+                          l.prizeSettlementPaused,
+                        if (claim.claimDeadline != null)
+                          'Claim deadline: ${EthiopianDateTime.dateTime(claim.claimDeadline!, languageCode: Localizations.localeOf(context).languageCode)}',
+                        'Next action: ${(claim.nextAction ?? 'NO_ACTION').replaceAll('_', ' ').toLowerCase()}',
+                      ].join('\n'),
+                    ),
+                    isThreeLine: true,
+                  ),
+                ),
+            ],
+            if (entitlements.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                l.myPrizeEntitlements,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final prize in entitlements)
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      prize.status == 'SETTLED'
+                          ? Icons.check_circle_outline
+                          : (prize.status == 'VOID' ||
+                                prize.claimStatus == 'EXPIRED')
+                          ? Icons.block_outlined
+                          : Icons.emoji_events_outlined,
+                    ),
+                    title: Text(
+                      '${prize.prizeType} · ${prize.amount.toStringAsFixed(2)} ${prize.currency}',
+                    ),
+                    subtitle: Text(
+                      '${prize.sessionName} · ${prize.ticketCode}\n${_localizedPrizeStatus(l, prize)}',
+                    ),
+                    isThreeLine: false,
+                  ),
+                ),
+            ],
+            for (final entry in historyEntries)
+              Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.sports_esports_outlined),
+                  ),
+                  title: Text(
+                    entry.sessionName.isEmpty
+                        ? entry.roomName
+                        : entry.sessionName,
+                  ),
+                  subtitle: Text(
+                    '${entry.roomName} · ${entry.ticketCode}\n${EthiopianDateTime.date(entry.purchasedAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                  ),
+                  isThreeLine: true,
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _openGame(entry),
+                ),
+              ),
+          ],
+        );
+      },
     ),
   );
 }
@@ -268,6 +306,17 @@ String _localizedSessionState(AppLocalizations localizations, String state) =>
       'STARTED' || 'DRAWING' => localizations.liveGamesTab,
       _ => state,
     };
+
+String _localizedPrizeStatus(
+  AppLocalizations localizations,
+  PlayerPrizeEntitlement prize,
+) => switch (prize.claimStatus == 'EXPIRED' ? 'EXPIRED' : prize.status) {
+  'PENDING' => localizations.statusPending,
+  'SETTLED' => localizations.prizePaid,
+  'EXPIRED' => localizations.prizeExpired,
+  'VOID' => localizations.prizeVoid,
+  _ => prize.status,
+};
 
 class _StatValue extends StatelessWidget {
   const _StatValue({required this.label, required this.value});

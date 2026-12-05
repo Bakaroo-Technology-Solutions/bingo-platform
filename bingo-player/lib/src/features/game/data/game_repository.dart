@@ -12,6 +12,7 @@ final gameRepositoryProvider = Provider<GameRepository>((ref) {
 
 abstract class LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(int sessionId, String idempotencyKey);
+  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey);
 
   Future<GameSession> getSession(int sessionId);
 
@@ -32,6 +33,11 @@ class GameRepository implements LiveGameRepository {
   @override
   Future<TicketPurchaseResponse> purchaseTicket(int sessionId, String idempotencyKey) {
     return _api.purchaseTicket(sessionId, idempotencyKey);
+  }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey) {
+    return _api.purchaseTickets(sessionId, count, idempotencyKey);
   }
 
   @override
