@@ -500,6 +500,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         deployment = BACKEND_DEPLOY.read_text()
         self.assertIn("MYSQL_HOST:-}", deployment)
         self.assertIn("MYSQL_SSL_MODE", deployment)
+        self.assertIn('work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"', deployment)
+        self.assertIn('work="$(mktemp -d "$work_root/bingo-backend.XXXXXXXX")"', deployment)
 
     def test_empty_failed_migration_list_is_null_safe(self):
         source = BACKEND_DEPLOY.read_text()
