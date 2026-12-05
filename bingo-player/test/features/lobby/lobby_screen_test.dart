@@ -552,6 +552,22 @@ class _LobbyRepository extends LobbyRepository {
   }
 
   @override
+  Future<List<GameSession>> getActiveSessions() async {
+    if (pendingSessions != null) return pendingSessions!.future;
+    if (failSessions) throw Exception('offline');
+    final sessions = emptySessions
+        ? <GameSession>[]
+        : this.sessions ?? await getRoomSessions(_room.id);
+    return sessions
+        .where(
+          (session) =>
+              session.state.toUpperCase() == 'OPEN' &&
+              session.availableSeats > 0,
+        )
+        .toList();
+  }
+
+  @override
   Future<BingoRoom> getRoom(int roomId) async => _room;
 
   @override

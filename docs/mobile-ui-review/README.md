@@ -68,3 +68,41 @@ or startup latency on physical devices. Before store release, smoke-test login,
 keyboard entry, live draw updates, rotation, screen-reader navigation, and scrolling
 on a supported older Android handset and a recent Android/iPhone. No minimum OS
 version or distribution/signing settings were changed by this UI work.
+
+## Screen cleanup — December 4, 2026
+
+Follow-up review of the current `bingo-player` screens:
+
+| Screen | Review and changes |
+| --- | --- |
+| Sign in / registration | Shorter 16:9 banner puts the form nearer the top; image decoding follows its display width and is capped at source resolution. |
+| Home / navigation | Retained the existing responsive grid, lazy tab creation, and preserved navigation stacks; rechecked phone renders and large-text navigation. |
+| Lobby / room detail | Retained independent providers, visibility-aware session updates, and existing error/retry states; rechecked navigation and responsive layouts. |
+| Game rules / ticket preview | Pull-to-refresh waits for the actual request and handles failure through the existing status view. |
+| Pre-game / live game | Session, ticket page, claims, and draws load concurrently. A complete first ticket page is reused instead of fetched again. Snapshot generation guards and atomic publication remain in place. Existing live layout, reconnect, purchase, and claim tests cover the change. |
+| Wallet / deposits / transfers / withdrawals | Transaction and deposit providers are watched only for their selected tab, reducing competing requests. Existing payment flows and lazy history rows remain. |
+| Profile / settings | Banner images decode at display height; overlapping profile refreshes are ignored. Carousel advancement pauses when hidden, covered, backgrounded, or reduced motion is enabled. |
+| Messages | Successful read acknowledgements update the row locally without refetching the inbox or collapsing the message. Pending acknowledgements are deduplicated and failures are handled. Empty/error lists remain pull-refreshable. |
+| Game history | History and claim feeds load concurrently, completed rows build lazily, and pagination stops after leaving the screen. Added retry, refresh, bounded content width, and row spacing; refresh keeps existing results visible. |
+| Private games / private room | Added list spacing and pull-refresh support for short lists; refresh errors stay in the existing retry UI. Existing creation, joining, invitation, and room-management flows were rechecked by their widget tests. |
+| Daily challenges | Added bounded content width and card spacing; titles and reward labels wrap at large text sizes. Progress is clamped to its valid range. |
+| Leaderboard | Added row spacing, wrapping pagination, and a flexible period selector. Points sit beneath aliases so long names and large text have room. |
+| Support / ticket form | Ticket metadata wraps beneath the subject instead of competing for trailing width. Added ticket spacing; retained scrollable forms and validation. |
+
+Shared list rows now have consistent padding and icon styling; progress bars have
+rounded ends. The screenshot fixtures use in-memory session storage and isolated
+lobby data so optional renders do not depend on native storage or the network.
+
+Validation includes Flutter analysis, the complete widget/unit suite, dedicated
+concurrent-loading and inbox tests, 320×568 screens at 2x text for challenges and
+leaderboard, and rendered phone previews of sign-in, home, games, wallet, private
+games, daily challenges, and leaderboard. Previews use local fonts and fixture data.
+
+Final follow-up validation: `flutter analyze --no-pub` reports no issues. The
+complete suite passes 219 tests (five optional screenshot tests are skipped by
+default); the optional phone-preview run also passes all ten tests.
+
+These checks verify layout and request behavior, not physical-device frame times
+or API latency. History still loads every page to preserve accurate all-time totals;
+very large accounts would benefit from a backend statistics endpoint and paginated
+history presentation. No device performance measurements are claimed.

@@ -62,6 +62,8 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
               child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                itemHeight: null,
                 initialValue: _period,
                 decoration: InputDecoration(labelText: l.leaderboardPeriod),
                 items: [
@@ -120,6 +122,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                       }
                     },
                     child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(20),
                       children: [
                         Text(l.leaderboardRules),
@@ -162,27 +165,35 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                             padding: const EdgeInsets.all(24),
                             child: Text(l.leaderboardEmpty),
                           ),
+                        const SizedBox(height: 12),
                         for (final row in data.entries)
-                          Card(
-                            color: row.me
-                                ? (Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? Theme.of(
-                                          context,
-                                        ).colorScheme.primaryContainer
-                                      : const Color(0xFFEBF4FF))
-                                : null,
-                            child: ListTile(
-                              leading: CircleAvatar(child: Text('${row.rank}')),
-                              title: Text(row.alias),
-                              trailing: Text(
-                                '${row.points} ${l.communityPoints}',
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Card(
+                              color: row.me
+                                  ? (Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? Theme.of(
+                                            context,
+                                          ).colorScheme.primaryContainer
+                                        : const Color(0xFFEBF4FF))
+                                  : null,
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  child: Text('${row.rank}'),
+                                ),
+                                title: Text(row.alias),
+                                subtitle: Text(
+                                  '${row.points} ${l.communityPoints}'
+                                  '${row.me ? ' · ${l.leaderboardYou}' : ''}',
+                                ),
                               ),
-                              subtitle: row.me ? Text(l.leaderboardYou) : null,
                             ),
                           ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 16,
                           children: [
                             TextButton(
                               onPressed: _page == 0

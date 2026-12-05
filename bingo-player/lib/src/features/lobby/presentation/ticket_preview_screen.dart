@@ -88,8 +88,16 @@ class TicketPreviewScreen extends ConsumerWidget {
             final hasCapacity = session.availableSeats > 0;
 
             return RefreshIndicator(
-              onRefresh: () async =>
-                  ref.invalidate(ticketPreviewProvider((sessionId, roomId))),
+              onRefresh: () async {
+                ref.invalidate(ticketPreviewProvider((sessionId, roomId)));
+                try {
+                  await ref.read(
+                    ticketPreviewProvider((sessionId, roomId)).future,
+                  );
+                } catch (_) {
+                  // The status view displays the error and retry action.
+                }
+              },
               child: ListView(
                 key: const ValueKey('game-rules-scroll'),
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -357,9 +365,7 @@ class _GameRulesContent extends StatelessWidget {
           const Divider(height: 32),
           Text('Important rules', style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
-          const _RuleBullet(
-            'Tickets cannot be changed after the game starts.',
-          ),
+          const _RuleBullet('Tickets cannot be changed after the game starts.'),
           const _RuleBullet(
             'If you disconnect, your tickets and called numbers remain recorded.',
           ),
@@ -506,4 +512,3 @@ class _PatternCell extends StatelessWidget {
     );
   }
 }
-

@@ -1,5 +1,7 @@
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
 import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
@@ -53,37 +55,66 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
       List<PlayerPrizeEntitlement> entitlements,
     })
   >
-  _loadHistoryAndClaims() async {
+  _loadHistoryAndClaims() {
     final historyApi = ref.read(playerContentApiProvider);
     final gameApi = ref.read(gameApiProvider);
-    final entries = <PlayerGameHistoryItem>[];
+    final entriesFuture = _loadAllPages(historyApi.getGameHistory);
+    final claimsFuture = _loadAllPages(gameApi.getMyWinClaims);
+    return _buildHistoryResult(entriesFuture, claimsFuture, historyApi);
+  }
+
+  Future<
+    ({
+      List<PlayerGameHistoryItem> entries,
+      List<WinClaimRecord> claims,
+      List<PlayerPrizeEntitlement> entitlements,
+    })
+  >
+  _buildHistoryResult(
+    Future<List<PlayerGameHistoryItem>> entriesFuture,
+    Future<List<WinClaimRecord>> claimsFuture,
+    PlayerContentApi historyApi,
+  ) async {
+    final entries = await entriesFuture;
+    final claims = await claimsFuture;
+    if (!mounted) {
+      return (
+        entries: entries,
+        claims: claims,
+        entitlements: <PlayerPrizeEntitlement>[],
+      );
+    }
+    final entitlements = await _loadAllPages(historyApi.getPrizeEntitlements);
+    return (entries: entries, claims: claims, entitlements: entitlements);
+  }
+
+  Future<List<T>> _loadAllPages<T>(
+    Future<PageResult<T>> Function({required int page, required int size})
+    loadPage,
+  ) {
+    if (!mounted) return Future<List<T>>.value(<T>[]);
+    return _collectPages(loadPage(page: 0, size: 100), loadPage);
+  }
+
+  Future<List<T>> _collectPages<T>(
+    Future<PageResult<T>> currentPage,
+    Future<PageResult<T>> Function({required int page, required int size})
+    loadPage,
+  ) async {
+    final items = <T>[];
     var page = 0;
     while (true) {
-      final result = await historyApi.getGameHistory(page: page, size: 100);
-      entries.addAll(result.content);
+      final result = await currentPage;
+      if (!mounted) return items;
+      items.addAll(result.content);
       if (result.last || result.content.isEmpty) break;
       page++;
+      // Starting a page request only after the preceding one completes keeps
+      // pagination bounded and makes disposal prevent any further network IO.
+      if (!mounted) return items;
+      currentPage = loadPage(page: page, size: 100);
     }
-    final claims = <WinClaimRecord>[];
-    page = 0;
-    while (true) {
-      final result = await gameApi.getMyWinClaims(page: page, size: 100);
-      claims.addAll(result.content);
-      if (result.last || result.content.isEmpty) break;
-      page++;
-    }
-    final entitlements = <PlayerPrizeEntitlement>[];
-    page = 0;
-    while (true) {
-      final result = await historyApi.getPrizeEntitlements(
-        page: page,
-        size: 100,
-      );
-      entitlements.addAll(result.content);
-      if (result.last || result.content.isEmpty) break;
-      page++;
-    }
-    return (entries: entries, claims: claims, entitlements: entitlements);
+    return items;
   }
 
   @override

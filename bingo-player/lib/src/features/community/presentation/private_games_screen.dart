@@ -96,9 +96,14 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
         child: RefreshIndicator(
           onRefresh: () async {
             _reload();
-            await _future;
+            try {
+              await _future;
+            } catch (_) {
+              // The inline error provides the retry action.
+            }
           },
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
               Text(l.privateIntro),
@@ -143,19 +148,22 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                   return Column(
                     children: snapshot.data!
                         .map(
-                          (game) => Card(
-                            child: ListTile(
-                              leading: Icon(
-                                game.host
-                                    ? Icons.workspace_premium
-                                    : Icons.lock_outline,
+                          (game) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Card(
+                              child: ListTile(
+                                leading: Icon(
+                                  game.host
+                                      ? Icons.workspace_premium
+                                      : Icons.lock_outline,
+                                ),
+                                title: Text(game.name),
+                                subtitle: Text(
+                                  '${game.memberCount}/${game.capacity} · ${game.state}',
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _open(game),
                               ),
-                              title: Text(game.name),
-                              subtitle: Text(
-                                '${game.memberCount}/${game.capacity} · ${game.state}',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _open(game),
                             ),
                           ),
                         )

@@ -7,12 +7,7 @@ target/
 **/.flutter-plugins-dependencies
 /bingo-player/lib/l10n/app_localizations*.dart
 /.idea/
-!.vscode/
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-!.vscode/launch.json
-!.vscode/tasks.json
+.vscode/
 /node_modules/
 **/node_modules/
 **/dist/

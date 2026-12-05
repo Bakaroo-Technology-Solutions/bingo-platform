@@ -96,3 +96,26 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Flutter can include dev dependencies in the shared generated Android plugin
+// registrant after `flutter pub get`. The integration_test Android plugin is
+// intentionally absent from release compile dependencies, so remove its
+// registration immediately before release Java compilation.
+tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+    if (name == "compileReleaseJavaWithJavac") {
+        doFirst {
+            val registrant = file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java")
+            if (registrant.isFile) {
+                val source = registrant.readText()
+                val integrationTestRegistration = Regex(
+                    "(?m)^    try \\{\\n" +
+                        "      flutterEngine\\.getPlugins\\(\\)\\.add\\(new dev\\.flutter\\.plugins\\.integration_test\\.IntegrationTestPlugin\\(\\)\\);\\n" +
+                        "    \\} catch \\(Exception e\\) \\{\\n" +
+                        "      Log\\.e\\(TAG, \"Error registering plugin integration_test, [^\\n]*\\n" +
+                        "    \\}\\n?",
+                )
+                registrant.writeText(integrationTestRegistration.replace(source, ""))
+            }
+        }
+    }
+}
