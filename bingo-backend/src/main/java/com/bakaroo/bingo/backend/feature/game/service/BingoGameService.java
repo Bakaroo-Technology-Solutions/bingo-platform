@@ -1490,7 +1490,7 @@ public class BingoGameService {
                 entitlement == null ? null : entitlement.getSettlementPath(),
                 claim.getSession().getEndedAt() == null || claim.getSession().getClaimWindowSeconds() == null
                         ? null : claim.getSession().getEndedAt().plusSeconds(claim.getSession().getClaimWindowSeconds()),
-                claimNextAction(claim, entitlement), prizeSettlementPolicy.settlementEnabled());
+                claimNextAction(claim, entitlement), prizeSettlementPolicy.isSettlementEnabled());
     }
 
     private String claimNextAction(WinClaim claim, PrizeEntitlement entitlement) {
@@ -1526,7 +1526,7 @@ public class BingoGameService {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), prizeSettlementPolicy.settlementEnabled());
+                entitlement.getSettlementNote(), prizeSettlementPolicy.isSettlementEnabled());
     }
 
     private BingoRoomResponse toRoomResponse(BingoRoom room) {
@@ -1600,7 +1600,7 @@ public class BingoGameService {
                 drawEventRepository.countBySessionId(session.getId()),
                 session.getCreatedAt(),
                 session.getUpdatedAt(), session.getMinimumHouseMarginBps(),
-                session.getClaimWindowSeconds(), prizeSettlementPolicy.settlementEnabled(), funding.summarize(session),
+                session.getClaimWindowSeconds(), prizeSettlementPolicy.isSettlementEnabled(), funding.summarize(session),
                 session.getVersion());
     }
 
@@ -1624,7 +1624,7 @@ public class BingoGameService {
                 drawEventRepository.countBySessionId(session.getId()),
                 session.getCreatedAt(),
                 session.getUpdatedAt(), session.getClaimWindowSeconds(),
-                readPrizes(session.getPrizesSnapshotJson()), prizeSettlementPolicy.settlementEnabled());
+                readPrizes(session.getPrizesSnapshotJson()), prizeSettlementPolicy.isSettlementEnabled());
     }
 
     private Instant salesCutoffAt(GameSession session) {

@@ -12,6 +12,8 @@ import com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -43,7 +45,7 @@ public class PrizeSettlementPolicyService {
     }
 
     @Transactional(readOnly = true)
-    public boolean settlementEnabled() {
+    public boolean isSettlementEnabled() {
         return environmentEnabled && Boolean.TRUE.equals(jdbc.queryForObject(
                 "select enabled from prize_settlement_policy where id=1", Boolean.class));
     }
@@ -67,12 +69,20 @@ public class PrizeSettlementPolicyService {
         boolean pending = requestId != null;
         return new PrizeSettlementPolicyResponse(environmentEnabled, enabled, environmentEnabled && enabled,
                 productionApprovalRequired, pending, (String) row.get("reason"), (Long) row.get("changed_by_user_id"),
-                ((java.sql.Timestamp) row.get("changed_at")).toInstant(), requestId, requestActor,
+                toInstant(row.get("changed_at")), requestId, requestActor,
                 (String) row.get("resume_reason"), row.get("resume_requested_at") == null ? null
-                        : ((java.sql.Timestamp) row.get("resume_requested_at")).toInstant(),
+                        : toInstant(row.get("resume_requested_at")),
                 admin && (enabled || pending), admin && environmentEnabled && !enabled && !pending && !productionApprovalRequired,
                 admin && environmentEnabled && !enabled && !pending && productionApprovalRequired,
                 admin && environmentEnabled && pending && requestActor != null && !requestActor.equals(actor.getId()));
+    }
+
+    private Instant toInstant(Object value) {
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant();
+        if (value instanceof LocalDateTime localDateTime) return localDateTime.toInstant(ZoneOffset.UTC);
+        if (value instanceof Instant instant) return instant;
+        throw new IllegalStateException("Unsupported prize settlement policy timestamp type: "
+                + (value == null ? "null" : value.getClass().getName()));
     }
 
     @Transactional

@@ -49,7 +49,7 @@ public class PrizeSettlementPolicyController {
 
     @GetMapping("/api/v1/prize-settlement-status")
     @PreAuthorize("hasRole('PLAYER')")
-    public PlayerSettlementStatus player() { return new PlayerSettlementStatus(policy.settlementEnabled()); }
+    public PlayerSettlementStatus player() { return new PlayerSettlementStatus(policy.isSettlementEnabled()); }
 
     public record PlayerSettlementStatus(boolean settlementEnabled) {}
 }

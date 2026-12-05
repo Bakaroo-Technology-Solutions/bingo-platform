@@ -31,6 +31,6 @@ class PayoutConfigurationResponseTest {
         when(jdbc.queryForObject("select enabled from prize_settlement_policy where id=1", Boolean.class)).thenReturn(true);
         var service = new com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService(
                 jdbc, false, "prod", null, null, null);
-        assertFalse(service.settlementEnabled());
+        assertFalse(service.isSettlementEnabled());
     }
 }

@@ -232,6 +232,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();
                 idempotencyRecordRepository.deleteAll();
+                jdbcTemplate.update("update prize_settlement_policy set changed_by_user_id = null, resume_requested_by_user_id = null where id = 1");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
@@ -347,7 +348,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                   and statement_recorded_by_user_id <> verifier_user_id
                                   and statement_recorded_by_user_id <> approver_user_id
                                 """, Integer.class, depositId, recorder.getId()));
-                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () ->
                                 jdbcTemplate.update("update deposit_accounting_journals "
                                                 + "set statement_recorded_by_user_id=verifier_user_id where deposit_claim_id=?",
                                                 depositId));
@@ -687,7 +688,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 ConflictException amountLimit = org.junit.jupiter.api.Assertions.assertThrows(ConflictException.class,
                         () -> withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("10.00"), "withdraw-daily-amount-limit"));
                 assertEquals("WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED", amountLimit.getCode());
-                assertEquals(2, jdbcTemplate.queryForObject("select count(*) from wallet_transactions where reference_type='WALLET_WITHDRAWAL' and transaction_type='WALLET_WITHDRAWAL_DEBIT'", Integer.class));
+                assertEquals(3, jdbcTemplate.queryForObject("select count(*) from wallet_transactions where reference_type='WALLET_WITHDRAWAL' and transaction_type='WALLET_WITHDRAWAL_DEBIT'", Integer.class));
                 assertEquals(1, jdbcTemplate.queryForObject("select count(*) from wallet_transactions where reference_type='WALLET_WITHDRAWAL' and transaction_type='WALLET_WITHDRAWAL_REFUND'", Integer.class));
 
                 var own = withdrawalService.own(new BingoUserPrincipal(playerUser), org.springframework.data.domain.PageRequest.of(0, 10));

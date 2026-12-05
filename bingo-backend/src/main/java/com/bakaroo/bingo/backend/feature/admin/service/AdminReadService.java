@@ -325,7 +325,7 @@ public class AdminReadService {
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),
-                                prizeSettlementPolicy.settlementEnabled(),
+                                prizeSettlementPolicy.isSettlementEnabled(),
                                 winClaimRepository.countBySessionId(session.getId()),
                                 supportTicketRepository.countByLinkedEntityTypeAndLinkedEntityId(
                                                 SupportLinkedEntityType.GAME_SESSION, session.getId()),

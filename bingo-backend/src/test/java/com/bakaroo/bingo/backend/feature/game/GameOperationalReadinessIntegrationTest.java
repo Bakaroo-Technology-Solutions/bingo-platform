@@ -93,6 +93,14 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         return games.submitWinClaim(ticket, new BingoUserPrincipal(player), new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
     }
     private void approve(Long claim) { games.reviewWinClaim(claim, new BingoUserPrincipal(admin), new WinClaimReviewRequest("Verified"), true); }
+    private WinClaimResponse playerClaim(User player, Long claimId) {
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        readOnly.setReadOnly(true);
+        return readOnly.execute(status -> games.getMyWinClaims(new BingoUserPrincipal(player),
+                org.springframework.data.domain.PageRequest.of(0, 20)).getContent().stream()
+                .filter(playerClaim -> playerClaim.id().equals(claimId)).findFirst().orElseThrow());
+    }
 
     @Test void sessionEditRejectsAStaleVersionWithAnActionableConflict() {
         GameSession current = sessions.findById(session).orElseThrow();
@@ -416,7 +424,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         Long firstTicket = buy(one);
         Long secondTicket = buy(one);
         settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("QA pause"), "policy-pause-refund");
-        assertFalse(settlementPolicy.settlementEnabled());
+        assertFalse(settlementPolicy.isSettlementEnabled());
         state(GameSessionState.CANCELLED);
         assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         var firstRefund = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", firstTicket);
@@ -441,6 +449,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test void productionResumeNeedsDifferentAdminAndNewPauseInvalidatesOutstandingRequest() {
+        int previousPolicyAuditCount = jdbc.queryForObject(
+                "select count(*) from audit_log_entries where target_type='PRIZE_SETTLEMENT_POLICY' and target_id=1",
+                Integer.class);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> settlementPolicy.pause(new BingoUserPrincipal(one), new PrizeSettlementPolicyRequest("Not an admin"), "policy-player-attempt"));
         settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Initial pause"), "policy-pause-init");
@@ -461,7 +472,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 new PrizeSettlementPolicyRequest("Second Admin approved"), "policy-approve-current").body();
         assertTrue(approved.adminEnabled());
         assertTrue(approved.settlementEnabled());
-        assertEquals(5, jdbc.queryForObject("select count(*) from audit_log_entries where target_type='PRIZE_SETTLEMENT_POLICY' and target_id=1", Integer.class));
+        assertEquals(previousPolicyAuditCount + 5, jdbc.queryForObject(
+                "select count(*) from audit_log_entries where target_type='PRIZE_SETTLEMENT_POLICY' and target_id=1",
+                Integer.class));
         assertEquals(1, jdbc.queryForObject("select count(*) from audit_log_entries where action='APPROVE_PRIZE_SETTLEMENT_RESUME' and actor_user_id=? and reason='Second Admin approved' and metadata_json like '%previousEnabled%'", Integer.class, settler.getId()));
     }
 
@@ -482,7 +495,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(entitlement.getPrizeAmount(), ledger.getFirst().getTransferableBalanceAfter().subtract(ledger.getFirst().getTransferableBalanceBefore()));
     }
 
-    @Test void claimSubmissionRemainsAvailableWhilePrizeSettlementIsPaused() {
+    @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void claimSubmissionRemainsAvailableWhilePrizeSettlementIsPaused() {
         Long ticket = buy(one);
         settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Hold prize settlement"), "policy-pause-claims");
         state(GameSessionState.STARTED); calls(75);
@@ -490,6 +504,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertTrue(submitted.serverValidationPassed());
         assertFalse(submitted.settlementEnabled());
         assertEquals(WinClaimStatus.PENDING_REVIEW, claims.findById(submitted.id()).orElseThrow().getStatus());
+
+        var pausedPlayerClaim = playerClaim(one, submitted.id());
+        assertFalse(pausedPlayerClaim.settlementEnabled());
+
+        var resumeRequest = settlementPolicy.resume(new BingoUserPrincipal(admin),
+                new PrizeSettlementPolicyRequest("Resume after claim review"), "policy-resume-claims").body();
+        var resumed = settlementPolicy.approveResume(new BingoUserPrincipal(settler), resumeRequest.resumeRequestId(),
+                new PrizeSettlementPolicyRequest("Second Admin resumed settlement"), "policy-approve-claims").body();
+        assertTrue(resumed.settlementEnabled());
+
+        var resumedPlayerClaim = playerClaim(one, submitted.id());
+        assertTrue(resumedPlayerClaim.settlementEnabled());
     }
 
     @Test void newPrizeCreditIsBlockedWhilePolicyIsPaused() {
@@ -534,7 +560,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
             });
             assertTrue(ready.await(5, TimeUnit.SECONDS)); start.countDown();
             boolean committed = settle.get(15, TimeUnit.SECONDS); pause.get(15, TimeUnit.SECONDS);
-            assertFalse(settlementPolicy.settlementEnabled());
+            assertFalse(settlementPolicy.isSettlementEnabled());
             var ledger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", entitlement.getId());
             assertEquals(committed ? 1 : 0, ledger.size());
             assertEquals(before.add(committed ? entitlement.getPrizeAmount() : BigDecimal.ZERO), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());

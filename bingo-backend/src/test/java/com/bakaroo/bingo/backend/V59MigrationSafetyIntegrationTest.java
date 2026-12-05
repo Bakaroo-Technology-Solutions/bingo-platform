@@ -221,7 +221,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         Path preV59Backup = Files.createTempFile("bingo-v59-pre-migration-backup-", ".sql");
         try {
             runMysqlUtility(database, List.of("mysqldump", "--protocol=tcp", "--host=127.0.0.1",
-                    "--port=3307", "--user=" + database.username(), "--single-transaction",
+                    "--port=" + databasePort(database), "--user=" + database.username(), "--single-transaction",
                     "--skip-lock-tables", "--no-tablespaces", "--column-statistics=0", "--set-gtid-purged=OFF",
                     DATABASE), ProcessBuilder.Redirect.to(preV59Backup.toFile()), null);
             assertTrue(Files.size(preV59Backup) > 0);
@@ -253,7 +253,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
             // A repaired history row does not undo MySQL DDL. Restore application
             // tables and flyway_schema_history from the synthetic V58 backup.
             guarded.clean();
-            runMysqlUtility(database, List.of("mysql", "--protocol=tcp", "--host=127.0.0.1", "--port=3307",
+            runMysqlUtility(database, List.of("mysql", "--protocol=tcp", "--host=127.0.0.1", "--port=" + databasePort(database),
                     "--user=" + database.username(), "--database=" + DATABASE),
                     ProcessBuilder.Redirect.DISCARD, preV59Backup);
             Flyway restored = flyway(true);
@@ -265,7 +265,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                     Integer.class, key));
             jdbc.update("delete from idempotency_records where idempotency_key=?", key);
             guarded.migrate();
-            assertEquals(MigrationVersion.fromVersion("62"), guarded.info().current().getVersion());
+            assertEquals(MigrationVersion.fromVersion("65"), guarded.info().current().getVersion());
             assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, agentId));
             assertEquals(1, jdbc.queryForObject("""
                     select count(*) from flyway_schema_history where version='59' and success=1
@@ -277,6 +277,12 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         } finally {
             Files.deleteIfExists(preV59Backup);
         }
+    }
+
+    private static int databasePort(TestDatabase database) {
+        String authority = database.url().substring("jdbc:mysql://".length()).split("/", 2)[0];
+        int separator = authority.lastIndexOf(':');
+        return separator < 0 ? 3306 : Integer.parseInt(authority.substring(separator + 1));
     }
 
     private static void runMysqlUtility(TestDatabase database, List<String> command,

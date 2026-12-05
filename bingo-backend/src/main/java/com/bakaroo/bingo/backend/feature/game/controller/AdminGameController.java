@@ -81,7 +81,7 @@ public class AdminGameController {
     @PreAuthorize("hasRole('ADMIN')")
     public PayoutConfigurationResponse payoutConfiguration() {
         return new PayoutConfigurationResponse(prizeSettlementPolicy == null ? policy.payoutsEnabled()
-                : prizeSettlementPolicy.settlementEnabled());
+                : prizeSettlementPolicy.isSettlementEnabled());
     }
 
     @GetMapping("/rooms")
@@ -276,7 +276,7 @@ public class AdminGameController {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), prizeSettlementPolicy.settlementEnabled());
+                entitlement.getSettlementNote(), prizeSettlementPolicy.isSettlementEnabled());
     }
 
     private String normalizeQuery(String query) {
