@@ -36,6 +36,16 @@ final activeSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
   return ref.read(lobbyRepositoryProvider).getSessions();
 });
 
+final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
+  ref,
+) async {
+  final sessions = await ref.read(lobbyRepositoryProvider).getActiveSessions();
+  final now = DateTime.now();
+  return sessions
+      .where((session) => session.scheduledStartAt.isAfter(now))
+      .toList();
+});
+
 final myGameSessionTicketCountsProvider =
     FutureProvider.autoDispose<Map<int, int>>((ref) async {
       ref.watch(authSessionControllerProvider);
@@ -115,7 +125,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
     if (_isLobbyVisible == isVisible) return;
     _isLobbyVisible = isVisible;
     if (_isLobbyVisible && _isAppActive) {
-      _refreshSessions();
+      unawaited(_refreshSessions());
       _connectSessionUpdates();
     } else {
       unawaited(_disconnectSessionUpdates());
@@ -126,17 +136,24 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _isAppActive = state == AppLifecycleState.resumed;
     if (_isAppActive && _isLobbyVisible) {
-      _refreshSessions();
+      unawaited(_refreshSessions());
       _connectSessionUpdates();
     } else {
       unawaited(_disconnectSessionUpdates());
     }
   }
 
-  void _refreshSessions() {
+  Future<void> _refreshSessions() async {
     if (!mounted || !_isAppActive || !_isLobbyVisible) return;
-    ref.invalidate(activeSessionsProvider);
     ref.invalidate(myGameSessionTicketCountsProvider);
+    try {
+      await Future.wait([
+        ref.refresh(activeSessionsProvider.future),
+        ref.refresh(upcomingSessionsProvider.future),
+      ]);
+    } on Object {
+      // Each tab renders its own provider error state.
+    }
   }
 
   void _connectSessionUpdates() {
@@ -169,14 +186,14 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
           .connectToSessionUpdates(
             uri: uri,
             accessToken: authSession.accessToken,
-            onSessionChanged: _refreshSessions,
+            onSessionChanged: () => unawaited(_refreshSessions()),
             onError: _scheduleReconnect,
             onDisconnected: _scheduleReconnect,
           )
           .then((_) {
             if (!mounted) return;
             _reconnectAttempts = 0;
-            _refreshSessions();
+            unawaited(_refreshSessions());
           })
           .catchError((Object error, StackTrace stackTrace) {
             _scheduleReconnect(error);
@@ -270,7 +287,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             IconButton(
               key: const ValueKey('lobby-refresh-button'),
               tooltip: localizations.refresh,
-              onPressed: _refreshSessions,
+              onPressed: () => unawaited(_refreshSessions()),
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -291,7 +308,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             error: (error, stack) => AppStatusView(
               title: localizations.errorGeneric,
               message: localizations.lobbyLoadError,
-              onAction: _refreshSessions,
+              onAction: () => unawaited(_refreshSessions()),
             ),
             data: (sessions) => TabBarView(
               children: [
@@ -334,20 +351,33 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                         purchasesEnabled: purchasesEnabled,
                       ),
                     ),
-                _SessionList(
-                  sessions:
-                      sessions
-                          .where((s) => s.state.toUpperCase() == 'OPEN')
-                          .toList()
-                        ..sort(
-                          (a, b) =>
-                              a.scheduledStartAt.compareTo(b.scheduledStartAt),
+                Consumer(
+                  builder: (context, ref, child) => ref
+                      .watch(upcomingSessionsProvider)
+                      .when(
+                        skipLoadingOnRefresh: true,
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (error, stack) => AppStatusView(
+                          title: localizations.errorGeneric,
+                          message: localizations.lobbyLoadError,
+                          onAction: () => unawaited(_refreshSessions()),
                         ),
-                  emptyTitle: localizations.noUpcomingGames,
-                  emptyBody: localizations.lobbyEmptyBody,
-                  onRefresh: _refreshSessions,
-                  onBuy: (session) => _buyTickets(context, ref, session),
-                  purchasesEnabled: purchasesEnabled,
+                        data: (upcomingSessions) => _SessionList(
+                          sessions: upcomingSessions
+                            ..sort(
+                              (a, b) => a.scheduledStartAt.compareTo(
+                                b.scheduledStartAt,
+                              ),
+                            ),
+                          emptyTitle: localizations.noUpcomingGames,
+                          emptyBody: localizations.lobbyEmptyBody,
+                          onRefresh: _refreshSessions,
+                          onBuy: (session) =>
+                              _buyTickets(context, ref, session),
+                          purchasesEnabled: purchasesEnabled,
+                        ),
+                      ),
                 ),
               ],
             ),
@@ -372,7 +402,7 @@ class _SessionList extends StatelessWidget {
   final List<GameSession> sessions;
   final String emptyTitle;
   final String emptyBody;
-  final VoidCallback onRefresh;
+  final Future<void> Function() onRefresh;
   final ValueChanged<GameSession>? onBuy;
   final bool purchasesEnabled;
   final Map<int, int>? ownedTicketCounts;
@@ -382,7 +412,7 @@ class _SessionList extends StatelessWidget {
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
     return RefreshIndicator(
-      onRefresh: () async => onRefresh(),
+      onRefresh: onRefresh,
       child: sessions.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),

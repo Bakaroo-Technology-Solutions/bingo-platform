@@ -16,8 +16,13 @@ class LobbyApi {
     }
   }
 
-  List<T> _parseItems<T>(List<dynamic>? items, T Function(Map<String, dynamic>) parse) =>
-      (items ?? const []).map((item) => _parseItem(item, parse)).whereType<T>().toList();
+  List<T> _parseItems<T>(
+    List<dynamic>? items,
+    T Function(Map<String, dynamic>) parse,
+  ) => (items ?? const [])
+      .map((item) => _parseItem(item, parse))
+      .whereType<T>()
+      .toList();
 
   Future<List<BingoRoom>> getRooms() async {
     final response = await _dio.get<List<dynamic>>('/api/v1/rooms');
@@ -26,6 +31,11 @@ class LobbyApi {
 
   Future<List<GameSession>> getSessions() async {
     final response = await _dio.get<List<dynamic>>('/api/v1/sessions');
+    return _parseItems(response.data, GameSession.fromJson);
+  }
+
+  Future<List<GameSession>> getActiveSessions() async {
+    final response = await _dio.get<List<dynamic>>('/api/v1/sessions/active');
     return _parseItems(response.data, GameSession.fromJson);
   }
 

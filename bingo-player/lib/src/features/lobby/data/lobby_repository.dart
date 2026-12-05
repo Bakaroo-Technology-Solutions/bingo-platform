@@ -16,6 +16,8 @@ class LobbyRepository {
 
   Future<List<GameSession>> getSessions() => _api.getSessions();
 
+  Future<List<GameSession>> getActiveSessions() => _api.getActiveSessions();
+
   Future<BingoRoom> getRoom(int roomId) => _api.getRoom(roomId);
 
   Future<List<GameSession>> getRoomSessions(int roomId) =>

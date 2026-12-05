@@ -142,7 +142,8 @@ Widget app() => ProviderScope(
     communityRepositoryProvider.overrideWithValue(_ScreenshotCommunity()),
     lobbyRoomsProvider.overrideWith((ref) async => rooms()),
     activeSessionsProvider.overrideWith((ref) async => []),
-    myGameSessionIdsProvider.overrideWith((ref) async => {}),
+    upcomingSessionsProvider.overrideWith((ref) async => []),
+    myGameSessionTicketCountsProvider.overrideWith((ref) async => {}),
   ],
   child: RepaintBoundary(
     key: captureKey,
