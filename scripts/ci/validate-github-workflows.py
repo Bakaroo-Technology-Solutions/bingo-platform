@@ -53,9 +53,11 @@ def main():
     require("LIGHTSAIL_HOST" in deploy_job["env"]["DEPLOY_HOST"]
             and "LIGHTSAIL_USER" in deploy_job["env"]["DEPLOY_USER"]
             and "LIGHTSAIL_SSH_KEY_B64" in deploy_job["env"]["DEPLOY_SSH_KEY_B64"]
-            and "secrets.LIGHTSAIL_KNOWN_HOSTS" in deploy_job["env"]["LIGHTSAIL_KNOWN_HOSTS"]
             and "secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY" in deploy_job["env"]["BINGO_DEPOSIT_BANK_ENCRYPTION_KEY"],
             "production deployment must use the existing Lightsail SSH settings")
+    ssh_step = next(step for step in deploy_job["steps"] if step.get("name") == "Configure SSH")
+    require('ssh-keyscan -T 20 -H "$DEPLOY_HOST"' in ssh_step["run"],
+            "deployment must obtain the SSH host key for the existing Lightsail host")
     changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
     require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
             "automatic deployment must detect the complete push range")

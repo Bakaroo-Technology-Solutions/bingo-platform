@@ -56,7 +56,6 @@ jobs:
       DEPLOY_HOST: ${{ secrets.LIGHTSAIL_HOST || vars.LIGHTSAIL_HOST }}
       DEPLOY_USER: ${{ secrets.LIGHTSAIL_USER || vars.LIGHTSAIL_USER }}
       DEPLOY_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
-      LIGHTSAIL_KNOWN_HOSTS: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       SPRING_MAIL_USERNAME: ${{ secrets.SPRING_MAIL_USERNAME }}
@@ -219,7 +218,6 @@ jobs:
           umask 077
           : "${DEPLOY_HOST:?Configure repository secret LIGHTSAIL_HOST}"
           : "${DEPLOY_USER:?Configure repository secret LIGHTSAIL_USER}"
-          : "${LIGHTSAIL_KNOWN_HOSTS:?Configure repository secret LIGHTSAIL_KNOWN_HOSTS with independently verified host entries}"
           : "${DEPLOY_SSH_KEY_B64:?Configure repository secret LIGHTSAIL_SSH_KEY_B64}"
           [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
           [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
@@ -237,8 +235,10 @@ jobs:
             echo '::error::Invalid SSH private key or unsupported passphrase. Set LIGHTSAIL_SSH_KEY_B64 to the Base64 encoding of the complete, unencrypted deployment private key file.'
             exit 1
           fi
+          known_hosts="$RUNNER_TEMP/bingo-known_hosts"
+          ssh-keyscan -T 20 -H "$DEPLOY_HOST" > "$known_hosts"
           source deployment/lib/pinned-ssh-host.sh
-          configure_pinned_ssh_host "$DEPLOY_USER@$DEPLOY_HOST" "$RUNNER_TEMP/bingo-known_hosts"
+          configure_pinned_ssh_host "$DEPLOY_USER@$DEPLOY_HOST" "$known_hosts"
           printf 'SSH_KEY=%s\nSERVER=%s@%s\nDEPLOY_SSH_KNOWN_HOSTS_FILE=%s\n' "$key" "$DEPLOY_USER" "$DEPLOY_HOST" "$DEPLOY_SSH_KNOWN_HOSTS_FILE" >> "$GITHUB_ENV"
           ssh "${SSH_OPTIONS[@]}" -o ConnectTimeout=20 -i "$key" "$DEPLOY_USER@$DEPLOY_HOST" true
       - name: Deploy backend

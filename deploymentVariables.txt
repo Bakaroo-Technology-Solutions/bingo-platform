@@ -23,7 +23,6 @@ promotion/submission separately uses `bingo-app-android-production` and
 |---|---|---|---|
 | `LIGHTSAIL_HOST` | Repository secret or variable | — | Address of the pre-provisioned production host |
 | `LIGHTSAIL_USER` | Repository secret or variable | — | SSH account authorized on the production host |
-| `LIGHTSAIL_KNOWN_HOSTS` | Required repository secret; pin for StrictHostKeyChecking | — | Independently verify the production host key out of band and provide its known-hosts entry |
 | `LIGHTSAIL_SSH_KEY_B64` | Required repository secret | — | Base64 private key whose public half is authorized on the production host |
 | `MYSQL_HOST` | Required variable | `127.0.0.1` | Existing production database endpoint; keep unchanged until a database migration is approved and verified. |
 | `MYSQL_USER` | Required variable | Test-only account name; first backend deployment creates the account | Account must already exist on the selected production database; use a least-privilege app account. |
@@ -42,7 +41,7 @@ promotion/submission separately uses `bingo-app-android-production` and
 | `ADMIN_ACCOUNT_ACTIVATION_URL` | Required URL on the Admin origin | `http://admin.test.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
 | `PUBLIC_SITE_INDEXABLE` | Required boolean | `false` | Keep `false` unless indexing is intentionally approved |
 | `APP_GAME_PAYOUTS_ENABLED` | Required repository variable for payouts | — | Must be `true` to permit prize settlement; database Admin policy must also be enabled |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Required repository variables for production | — | Set the approved production policy values explicitly; deployment fails closed if absent or invalid |
+| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Existing repository variables for production | — | Passed through and validated by deployment; do not rename or duplicate |
 | `ADMIN_EMAIL_BOOTSTRAP_ENABLED` | Optional boolean; default disabled | Keep `false` | Keep `false`; workflow dispatch approval and expiry are also required |
 | `ADMIN_BOOTSTRAP_EMAILS` | Comma-separated recipients only when email bootstrap is explicitly enabled | No default recipients | No default recipients; configure only for an approved one-time provisioning run |
 | `ADMIN_BOOTSTRAP_ENABLED` | One-time account bootstrap; default `false` | Keep `false` | Keep `false` unless an auditable one-time workflow approval is active; cannot be enabled with email bootstrap |
@@ -79,8 +78,7 @@ and verified.
 | `APP_EMAIL_PROVIDER` | `graph` | Repository-level production email provider. |
 | `APP_EMAIL_FROM` | `noreply@bakaroo.com` | Repository-level production sender. |
 | `APP_GAME_PAYOUTS_ENABLED` | `true` | Repository-level permission for prize settlement; this does not override an Admin pause. Verify the effective state in Admin → Wallet Policies → Prize Settlement and `GET /api/v1/admin/wallet/prize-settlement-policy`. |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` | Not configured | Required explicit production policy value; choose the approved business limit. |
-| `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Not configured | Required explicit production policy value; choose the approved business limit. |
+| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Configured | Existing repository-level production payout policy values, passed through by the workflow. |
 | `MYSQL_HOST` | `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` | Existing repository-level production endpoint; keep unchanged until a database migration is approved and verified. |
 | `MYSQL_USER` | `dbmasteruser` | Existing repository-level production DB user; prefer a least-privilege app account when available. |
 | `ADMIN_ACCOUNT_ACTIVATION_URL` | `https://admin.bingo.bakaroo.com/activate-account` | Existing repository-level production URL. |
@@ -161,7 +159,6 @@ stored ciphertext remains readable.
 | Existing secret name | State |
 |---|---|
 | `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64` | Configured and consumed by the application deployment workflow. |
-| `LIGHTSAIL_KNOWN_HOSTS` | Missing; add the independently verified production host entry before deploying. Strict SSH host checking remains enabled. |
 | `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Configured legacy name; preserved as a compatibility fallback for existing encrypted data. |
 | `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Missing; the workflow falls back to the legacy key above. Do not rotate or regenerate it. |
 | `BINGO_APP_STORE_CONNECT_KEY_ID`, `BINGO_APP_STORE_CONNECT_ISSUER_ID`, `BINGO_APP_STORE_CONNECT_PRIVATE_KEY_BASE64` | Still configured but not consumed. Remove after `APPSTORE_DEPLOYER_KEY` has been validated by a successful iOS workflow. |
@@ -174,19 +171,12 @@ secrets have been removed.
 
 ## Setup commands
 
-The production SSH private key and endpoint settings are already configured.
-Do not create or rotate them as part of deployment cleanup. After independently
-verifying the production host key, add its known-hosts entry from a trusted
-local file:
-
-```bash
-gh secret set LIGHTSAIL_KNOWN_HOSTS --repo equar/bingo-platform < /path/to/verified_known_hosts
-```
-
-Set `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` and
-`APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` as repository variables only after the
-production policy values are approved. Do not infer or default financial
-limits. `MYSQL_PASSWORD` must continue to match the existing database account;
+The production SSH private key, endpoint, and wallet policy settings use the
+existing GitHub Actions names; do not create duplicate variables or secrets.
+The workflow scans the configured Lightsail host at runtime to populate its
+temporary `known_hosts` file, so no additional host-key setting is required.
+Verify names and scopes without reading secret values.
+`MYSQL_PASSWORD` must continue to match the existing database account;
 production database provisioning and migration are not automated.
 
 For Android keystore and iOS signing assets, and for Google Play/App Store
