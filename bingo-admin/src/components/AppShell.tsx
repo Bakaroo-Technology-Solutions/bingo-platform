@@ -97,6 +97,7 @@ const navGroups = [
       { to: "/game-policy/scheduled-start", label: "nav.scheduledStartPolicy", icon: "sessions" },
       { to: "/audit-logs", label: "nav.audit", icon: "audit" },
       { to: "/reports", label: "nav.reports", icon: "audit" },
+      { to: "/batch-jobs", label: "nav.batchJobs", icon: "audit" },
     ],
   },
 ] as const;
@@ -218,6 +219,8 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/admin-users\/[^/]+\/edit$/, title: "Edit admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/audit-logs$/, title: "nav.audit" },
   { match: /^\/reports$/, title: "nav.reports" },
+  { match: /^\/batch-jobs$/, title: "nav.batchJobs" },
+  { match: /^\/batch-jobs\/[^/]+$/, title: "Batch job details", parent: "nav.batchJobs", parentTo: "/batch-jobs" },
 ];
 
 export function AppShell() {

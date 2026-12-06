@@ -24,6 +24,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
+      find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+      findsOneWidget,
+    );
+    expect(
       find.textContaining('Use the exact player reference.'),
       findsOneWidget,
     );
@@ -70,6 +74,14 @@ void main() {
     expect(repository.keys[1], repository.keys[0]);
     expect(repository.requests[0].submittedCashAmount, 5.25);
     expect(repository.requests[0].telebirrReference, 'TBR-123');
+    expect(
+      find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('deposit field validation is localized in Amharic', (
@@ -99,7 +111,7 @@ void main() {
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
     final l10n = AppLocalizations.of(
-      tester.element(find.byType(WalletScreen)),
+      tester.element(find.byType(DepositSubmissionScreen)),
     )!;
     expect(find.text(l10n.depositAmountPrecision), findsOneWidget);
     expect(tester.takeException(), isNull);

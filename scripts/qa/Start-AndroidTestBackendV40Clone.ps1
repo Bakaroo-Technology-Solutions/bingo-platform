@@ -202,7 +202,7 @@ $stderr = Join-Path $logRoot 'backend.stderr.log'
     '-jar', "`"$($jar.FullName)`"", "--spring.config.additional-location=$resourceUri",
     '--spring.profiles.active=android-test', '--server.address=127.0.0.1', '--server.port=8080',
     "--app.qa.test-runtime-expected-database=$Database", '--app.qa.test-runtime-identity-reporting-enabled=true',
-    '--app.qa.android-test-fixtures-bootstrap-enabled=false', '--app.game.draw-scheduler-enabled=false',
+    '--app.qa.android-test-fixtures-bootstrap-enabled=false',
     '--app.wallet.deposit-simulation-enabled=false', '--app.wallet.adjustment-simulation-enabled=false',
     '--app.qa.synthetic-financial-tests-enabled=false',
     '--spring.jpa.hibernate.ddl-auto=validate', '--spring.flyway.enabled=true',

@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT:3306}/${MYSQL_DATABASE}?createDatabaseIfNotExist=false&sslMode=${MYSQL_SSL_MODE:VERIFY_IDENTITY}&allowPublicKeyRetrieval=${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:false}&serverTimezone=UTC
+    username: ${MYSQL_USER}
+    password: ${MYSQL_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    clean-disabled: true
+    validate-on-migrate: true
+
+server:
+  address: ${BINGO_BATCH_SERVER_ADDRESS:127.0.0.1}
+  port: ${BINGO_BATCH_SERVER_PORT:8092}
+
+app:
+  batch:
+    scheduler:
+      enabled: ${BINGO_BATCH_SCHEDULER_ENABLED:false}

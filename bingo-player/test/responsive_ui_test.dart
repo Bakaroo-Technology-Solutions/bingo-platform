@@ -321,6 +321,10 @@ void main() {
       find.byKey(const ValueKey('wallet-open-transfer-form-button')),
     );
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('wallet-transfer-submission-screen')),
+      findsOneWidget,
+    );
     await tester.enterText(find.byType(TextField).at(0), '0992030395');
     await tester.enterText(find.byType(TextField).at(1), '50');
     await tester.tap(find.text(l.lookupRecipient));
@@ -335,6 +339,10 @@ void main() {
     await tester.tap(find.text(l.confirm));
     await tester.pumpAndSettle();
     expect(repository.transferCalls, 1);
+    expect(
+      find.byKey(const ValueKey('wallet-transfer-submission-screen')),
+      findsNothing,
+    );
   });
 
   testWidgets('wallet deposit form remains usable on a small phone', (
@@ -407,6 +415,21 @@ class _TransferConfirmationRepository extends WalletRepository {
     String idempotencyKey,
   ) async {
     transferCalls++;
-    throw Exception('Transfer API should not be called before confirmation.');
+    return WalletTransferResponse(
+      id: 1,
+      operationId: 'transfer-1',
+      senderId: 1,
+      senderPhoneNumber: '251911000001',
+      recipientId: 7,
+      recipientPhoneNumber: request.recipientPhoneNumber,
+      amount: request.amount,
+      currency: request.currency,
+      status: 'COMPLETED',
+      senderBalanceBefore: 100,
+      senderBalanceAfter: 50,
+      recipientBalanceBefore: 0,
+      recipientBalanceAfter: 50,
+      createdAt: DateTime.utc(2026),
+    );
   }
 }

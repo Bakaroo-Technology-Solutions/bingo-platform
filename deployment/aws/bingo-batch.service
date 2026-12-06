@@ -1,0 +1,41 @@
+[Unit]
+Description=Bingo Batch Jobs (Spring Batch)
+After=network.target
+
+[Service]
+Type=simple
+User=bingo
+Group=bingo
+WorkingDirectory=/opt/bingo/runtime
+
+Environment=BINGO_ENV_IMPORT=
+EnvironmentFile=/opt/bingo/batch.env
+
+ExecStart=/usr/bin/java \
+  -XX:+UseG1GC \
+  -XX:MaxGCPauseMillis=200 \
+  -XX:+HeapDumpOnOutOfMemoryError \
+  -XX:HeapDumpPath=/opt/bingo/logs/batch-heap-dump.hprof \
+  -Djavax.net.ssl.trustStore=/etc/bingo/database-truststore.jks \
+  -Djavax.net.ssl.trustStorePassword=changeit \
+  -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE} \
+  -jar \
+  /opt/bingo/batch.jar
+
+Restart=always
+RestartSec=10
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bingo-batch
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/bingo/logs
+
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

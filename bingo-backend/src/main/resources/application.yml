@@ -80,6 +80,12 @@ app:
   qa:
     synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
+  batch:
+    service-token: ${BINGO_BATCH_SERVICE_TOKEN:}
+    backend:
+      service-token: ${BINGO_BATCH_BACKEND_TOKEN:}
+    management:
+      base-url: ${BINGO_BATCH_URL:http://127.0.0.1:8092}
   security:
     jwt:
       secret: ${JWT_SECRET:}
@@ -111,4 +117,3 @@ app:
     session-capacity: ${APP_GAME_SESSION_CAPACITY:1000}
     ticket-sales-close-on-session-start: ${APP_GAME_TICKET_SALES_CLOSE_ON_SESSION_START:true}
     draw-interval: ${APP_GAME_DRAW_INTERVAL:PT10S}
-    draw-check-interval: ${APP_GAME_DRAW_CHECK_INTERVAL:PT1S}

@@ -242,7 +242,6 @@ $args = @(
     '--spring.profiles.active=android-test',
     "--server.port=$Port",
     '--app.qa.test-runtime-identity-reporting-enabled=true',
-    '--app.game.draw-scheduler-enabled=false',
     '--app.wallet.deposit-simulation-enabled=false',
     '--app.wallet.adjustment-simulation-enabled=false',
     '--app.qa.synthetic-financial-tests-enabled=false',

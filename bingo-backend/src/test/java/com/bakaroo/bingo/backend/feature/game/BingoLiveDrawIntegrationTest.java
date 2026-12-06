@@ -24,7 +24,6 @@ import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
-import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawScheduler;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -74,7 +73,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -555,7 +553,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 Instant recoveredStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(recoveredStart), session.getId());
-                new GameLiveDrawScheduler(gameLiveDrawService, bingoGameService).recoverOnStartup();
+                gameLiveDrawService.advanceDueDraws(Instant.now());
                 var recoveredDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
                                 .orElseThrow();
                 assertEquals(1, recoveredDraw.getSequenceNo());

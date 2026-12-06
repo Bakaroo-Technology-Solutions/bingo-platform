@@ -141,6 +141,30 @@ class AuditLogAspectTest {
     }
 
     @Test
+    void recordsBatchExecutionRestartsAsAuditedMutations() throws Throwable {
+        ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+        MethodSignature signature = mock(MethodSignature.class);
+        Method method = MutationService.class.getMethod("restartJob", Long.class);
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(joinPoint.getTarget()).thenReturn(new MutationService());
+        when(joinPoint.getArgs()).thenReturn(new Object[] { 91L });
+        when(signature.getMethod()).thenReturn(method);
+        when(signature.getParameterNames()).thenReturn(new String[] { "executionId" });
+        when(joinPoint.proceed()).thenReturn(new ChangeResult(91L, "STARTING"));
+
+        aspect.recordMutations(joinPoint);
+
+        verify(auditLogService).record(
+                isNull(),
+                eq("RESTART_JOB"),
+                eq("ChangeResult"),
+                eq(91L),
+                isNull(),
+                any(),
+                any());
+    }
+
+    @Test
     void recordsFailureOutcomeAndRethrowsTheOriginalFailure() throws Throwable {
         ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
         MethodSignature signature = mock(MethodSignature.class);
@@ -206,6 +230,10 @@ class AuditLogAspectTest {
         }
 
         public void grantForNewPlayer() {
+        }
+
+        public ChangeResult restartJob(Long executionId) {
+            return new ChangeResult(executionId, "STARTING");
         }
     }
 

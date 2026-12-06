@@ -23,8 +23,6 @@ management:
       show-details: never
 
 app:
-  game:
-    draw-scheduler-enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}

@@ -46,11 +46,13 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 python3 - "$work/backend.env" <<'PYENV'
 import os, sys, base64
-required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD','JWT_SECRET','CORS_ALLOWED_ORIGINS','WEBSOCKET_ALLOWED_ORIGINS','ADMIN_ACCOUNT_ACTIVATION_URL','BINGO_DEPOSIT_BANK_ENCRYPTION_KEY']
+required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD','JWT_SECRET','CORS_ALLOWED_ORIGINS','WEBSOCKET_ALLOWED_ORIGINS','ADMIN_ACCOUNT_ACTIVATION_URL','BINGO_DEPOSIT_BANK_ENCRYPTION_KEY','BINGO_BATCH_SERVICE_TOKEN','BINGO_BATCH_BACKEND_TOKEN']
 settings={k:os.environ.get(k,'') for k in required}
 missing=[k for k,v in settings.items() if not v or v.startswith(('REPLACE_','YOUR_'))]
 if missing: raise SystemExit('Missing '+os.environ['DEPLOY_ENVIRONMENT']+' deployment settings: '+', '.join(missing))
 if len(settings['JWT_SECRET']) < 32: raise SystemExit('JWT_SECRET must contain at least 32 characters')
+if any(len(settings[key]) < 32 for key in ('BINGO_BATCH_SERVICE_TOKEN','BINGO_BATCH_BACKEND_TOKEN')):
+    raise SystemExit('Bingo batch service tokens must each contain at least 32 characters')
 try:
     if len(base64.b64decode(settings['BINGO_DEPOSIT_BANK_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
 except Exception: raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of 32 bytes')

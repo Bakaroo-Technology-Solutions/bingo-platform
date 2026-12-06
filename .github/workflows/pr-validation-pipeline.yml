@@ -86,6 +86,41 @@ jobs:
           path: bingo-backend/target/*.jar
           if-no-files-found: ignore
 
+  batch:
+    name: Batch compile and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Run Batch tests and verify package
+        working-directory: bingo-batch
+        run: mvn -B verify
+
+      - name: Upload Batch test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-batch-test-reports
+          path: bingo-batch/target/surefire-reports/**
+          if-no-files-found: ignore
+
+      - name: Upload Batch build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-batch-jar
+          path: bingo-batch/target/*.jar
+          if-no-files-found: ignore
+
   admin:
     name: Admin install, lint, tests, build, and browser test discovery
     runs-on: ubuntu-latest
