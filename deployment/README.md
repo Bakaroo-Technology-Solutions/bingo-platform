@@ -121,10 +121,10 @@ HTTPS-only.
 
 The application deployment workflow does not configure production Nginx or
 certificates; initial host setup is a separate operation.
-During initial SSH setup, verify the production server host fingerprint out of
-band; configure its matching OpenSSH known-hosts entry in the repository secret
-`LIGHTSAIL_KNOWN_HOSTS`. Workflow and shell deployment clients pin that key and
-require strict host checking; they do not trust runner-side discovery.
+The deployment uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
+`LIGHTSAIL_SSH_KEY_B64` settings. It populates a runner-local `known_hosts`
+file from that host with `ssh-keyscan`, then uses strict host checking for the
+deployment connections; no additional GitHub setting is required.
 The SSH workflow requires reachable port 22 and passwordless sudo for the
 deployment account.
 
@@ -133,16 +133,15 @@ deployment account.
 The web/backend workflow always uses production configuration:
 `DEPLOY_ENVIRONMENT=prod`, schema `bingo`, port `8081`, production URLs, and
 repository-level settings. Configure `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`,
-`LIGHTSAIL_SSH_KEY_B64`, and `LIGHTSAIL_KNOWN_HOSTS` for the production host.
-The known-hosts entry must be independently verified; do not use
-runner-discovered host keys.
+and `LIGHTSAIL_SSH_KEY_B64` for the production host. No separate host-key
+setting is required.
 
 The workflow requires production database credentials, JWT/email
 configuration, public HTTPS URLs and matching CORS origins, and
-`APP_GAME_PAYOUTS_ENABLED=true`. Set production
+`APP_GAME_PAYOUTS_ENABLED=true`. Existing repository variables
 `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` and
-`APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` explicitly; deployment fails closed if
-they are missing or invalid. Preserve the existing bank-encryption key: the
+`APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` are passed through and validated.
+Preserve the existing bank-encryption key: the
 workflow accepts `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and temporarily falls
 back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Never
 generate a replacement key for already-encrypted data.
@@ -167,7 +166,6 @@ Repository **secrets** used by the application deployment:
 | Name | Purpose |
 |---|---|
 | `LIGHTSAIL_SSH_KEY_B64` | Base64 encoding of the deployment SSH private key |
-| `LIGHTSAIL_KNOWN_HOSTS` | Independently verified OpenSSH known-hosts entry for the production host |
 | `MYSQL_PASSWORD` | Application database password |
 | `JWT_SECRET` | Random signing secret of at least 32 characters |
 | `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP credentials when authenticated delivery is required |
@@ -191,7 +189,7 @@ Repository **variables**:
 | `VITE_API_BASE_URL`, `ADMIN_PUBLIC_URL` | Production API and Admin HTTPS origins |
 | `PUBLIC_SITE_URL`, `PUBLIC_SITE_INDEXABLE` | Website origin and approved indexing state |
 | `APP_GAME_PAYOUTS_ENABLED` | Must be `true` for production prize settlement |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Explicit valid production payout policy values |
+| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Existing production payout policy values, validated before deployment |
 | `PUBLIC_ANDROID_AVAILABILITY`, `PUBLIC_ANDROID_URL`, `PUBLIC_IOS_AVAILABILITY`, `PUBLIC_IOS_URL` | Optional public app download state/URLs |
 | `PUBLIC_SUPPORT_EMAIL`, `PUBLIC_SUPPORT_TELEGRAM_URL`, `PUBLIC_SUPPORT_WHATSAPP_URL` | Optional public contact channels |
 | `APP_PAYMENT_PROVIDER_NAME`, `APP_PAYMENT_BUSINESS_ACCOUNT`, `APP_PAYMENT_INSTRUCTIONS` | Public payment instructions; defaults to Telebirr |

@@ -11,11 +11,13 @@ on Terraform.
    [deploymentVariables.txt](deploymentVariables.txt). The web/backend
    workflow always uses production configuration; it does not deploy to the
    test host.
-2. Provide `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, and
-   `LIGHTSAIL_KNOWN_HOSTS`. Verify the SSH host key out of band and keep strict
-   host checking enabled. The SSH account needs passwordless `sudo`.
-3. Configure the production database, JWT and email credentials, public HTTPS
-   URLs/origins, payout enablement, and explicit wallet withdrawal limits.
+2. Use the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
+   `LIGHTSAIL_SSH_KEY_B64` settings. The workflow discovers the host key at
+   runtime and uses strict host checking for deployment connections; no
+   additional GitHub setting is required. The SSH account needs passwordless
+   `sudo`.
+3. Use the existing production database, JWT and email credentials, public
+   HTTPS URLs/origins, payout enablement, and wallet withdrawal limits.
    Preserve the existing bank encryption key; the workflow has a legacy secret
    name fallback for `BINGO_FLOAT_BANK_ENCRYPTION_KEY`.
 4. Ensure the database, application user, schema, and network access already

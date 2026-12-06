@@ -6,13 +6,10 @@ The web/backend workflow always uses production configuration from repository
 variables and secrets and does not select a GitHub Environment. Do not place
 deployment settings in a test Environment; the workflow will not read them.
 
-Configure `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, and
-`LIGHTSAIL_KNOWN_HOSTS` at repository scope. Retrieve the production host
-public key or fingerprint from an independently authenticated cloud/host
-control plane or administrator's verified inventory. Compare its SHA256
-fingerprint out of band before saving the known-hosts entry; never trust a key
-learned from the GitHub runner. The workflow and deployment scripts require
-strict host checking, and missing or malformed pins stop deployment.
+The deployment uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
+`LIGHTSAIL_SSH_KEY_B64` settings. It populates runner-local `known_hosts`
+using `ssh-keyscan` against the configured host, then uses strict host checking
+for deployment connections. No additional GitHub setting is required.
 
 ## Admin bootstrap policy
 
@@ -24,7 +21,7 @@ At application startup, the bootstrap runners require the recorded GitHub Action
 
 ## Required secret rotation
 
-- Rotate `LIGHTSAIL_SSH_KEY_B64` by installing the replacement public key on the host first, updating the repository secret, verifying a deployment, then removing the retired host authorization. Update `LIGHTSAIL_KNOWN_HOSTS` only after host-key replacement is independently verified; keep a controlled overlap/maintenance plan because host key rotation changes trust for every deployment client.
+- Rotate `LIGHTSAIL_SSH_KEY_B64` by installing the replacement public key on the host first, updating the repository secret, verifying a deployment, then removing the retired host authorization. Host-key rotation is learned by the next deployment's `ssh-keyscan`.
 - Rotate database and email provider credentials at their provider, update the matching repository secrets, deploy, then revoke the old credential. Do not put secret values in workflow variables or the repository.
 - `JWT_SECRET` rotation invalidates existing signed access tokens; schedule it as a deliberate session revocation event and update the repository secret before deployment.
 - `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` protects stored receiving-account ciphertext. The workflow temporarily falls back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Do not replace it as an ordinary credential rotation: existing ciphertext must be decrypted with the old key and re-encrypted with the new key in a separately reviewed rotation procedure. Preserve a protected backup of the old key until migration and verification are complete. Production configuration and deployment validation fail closed if the key is missing or does not decode to exactly 32 bytes.

@@ -134,7 +134,7 @@ esac
                         script.chmod(0o755)
                     env = dict(os.environ, PATH=str(binaries).replace('\\', '/') + ':' + os.environ['PATH'].replace(';', ':'),
                                DEPLOY_TEST_LOG=str(log), SERVER='test@example.invalid', SSH_KEY='/unused',
-                               LIGHTSAIL_KNOWN_HOSTS=f'example.invalid {host_public}',
+                               DEPLOY_SSH_HOST_KEY=host_public,
                                DEPLOY_ENVIRONMENT='test' if protocol == 'http' else 'prod',
                                ALLOW_INSECURE_HTTP='true' if protocol == 'http' else 'false',
                                VITE_API_BASE_URL=f'{protocol}://api.example.invalid')
@@ -418,10 +418,13 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}', production_yaml)
         self.assertNotIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}', production_yaml)
 
-    def test_production_workflow_has_no_tofu_or_default_admin_recipients(self):
+    def test_production_workflow_uses_existing_lightsail_settings(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
-        self.assertNotIn('ssh-keyscan', workflow)
-        self.assertIn('secrets.LIGHTSAIL_KNOWN_HOSTS', workflow)
+        self.assertIn('LIGHTSAIL_HOST', workflow)
+        self.assertIn('LIGHTSAIL_USER', workflow)
+        self.assertIn('LIGHTSAIL_SSH_KEY_B64', workflow)
+        self.assertIn('ssh-keyscan -T 20 -H "$DEPLOY_HOST"', workflow)
+        self.assertNotIn('LIGHTSAIL_KNOWN_HOSTS', workflow)
         self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
         self.assertIn('approve_initial_admin_bootstrap', workflow)
         self.assertIn('ADMIN_BOOTSTRAP_APPROVAL_RUN_ID', workflow)
@@ -474,6 +477,21 @@ class PinnedSshHostKeyTest(unittest.TestCase):
         self.assertIn('GlobalKnownHostsFile=/dev/null', result.stdout)
         expected_pin = ' '.join(self.public_key.split()[:2])
         self.assertIn('example.invalid ' + expected_pin, known_hosts.read_text())
+
+    def test_existing_known_hosts_file_is_used_without_extra_github_setting(self):
+        helper = ROOT / 'deployment/lib/pinned-ssh-host.sh'
+        known_hosts = Path(self.temp.name) / 'known_hosts-scanned'
+        known_hosts.write_text('example.invalid ' + self.public_key + '\n')
+        subprocess.run(['ssh-keygen', '-H', '-f', str(known_hosts)], check=True,
+                       capture_output=True, text=True)
+        result = subprocess.run(
+            [BASH, '-c', 'source "$1"; configure_pinned_ssh_host "$2" "$3"; printf "%s\\n" "${SSH_OPTIONS[@]}"',
+             'pinned-test', str(helper), 'deploy@example.invalid', str(known_hosts)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('StrictHostKeyChecking=yes', result.stdout)
+        self.assertIn('GlobalKnownHostsFile=/dev/null', result.stdout)
 
     @unittest.skipIf(os.name == 'nt', 'Shell expects a POSIX python3 command')
     def test_mobile_release_url_allows_http_only_for_test_api_host(self):
