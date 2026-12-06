@@ -137,7 +137,7 @@ function runBackend() {
 function runDeployment() {
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
-  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py'], repoRoot);
+  run('python3', ['-m', 'py_compile', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/mobile', '-p', 'test_*.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/aws/tests', '-p', 'test_*.py'], repoRoot);
   run('ruby', ['-c', 'bingo-player/fastlane/Fastfile'], repoRoot);

@@ -10,14 +10,15 @@ provider fallback.
 
 ## Microsoft Graph
 
-Set these variables in the selected GitHub Environment:
+Set these variables as repository-level GitHub Actions variables for the
+production web/backend workflow:
 
 | Variable | Value |
 |---|---|
 | `APP_EMAIL_PROVIDER` | `graph` |
 | `APP_EMAIL_FROM` | The authorized Microsoft 365 sender mailbox, e.g. `noreply@bakaroo.com` |
 
-Set these environment secrets:
+Set these credentials as repository-level GitHub Actions secrets:
 
 | Secret | Source |
 |---|---|
@@ -30,7 +31,7 @@ The backend uses the application client credentials flow with the fixed scope
 `https://graph.microsoft.com/v1.0/users/{sender}/sendMail`. No SMTP password,
 SMTP login, interactive sign-in, or delegated token is needed in Graph mode.
 Only the `MICROSOFT_GRAPH_*` names are supported; set `APP_EMAIL_PROVIDER`
-explicitly in each environment.
+explicitly.
 
 The Entra application needs the Microsoft Graph **application** permission
 `Mail.Send` with tenant admin consent (or equivalent Exchange application RBAC),

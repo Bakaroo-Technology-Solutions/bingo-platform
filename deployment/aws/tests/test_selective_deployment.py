@@ -134,7 +134,7 @@ esac
                         script.chmod(0o755)
                     env = dict(os.environ, PATH=str(binaries).replace('\\', '/') + ':' + os.environ['PATH'].replace(';', ':'),
                                DEPLOY_TEST_LOG=str(log), SERVER='test@example.invalid', SSH_KEY='/unused',
-                               DEPLOY_SSH_HOST_KEY=host_public,
+                               LIGHTSAIL_KNOWN_HOSTS=f'example.invalid {host_public}',
                                DEPLOY_ENVIRONMENT='test' if protocol == 'http' else 'prod',
                                ALLOW_INSECURE_HTTP='true' if protocol == 'http' else 'false',
                                VITE_API_BASE_URL=f'{protocol}://api.example.invalid')
@@ -421,7 +421,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_production_workflow_has_no_tofu_or_default_admin_recipients(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
         self.assertNotIn('ssh-keyscan', workflow)
-        self.assertIn('vars.DEPLOY_SSH_HOST_KEY', workflow)
+        self.assertIn('secrets.LIGHTSAIL_KNOWN_HOSTS', workflow)
+        self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
         self.assertIn('approve_initial_admin_bootstrap', workflow)
         self.assertIn('ADMIN_BOOTSTRAP_APPROVAL_RUN_ID', workflow)
         self.assertNotIn('apps@bakaroo.com,equarhishe@gmail.com', workflow)

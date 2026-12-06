@@ -8,8 +8,24 @@ configure_pinned_ssh_host() {
   if command -v cygpath >/dev/null 2>&1; then
     known_hosts_file="$(cygpath -u "$known_hosts_file")"
   fi
-  : "${DEPLOY_SSH_HOST_KEY:?Set DEPLOY_SSH_HOST_KEY to the independently verified public SSH host key from the selected GitHub Environment}"
   [[ "$host" =~ ^[a-zA-Z0-9.-]+$ ]] || { echo 'SSH target host is invalid.' >&2; return 1; }
+  if [[ -n "${LIGHTSAIL_KNOWN_HOSTS:-}" ]]; then
+    [[ "$LIGHTSAIL_KNOWN_HOSTS" != *$'\r'* ]] || {
+      echo 'LIGHTSAIL_KNOWN_HOSTS must use Unix line endings.' >&2; return 1;
+    }
+    umask 077
+    mkdir -p "$(dirname "$known_hosts_file")"
+    printf '%s\n' "$LIGHTSAIL_KNOWN_HOSTS" > "$known_hosts_file"
+    chmod 600 "$known_hosts_file"
+    ssh-keygen -F "$host" -f "$known_hosts_file" >/dev/null || {
+      echo 'LIGHTSAIL_KNOWN_HOSTS has no verified entry for DEPLOY_HOST.' >&2; return 1;
+    }
+    DEPLOY_SSH_KNOWN_HOSTS_FILE="$known_hosts_file"
+    SSH_OPTIONS=(-o BatchMode=yes -o StrictHostKeyChecking=yes
+      -o "UserKnownHostsFile=$known_hosts_file" -o GlobalKnownHostsFile=/dev/null -o CheckHostIP=no)
+    return 0
+  fi
+  : "${DEPLOY_SSH_HOST_KEY:?Set LIGHTSAIL_KNOWN_HOSTS to independently verified OpenSSH host entries}"
   [[ "$DEPLOY_SSH_HOST_KEY" != *$'\n'* && "$DEPLOY_SSH_HOST_KEY" != *$'\r'* ]] || {
     echo 'DEPLOY_SSH_HOST_KEY must be one public-key line.' >&2; return 1;
   }

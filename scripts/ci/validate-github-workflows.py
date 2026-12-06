@@ -39,7 +39,23 @@ def main():
     for required in ("equar/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
                      "refs/heads/develop", "refs/heads/main", "confirm_production"):
         require(required in deploy_gate, f"deploy job gate is missing {required}")
-    require("production" in deploy_job["environment"]["name"] and "test" in deploy_job["environment"]["name"], "deploy must map to test/production environments")
+    require("environment" not in deploy_job,
+            "application deployment must use repository-level production settings without environment scoping")
+    for key, value in {
+        "DEPLOY_ENVIRONMENT": "prod",
+        "ALLOW_INSECURE_HTTP": "false",
+        "MYSQL_DATABASE": "bingo",
+        "SERVER_PORT": "8081",
+        "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
+        "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "false",
+    }.items():
+        require(deploy_job["env"].get(key) == value, f"all application deployments must use production setting {key}={value}")
+    require("LIGHTSAIL_HOST" in deploy_job["env"]["DEPLOY_HOST"]
+            and "LIGHTSAIL_USER" in deploy_job["env"]["DEPLOY_USER"]
+            and "LIGHTSAIL_SSH_KEY_B64" in deploy_job["env"]["DEPLOY_SSH_KEY_B64"]
+            and "secrets.LIGHTSAIL_KNOWN_HOSTS" in deploy_job["env"]["LIGHTSAIL_KNOWN_HOSTS"]
+            and "secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY" in deploy_job["env"]["BINGO_DEPOSIT_BANK_ENCRYPTION_KEY"],
+            "production deployment must use the existing Lightsail SSH settings")
     changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
     require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
             "automatic deployment must detect the complete push range")

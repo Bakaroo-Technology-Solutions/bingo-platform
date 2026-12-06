@@ -17,8 +17,7 @@ flowchart TD
         aRelease["release branch"]
         aMain["main branch"]
         aOperator["Authorized workflow operator"]
-        aGitHubConfig["GitHub Environment settings"]
-        aProdApproval["Protected production Environment"]
+        aGitHubConfig["Repository variables and secrets"]
     end
     subgraph aTest["Pre-provisioned test environment"]
         aTestHost["Ubuntu host and Nginx"]
@@ -35,7 +34,6 @@ flowchart TD
     end
     subgraph aWebRelease["Backend and web application release"]
         aDeployWorkflow["Build and Deploy Bingo"]
-        aTestDeploy["Test deployment"]
         aProdDeploy["Production deployment"]
     end
     subgraph aMobile["Mobile store release"]
@@ -52,19 +50,15 @@ flowchart TD
     aChecks -->|"permits merge"| aDevelop
     aDevelop -->|"approved promotion"| aRelease
     aRelease -->|"approved promotion"| aMain
-    aDevelop -->|"push automatically selects test"| aDeployWorkflow
-    aMain -->|"confirmed manual dispatch selects production"| aDeployWorkflow
+    aDevelop -->|"push automatically deploys production"| aDeployWorkflow
+    aMain -->|"confirmed manual production dispatch"| aDeployWorkflow
     aGitHubConfig --> aDeployWorkflow
-    aDeployWorkflow -->|"develop branch"| aTestDeploy
-    aDeployWorkflow -->|"main branch"| aProdDeploy
-    aProdApproval --> aProdDeploy
+    aDeployWorkflow -->|"production configuration"| aProdDeploy
     aOperator --> aDeployWorkflow
 
     aTestHost --> aTestDb
     aTestHost --> aTestUrls
     aTestDns --> aTestUrls
-    aTestDeploy -->|"SSH deploy"| aTestHost
-
     aProdHost --> aProdDb
     aProdDns --> aProdTls
     aProdHost --> aProdTls
@@ -85,10 +79,9 @@ flowchart TD
 
 | Lane | Flow |
 |---|---|
-| Test prerequisites | Provision the host, local MySQL, Nginx, DNS, and firewall out of band. Configure the GitHub `test` Environment with test-only hosts, credentials, origins, and URLs. |
-| Test application | Every push to `develop` runs `.github/workflows/deploy.yml`; it validates settings, builds components changed in the pushed commit range, and deploys over SSH. Test uses schema `bingotest`, API port `8091`, and HTTP origins. Manual dispatch remains available for targeted redeployments. |
-| Production prerequisites | Maintain the production host, database, DNS, firewall, Nginx, and TLS out of band. Configure the GitHub `production` Environment with production-only settings and required reviewers. |
-| Production application | Manually dispatch from `main`, explicitly confirm production, and approve the protected Environment. Production uses schema `bingo`, API port `8081`, HTTPS, and verified database TLS. |
+| Test mobile API | Maintain the test host, local MySQL, Nginx, DNS, and firewall out of band. Internal Android and TestFlight workflows may use `http://api.test.bakaroo.com`; the web/backend workflow does not deploy to this host. |
+| Production prerequisites | Maintain the production host, database, DNS, firewall, Nginx, and TLS out of band. Configure production settings as repository-level variables and secrets. |
+| Production application | Every push to `develop` deploys changed components to production over SSH. Manual dispatch from `develop` or `main` requires explicit confirmation. Production uses schema `bingo`, API port `8081`, HTTPS, and verified database TLS. |
 | Mobile testing | Manually dispatch Android internal testing or iOS TestFlight from `main`; the default backend is `http://api.test.bakaroo.com`. |
 | Mobile production | Dispatch mobile uploads from `main` with `https://api.bingo.bakaroo.com`. Android promotion and iOS App Store submission verify provenance and require their production Environment approvals. |
 
@@ -128,11 +121,10 @@ flowchart LR
     end
     subgraph cDelivery["Secure delivery"]
         cOperator["Authorized workflow operator"]
-        cWorkflow["Manual GitHub deploy workflow"]
+        cWorkflow["GitHub deploy workflow"]
         cBackendDeploy["Backend deploy script"]
         cFrontendDeploy["Frontend deploy script"]
         cSSH["SSH transport"]
-        cEnvironment["GitHub Environment gate"]
     end
     subgraph cRuntime["Pre-provisioned host runtime"]
         cHost["Ubuntu environment host"]
@@ -150,10 +142,9 @@ flowchart LR
     end
 
     cPRChecks -->|"required before merge"| cMerged
-    cMerged --> cOperator
+    cMerged -->|"develop push"| cWorkflow
     cOperator --> cWorkflow
-    cWorkflow --> cEnvironment
-    cEnvironment --> cDetector
+    cWorkflow --> cDetector
     cDetector --> cConfig
     cConfig --> cMaven
     cConfig --> cAdminBuild
@@ -180,9 +171,9 @@ flowchart LR
 | Component | Layer | Type | Responsibility |
 |---|---|---|---|
 | PR validation pipeline | Validation | GitHub Actions workflow | Tests proposed changes before merge |
-| Build and Deploy Bingo | Delivery | GitHub Actions workflow | Automatically deploys changed applications from `develop`; manually deploys selected applications to test or confirmed production |
+| Build and Deploy Bingo | Delivery | GitHub Actions workflow | Automatically deploys changed applications from `develop` to production; manually redeploys selected applications with confirmation |
 | Changed component detector | Validation | Python script | Limits builds and deployments to changed components |
-| Deployment config validator | Validation | Python script | Checks environment-specific origins, bootstrap, and email settings |
+| Deployment config validator | Validation | Python script | Checks production origins, bootstrap, payout, and email settings |
 | Maven backend build | Build | Maven | Produces the Spring Boot JAR |
 | Admin and website builds | Build | Node toolchains | Produce static deployment artifacts |
 | Backend deploy script | Delivery | Bash and SSH | Validates runtime configuration, preflights migrations, deploys and health-checks the JAR |
