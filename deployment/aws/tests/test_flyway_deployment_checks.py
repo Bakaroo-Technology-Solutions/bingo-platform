@@ -12,9 +12,11 @@ spec.loader.exec_module(checks)
 
 
 class FakeDatabase:
-    def __init__(self, version, entitlement_count="0"):
+    def __init__(self, version, entitlement_count="0", restrictive_fk_rows="", restrictive_reference_count="0"):
         self.version = str(version)
         self.entitlement_count = entitlement_count
+        self.restrictive_fk_rows = restrictive_fk_rows
+        self.restrictive_reference_count = restrictive_reference_count
         self.calls = []
         self.multi_role_reads = 0
 
@@ -29,7 +31,9 @@ class FakeDatabase:
         if "information_schema.tables" in sql and "'bingo_rooms'" in sql:
             return "\n".join(checks.REQUIRED_PRE_V59_TABLES)
         if "information_schema.key_column_usage" in sql:
-            return ""
+            return self.restrictive_fk_rows
+        if "JOIN users u ON u.id=child." in sql:
+            return self.restrictive_reference_count
         if "SELECT COUNT(*) FROM (SELECT user_id" in sql:
             self.multi_role_reads += 1
             return "2" if self.version == "58" and self.multi_role_reads == 1 else "0"
@@ -64,6 +68,15 @@ class FlywayDeploymentChecksTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no safe wallet mapping"):
             checks.pre_v59(db, 59)
 
+    def test_restrictive_agent_user_history_is_reported_for_callback_preservation(self):
+        db = FakeDatabase(58, restrictive_fk_rows="bingo_prize_entitlements\tclaimant_id",
+                          restrictive_reference_count="1")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            checks.pre_v59(db, 59)
+        self.assertIn("restrictive historical references=1", output.getvalue())
+        self.assertIn("disables referenced AGENT-only users", output.getvalue())
+
     def test_command_runner_exits_nonzero_on_blocker(self):
         db = FakeDatabase(58, entitlement_count="1")
         stderr = io.StringIO()
@@ -85,6 +98,7 @@ class FlywayDeploymentChecksTest(unittest.TestCase):
         checks.post_v59(db)
         self.assertGreater(len(db.calls), 2)
         self.assertTrue(any("payout_verification_records" in sql for sql in db.calls))
+        self.assertTrue(any("user_roles WHERE role='AGENT'" in sql for sql in db.calls))
 
 
 if __name__ == "__main__":

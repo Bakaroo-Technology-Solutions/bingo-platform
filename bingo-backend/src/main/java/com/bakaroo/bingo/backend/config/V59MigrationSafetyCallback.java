@@ -50,7 +50,7 @@ public final class V59MigrationSafetyCallback implements Callback {
     @Override
     public void handle(Event event, Context context) {
         try {
-            preflightAndPreserveMultiRoleUsers(context.getConnection());
+            preflightAndPreserveReferencedUsers(context.getConnection());
         } catch (SQLException e) {
             throw new IllegalStateException("V59 preflight failed before migration DDL: " + e.getMessage(), e);
         }
@@ -61,11 +61,11 @@ public final class V59MigrationSafetyCallback implements Callback {
         return "V59 migration safety preflight";
     }
 
-    static void preflightAndPreserveMultiRoleUsers(Connection connection) throws SQLException {
+    static void preflightAndPreserveReferencedUsers(Connection connection) throws SQLException {
         List<String> blockers = new ArrayList<>();
         missingPreV59Tables(connection).forEach(table -> blockers.add("expected pre-V59 table `" + table
                 + "` is missing; restore the complete pre-V59 schema before retrying"));
-        blockers.addAll(retainedForeignKeyBlockers(connection));
+        Set<Long> referencedAgentOnlyUsers = referencedAgentOnlyUsers(connection);
         int entitlementCount = countIfPresent(connection, "bingo_prize_entitlements", "settlement_path",
                 "settlement_path = 'AGENT_CASH'");
         if (entitlementCount > 0) {
@@ -90,8 +90,10 @@ public final class V59MigrationSafetyCallback implements Callback {
                     WHERE agent_role.role = 'AGENT'
                     """);
         }
-        log.info("V59 preflight passed: removed the AGENT role from {} multi-role users while preserving their supported roles",
-                preservedUsers);
+        disableAndRemoveAgentRole(connection, referencedAgentOnlyUsers);
+        log.info("V59 preflight passed: removed the AGENT role from {} multi-role users and disabled {} "
+                + "AGENT-only users with retained historical references", preservedUsers,
+                referencedAgentOnlyUsers.size());
     }
 
     private static List<String> missingPreV59Tables(Connection connection) throws SQLException {
@@ -104,11 +106,11 @@ public final class V59MigrationSafetyCallback implements Callback {
         return List.copyOf(missing);
     }
 
-    private static List<String> retainedForeignKeyBlockers(Connection connection) throws SQLException {
-        List<String> blockers = new ArrayList<>();
+    private static Set<Long> referencedAgentOnlyUsers(Connection connection) throws SQLException {
+        Set<Long> users = new TreeSet<>();
         String schema = connection.getCatalog();
         if (!tableExists(connection, "users") || !tableExists(connection, "user_roles")) {
-            return blockers;
+            return users;
         }
         String foreignKeys = """
                 SELECT kcu.table_name, kcu.column_name, rc.delete_rule
@@ -132,21 +134,35 @@ public final class V59MigrationSafetyCallback implements Callback {
                             || !tableExists(connection, table)) {
                         continue;
                     }
-                    String sql = "SELECT COUNT(*) FROM `" + table.replace("`", "``") + "` child "
+                    String sql = "SELECT DISTINCT agent_user.id FROM `" + table.replace("`", "``") + "` child "
                             + "JOIN users agent_user ON agent_user.id = child.`" + column.replace("`", "``") + "` "
                             + "WHERE EXISTS (SELECT 1 FROM user_roles ar WHERE ar.user_id=agent_user.id AND ar.role='AGENT') "
                             + "AND NOT EXISTS (SELECT 1 FROM user_roles sr WHERE sr.user_id=agent_user.id "
                             + "AND sr.role IN ('ADMIN','PLAYER','SUPPORT'))";
-                    try (Statement count = connection.createStatement(); ResultSet result = count.executeQuery(sql)) {
-                        if (result.next() && result.getLong(1) > 0) {
-                            blockers.add(table + "." + column + " retains " + result.getLong(1)
-                                    + " reference(s) to AGENT-only users via a restrictive foreign key");
+                    try (Statement userQuery = connection.createStatement();
+                            ResultSet result = userQuery.executeQuery(sql)) {
+                        while (result.next()) {
+                            users.add(result.getLong(1));
                         }
                     }
                 }
             }
         }
-        return blockers;
+        return users;
+    }
+
+    private static void disableAndRemoveAgentRole(Connection connection, Set<Long> userIds) throws SQLException {
+        try (PreparedStatement disable = connection.prepareStatement(
+                     "UPDATE users SET status='DISABLED', updated_at=CURRENT_TIMESTAMP(6) WHERE id=?");
+                PreparedStatement removeRole = connection.prepareStatement(
+                     "DELETE FROM user_roles WHERE user_id=? AND role='AGENT'")) {
+            for (Long userId : userIds) {
+                disable.setLong(1, userId);
+                disable.executeUpdate();
+                removeRole.setLong(1, userId);
+                removeRole.executeUpdate();
+            }
+        }
     }
 
     private static void addJsonBlocker(Connection connection, List<String> blockers,
