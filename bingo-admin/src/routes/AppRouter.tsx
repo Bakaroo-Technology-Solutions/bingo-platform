@@ -110,6 +110,11 @@ const WalletDepositPolicyPage = lazy(() =>
 const PrizeSettlementPolicyPage = lazy(() =>
   import("../features/wallet/PrizeSettlementPolicyPage").then((module) => ({ default: module.PrizeSettlementPolicyPage })),
 );
+const ScheduledSessionStartPolicyPage = lazy(() =>
+  import("../features/game/ScheduledSessionStartPolicyPage").then((module) => ({
+    default: module.ScheduledSessionStartPolicyPage,
+  })),
+);
 const WalletTransfersPage = lazy(() =>
   import("../features/wallet/WalletTransfersPage").then((module) => ({ default: module.WalletTransfersPage })),
 );
@@ -195,6 +200,7 @@ export function AppRouter() {
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalPolicyPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
               <Route path="wallet/prize-settlement" element={<PrizeSettlementPolicyPage />} />
+              <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
             </Route>
           </Route>
         </Route>

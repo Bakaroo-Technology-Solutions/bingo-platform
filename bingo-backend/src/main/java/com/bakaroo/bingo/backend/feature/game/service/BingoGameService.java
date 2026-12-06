@@ -65,6 +65,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -98,11 +99,15 @@ import org.slf4j.LoggerFactory;
 public class BingoGameService {
 
     private static final Logger log = LoggerFactory.getLogger(BingoGameService.class);
-    private final ConcurrentHashMap<Long, AtomicInteger> consecutiveScheduledStartFailures = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, ScheduledStartFailure> consecutiveScheduledStartFailures =
+            new ConcurrentHashMap<>();
 
     private static final TypeReference<List<Integer>> INTEGER_LIST = new TypeReference<>() {
     };
     private static final int GRID_SIZE = 5;
+
+    private record ScheduledStartFailure(Instant scheduledStartAt, AtomicInteger count) {
+    }
 
     private final com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess;
     private final BingoRoomRepository bingoRoomRepository;
@@ -132,6 +137,7 @@ public class BingoGameService {
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AuditLogService auditLogService;
+    private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
             GameSessionRepository gameSessionRepository,
@@ -155,7 +161,8 @@ public class BingoGameService {
             PrizeSettlementPolicyService prizeSettlementPolicy,
             PlatformTransactionManager transactionManager,
             RoomSessionCadenceService roomSessionCadence,
-            AuditLogService auditLogService) {
+            AuditLogService auditLogService,
+            ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -183,6 +190,7 @@ public class BingoGameService {
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
         this.auditLogService = auditLogService;
+        this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -589,17 +597,22 @@ public class BingoGameService {
 
     /** Starts every due OPEN session under its row lock; repeat sweeps and manual start races are harmless. */
     public int startDueScheduledSessions(Instant now) {
-        List<Long> dueIds = gameSessionRepository
-                .findByStateAndScheduledStartAtLessThanEqualOrderByScheduledStartAtAscIdAsc(GameSessionState.OPEN, now)
-                .stream().map(GameSession::getId).toList();
+        Instant graceCutoff = now.minus(Duration.ofMinutes(scheduledSessionStartPolicy.gracePeriodMinutes()));
+        consecutiveScheduledStartFailures.entrySet().removeIf(
+                entry -> entry.getValue().scheduledStartAt().isBefore(graceCutoff));
+        List<GameSession> dueSessions = gameSessionRepository
+                .findDueScheduledSessionsWithinGrace(GameSessionState.OPEN, graceCutoff, now);
         int started = 0;
         int failed = 0;
-        for (Long sessionId : dueIds) {
+        for (GameSession dueSession : dueSessions) {
+            Long sessionId = dueSession.getId();
+            Instant scheduledStartAt = dueSession.getScheduledStartAt();
             try {
                 Boolean didStart = scheduledSessionTransaction.execute(status -> {
                     GameSession session = gameSessionRepository.findByIdForUpdate(sessionId).orElse(null);
                     if (session == null || session.getState() != GameSessionState.OPEN
-                            || session.getScheduledStartAt().isAfter(now)) return false;
+                            || session.getScheduledStartAt().isAfter(now)
+                            || session.getScheduledStartAt().isBefore(graceCutoff)) return false;
                     validateSessionPrizeConfiguration(session);
                     funding.requireFunded(session);
                     session.setState(GameSessionState.STARTED);
@@ -612,8 +625,13 @@ public class BingoGameService {
                 consecutiveScheduledStartFailures.remove(sessionId);
             } catch (RuntimeException exception) {
                 failed++;
-                int consecutiveFailures = consecutiveScheduledStartFailures
-                        .computeIfAbsent(sessionId, ignored -> new AtomicInteger()).incrementAndGet();
+                int consecutiveFailures = consecutiveScheduledStartFailures.compute(sessionId, (ignored, previous) -> {
+                    if (previous == null || !previous.scheduledStartAt().equals(scheduledStartAt)) {
+                        return new ScheduledStartFailure(scheduledStartAt, new AtomicInteger(1));
+                    }
+                    previous.count().incrementAndGet();
+                    return previous;
+                }).count().get();
                 log.atError().addKeyValue("operation", "scheduled_session_start")
                         .addKeyValue("outcome", "failed").addKeyValue("sessionId", sessionId)
                         .addKeyValue("consecutiveFailures", consecutiveFailures)
@@ -624,7 +642,7 @@ public class BingoGameService {
         }
         if (failed > 0) {
             log.atWarn().addKeyValue("operation", "scheduled_session_start_batch")
-                    .addKeyValue("outcome", "partial_failure").addKeyValue("dueSessionCount", dueIds.size())
+                    .addKeyValue("outcome", "partial_failure").addKeyValue("dueSessionCount", dueSessions.size())
                     .addKeyValue("startedSessionCount", started).addKeyValue("failedSessionCount", failed)
                     .log("One or more due sessions need operator attention");
         }

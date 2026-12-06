@@ -1,0 +1,93 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scheduledSessionStartPolicy, updateScheduledSessionStartPolicy } from "../../api/admin";
+import { ApiError } from "../../api/types";
+import { ScheduledSessionStartPolicyPage } from "./ScheduledSessionStartPolicyPage";
+
+vi.mock("../../api/admin", () => ({
+  scheduledSessionStartPolicy: vi.fn(),
+  updateScheduledSessionStartPolicy: vi.fn(),
+}));
+vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
+
+const policyMock = vi.mocked(scheduledSessionStartPolicy);
+const updateMock = vi.mocked(updateScheduledSessionStartPolicy);
+const policy = {
+  gracePeriodMinutes: 15,
+  version: 3,
+  reason: "Initial grace period",
+  changedByUserId: null,
+  changedAt: "2026-12-01T00:00:00Z",
+};
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><ScheduledSessionStartPolicyPage /></QueryClientProvider>);
+}
+
+describe("ScheduledSessionStartPolicyPage", () => {
+  afterEach(cleanup);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    policyMock.mockResolvedValue(policy);
+    updateMock.mockResolvedValue({ ...policy, gracePeriodMinutes: 30, version: 4 });
+  });
+
+  it("shows the current grace period and saves a validated change with its version", async () => {
+    renderPage();
+    const gracePeriod = await screen.findByLabelText("Grace period in minutes");
+    expect(gracePeriod).toHaveValue(15);
+
+    fireEvent.change(gracePeriod, { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
+      target: { value: "Allow delayed starts" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
+      30,
+      "Allow delayed starts",
+      3,
+      expect.any(String),
+    ));
+  });
+
+  it.each([
+    ["a lost response", new ApiError("No connection", { status: 0 })],
+    ["a request timeout", new ApiError("Request timed out", { status: 408 })],
+    ["a server error", new ApiError("Server error", { status: 503 })],
+  ])("reuses the idempotency key after %s", async (_failure, error) => {
+    updateMock.mockRejectedValueOnce(error);
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save policy" });
+
+    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
+      target: { value: "Retry the same update" },
+    });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    const firstKey = updateMock.mock.calls[0][3];
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][3]).toBe(firstKey);
+  });
+
+  it("uses a fresh idempotency key after a definite client rejection", async () => {
+    updateMock.mockRejectedValueOnce(new ApiError("Version conflict", { status: 409 }));
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save policy" });
+
+    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
+      target: { value: "Retry after conflict" },
+    });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    const firstKey = updateMock.mock.calls[0][3];
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][3]).not.toBe(firstKey);
+  });
+});

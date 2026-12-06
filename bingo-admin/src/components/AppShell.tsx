@@ -94,6 +94,7 @@ const navGroups = [
     items: [
       { to: "/admin-users", label: "nav.adminUsers", icon: "adminUsers" },
       { to: "/player-app", label: "nav.playerApp", icon: "adminUsers" },
+      { to: "/game-policy/scheduled-start", label: "nav.scheduledStartPolicy", icon: "sessions" },
       { to: "/audit-logs", label: "nav.audit", icon: "audit" },
       { to: "/reports", label: "nav.reports", icon: "audit" },
     ],
@@ -108,6 +109,7 @@ const supportRestrictedNavPaths = new Set([
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
   "/wallet/prize-settlement",
+  "/game-policy/scheduled-start",
   "/admin-users",
   "/player-app",
   "/audit-logs",
@@ -210,6 +212,7 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/wallet\/transfers$/, title: "nav.transfers" },
   { match: /^\/wallet\/withdrawals$/, title: "nav.withdrawals" },
   { match: /^\/wallet\/prize-settlement$/, title: "Prize settlement" },
+  { match: /^\/game-policy\/scheduled-start$/, title: "nav.scheduledStartPolicy" },
   { match: /^\/admin-users$/, title: "nav.adminUsers" },
   { match: /^\/admin-users\/new$/, title: "Create admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/admin-users\/[^/]+\/edit$/, title: "Edit admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
