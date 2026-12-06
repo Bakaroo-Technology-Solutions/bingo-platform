@@ -10,15 +10,23 @@ import {
   Chip,
   Grid,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   Typography,
 } from "@mui/material";
 import { Link as RouterLink, useLocation, useParams } from "react-router-dom";
 import {
   DrawEventResponse,
   GameSessionResponse,
+  SessionWinningTicketResponse,
   postDraw,
   sessionDetail,
   sessionDraws,
+  sessionWinningTickets,
   updateSessionState,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
@@ -30,7 +38,7 @@ import {
 } from "../../components/ListRefreshButton";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
-import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { translateAdminStatus, translateAdminValue, translateSessionState } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
@@ -87,6 +95,11 @@ export function SessionDetailPage() {
     queryKey: ["session-draws", id],
     queryFn: () => sessionDraws(id),
     enabled: Number.isFinite(id),
+  });
+  const winningTicketsQuery = useQuery({
+    queryKey: ["session-winning-tickets", id],
+    queryFn: () => sessionWinningTickets(id),
+    enabled: Number.isFinite(id) && ["CLOSED", "SETTLED"].includes(sessionQuery.data?.state ?? ""),
   });
 
   useEffect(() => {
@@ -174,6 +187,7 @@ export function SessionDetailPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["session", id] });
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      await queryClient.invalidateQueries({ queryKey: ["session-winning-tickets", id] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       setPendingState(null);
       setStateError(null);
@@ -237,7 +251,7 @@ export function SessionDetailPage() {
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
           <AdminStatusChip
             status={session.state}
-            label={translateAdminStatus(session.state, t)}
+            label={translateSessionState(session.state, t)}
           />
           <Button
             component={RouterLink}
@@ -532,6 +546,57 @@ export function SessionDetailPage() {
             </CardContent>
           </Card>
         </Grid>
+        {["CLOSED", "SETTLED"].includes(session.state) ? (
+          <Grid item xs={12}>
+            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+              <CardContent>
+                <Stack spacing={1.5}>
+                  <Typography variant="h6">{t("Winning tickets")}</Typography>
+                  {winningTicketsQuery.isLoading ? (
+                    <Typography color="text.secondary">{t("Loading winning tickets")}</Typography>
+                  ) : winningTicketsQuery.isError ? (
+                    <Alert
+                      severity="warning"
+                      action={<Button onClick={() => winningTicketsQuery.refetch()}>{t("Retry")}</Button>}
+                    >
+                      {t("Unable to load winning tickets.")}
+                    </Alert>
+                  ) : winningTicketsQuery.data?.length ? (
+                    <TableContainer>
+                      <Table size="small" aria-label={t("Winning tickets")}>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>{t("Ticket")}</TableCell>
+                            <TableCell>{t("Player")}</TableCell>
+                            <TableCell>{t("Pattern")}</TableCell>
+                            <TableCell align="right">{t("Prize amount")}</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {winningTicketsQuery.data.map((winner: SessionWinningTicketResponse) => (
+                            <TableRow key={`${winner.ticketId}-${winner.prizeType}`}>
+                              <TableCell>{winner.ticketCode}</TableCell>
+                              <TableCell>{winner.playerName}</TableCell>
+                              <TableCell>{translateAdminValue(winner.prizeType, t)}</TableCell>
+                              <TableCell align="right">{winner.prizeAmount} {winner.currency}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  ) : (
+                    <Typography color="text.secondary">{t("No winning tickets")}</Typography>
+                  )}
+                  {session.state === "CLOSED" ? (
+                    <Typography variant="body2" color="text.secondary">
+                      {t("A session can be settled after the claim window expires, all claims are resolved, and all payable prizes are settled.")}
+                    </Typography>
+                  ) : null}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        ) : null}
       </Grid>
       <ConfirmDialog
         open={Boolean(pendingState)}

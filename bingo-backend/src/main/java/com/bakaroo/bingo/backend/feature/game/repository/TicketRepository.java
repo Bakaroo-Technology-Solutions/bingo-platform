@@ -92,6 +92,9 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     List<Ticket> findBySessionIdOrderByIdAsc(Long sessionId);
 
+    @Query("select t from Ticket t join fetch t.owner where t.id in :ticketIds")
+    List<Ticket> findAllWithOwnerByIdIn(@Param("ticketIds") Collection<Long> ticketIds);
+
     long countBySessionId(Long sessionId);
 
     long countBySessionIdAndOwnerId(Long sessionId, Long ownerId);

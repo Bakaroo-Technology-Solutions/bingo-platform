@@ -29,6 +29,7 @@ import com.bakaroo.bingo.backend.feature.game.dto.UnclaimedWinResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.SessionWinningTicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -277,6 +278,51 @@ public class BingoGameService {
     public GameSessionResponse getSession(Long sessionId) {
         GameSession session = requireSession(sessionId);
         return toSessionResponse(session);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<SessionWinningTicketResponse> getAdminSessionWinningTickets(Long sessionId) {
+        GameSession session = requireSession(sessionId);
+        if (session.getState() != GameSessionState.CLOSED && session.getState() != GameSessionState.SETTLED) {
+            return List.of();
+        }
+
+        Map<BingoPatternType, List<Long>> winnerIdsByPattern = new java.util.EnumMap<>(BingoPatternType.class);
+        Set<Long> allWinnerIds = new java.util.LinkedHashSet<>();
+        for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+            List<Long> winnerIds = winners.winners(sessionId, pattern,
+                    session.isAllowMultipleWinnersPerPrize()).ticketIds();
+            winnerIdsByPattern.put(pattern, winnerIds);
+            allWinnerIds.addAll(winnerIds);
+        }
+        if (allWinnerIds.isEmpty()) return List.of();
+
+        Map<Long, Ticket> ticketsById = ticketRepository.findAllWithOwnerByIdIn(allWinnerIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Ticket::getId, ticket -> ticket));
+        List<BingoPrizeConfig> configuredPrizes = readPrizes(session.getPrizesSnapshotJson());
+        List<SessionWinningTicketResponse> result = new ArrayList<>();
+        for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+            List<Long> winnerIds = winnerIdsByPattern.getOrDefault(pattern, List.of());
+            if (winnerIds.isEmpty()) continue;
+            BigDecimal pool = configuredPrizes.stream()
+                    .filter(prize -> prize.prizeType() == pattern)
+                    .map(BingoPrizeConfig::amount)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Completed session has no configured prize for " + pattern));
+            for (int index = 0; index < winnerIds.size(); index++) {
+                Long ticketId = winnerIds.get(index);
+                Ticket ticket = ticketsById.get(ticketId);
+                if (ticket == null) {
+                    throw new IllegalStateException("Winning ticket not found: " + ticketId);
+                }
+                result.add(new SessionWinningTicketResponse(ticketId, ticket.getPublicTicketCode(),
+                        ticket.getOwner().getDisplayName(), pattern,
+                        GameWinnerService.split(pool, winnerIds.size(), index), session.getCurrencySnapshot()));
+            }
+        }
+        return List.copyOf(result);
     }
 
     @Transactional(readOnly = true)
@@ -1454,7 +1500,8 @@ public class BingoGameService {
     private java.util.Map<BingoPatternType, List<Long>> winningTicketsByPattern(GameSession session) {
         var result = new java.util.EnumMap<BingoPatternType, List<Long>>(BingoPatternType.class);
         if (session.getState() != GameSessionState.STARTED && session.getState() != GameSessionState.DRAWING
-                && session.getState() != GameSessionState.CLOSED) return result;
+                && session.getState() != GameSessionState.CLOSED
+                && session.getState() != GameSessionState.SETTLED) return result;
         for (var pattern : readPatterns(session.getPatternsSnapshotJson())) {
             result.put(pattern, winners.winners(session.getId(), pattern,
                     session.isAllowMultipleWinnersPerPrize()).ticketIds());
