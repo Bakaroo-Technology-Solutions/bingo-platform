@@ -1,10 +1,10 @@
 # Deployment variables and secrets
 
-GitHub secrets are write-only. This inventory records names, scope, sources,
-and safe generation steps without exposing secret contents. The application
-workflow deploys merged `develop` changes to test and merged `release` changes
-to production. Database name, backend port, TLS mode, and Java memory settings
-are selected by the workflow rather than configured as GitHub variables.
+GitHub secrets are write-only. This inventory records names, scope, and safe
+configuration guidance without exposing secret contents. The application
+workflow runs only through manual dispatch: choose `develop` for test or `main`
+for production (which requires explicit confirmation). Database name, backend
+port, TLS mode, and Java memory settings are selected by the workflow.
 
 See the [deployment flow diagram](.github/modernize/assessment/engines/facts/architecture-diagram.md)
 and the [deployment runbook](deployment/README.md) for the end-to-end process.
@@ -12,23 +12,21 @@ For the ordered setup checklist, see [deployment-steps.txt](deployment-steps.txt
 
 ## Required GitHub Environments
 
-The deployment workflow refers to GitHub Environments `test` and `production`.
+The deployment workflow requires GitHub Environments `test` and `production`.
 Production mobile promotion/submission refers to
-`bingo-app-android-production` and `bingo-app-ios-production`. At this review,
-the repository only has `bingo-backend-production` and `copilot`; create the
-four referenced environments and configure protection before running those
-workflows. In particular, add required reviewers to all production
-environments. The old `bingo-backend-production` environment is not used by
-the current web/backend deployment workflow.
+`bingo-app-android-production` and `bingo-app-ios-production`. Create and
+configure the required environments before running their workflows; require
+reviewers for production. The old `bingo-backend-production` environment is
+not used by the current web/backend deployment workflow.
 
 | Setting | Type / when | Test value or source | Production value or source |
 |---|---|---|---|
-| `DEPLOY_HOST` | Required variable | `terraform output -raw web_static_ip` after test apply | Same output after production apply |
-| `DEPLOY_USER` | Required variable | `ubuntu` (also shown by `test_ssh_user`) | `ubuntu` for the Ubuntu Lightsail host |
+| `DEPLOY_HOST` | Required variable | Address of the pre-provisioned test host | Address of the pre-provisioned production host |
+| `DEPLOY_USER` | Required variable | SSH account authorized on the test host | SSH account authorized on the production host |
 | `DEPLOY_SSH_HOST_KEY` | Required environment variable; pin for StrictHostKeyChecking | Independently verify host public-key fingerprint through the cloud control plane | Independently verify production host public-key fingerprint through the cloud control plane |
-| `DEPLOY_SSH_KEY_B64` | Required secret | Base64 private key whose public half is in `env/test.tfvars` | Private key authorized on the production host |
-| `MYSQL_HOST` | Required variable | `127.0.0.1` | Current repository setting is an RDS endpoint. The Terraform production root instead outputs a Lightsail database endpoint; do not switch until its schema and application account are migrated and verified. |
-| `MYSQL_USER` | Required variable | Test-only account name; first backend deployment creates the account | Account must already exist on the selected production database. Current repository value is `dbmasteruser`; Terraform creates only the master user `bingo_db_admin`, not a least-privilege application account. |
+| `DEPLOY_SSH_KEY_B64` | Required secret | Base64 private key whose public half is authorized on the test host | Private key authorized on the production host |
+| `MYSQL_HOST` | Required variable | `127.0.0.1` | Existing production database endpoint; keep unchanged until a database migration is approved and verified. |
+| `MYSQL_USER` | Required variable | Test-only account name; first backend deployment creates the account | Account must already exist on the selected production database; use a least-privilege app account. |
 | `MYSQL_PASSWORD` | Required secret | Generate a unique password for the test app account | Password for the production app account; do not rotate without rotating the database account |
 | `JWT_SECRET` | Required secret, 32+ characters | Generate a unique secret with `openssl rand -hex 32` | Generate a different value; preserve through deployments |
 | `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Required secret, Base64 of 32 bytes | `openssl rand -base64 32`; preserve for encrypted data | Generate independently from test and preserve securely |
@@ -66,13 +64,11 @@ ignored and set permissions to `600`. `MYSQL_DATABASE`, `SERVER_PORT`,
 `SERVER_ADDRESS`, and development seeding are fixed by the workflow/deploy
 script and are not user-configurable deployment variables.
 
-**Production database decision required:** the current repository-level
-`MYSQL_HOST` points to RDS, while the production Terraform example provisions a
-Lightsail MySQL database. The application deployment workflow does not migrate
-data between them, and the backend deploy script creates an application DB
-account only for the test host. Keep the current production DB settings until
-the target database, schema, app user, grants, credentials, data migration, and
-rollback plan are explicitly agreed and verified.
+**Production database decision required:** the workflow does not migrate
+production data or create a production application DB account. Keep the
+existing database endpoint until the target database, schema, app user,
+grants, credentials, data migration, and rollback plan are explicitly agreed
+and verified.
 
 ## Repository variables
 
@@ -98,119 +94,16 @@ old `BINGO_*` host/service settings, duplicate email-from names,
 `MICROSOFT_GRAPH_SCOPES`, workflow-fixed database/schema/port values, and
 mobile API/rollout fallbacks.
 
-## Local Terraform secret
+## Configure GitHub Actions environments
 
-| Name | Configure it here | Source / use |
-|---|---|---|
-| `GODADDY_PAT` | Export only in the shell running `deployment/terraform/provision.sh`; do not put it in tfvars or commit it to GitHub | Create a GoDaddy [personal access token](https://developer.godaddy.com/en/docs/api-users/auth/how-to) with `domains.domain:read` and `domains.dns:update`; record its expiry. Terraform uses it to sync test A records when `route53_zone_id` is empty. |
+Provision hosts and manage DNS, databases, and firewall rules outside the
+application deployment workflow. Create protected `test` and `production`
+GitHub Environments, then set the required variables and secrets from the table
+above. Verify environment-scoped values are correct; test URLs must use the
+test hosts, not production values.
 
-## Terraform infrastructure inputs
-
-The root `deployment/terraform` stack takes its non-secret settings from
-`env/test.tfvars` or `env/prod.tfvars`. Copy the matching `.example` file; both
-real `.tfvars` files are ignored by Git.
-
-| Input | Required / default | Where to get or how to choose it |
-|---|---|---|
-| `environment` | Required: `test` or `prod` | Already set in each example file; the wrapper also selects a matching Terraform workspace. |
-| `aws_region` | Defaults to `us-east-2` | Choose an AWS region with the needed Lightsail and EC2 resources; keep both environments in the intended region. |
-| `availability_zone` | Optional; defaults to the first available zone | Leave unset unless you have a placement requirement. List zones with `aws ec2 describe-availability-zones --region us-east-2 --query 'AvailabilityZones[?State==`available`].ZoneName' --output table`. |
-| `application_name` | Defaults to `bingo` | Keep the default unless intentionally creating a separate stack name. |
-| `instance_bundle_id` | Required for production; example `medium_3_0` | Select a Lightsail Ubuntu instance bundle in the AWS console, or list bundle IDs with `aws lightsail get-bundles --region us-east-2 --query 'bundles[].bundleId' --output table`. |
-| `database_bundle_id` | Required for production; example `medium_2_0` | Select a Lightsail MySQL bundle in the AWS console or inspect the Lightsail bundle list. |
-| `database_admin_username` | Defaults to `bingo_db_admin` | Keep the dedicated database admin name unless the database policy requires another. |
-| `database_admin_password` | Required for production; never put it in tfvars | Generate a unique password and export it as `TF_VAR_database_admin_password` in the same shell used for plan/apply. Terraform marks it sensitive in output, but protect Terraform state as secret data. |
-| `ssh_allowed_cidrs` | Required operationally for SSH access | Use a known, trusted `/32` operator address or a stable self-hosted runner range. `curl -4 https://checkip.amazonaws.com` shows the current client IPv4; do not assume GitHub-hosted runner egress is stable and never use `0.0.0.0/0`. |
-| `ssh_public_key` | Required for the test EC2 key pair | Use the public half of the dedicated deploy key. Never put its private half in tfvars. Generate the pair with `ssh-keygen -t ed25519 -f ~/.ssh/bingo-test-deploy -C bingo-test-deploy`. |
-| `test_instance_type` | Test only; defaults to `t3.micro` | Change only after checking AWS availability and cost. |
-| `test_root_volume_size_gb` | Test only; defaults to `20`, allowed range `8` to `30` | Change only after reviewing storage cost and bootstrap requirements. |
-| `test_vpc_cidr`, `test_subnet_cidr` | Test only; defaults to `10.77.0.0/16` and `10.77.1.0/24` | Keep these non-overlapping with connected VPCs; adjust only with a network plan. |
-| `test_site_domain`, `test_admin_domain` | Test only; default `test.bakaroo.com` and `admin.test.bakaroo.com` | The names must be distinct names under `bakaroo.com`, outside the production HSTS subtree. |
-| `test_api_domain` | Test only; fixed to `api.test.bakaroo.com` | Do not change; the mobile HTTP exception is locked to this host. |
-| `route53_zone_id` | Optional; default empty | Set a public Route 53 hosted-zone ID to use Route 53. Leave empty to sync the GoDaddy `bakaroo.com` A records; then export `GODADDY_PAT` for test apply. |
-
-## Optional existing-test-database schema inputs
-
-This separate Terraform root creates the `bingotest` schema on an existing
-test MySQL server. The normal EC2 test environment instead uses MySQL installed
-locally by its bootstrap, so these inputs are not needed for that deployment.
-
-| Input | Required / default | Where to get or how to set it |
-|---|---|---|
-| `environment` | Required; must be `test` | Keep `test`; this root rejects production. |
-| `mysql_endpoint` | Required | Existing test MySQL endpoint and port, for example `db.example.amazonaws.com:3306`; it must be reachable over TLS from the Terraform runner. |
-| `mysql_admin_username` | Required | Use an administrator limited to provisioning the test schema; set in the ignored `test.tfvars`. |
-| `mysql_admin_password` | Required secret | Supply as `TF_VAR_mysql_admin_password` in the same shell; do not place it in `test.tfvars`. |
-
-```zsh
-cd deployment/terraform/test-database
-cp test.tfvars.example test.tfvars
-read -s 'TF_VAR_mysql_admin_password?Existing test MySQL admin password: '
-export TF_VAR_mysql_admin_password
-./provision.sh plan
-./provision.sh apply
-unset TF_VAR_mysql_admin_password
-```
-
-Apply and destroy ask for a typed confirmation; review the plan before
-confirming. See the [test-database instructions](deployment/terraform/README.md#existing-aws-mysql-test-schema).
-
-## Handy setup and deployment commands
-
-Run Terraform commands from the Terraform root. The example CIDRs and public
-key in `env/test.tfvars.example` are placeholders and must be replaced.
-
-```bash
-aws sts get-caller-identity
-cd deployment/terraform
-cp env/test.tfvars.example env/test.tfvars
-cp env/prod.tfvars.example env/prod.tfvars
-```
-
-In macOS `zsh`, supply the production database admin password without echo or
-shell-history exposure. Keep it set for both the production plan and apply:
-
-```zsh
-read -s 'TF_VAR_database_admin_password?Lightsail database admin password: '
-export TF_VAR_database_admin_password
-./provision.sh prod plan
-# Review the full plan before proceeding.
-./provision.sh prod apply
-unset TF_VAR_database_admin_password
-```
-
-For a GoDaddy-managed test apply, enter the token only in the current shell:
-
-```zsh
-read -s 'GODADDY_PAT?GoDaddy PAT: '
-export GODADDY_PAT
-./provision.sh test apply
-unset GODADDY_PAT
-```
-
-Retrieve outputs after applying; Terraform workspaces are separate:
-
-```bash
-terraform workspace select test
-terraform output -raw web_static_ip
-terraform output -raw test_ssh_user
-terraform output -raw test_api_base_url
-terraform output -raw test_admin_url
-terraform output -raw test_site_url
-
-terraform workspace select prod
-terraform output -raw web_static_ip
-terraform output -raw database_endpoint
-```
-
-Use the outputs to configure `DEPLOY_HOST`, `DEPLOY_USER`, `MYSQL_HOST`, and
-the public URL variables in the corresponding GitHub Environment. `GODADDY_PAT`
-is not required for plan or destroy; test DNS records are intentionally kept
-when the infrastructure is destroyed.
-
-From the repository root, create protected GitHub Environments in Repository
-Settings before running deployments. The importer accepts the tracked example
-names; make local files with restrictive permissions and never commit them:
+The importer accepts the tracked example names; make local files with
+restrictive permissions and never commit them:
 
 ```bash
 umask 077

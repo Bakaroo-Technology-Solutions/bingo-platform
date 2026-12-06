@@ -134,32 +134,18 @@ function runBackend() {
   }
 }
 
-function runTerraformChecks() {
-  requireTool('terraform', 'Install Terraform 1.7 or later. Terraform plan checks use mocked providers and do not access AWS.');
-  run('terraform', ['fmt', '-check', '-recursive', 'deployment/terraform'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform', 'init', '-backend=false', '-input=false'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform', 'validate'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform', 'test'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform/test-database', 'init', '-backend=false', '-input=false'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform/test-database', 'validate'], repoRoot);
-  run('terraform', ['-chdir=deployment/terraform/test-database', 'test'], repoRoot);
-}
-
-function runInfrastructure() {
-  runTerraformChecks();
+function runDeployment() {
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
-  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py', 'deployment/terraform/scripts/update_godaddy_test_dns.py'], repoRoot);
+  run('python3', ['-m', 'py_compile', 'deployment/aws/bootstrap-github-actions-config.py', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/release_provenance.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/mobile', '-p', 'test_*.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/aws/tests', '-p', 'test_*.py'], repoRoot);
-  run('python3', ['deployment/terraform/scripts/test_update_godaddy_test_dns.py'], repoRoot);
   run('ruby', ['-c', 'bingo-player/fastlane/Fastfile'], repoRoot);
   run('ruby', ['deployment/mobile/test_fastlane_release_policy.rb'], repoRoot);
   const bash = process.env.BINGO_BASH || 'bash';
   for (const item of fs.readdirSync(path.join(repoRoot, 'deployment/aws')).filter((name) => name.endsWith('.sh'))) {
     run(bash, ['-n', `deployment/aws/${item}`], repoRoot);
   }
-  run(bash, ['-n', 'deployment/terraform/provision.sh'], repoRoot);
   if (process.platform === 'win32') {
     console.log('CI-only check not run locally: rendered Nginx validation requires the Linux nginx/gettext/openssl packages and sudo used by GitHub Actions.');
   }
@@ -171,9 +157,9 @@ async function runPreCommit() {
   const files = listed.stdout.toString('utf8').split('\0').filter(Boolean);
   const adminFiles = files.filter((file) => /^bingo-admin\/.*\.(?:js|jsx|ts|tsx|mjs|cjs)$/i.test(file));
   const dartFiles = files.filter((file) => /^bingo-player\/.*\.dart$/i.test(file));
-  const infrastructureFiles = files.filter((file) => /^deployment\/terraform\//i.test(file)
-    || /^\.github\/workflows\/validate-deployment-infrastructure\.yml$/i.test(file)
-    || /^scripts\/(?:ci\/run-component-checks\.mjs|hooks\/Invoke-BingoGitChecks\.ps1)$/i.test(file));
+  const deploymentFiles = files.filter((file) => /^deployment\/(aws|mobile)\//i.test(file)
+    || /^\.github\/workflows\/validate-application-deployment\.yml$/i.test(file)
+    || /^scripts\/(?:ci\/run-component-checks\.mjs|ci\/validate-github-workflows\.py|hooks\/Invoke-BingoGitChecks\.ps1)$/i.test(file));
   const blob = (file) => {
     const result = spawnSync('git', ['show', `:${file}`], { cwd: repoRoot, encoding: 'buffer' });
     if (result.status !== 0) throw new Error(`git show :${file} failed: ${result.stderr.toString()}`);
@@ -221,9 +207,9 @@ async function runPreCommit() {
     }
   }
 
-  if (infrastructureFiles.length) runTerraformChecks();
+  if (deploymentFiles.length) runDeployment();
 
-  if (!adminFiles.length && !dartFiles.length && !infrastructureFiles.length) console.log('No staged Admin, Dart, or Terraform source files need a configured fast check.');
+  if (!adminFiles.length && !dartFiles.length && !deploymentFiles.length) console.log('No staged Admin, Dart, or deployment source files need a configured fast check.');
   console.log('Staged-file checks passed.');
 }
 
@@ -241,8 +227,8 @@ try {
     case 'website': runWebsite(); break;
     case 'mobile': runMobile(requestedApp); break;
     case 'backend': runBackendPackage(); break;
-    case 'infrastructure': runInfrastructure(); break;
-    default: throw new Error('Usage: node scripts/ci/run-component-checks.mjs <admin|website|backend|mobile|infrastructure> [--ci] [--app bingo-player] [--flutter-version VERSION]');
+    case 'deployment': runDeployment(); break;
+    default: throw new Error('Usage: node scripts/ci/run-component-checks.mjs <admin|website|backend|mobile|deployment> [--ci] [--app bingo-player] [--flutter-version VERSION]');
   }
   console.log(`\n${component} checks passed.`);
 } catch (error) {

@@ -101,12 +101,12 @@ def main():
 
     component_runner = (ROOT / "scripts/ci/run-component-checks.mjs").read_text(encoding="utf-8")
     hook = (ROOT / "scripts/hooks/Invoke-BingoGitChecks.ps1").read_text(encoding="utf-8")
-    require("deployment\\/terraform\\/" in component_runner and "deployment/(aws|lightsail|terraform)" in hook,
-            "Terraform changes must map to infrastructure validation in CI and local hooks")
-    require("validate-deployment-infrastructure" in hook,
-            "the infrastructure workflow must map to infrastructure checks in local hooks")
+    require("case 'deployment': runDeployment()" in component_runner and "terraform" not in component_runner.lower(),
+            "deployment checks must not require Terraform")
+    require("deployment/(aws|mobile)" in hook and "validate-application-deployment" in hook,
+            "deployment changes must map to deployment checks in local hooks")
 
-    print(f"Validated YAML for {len(workflows)} workflows, promotion policy, Player launch targets, and infrastructure mappings.")
+    print(f"Validated YAML for {len(workflows)} workflows, promotion policy, Player launch targets, and deployment mappings.")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,16 @@
 # Test and Production Deployment
 
 Application deployments use `.github/workflows/deploy.yml` to build selected
-components and upload them over SSH to an Ubuntu Lightsail production host or
-the Terraform-provisioned EC2 test host.
-Merging an in-repository pull request into `develop` deploys to the isolated
-`test` GitHub Environment; merging into `release` deploys to the `production`
-Environment. Manual dispatch is supported on either branch. Configure each
-GitHub Environment with its own host, database connection, secrets, and public
-URLs; production should require an environment reviewer before deployment.
-There is no OIDC deployment role.
+components and upload them over SSH to already-provisioned Ubuntu hosts. The
+workflow is manual-dispatch only: `develop` targets the `test` GitHub
+Environment, while `main` requires explicit production confirmation and
+targets `production`. Configure each Environment with its own host, database
+connection, secrets, and public URLs; production should require an Environment
+reviewer before deployment. There is no OIDC deployment role.
+
+Application deployment does not provision hosts, databases, DNS, or firewall
+rules and has no Terraform dependency. Infrastructure is managed separately
+from this application repository.
 
 For the complete infrastructure, application, and mobile release flows, see
 the [deployment architecture diagram](../.github/modernize/assessment/engines/facts/architecture-diagram.md).
@@ -17,26 +19,13 @@ to obtain it, how to generate secrets, and the current GitHub configuration
 status. For the ordered setup from prerequisites through production release,
 follow the [deployment steps](../deployment-steps.txt).
 
-## Provisioning commands
+## Infrastructure prerequisites
 
-Infrastructure provisioning is separate from application deployments. From
-the repository root, copy the example files and replace the public-key, CIDR,
-and production bundle placeholders:
-
-```bash
-aws sts get-caller-identity
-cd deployment/terraform
-cp env/test.tfvars.example env/test.tfvars
-cp env/prod.tfvars.example env/prod.tfvars
-./provision.sh test plan
-./provision.sh prod plan
-```
-
-Review each full plan before applying. Test applies use the GoDaddy PAT only
-when `route53_zone_id` is empty; Terraform then syncs the test A records to the
-Elastic IP. Production domain records are configured separately. The
-[Terraform runbook](terraform/README.md) and [variable inventory](../deploymentVariables.txt)
-contain secure secret entry, outputs, and setup commands.
+Before dispatching a deployment, provision the destination host and database
+out of band, configure DNS and host firewall access, and verify SSH access from
+the GitHub Actions runner. The deployment account must have passwordless
+`sudo`; production also needs the Nginx/TLS virtual hosts installed. No
+Terraform command or output is used by the application workflow.
 
 ## Runtime layout and deployment behavior
 
@@ -55,13 +44,13 @@ and the Admin/Astro frontends with Node.js 22.22.0 from the repository
 `.github/workflows/pr-validation-pipeline.yml` runs backend tests against
 disposable MySQL, Admin tests/lint/build, and website checks. Require this
 validation in branch protection. The deployment package step skips backend
-tests. `.github/workflows/validate-deployment-infrastructure.yml` checks
-Terraform formatting/validation, deployment shell/Python syntax, and rendered
-Nginx configurations; it does not deploy.
+tests. `.github/workflows/validate-application-deployment.yml` checks workflow
+configuration, deployment shell/Python syntax, unit tests, and rendered
+production Nginx configuration; it does not provision or deploy.
 
-Backend and frontend artifacts stage in a private `~/.cache/bingo-deploy`
-directory owned by the deployment SSH user, rather than relying on shared
-`/tmp` permissions.
+Backend artifacts stage in a private `/opt/bingo-deploy` directory owned by
+the deployment SSH user and are removed after the run. Frontend artifacts use
+the deployment user's private cache directory.
 
 Before stopping a running backend, the deployer reads the candidate JAR's
 Flyway migrations and compares its highest version with the production schema
@@ -86,18 +75,12 @@ The backend is intentionally single-instance because scheduler and WebSocket
 state are process-local. Configure monitoring, log retention, backups, restore
 ownership, and incident procedures before production use.
 
-## Server, database, DNS, and HTTP test setup
+## Server, database, DNS, and HTTP test prerequisites
 
-1. Provision production Lightsail with the production Terraform plan. Provision test with
-   `deployment/terraform/provision.sh test apply`; Terraform creates a
-   `t3.micro` EC2 host and associates a billable Elastic IP, installs Java 25,
-   Node 22, Nginx, and local MySQL, and creates HTTP-only virtual hosts. When
-   GoDaddy is selected, export `GODADDY_PAT` before apply; Terraform creates or
-   updates `test.bakaroo.com`, `admin.test.bakaroo.com`, and
-   `api.test.bakaroo.com` after associating the Elastic IP. With a non-empty
-   `route53_zone_id`, Terraform uses Route 53 instead. No TLS certificate is
-   needed for test. Wait for `cloud-init status --wait` and confirm all three
-   names resolve before deploying.
+1. The test host must already have Java 25, Nginx, and local MySQL installed,
+   with HTTP virtual hosts for `test.bakaroo.com`,
+   `admin.test.bakaroo.com`, and `api.test.bakaroo.com`. Confirm all names
+   resolve to the test host before deploying.
 2. The test EC2 host creates a local `bingotest` schema and app user on its
    first backend deployment. Test MySQL listens only on loopback; port 3306 is
    not public. Test JDBC disables TLS only for that loopback connection.
@@ -109,16 +92,13 @@ ownership, and incident procedures before production use.
    official AWS database CA bundle. The PEM bundle is used by the deployment
    migration-compatibility preflight; neither file contains an application
    credential.
-3. Use Terraform's `web_static_ip` output to point production
-   `bingo.bakaroo.com`, `admin.bingo.bakaroo.com`, and
-   `api.bingo.bakaroo.com` to the Lightsail host. After DNS resolves, copy
-   `deployment/aws/setup-web-host.sh` and `nginx-bingo.conf.template` to the
-   server and run `sudo bash setup-web-host.sh`. The script installs Bingo
-   virtual hosts, obtains the `bingo-platform` certificate, validates HTTPS,
-   and restores the previous Bingo Nginx configuration if setup fails.
-   Existing Certbot renewal timers are reused.
-   Test Nginx serves HTTP and routes the API to loopback port 8091; production
-   remains HTTPS and uses port 8081.
+3. Production DNS for `bingo.bakaroo.com`, `admin.bingo.bakaroo.com`, and
+   `api.bingo.bakaroo.com` must point to the production host. Install the
+   production Nginx configuration and certificate separately with
+   `deployment/aws/setup-web-host.sh`; it validates HTTPS and restores the
+   previous Bingo Nginx configuration if setup fails. Test Nginx serves HTTP
+   and routes the API to loopback port 8091; production remains HTTPS and uses
+   port 8081.
 
 The test environment intentionally sends API credentials, session tokens,
 Admin traffic, and WebSocket frames without encryption. Use test-only accounts
@@ -148,38 +128,33 @@ deployment account.
 ## GitHub Actions configuration
 
 Create GitHub Environments named `test` and `production`, and configure each
-with its own host, credentials, origins, and URLs. After Terraform applies the test stack, use the stable Elastic IP from
-`web_static_ip` as `DEPLOY_HOST` and `ubuntu` as `DEPLOY_USER` in the `test`
-environment. Set `DEPLOY_SSH_KEY_B64` to the Base64-encoded private key matching
-`ssh_public_key` in `env/test.tfvars`. Set test `MYSQL_HOST=127.0.0.1`,
+with its own host, credentials, origins, and URLs. Set `DEPLOY_HOST` to the
+pre-provisioned host's address and `DEPLOY_USER` to its SSH account. Set
+`DEPLOY_SSH_KEY_B64` to the Base64-encoded private key whose public half is
+authorized on that host. Set test `MYSQL_HOST=127.0.0.1`,
 `MYSQL_USER`, and the `MYSQL_PASSWORD` secret; the test workflow creates the
 `bingotest` database user on the EC2 host. Keep that password stable unless
 rotating it manually on the instance.
 
-At this review, only `bingo-backend-production` and `copilot` exist in the
-repository. Create `test` and `production` before application deployment, and
-create `bingo-app-android-production` and `bingo-app-ios-production` with
+Create and configure `test` and `production` before application deployment,
+and create `bingo-app-android-production` and `bingo-app-ios-production` with
 required reviewers before mobile production promotion or submission. Do not
 rely on an unprotected or empty environment. See the [complete variable
-inventory](../deploymentVariables.txt) for required values, sources, and the
-current state of repository-level settings.
+inventory](../deploymentVariables.txt) for required GitHub Actions settings.
 
-**Production database gate:** the current repository-level `MYSQL_HOST` points
-to RDS, while the production Terraform stack provisions Lightsail MySQL. The
-application workflow does not migrate data between those databases, and the
-backend deployment script does not create a production application DB user.
-Keep the current production DB target until the intended database, schema, app
-user/grants, credentials, data migration, and rollback plan are verified.
+**Production database gate:** keep the existing production database target
+until the intended database, schema, app user/grants, credentials, data
+migration, and rollback plan are verified. The application workflow does not
+migrate data or create a production application DB user.
 
-Set test `VITE_API_BASE_URL` to Terraform's `test_api_base_url`,
-`ADMIN_PUBLIC_URL` to `test_admin_url`, and `PUBLIC_SITE_URL` to
-`test_site_url`; set `ADMIN_ACCOUNT_ACTIVATION_URL` to
+Set test `VITE_API_BASE_URL` to `http://api.test.bakaroo.com`,
+`ADMIN_PUBLIC_URL` to `http://admin.test.bakaroo.com`, and `PUBLIC_SITE_URL`
+to `http://test.bakaroo.com`; set `ADMIN_ACCOUNT_ACTIVATION_URL` to
 `http://admin.test.bakaroo.com/activate-account` and include
 `http://admin.test.bakaroo.com` in both CORS variables. Internal Android
 testing and TestFlight workflows default to
-`http://api.test.bakaroo.com`. Terraform automatically syncs the three test
-GoDaddy A records to the Elastic IP when `route53_zone_id` is empty; it uses
-Route 53 when that variable is set. The test names are outside the production
+`http://api.test.bakaroo.com`. Manage test DNS records separately from
+application deployment. The test names are outside the production
 `bingo.bakaroo.com` `includeSubDomains` HSTS scope. The internal mobile release workflows allow
 HTTP only for this test API hostname; production keeps HTTPS. Keep the
 two environments' database, JWT, encryption, email, and SSH credentials isolated. The test
@@ -252,24 +227,23 @@ public-site and SMTP settings, are in
 The production branch uses schema `bingo` and port 8081; the test branch uses
 schema `bingotest` and port 8091. Both use the hardened `prod` Spring profile,
 loopback binding, Hibernate validation, and disabled development seeding. The
-backend remains private behind Nginx. The workflow does not automatically
-apply Terraform. Provision infrastructure through the reviewed instructions in
-[`terraform/README.md`](./terraform/README.md) before enabling application
-deployments.
+backend remains private behind Nginx. The workflow requires pre-provisioned
+infrastructure and does not run Terraform.
 
 ## Release and verification
 
-1. Protect `develop` and `release` with the required branch-policy and PR validation checks.
+1. Protect `develop`, `release`, and `main` with the required branch-policy
+   and PR validation checks.
 2. For a host using the retired OIDC deployment, stop its workflow and back
    up the database, runtime configuration, and artifacts. The current service
    uses `/opt/bingo`, not the old `/opt/bingo/backend/current` layout. Plan the
    JAR/service and static-root cutover together with Nginx; back up existing
    files first.
-3. Merge an in-repository PR into `develop` to deploy to test. Verify the
-   `bingotest` schema and API on port 8091 before promoting `develop` into
-   `release`. The release-branch push starts the production workflow, which
-   waits for approval through the protected `production` Environment before
-   deploying. Deployments to each environment are serialized independently.
+3. Manually dispatch the deployment workflow from `develop` to deploy to test.
+   Verify the `bingotest` schema and API on port 8091 before promoting reviewed
+   code through `release` to `main`. Production dispatch requires explicit
+   confirmation and waits for approval through the protected `production`
+   Environment.
 4. Verify website, Admin login, `/actuator/health`, CORS, authenticated
    WebSockets, email activation, encrypted receiving bank accounts, and
    persistence. Confirm Flyway and application health from sanitized logs.
@@ -279,7 +253,7 @@ deployments.
    `--dart-define=API_BASE_URL=https://api.bingo.bakaroo.com`.
 
 The active application deployment path is `.github/workflows/deploy.yml`;
-infrastructure provisioning remains a separate reviewed Terraform operation.
+infrastructure provisioning is out of band and separate from this repository.
 Mobile publishing is separate; see the [mobile release guide](mobile/README.md).
 
 The one-time first-admin procedure is documented in
@@ -312,18 +286,18 @@ require a healthy API for verification.
 
 To deploy after changing environment secrets/variables, or to redeploy without a
 source change, use **Actions → Build and Deploy Bingo → Run workflow**,
-select **develop** for test or **release** for production, and choose `all`,
+select **develop** for test or **main** for production, confirm production
+when prompted, and choose `all`,
 `backend`, `frontend`, `admin`, or `website`. `frontend` selects both frontends.
 Existing concurrency protection serializes deployments per environment.
 
 The diff selects changes from the current merge, not from the last successful
 deployment. Resolve and rerun failed deployments before subsequent releases;
 if deployments were skipped or a previous deployment partly failed, manually deploy
-`all` from the latest `develop` or `release` to reconcile all application artifacts.
+`all` from the latest `develop` or `main` to reconcile all application artifacts.
 Manually redeploying an older workflow run can deploy older code, so use the latest
 branch for recovery. Nginx and certificate setup remain separate one-time host
-operations for production; Terraform provisions the test host's HTTP-only
-Nginx configuration.
+operations.
 
 For direct scripted frontend deployment, pass `admin`, `website`, or `all` to
 `deployment/aws/deploy-frontend.sh`; omitting the argument retains the original
