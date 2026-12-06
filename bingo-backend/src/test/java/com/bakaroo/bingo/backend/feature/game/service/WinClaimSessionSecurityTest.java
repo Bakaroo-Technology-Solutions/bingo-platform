@@ -46,6 +46,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
+import java.util.List;
 import java.util.Arrays;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -178,6 +179,32 @@ class WinClaimSessionSecurityTest {
             assertEquals("WIN_CLAIM_TERMINAL", error.getCode());
         }
         verify(winClaimRepository, never()).save(any());
+    }
+
+    @Test
+    void expiryDispositionRefusesToCreateAnotherRecordWhenAnyClaimAlreadyExists() {
+        User admin = mock(User.class);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        Ticket existingTicket = mock(Ticket.class);
+        GameSession ticketSession = mock(GameSession.class);
+        when(ticketSession.getId()).thenReturn(SESSION_ID);
+        when(existingTicket.getSession()).thenReturn(ticketSession);
+        when(ticketRepository.findById(TICKET_ID)).thenReturn(Optional.of(existingTicket));
+        lockedSession = mock(GameSession.class);
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(lockedSession));
+        WinClaim existingClaim = mock(WinClaim.class);
+        when(existingClaim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
+        when(winClaimRepository.findByTicketIdAndClaimedPatternForUpdate(TICKET_ID, BingoPatternType.LINE))
+                .thenReturn(List.of(existingClaim));
+
+        ConflictException failure = assertThrows(ConflictException.class, () -> service.expireUnclaimedWin(
+                TICKET_ID, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                new WinClaimReviewRequest("Already claimed")));
+
+        assertEquals("WIN_NOT_UNCLAIMED", failure.getCode());
+        verify(winClaimRepository, never()).save(any());
+        verify(prizeEntitlementRepository, never()).save(any());
     }
 
     @Test

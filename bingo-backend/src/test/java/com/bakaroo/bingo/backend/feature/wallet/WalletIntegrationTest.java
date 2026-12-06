@@ -300,12 +300,20 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         throw new AssertionError("Deposit list/detail reference masking failed", exception);
                 }
 
+                var statementRequest = new DepositStatementReconciliationRequest(receivingAccountId, "BANK-REF-42",
+                                new BigDecimal("42.50"), "ETB", java.time.LocalDate.now(), "SETTLED");
                 var entry = depositFinancialService.reconcileStatementEntry(new BingoUserPrincipal(recorder),
-                                new DepositStatementReconciliationRequest(receivingAccountId, "BANK-REF-42",
-                                        new BigDecimal("42.50"), "ETB", java.time.LocalDate.now(), "SETTLED"),
+                                statementRequest,
                                 "bank-statement-entry").body();
                 assertEquals(recorder.getId(), entry.recordedByUserId());
-                assertEquals("BANKREF42", entry.transactionReference());
+                assertEquals("*****EF42", entry.transactionReference());
+                var entryReplay = depositFinancialService.reconcileStatementEntry(new BingoUserPrincipal(recorder),
+                                statementRequest,
+                                "bank-statement-entry").body();
+                assertEquals(entry.id(), entryReplay.id());
+                assertEquals(1, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_bank_statement_entries where id=?",
+                                Integer.class, entry.id()));
                 var recoveredEntries = depositFinancialService.searchStatementEntries(depositId,
                                 new BingoUserPrincipal(verifier), "BANK-REF-42",
                                 org.springframework.data.domain.PageRequest.of(0, 10));
@@ -321,9 +329,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
                 assertEquals("MATCHED", verification.outcome());
                 assertEquals(entry.id(), verification.statementEntryId());
+                assertEquals("*****EF42", verification.transactionReference());
                 assertEquals(verification.verificationId(), repeated.verificationId());
                 assertEquals("*****EF42", walletService.getAdminDeposit(depositId,
                                 new BingoUserPrincipal(verifier)).normalizedTelebirrReference());
+                assertEquals("*****EF42", depositFinancialService.verificationHistory(depositId,
+                                new BingoUserPrincipal(verifier)).get(0).transactionReference());
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_verification_attempts where statement_entry_id=?",
                                 Integer.class, entry.id()));
@@ -410,6 +421,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 Instant.now()));
                 Long claimId = legacy.getId();
                 assertNull(legacy.getReceivingBankAccountId());
+                User support = financeUser("0911000188", Set.of(UserRole.SUPPORT));
+                assertEquals("*************CE23", walletService.getAdminDeposit(claimId,
+                                new BingoUserPrincipal(support)).normalizedTelebirrReference());
 
                 assertThrows(BadRequestException.class, () -> depositFinancialService.remediateReceivingAccount(
                                 claimId, new BingoUserPrincipal(adminUser),
@@ -1488,6 +1502,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("MATCHED", depositFinancialService.verify(multiRoleDepositId,
                                 new BingoUserPrincipal(supportAdmin),
                                 new DepositVerificationRequest(reference)).outcome());
+                assertEquals("**************NREF", depositFinancialService.verificationHistory(multiRoleDepositId,
+                                new BingoUserPrincipal(supportAdmin)).get(0).transactionReference());
         }
 
         @Test

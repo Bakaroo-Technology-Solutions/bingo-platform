@@ -66,7 +66,8 @@ describe("SessionDetailPage automatic draws", () => {
     });
   });
 
-  it("has no number entry and displays the server-selected result", async () => {
+  it("retries a manual draw after a lost response with the same key and shows the server result", async () => {
+    vi.mocked(postDraw).mockRejectedValueOnce(new Error("Network response lost"));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
@@ -83,7 +84,12 @@ describe("SessionDetailPage automatic draws", () => {
     expect(screen.queryByLabelText(/number drawn/i)).not.toBeInTheDocument();
     fireEvent.click(drawButton);
 
-    await waitFor(() => expect(postDraw).toHaveBeenCalledWith(9));
+    await waitFor(() => expect(postDraw).toHaveBeenCalledWith(9, expect.any(String)));
+    await screen.findByText("Something went wrong. Please try again.");
+    const firstKey = vi.mocked(postDraw).mock.calls[0][1];
+    fireEvent.click(screen.getByRole("button", { name: "Draw next number" }));
+    await waitFor(() => expect(postDraw).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(postDraw).mock.calls[1][1]).toBe(firstKey);
     expect(await screen.findByTestId("automatic-draw-result")).toHaveTextContent("Server drew 57 at sequence 1.");
   });
 

@@ -125,6 +125,30 @@ class ApiError implements Exception {
     if (code == 'DEPOSIT_AMOUNT_ABOVE_MAXIMUM') {
       return localizations.depositAmountAboveMaximum;
     }
+    if (code == 'DEPOSIT_BANK_ACCOUNT_INACTIVE') {
+      return localizations.errorDepositBankAccountInactive;
+    }
+    if (code == 'DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE' ||
+        code == 'RECEIVING_ACCOUNT_NOT_APPROVED_FOR_PLAYER_DEPOSITS') {
+      return localizations.errorDepositBankAccountNotEligible;
+    }
+    if (code == 'DEPOSIT_BANK_EVIDENCE_REQUIRED' ||
+        code == 'DEPOSIT_BANK_TRANSACTION_ALREADY_USED') {
+      return localizations.errorDepositBankEvidence;
+    }
+    if (code == 'WITHDRAWAL_AMOUNT_OUT_OF_RANGE') {
+      return localizations.errorWithdrawalAmountRange;
+    }
+    if (code == 'WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED') {
+      return localizations.errorWithdrawalDailyAmountLimit;
+    }
+    if (code == 'WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED') {
+      return localizations.errorWithdrawalDailyRequestLimit;
+    }
+    if (code == 'WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED' ||
+        code == 'WITHDRAWAL_SELF_REVIEW') {
+      return localizations.errorWithdrawalSeparation;
+    }
     if (code == 'TELEBIRR_REFERENCE_INVALID' ||
         code == 'TELEBIRR_REFERENCE_REQUIRED') {
       return localizations.telebirrReferenceInvalid;

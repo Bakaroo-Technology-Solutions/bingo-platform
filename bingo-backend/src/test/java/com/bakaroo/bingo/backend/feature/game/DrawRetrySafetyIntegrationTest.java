@@ -112,13 +112,14 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
     JdbcTemplate jdbcTemplate;
 
     @Test
-    void identicalBodylessRequestRetriedAfterLostResponseCreatesAnotherDraw() throws Exception {
+    void identicalBodylessRequestReplaysTheOriginalDrawAndNewKeyRequestsNextDraw() throws Exception {
         Fixture fixture = createStartedFixture("retry");
         waitUntilDue(fixture.startedAt());
 
         String path = "/api/v1/admin/sessions/" + fixture.sessionId() + "/draws";
         mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-1"))
                 .andExpect(status().isOk())
                 .andReturn(); // Deliberately discard the response to model the caller losing it.
 
@@ -127,15 +128,18 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
         assertEquals(1L, drawAuditCount(fixture.sessionId()));
 
         mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DRAW_NOT_AVAILABLE"));
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sequenceNo").value(1));
         assertEquals(1L, drawEventRepository.countBySessionId(fixture.sessionId()));
+        assertEquals(1L, drawAuditCount(fixture.sessionId()));
 
         DrawEvent firstDraw = drawEventRepository.findBySessionIdOrderBySequenceNoAsc(fixture.sessionId()).get(0);
         waitUntilDue(firstDraw.getDrawnAt());
         MvcResult retryHttpExchange = mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-2"))
                 .andExpect(status().isOk())
                 .andReturn();
         DrawEventResponse retryResponse = objectMapper.readValue(

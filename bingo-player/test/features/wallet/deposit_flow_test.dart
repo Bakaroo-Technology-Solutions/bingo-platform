@@ -23,7 +23,11 @@ void main() {
       find.byKey(const ValueKey('wallet-open-deposit-form-button')),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Use the exact player reference.'), findsOneWidget);
+    expect(
+      find.textContaining('Use the exact player reference.'),
+      findsOneWidget,
+    );
+    expect(find.text('The maximum deposit is 1,000 ETB.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('deposit-amount-field')),
@@ -100,6 +104,44 @@ void main() {
     expect(find.text(l10n.depositAmountPrecision), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'refreshes the displayed deposit maximum after a stale-limit rejection',
+    (tester) async {
+      final repository = _DepositRepository()..rejectAboveChangedMaximum = true;
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('The maximum deposit is 1,000 ETB.'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-amount-field')),
+        '900',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-reference-field')),
+        'TBR-STALE',
+      );
+      final button = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(repository.calls, 1);
+      expect(repository.balanceCalls, greaterThanOrEqualTo(2));
+      expect(find.text('The maximum deposit is 500 ETB.'), findsOneWidget);
+      expect(
+        find.textContaining('exceeds the allowed maximum'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 void _setTestViewport(WidgetTester tester) {
@@ -115,18 +157,7 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     walletRepositoryProvider.overrideWithValue(repository),
-    walletBalanceProvider.overrideWith(
-      (ref) async => WalletBalance(
-        walletId: 1,
-        currency: 'ETB',
-        availableBalance: 0,
-        promotionalBalance: 0,
-        totalBalance: 0,
-        updatedAt: DateTime.utc(2026),
-        minimumDepositAmount: '1.00',
-        maximumDepositAmount: '1000.00',
-      ),
-    ),
+    walletBalanceProvider.overrideWith((ref) => repository.getBalance()),
     walletTransactionsProvider.overrideWith(
       (ref, page) async => _emptyPage<WalletTransaction>(page),
     ),
@@ -182,12 +213,32 @@ class _DepositRepository extends WalletRepository {
   int calls = 0;
   final keys = <String>[];
   final requests = <DepositRequest>[];
+  int balanceCalls = 0;
+  bool rejectAboveChangedMaximum = false;
+
+  @override
+  Future<WalletBalance> getBalance() async {
+    final maximum = balanceCalls++ == 0 ? '1000.00' : '500.00';
+    return WalletBalance(
+      walletId: 1,
+      currency: 'ETB',
+      availableBalance: 0,
+      promotionalBalance: 0,
+      totalBalance: 0,
+      updatedAt: DateTime.utc(2026),
+      minimumDepositAmount: '1.00',
+      maximumDepositAmount: maximum,
+    );
+  }
 
   @override
   Future<DepositClaim> submitDeposit(DepositRequest request, String key) async {
     calls++;
     requests.add(request);
     keys.add(key);
+    if (rejectAboveChangedMaximum) {
+      throw ApiError(code: 'DEPOSIT_AMOUNT_ABOVE_MAXIMUM', statusCode: 400);
+    }
     if (calls == 1) {
       throw ApiError(code: 'NETWORK_ERROR', outcomeUnknown: true);
     }

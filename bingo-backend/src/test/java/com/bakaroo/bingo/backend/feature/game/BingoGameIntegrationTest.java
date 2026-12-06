@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.game;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
@@ -10,6 +11,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketPurchaseResponse;
@@ -914,6 +916,59 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void roomsCannotDisableSessionStartTicketCutoffAndLegacyRoomCreatesCurrentSessions() {
+                var createRequest = roomRequest("Cutoff required room", 2, 2, true);
+                var invalidCreate = new BingoRoomRequest(createRequest.name(), createRequest.description(),
+                                createRequest.ticketPrice(), createRequest.currency(), createRequest.timezone(),
+                                createRequest.scheduleRule(), createRequest.sessionCapacity(),
+                                createRequest.maxTicketsPerPlayer(), false, createRequest.allowMultipleWinnersPerPrize(),
+                                createRequest.active(), createRequest.configuredPatterns(), createRequest.configuredPrizes(),
+                                null);
+                var createFailure = assertThrows(BadRequestException.class,
+                                () -> bingoGameService.createRoom(invalidCreate));
+                assertEquals("TICKET_SALES_MUST_CLOSE_AT_SESSION_START", createFailure.getCode());
+
+                var room = bingoGameService.createRoom(createRequest);
+                var invalidUpdate = new BingoRoomRequest(room.name(), room.description(), room.ticketPrice(),
+                                room.currency(), room.timezone(), room.scheduleRule(), room.sessionCapacity(),
+                                room.maxTicketsPerPlayer(), false, room.allowMultipleWinnersPerPrize(), room.active(),
+                                room.configuredPatterns(), room.configuredPrizes().stream().map(prize ->
+                                                new BingoPrizeConfigRequest(prize.prizeType(), prize.amount(),
+                                                                prize.settlementPath())).toList(),
+                                room.version());
+                var updateFailure = assertThrows(BadRequestException.class,
+                                () -> bingoGameService.updateRoom(room.id(), invalidUpdate));
+                assertEquals("TICKET_SALES_MUST_CLOSE_AT_SESSION_START", updateFailure.getCode());
+                assertTrue(bingoGameService.getRoom(room.id()).ticketSalesCloseOnSessionStart());
+
+                jdbcTemplate.update("update bingo_rooms set ticket_sales_close_on_session_start = false where id = ?",
+                                room.id());
+                entityManager.clear();
+                assertFalse(bingoGameService.getRoom(room.id()).ticketSalesCloseOnSessionStart());
+                var requestedOpenSales = new GameSessionRequest("Open sales request", Instant.now().plusSeconds(7200),
+                                GameSessionState.DRAFT, new BigDecimal("4.00"), "ETB", 1, 10, false, true,
+                                List.of(BingoPatternType.LINE), List.of(new BingoPrizeConfigRequest(
+                                                BingoPatternType.LINE, new BigDecimal("0.10"),
+                                                PrizeSettlementPath.PLAYER_WALLET)));
+                var sessionFailure = assertThrows(BadRequestException.class,
+                                () -> bingoGameService.createSession(room.id(), requestedOpenSales));
+                assertEquals("TICKET_SALES_MUST_CLOSE_AT_SESSION_START", sessionFailure.getCode());
+                var newSession = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
+                assertTrue(newSession.ticketSalesCloseOnSessionStart());
+
+                var updateWithSalesOpen = new GameSessionUpdateRequest(newSession.sessionName(),
+                                newSession.scheduledStartAt(), GameSessionState.DRAFT,
+                                newSession.configuredPatterns(), newSession.configuredPrizes().stream().map(prize ->
+                                                new BingoPrizeConfigRequest(prize.prizeType(), prize.amount(),
+                                                                prize.settlementPath())).toList(),
+                                newSession.ticketPrice(), newSession.currency(), newSession.sessionCapacity(),
+                                newSession.maxTicketsPerPlayer(), false,
+                                newSession.allowMultipleWinnersPerPrize(), newSession.version());
+                var updated = bingoGameService.updateSession(newSession.id(), updateWithSalesOpen);
+                assertTrue(updated.ticketSalesCloseOnSessionStart());
+        }
+
+        @Test
         void roomMoneyMustFitTheTwoDecimalEtbMinorUnit() throws Exception {
                 String adminToken = loginToken("0911000201", "123456");
                 ObjectNode invalidRoom = (ObjectNode) objectMapper.valueToTree(roomRequest(
@@ -985,6 +1040,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
                 mockMvc.perform(post("/api/v1/admin/rooms/" + room.id() + "/sessions")
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "invalid-initial-state")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(request)))
                                 .andExpect(status().isBadRequest())

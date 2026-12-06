@@ -52,6 +52,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class SupportServiceTest {
@@ -94,6 +95,10 @@ class SupportServiceTest {
                 userRepository, depositClaimRepository, walletRepository, ticketRepository, prizeEntitlementRepository,
                 objectMapper, idempotencyService,
                 requestHashService, eventPublisher);
+        lenient().when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
+                eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
+                        new IdempotentResult<>(invocation.getArgument(4),
+                                ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
         otherPlayer = User.create("251911000002", "Player Two", "pw", AccountStatus.ACTIVE,
@@ -114,7 +119,7 @@ class SupportServiceTest {
 
         assertThrows(BadRequestException.class,
                 () -> service.updateStatus(11L, new BingoUserPrincipal(admin), new SupportTicketStatusUpdateRequest(
-                        SupportTicketStatus.CLOSED, null)));
+                        SupportTicketStatus.CLOSED, null), "close-key"));
     }
 
     @Test
@@ -141,7 +146,8 @@ class SupportServiceTest {
         when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
         when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
                 eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
-                        ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get());
+                        new IdempotentResult<>(invocation.getArgument(4),
+                                ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
 
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> service.addMessage(new BingoUserPrincipal(otherPlayer), 11L,
@@ -222,12 +228,13 @@ class SupportServiceTest {
     }
 
     @Test
-    void closedTicketsRejectPlayerRepliesAndResolutionCanBeReopenedWithoutErasingHistory() {
+    void closedTicketsRejectPlayerRepliesAndReopeningClearsCurrentResolution() {
         ticket.setStatus(SupportTicketStatus.CLOSED);
         when(requestHashService.hash(any(), any(), any())).thenReturn("hash");
         when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
                 eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
-                        ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get());
+                        new IdempotentResult<>(invocation.getArgument(4),
+                                ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
         assertThrows(com.bakaroo.bingo.backend.common.exception.ConflictException.class,
                 () -> service.addMessage(new BingoUserPrincipal(player), 11L,
@@ -242,11 +249,12 @@ class SupportServiceTest {
         ReflectionTestUtils.setField(ticket, "updatedAt", previousUpdatedAt);
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
         service.updateStatus(11L, new BingoUserPrincipal(admin),
-                new SupportTicketStatusUpdateRequest(SupportTicketStatus.OPEN, null));
+                new SupportTicketStatusUpdateRequest(SupportTicketStatus.OPEN, null), "open-key");
         ReflectionTestUtils.invokeMethod(ticket, "preUpdate");
         assertEquals(SupportTicketStatus.OPEN, ticket.getStatus());
-        assertEquals("Original resolution", ticket.getResolutionSummary());
-        assertEquals(resolvedAt, ticket.getResolvedAt());
+        assertEquals(null, ticket.getResolutionSummary());
+        assertEquals(null, ticket.getResolvedAt());
+        assertEquals(null, ticket.getClosedAt());
         org.junit.jupiter.api.Assertions.assertTrue(ticket.getUpdatedAt().isAfter(previousUpdatedAt));
     }
 
@@ -310,20 +318,20 @@ class SupportServiceTest {
         when(internalNoteRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of(note));
 
         SupportTicketResponse assigned = service.assignTicket(11L, new BingoUserPrincipal(support),
-                new SupportTicketAssignmentRequest(4L));
+                new SupportTicketAssignmentRequest(4L), "assign-key").body();
         assertEquals(SupportTicketStatus.IN_PROGRESS, assigned.status());
 
         SupportTicketResponse replied = service.addAdminReply(11L, new BingoUserPrincipal(support),
-                new SupportTicketMessageRequest("Working on it"));
+                new SupportTicketMessageRequest("Working on it"), "reply-key").body();
         assertEquals(2, replied.messages().size());
         assertEquals(SupportTicketStatus.WAITING_FOR_CUSTOMER, replied.status());
 
         SupportTicketResponse noted = service.addInternalNote(11L, new BingoUserPrincipal(support),
-                new SupportTicketMessageRequest("Internal only"));
+                new SupportTicketMessageRequest("Internal only"), "note-key").body();
         assertEquals(1, noted.internalNotes().size());
 
         SupportTicketResponse closed = service.updateStatus(11L, new BingoUserPrincipal(support),
-                new SupportTicketStatusUpdateRequest(SupportTicketStatus.CLOSED, "Fixed"));
+                new SupportTicketStatusUpdateRequest(SupportTicketStatus.CLOSED, "Fixed"), "status-key").body();
         assertEquals(SupportTicketStatus.CLOSED, closed.status());
         verify(eventPublisher, times(2)).publishEvent(any(SupportTicketNotificationEvent.class));
     }
@@ -335,6 +343,6 @@ class SupportServiceTest {
 
         assertThrows(BadRequestException.class,
                 () -> service.assignTicket(11L, new BingoUserPrincipal(admin),
-                        new SupportTicketAssignmentRequest(1L)));
+                        new SupportTicketAssignmentRequest(1L), "bad-assign-key"));
     }
 }

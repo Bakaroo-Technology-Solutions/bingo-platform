@@ -231,19 +231,20 @@ export function ClaimsPage() {
         <Box>
           <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {t("These wins remain liabilities until the player claims them or staff records an expired-win disposition after the deadline.")}
+            {t("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")}
           </Typography>
           <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
           {unclaimedQuery.isError ? <Alert severity="error">{t("Unable to load unclaimed wins.")}</Alert> : null}
           {unclaimedQuery.data?.length === 0 ? <Alert severity="info">{t("There are no unclaimed eligible wins.")}</Alert> : null}
           {unclaimedQuery.data?.length ? <Table size="small"><TableHead><TableRow>
             <TableCell>{t("Session")}</TableCell><TableCell>{t("Player")}</TableCell><TableCell>{t("Ticket")}</TableCell>
-            <TableCell>{t("Pattern")}</TableCell><TableCell align="right">{t("Prize amount")}</TableCell><TableCell>{t("Claim deadline")}</TableCell><TableCell>{t("Disposition")}</TableCell>
+            <TableCell>{t("Pattern")}</TableCell><TableCell>{t("Result")}</TableCell><TableCell align="right">{t("Prize amount")}</TableCell><TableCell>{t("Claim deadline")}</TableCell><TableCell>{t("Disposition")}</TableCell>
           </TableRow></TableHead><TableBody>{unclaimedQuery.data.map((win) => <TableRow key={`${win.ticketId}-${win.pattern}`}>
             <TableCell>{win.sessionName} (#{win.sessionId})</TableCell><TableCell>{win.playerName} (#{win.playerId})</TableCell>
             <TableCell>{win.ticketCode}</TableCell><TableCell>{translateAdminValue(win.pattern, t)}</TableCell>
-            <TableCell align="right">{win.prizeAmount} {win.currency}</TableCell><TableCell>{formatEthiopianDateTime(win.claimDeadline)}</TableCell>
-            <TableCell><Button size="small" color="error" disabled={expireMutation.isPending || !dispositionReason.trim() || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
+            <TableCell>{t(win.resultStatus === "PROVISIONAL" ? "Provisional (draw in progress)" : win.resultStatus === "ACTIONABLE" ? "Eligible win (session closed)" : "Blocked (claim deadline unavailable)")}</TableCell>
+            <TableCell align="right">{win.prizeAmount} {win.currency}</TableCell><TableCell>{win.claimDeadline ? formatEthiopianDateTime(win.claimDeadline) : t("Available after session closure")}</TableCell>
+            <TableCell><Button size="small" color="error" disabled={win.resultStatus !== "ACTIONABLE" || expireMutation.isPending || !dispositionReason.trim() || !win.claimDeadline || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
           </TableRow>)}</TableBody></Table> : null}
         </Box>
 

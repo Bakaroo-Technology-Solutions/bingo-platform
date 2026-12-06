@@ -188,82 +188,108 @@ public class SupportService {
     }
 
     @Transactional
-    public SupportTicketResponse assignTicket(Long ticketId, BingoUserPrincipal principal,
-            SupportTicketAssignmentRequest request) {
+    public IdempotentResult<SupportTicketResponse> assignTicket(Long ticketId, BingoUserPrincipal principal,
+            SupportTicketAssignmentRequest request, String idempotencyKey) {
         User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
-                .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        User assignee = userRepository.findById(request.assignedToUserId())
-                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Assignee not found"));
-        if (!assignee.isActive() || (!assignee.hasRole(UserRole.ADMIN) && !assignee.hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("SUPPORT_ASSIGNEE_REQUIRED",
-                    "Tickets can only be assigned to active admin or support accounts");
-        }
-        requireNotClosed(ticket);
-        ticket.setAssignedTo(assignee);
-        ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
-        supportTicketRepository.save(ticket);
-        return toResponse(ticket, true);
-    }
-
-    @Transactional
-    public SupportTicketResponse addAdminReply(Long ticketId, BingoUserPrincipal principal,
-            SupportTicketMessageRequest request) {
-        User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
-                .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        requireNotClosed(ticket);
+        String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/assign", request);
         String operationId = UUID.randomUUID().toString();
-        supportMessageRepository.save(SupportMessage.create(ticket, admin, request.body().trim(), operationId));
-        ticket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
-        eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
-                ticket.getTicketNumber(), ticket.getSubject(), "A support specialist replied to your ticket.",
-                request.body().trim()));
-        return toResponse(ticket, true);
+        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), SupportTicketResponse.class, () -> {
+                    SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
+                            .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+                    User assignee = userRepository.findById(request.assignedToUserId())
+                            .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Assignee not found"));
+                    if (!assignee.isActive() || (!assignee.hasRole(UserRole.ADMIN) && !assignee.hasRole(UserRole.SUPPORT))) {
+                        throw new BadRequestException("SUPPORT_ASSIGNEE_REQUIRED",
+                                "Tickets can only be assigned to active admin or support accounts");
+                    }
+                    requireNotClosed(ticket);
+                    ticket.setAssignedTo(assignee);
+                    ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
+                    supportTicketRepository.save(ticket);
+                    return toResponse(ticket, true);
+                });
     }
 
     @Transactional
-    public SupportTicketResponse addInternalNote(Long ticketId, BingoUserPrincipal principal,
-            SupportTicketMessageRequest request) {
+    public IdempotentResult<SupportTicketResponse> addAdminReply(Long ticketId, BingoUserPrincipal principal,
+            SupportTicketMessageRequest request, String idempotencyKey) {
         User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
-                .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        requireNotClosed(ticket);
-        internalNoteRepository
-                .save(InternalNote.create(ticket, admin, request.body().trim(), UUID.randomUUID().toString()));
-        return toResponse(ticket, true);
+        String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/messages", request);
+        String operationId = UUID.randomUUID().toString();
+        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), SupportTicketResponse.class, () -> {
+                    SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
+                            .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+                    requireNotClosed(ticket);
+                    supportMessageRepository.save(SupportMessage.create(ticket, admin, request.body().trim(), operationId));
+                    ticket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
+                    eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
+                            ticket.getTicketNumber(), ticket.getSubject(), "A support specialist replied to your ticket.",
+                            request.body().trim()));
+                    return toResponse(ticket, true);
+                });
     }
 
     @Transactional
-    public SupportTicketResponse updateStatus(Long ticketId, BingoUserPrincipal principal,
-            SupportTicketStatusUpdateRequest request) {
+    public IdempotentResult<SupportTicketResponse> addInternalNote(Long ticketId, BingoUserPrincipal principal,
+            SupportTicketMessageRequest request, String idempotencyKey) {
         User admin = requireAdminOrSupport(principal.getUser());
-        SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
-                .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-        requireNotClosed(ticket);
-        if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
-                && (request.resolutionSummary() == null || request.resolutionSummary().isBlank())) {
-            throw new BadRequestException("RESOLUTION_SUMMARY_REQUIRED",
-                    "Resolution summary is required when closing a ticket");
-        }
-        SupportTicketStatus previousStatus = ticket.getStatus();
-        ticket.setStatus(request.status());
-        if (request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED) {
-            ticket.setResolutionSummary(request.resolutionSummary());
-        }
-        if (request.status() == SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.RESOLVED) {
-            ticket.setResolvedAt(Instant.now());
-        }
-        if (request.status() == SupportTicketStatus.CLOSED && previousStatus != SupportTicketStatus.CLOSED) {
-            ticket.setClosedAt(Instant.now());
-        }
-        if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
-                && previousStatus != SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.CLOSED) {
-            eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
-                    ticket.getTicketNumber(), ticket.getSubject(), "Your support ticket was resolved.",
-                    request.resolutionSummary()));
-        }
-        return toResponse(ticket, true);
+        String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/notes", request);
+        String operationId = UUID.randomUUID().toString();
+        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), SupportTicketResponse.class, () -> {
+                    SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
+                            .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+                    requireNotClosed(ticket);
+                    internalNoteRepository.save(InternalNote.create(ticket, admin, request.body().trim(), operationId));
+                    return toResponse(ticket, true);
+                });
+    }
+
+    @Transactional
+    public IdempotentResult<SupportTicketResponse> updateStatus(Long ticketId, BingoUserPrincipal principal,
+            SupportTicketStatusUpdateRequest request, String idempotencyKey) {
+        User admin = requireAdminOrSupport(principal.getUser());
+        String hash = requestHashService.hash("PUT", "/api/v1/admin/support/tickets/" + ticketId + "/status", request);
+        String operationId = UUID.randomUUID().toString();
+        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), SupportTicketResponse.class, () -> {
+                    SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
+                            .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
+                    requireNotClosed(ticket);
+                    if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
+                            && (request.resolutionSummary() == null || request.resolutionSummary().isBlank())) {
+                        throw new BadRequestException("RESOLUTION_SUMMARY_REQUIRED",
+                                "Resolution summary is required when closing a ticket");
+                    }
+                    SupportTicketStatus previousStatus = ticket.getStatus();
+                    ticket.setStatus(request.status());
+                    if (request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED) {
+                        ticket.setResolutionSummary(request.resolutionSummary());
+                    }
+                    if (request.status() == SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.RESOLVED) {
+                        ticket.setResolvedAt(Instant.now());
+                    }
+                    if (request.status() == SupportTicketStatus.CLOSED && previousStatus != SupportTicketStatus.CLOSED) {
+                        ticket.setClosedAt(Instant.now());
+                    }
+                    if (request.status() != SupportTicketStatus.RESOLVED
+                            && request.status() != SupportTicketStatus.CLOSED) {
+                        // The audit aspect records the prior resolution and this
+                        // transition; these columns describe only current state.
+                        ticket.setResolvedAt(null);
+                        ticket.setClosedAt(null);
+                        ticket.setResolutionSummary(null);
+                    }
+                    if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
+                            && previousStatus != SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.CLOSED) {
+                        eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
+                                ticket.getTicketNumber(), ticket.getSubject(), "Your support ticket was resolved.",
+                                request.resolutionSummary()));
+                    }
+                    return toResponse(ticket, true);
+                });
     }
 
     private void publishStaffReplyNotifications(SupportTicket ticket, String detail) {

@@ -14,6 +14,7 @@ import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatEthiopianDateInput } from "../../utils/ethiopianDateTime";
 import { formatDateTimeLocal, resolveRoomScheduleTime } from "./sessionScheduleTime";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const patterns = ["LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE", "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE", "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE", "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE", "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H", "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS"];
 type PrizeDraft = Omit<BingoPatternConfig, "amount" | "settlementPath"> & {
@@ -28,6 +29,8 @@ export function SessionEditPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const saveKey = useIdempotencyKey(`admin-session-edit:${id}`);
+  const cancelKey = useIdempotencyKey(`admin-session-cancel:${id}`);
   const sessionQuery = useQuery({ queryKey: ["session", id], queryFn: () => sessionDetail(id), enabled: Number.isFinite(id) });
   const roomsQuery = useQuery({ queryKey: ["rooms"], queryFn: listRooms });
   const session = sessionQuery.data;
@@ -40,7 +43,6 @@ export function SessionEditPage() {
   const [currency, setCurrency] = useState("");
   const [sessionCapacity, setSessionCapacity] = useState("");
   const [maxTicketsPerPlayer, setMaxTicketsPerPlayer] = useState("");
-  const [ticketSalesCloseOnSessionStart, setTicketSalesCloseOnSessionStart] = useState(true);
   const [allowMultipleWinnersPerPrize, setAllowMultipleWinnersPerPrize] = useState(true);
   const [prizes, setPrizes] = useState<PrizeDraft[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -60,7 +62,6 @@ export function SessionEditPage() {
     setCurrency(session.currency);
     setSessionCapacity(String(session.sessionCapacity));
     setMaxTicketsPerPlayer(String(session.maxTicketsPerPlayer));
-    setTicketSalesCloseOnSessionStart(session.ticketSalesCloseOnSessionStart);
     setAllowMultipleWinnersPerPrize(session.allowMultipleWinnersPerPrize);
     setPrizes((session.configuredPrizes ?? []).map((prize) => ({
       ...prize,
@@ -83,7 +84,8 @@ export function SessionEditPage() {
     && prizes.every((prize) => Number(prize.amount) >= Number(sessionCapacity) / 100));
 
   const saveMutation = useMutation({
-    mutationFn: () => updateSession(id, {
+    mutationFn: () => {
+      const payload = {
       version: session!.version,
       sessionName: name.trim(),
       scheduledStartAt: start!.instant!.toISOString(),
@@ -94,10 +96,13 @@ export function SessionEditPage() {
       currency: currency.trim().toUpperCase(),
       sessionCapacity: Number(sessionCapacity),
       maxTicketsPerPlayer: Number(maxTicketsPerPlayer),
-      ticketSalesCloseOnSessionStart,
+      ticketSalesCloseOnSessionStart: true,
       allowMultipleWinnersPerPrize,
-    }),
+      };
+      return updateSession(id, payload, saveKey.getKey(JSON.stringify(payload)));
+    },
     onSuccess: async () => {
+      saveKey.resetKey();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["session", id] }),
         queryClient.invalidateQueries({ queryKey: ["sessions"] }),
@@ -107,8 +112,13 @@ export function SessionEditPage() {
     },
   });
   const cancelMutation = useMutation({
-    mutationFn: () => updateSessionState(id, "CANCELLED", session?.version ?? -1),
+    mutationFn: () => {
+      const version = session?.version ?? -1;
+      return updateSessionState(id, "CANCELLED", version,
+        cancelKey.getKey(JSON.stringify({ sessionId: id, state: "CANCELLED", version })));
+    },
     onSuccess: async () => {
+      cancelKey.resetKey();
       await Promise.all([queryClient.invalidateQueries({ queryKey: ["sessions"] }), queryClient.invalidateQueries({ queryKey: ["session", id] })]);
       navigate(`/sessions${location.search}`);
     },
@@ -152,7 +162,6 @@ export function SessionEditPage() {
             <Grid item xs={12} md={3}><TextField label={t("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Session capacity")} type="number" value={sessionCapacity} onChange={(event) => setSessionCapacity(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player")} type="number" value={maxTicketsPerPlayer} onChange={(event) => setMaxTicketsPerPlayer(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
-            <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={ticketSalesCloseOnSessionStart} onChange={(event) => setTicketSalesCloseOnSessionStart(event.target.checked)} />} label={t("Close ticket sales when session starts")} /></Grid>
             <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={allowMultipleWinnersPerPrize} onChange={(event) => setAllowMultipleWinnersPerPrize(event.target.checked)} />} label={t("Allow multiple winners per prize")} /></Grid>
           </Grid>
           {start && !start.instant ? <Alert severity="error">{t(start.error)}</Alert> : null}

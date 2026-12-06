@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.support.controller;
 
 import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketAssignmentRequest;
@@ -16,6 +17,7 @@ import com.bakaroo.bingo.backend.feature.support.service.SupportService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
@@ -73,30 +76,38 @@ public class AdminSupportController {
     }
 
     @PostMapping("/{ticketId}/assign")
-    public SupportTicketResponse assign(@PathVariable Long ticketId,
+    public ResponseEntity<SupportTicketResponse> assign(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody SupportTicketAssignmentRequest request) {
-        return supportService.assignTicket(ticketId, principal, request);
+            @Valid @RequestBody SupportTicketAssignmentRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<SupportTicketResponse> result = supportService.assignTicket(ticketId, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/{ticketId}/messages")
-    public SupportTicketResponse reply(@PathVariable Long ticketId,
+    public ResponseEntity<SupportTicketResponse> reply(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody SupportTicketMessageRequest request) {
-        return supportService.addAdminReply(ticketId, principal, request);
+            @Valid @RequestBody SupportTicketMessageRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<SupportTicketResponse> result = supportService.addAdminReply(ticketId, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/{ticketId}/notes")
-    public SupportTicketResponse note(@PathVariable Long ticketId,
+    public ResponseEntity<SupportTicketResponse> note(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody SupportTicketMessageRequest request) {
-        return supportService.addInternalNote(ticketId, principal, request);
+            @Valid @RequestBody SupportTicketMessageRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<SupportTicketResponse> result = supportService.addInternalNote(ticketId, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PutMapping("/{ticketId}/status")
-    public SupportTicketResponse status(@PathVariable Long ticketId,
+    public ResponseEntity<SupportTicketResponse> status(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody SupportTicketStatusUpdateRequest request) {
-        return supportService.updateStatus(ticketId, principal, request);
+            @Valid @RequestBody SupportTicketStatusUpdateRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<SupportTicketResponse> result = supportService.updateStatus(ticketId, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 }

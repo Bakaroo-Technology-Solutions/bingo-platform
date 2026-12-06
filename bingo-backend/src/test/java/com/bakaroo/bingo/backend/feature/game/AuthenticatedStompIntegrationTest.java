@@ -71,16 +71,6 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
     com.bakaroo.bingo.backend.feature.game.service.GameFundingService funding;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
-    @org.junit.jupiter.api.BeforeEach
-    void arrangePrizeEligibility() {
-        org.mockito.Mockito.when(winners.winners(
-                org.mockito.ArgumentMatchers.nullable(Long.class),
-                org.mockito.ArgumentMatchers.nullable(BingoPatternType.class),
-                org.mockito.ArgumentMatchers.anyBoolean()))
-                .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
-    }
-
-
     private static final String PLAYER_PIN = "123456";
 
     @LocalServerPort
@@ -162,6 +152,12 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
                 session.id(),
                 new GameSessionStateUpdateRequest(GameSessionState.OPEN));
         sessionId = session.id();
+        org.mockito.Mockito.when(winners.winners(
+                org.mockito.ArgumentMatchers.nullable(Long.class),
+                org.mockito.ArgumentMatchers.nullable(BingoPatternType.class),
+                org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(
+                        0, java.util.List.of()));
     }
 
     @AfterEach

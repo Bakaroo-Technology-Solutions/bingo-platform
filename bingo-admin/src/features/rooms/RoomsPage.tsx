@@ -152,7 +152,9 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     scheduleRule: room.scheduleRule,
     sessionCapacity: String(room.sessionCapacity),
     maxTicketsPerPlayer: String(room.maxTicketsPerPlayer),
-    ticketSalesCloseOnSessionStart: room.ticketSalesCloseOnSessionStart,
+    // Existing false values remain readable in the room response, but the
+    // next saved configuration adopts the required session-start cutoff.
+    ticketSalesCloseOnSessionStart: true,
     allowMultipleWinnersPerPrize: room.allowMultipleWinnersPerPrize,
     active: room.active,
     configuredPrizes: room.configuredPrizes

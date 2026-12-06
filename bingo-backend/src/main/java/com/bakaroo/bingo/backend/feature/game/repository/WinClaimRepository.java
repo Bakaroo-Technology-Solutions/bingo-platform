@@ -82,4 +82,9 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
 
     Optional<WinClaim> findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
             Long ticketId, BingoPatternType pattern, WinClaimStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from WinClaim c where c.ticket.id = :ticketId and c.claimedPattern = :pattern order by c.createdAt desc")
+    List<WinClaim> findByTicketIdAndClaimedPatternForUpdate(@Param("ticketId") Long ticketId,
+            @Param("pattern") BingoPatternType pattern);
 }

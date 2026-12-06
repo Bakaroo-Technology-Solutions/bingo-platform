@@ -115,6 +115,51 @@ void main() {
     expect(find.text('You have no upcoming or live games.'), findsOneWidget);
   });
 
+  testWidgets('history pagination stops on repeated pages and deduplicates', (
+    tester,
+  ) async {
+    final item = _historyEntry(12, ticketId: 400);
+    final history = _PlayerContentApi([
+      [item],
+      [item],
+    ])..repeatPages = true;
+    await tester.pumpWidget(
+      _app(_LobbyRepository(), history: history),
+    );
+    await tester.pumpAndSettle();
+
+    expect(history.pagesRequested, [0, 1]);
+    expect(find.text('Tickets: 1'), findsOneWidget);
+    expect(find.text('QA Scheduled Session'), findsOneWidget);
+  });
+
+  testWidgets('history stops on an empty page and retries a failed page', (
+    tester,
+  ) async {
+    final history = _PlayerContentApi([
+      [_historyEntry(12)],
+      [],
+      [_historyEntry(99)],
+    ]);
+    await tester.pumpWidget(_app(_LobbyRepository(), history: history));
+    await tester.pumpAndSettle();
+    expect(history.pagesRequested, [0, 1]);
+    expect(find.text('QA Scheduled Session'), findsOneWidget);
+
+    final retryHistory = _PlayerContentApi([
+      [_historyEntry(12)],
+      [_historyEntry(99)],
+    ])..failOnPage = 1;
+    await tester.pumpWidget(_app(_LobbyRepository(), history: retryHistory));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    retryHistory.failOnPage = null;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('QA Scheduled Session'), findsOneWidget);
+    expect(retryHistory.pagesRequested, contains(1));
+  });
+
   testWidgets('refresh updates ticket ownership in My Games', (tester) async {
     final history = _PlayerContentApi([]);
     await tester.pumpWidget(_app(_LobbyRepository(), history: history));
@@ -211,10 +256,48 @@ void main() {
     final repository = _LobbyRepository(sessionState: 'DRAWING');
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
+    await _openLiveGames(tester);
 
     expect(find.text('QA Scheduled Session'), findsOneWidget);
     expect(find.byKey(const ValueKey('live-game-12')), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsNothing);
+  });
+
+  testWidgets('live sessions are visible without tickets and offer no purchase', (
+    tester,
+  ) async {
+    final repository = _LobbyRepository(
+      sessions: [_session(44, 'STARTED', 1), _session(45, 'DRAWING', 2)],
+    );
+    final history = _PlayerContentApi([[_historyEntry(45)]]);
+    await tester.pumpWidget(
+      _app(repository, history: history, enableTicketPurchases: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Game 45'), findsOneWidget);
+    await _openLiveGames(tester);
+    expect(find.text('Game 44'), findsOneWidget);
+    expect(find.text('Game 45'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-game-44')), findsOneWidget);
+    expect(find.byKey(const ValueKey('buy-tickets-44')), findsNothing);
+  });
+
+  testWidgets('private-room visibility follows the player-visible API result', (
+    tester,
+  ) async {
+    // /sessions is the existing player-visible endpoint; the server omits
+    // private-room sessions for non-members before the lobby receives them.
+    final repository = _LobbyRepository(sessions: []);
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await _openLiveGames(tester);
+    expect(find.text('Game 51'), findsNothing);
+
+    repository.sessions = [_session(51, 'DRAWING', 1)];
+    await tester.tap(find.byKey(const ValueKey('lobby-refresh-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Game 51'), findsOneWidget);
   });
 
   testWidgets('newly started sessions appear after a WebSocket update', (
@@ -228,13 +311,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('QA Scheduled Session'), findsOneWidget);
+    expect(find.text('Upcoming games'), findsOneWidget);
+    expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
     expect(transport.isConnected, isTrue);
 
     repository.sessionState = 'STARTED';
     transport.emitSessionChanged();
     await tester.pumpAndSettle();
 
+    expect(find.text('QA Scheduled Session'), findsNothing);
+    await _openLiveGames(tester);
     expect(find.byKey(const ValueKey('live-game-12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('buy-tickets-12')), findsNothing);
+
+    repository.sessionState = 'CLOSED';
+    transport.emitSessionChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('QA Scheduled Session'), findsNothing);
+    expect(find.text('No games are live right now.'), findsOneWidget);
     expect(repository.sessionRequests, greaterThan(1));
   });
 
@@ -531,6 +625,12 @@ Future<void> _openUpcomingGames(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openLiveGames(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('Live games'));
+  await tester.tap(find.text('Live games'));
+  await tester.pumpAndSettle();
+}
+
 class _LobbyRepository extends LobbyRepository {
   _LobbyRepository({
     this.failPreview = false,
@@ -548,7 +648,7 @@ class _LobbyRepository extends LobbyRepository {
   String sessionState;
   final DateTime? endedAt;
   final int? claimWindowSeconds;
-  final List<GameSession>? sessions;
+  List<GameSession>? sessions;
   Completer<List<GameSession>>? pendingSessions;
   int sessionRequests = 0;
   int previewRequests = 0;
@@ -679,6 +779,8 @@ class _PlayerContentApi extends PlayerContentApi {
   final List<List<PlayerGameHistoryItem>> pages;
   final List<int> pagesRequested = [];
   bool fail = false;
+  int? failOnPage;
+  bool repeatPages = false;
 
   @override
   Future<PageResult<PlayerGameHistoryItem>> getGameHistory({
@@ -686,9 +788,9 @@ class _PlayerContentApi extends PlayerContentApi {
     required int size,
   }) async {
     pagesRequested.add(page);
-    if (fail) throw Exception('offline');
+    if (fail || failOnPage == page) throw Exception('offline');
     final content = page < pages.length
-        ? pages[page]
+        ? pages[repeatPages && page > 0 ? 0 : page]
         : <PlayerGameHistoryItem>[];
     return PageResult(
       content: content,

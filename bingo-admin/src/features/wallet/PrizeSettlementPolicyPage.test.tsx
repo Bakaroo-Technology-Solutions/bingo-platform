@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { approvePrizeSettlementResume, changePrizeSettlementPolicy, prizeSettlementPolicy } from "../../api/admin";
 import { PrizeSettlementPolicyPage } from "./PrizeSettlementPolicyPage";
+import i18n from "../../i18n";
 
 vi.mock("../../api/admin", () => ({
   approvePrizeSettlementResume: vi.fn(), changePrizeSettlementPolicy: vi.fn(), prizeSettlementPolicy: vi.fn(),
@@ -26,7 +27,7 @@ function renderPage() {
 }
 
 describe("PrizeSettlementPolicyPage", () => {
-  afterEach(cleanup);
+  afterEach(async () => { cleanup(); await i18n.changeLanguage("en"); });
   beforeEach(() => {
     vi.clearAllMocks();
     policyMock.mockResolvedValue(policy);
@@ -39,7 +40,7 @@ describe("PrizeSettlementPolicyPage", () => {
     expect(await screen.findByText(/Resume approval pending from Admin 10/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve resume" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause settlement" })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Approval reason (required)"), { target: { value: "Independent check" } });
+    fireEvent.change(screen.getByLabelText(/Approval reason \(required\)/), { target: { value: "Independent check" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve resume" }));
     await waitFor(() => expect(approveMock).toHaveBeenCalledWith("request-1", "Independent check", expect.any(String)));
   });
@@ -49,5 +50,24 @@ describe("PrizeSettlementPolicyPage", () => {
     renderPage();
     expect(await screen.findByText(/environment gate blocks prize settlement/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve resume" })).not.toBeInTheDocument();
+  });
+
+  it("localizes policy status, alerts, fields, and actions in Amharic", async () => {
+    await i18n.changeLanguage("am");
+    renderPage();
+    expect(await screen.findByText(/ከአስተዳዳሪ 10 የቀጣይ ማጽደቅ/)).toBeInTheDocument();
+    expect(screen.getByText("የሽልማት ክፍያ ታግዷል")).toBeInTheDocument();
+    expect(screen.getByLabelText(/የማጽደቅ ምክንያት \(ያስፈልጋል\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ክፍያው እንዲቀጥል አጽድቅ" })).toBeInTheDocument();
+  });
+
+  it("localizes a backend self-approval conflict through the policy action handler", async () => {
+    await i18n.changeLanguage("am");
+    approveMock.mockRejectedValue({ response: { status: 409, data: { code: "PRIZE_SETTLEMENT_SELF_APPROVAL" } } });
+    renderPage();
+    await screen.findByRole("button", { name: "ክፍያው እንዲቀጥል አጽድቅ" });
+    fireEvent.change(screen.getByLabelText(/የማጽደቅ ምክንያት/), { target: { value: "Independent check" } });
+    fireEvent.click(screen.getByRole("button", { name: "ክፍያው እንዲቀጥል አጽድቅ" }));
+    expect(await screen.findByText(/ሌላ አስተዳዳሪ ማጽደቅ አለበት/)).toBeInTheDocument();
   });
 });

@@ -339,6 +339,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         var expiryReplay = games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
                 expiryRequest, expiryKey).body();
         assertEquals(expired.id(), expiryReplay.id());
+        var otherReviewerReplay = games.expireUnclaimedWin(ticket, BingoPatternType.LINE,
+                new BingoUserPrincipal(settler), expiryRequest, "expiry-second-reviewer-" + UUID.randomUUID()).body();
+        assertEquals(expired.id(), otherReviewerReplay.id());
         assertEquals(0, games.getAdminUnclaimedWins().size());
         assertEquals(1, claims.countBySessionIdAndStatus(session, WinClaimStatus.EXPIRED));
         assertEquals(PrizeEntitlementStatus.VOID,
@@ -357,6 +360,34 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.SETTLED);
         assertEquals(ended, sessions.findById(session).orElseThrow().getEndedAt());
         assertEquals("SESSION_NOT_CLAIMABLE", assertThrows(ConflictException.class, () -> claim(ticket, one)).getCode());
+    }
+
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void drawingWinsAreProvisionalForStaffAndVisibleToTheirPlayerUntilClosure() {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        state(GameSessionState.DRAWING);
+
+        var staffView = games.getAdminUnclaimedWins();
+        assertEquals(1, staffView.size());
+        assertEquals(GameSessionState.DRAWING, staffView.getFirst().sessionState());
+        assertEquals(UnclaimedWinResponse.ResultStatus.PROVISIONAL, staffView.getFirst().resultStatus());
+        assertNull(staffView.getFirst().claimDeadline());
+        var playerView = games.getPlayerUnclaimedWins(new BingoUserPrincipal(one));
+        assertEquals(1, playerView.size());
+        assertEquals(ticket, playerView.getFirst().ticketId());
+        assertEquals(UnclaimedWinResponse.ResultStatus.PROVISIONAL, playerView.getFirst().resultStatus());
+
+        state(GameSessionState.CLOSED);
+        var closed = games.getAdminUnclaimedWins();
+        assertEquals(1, closed.size());
+        assertEquals(GameSessionState.CLOSED, closed.getFirst().sessionState());
+        assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE, closed.getFirst().resultStatus());
+        assertNotNull(closed.getFirst().claimDeadline());
+        assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE,
+                games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).getFirst().resultStatus());
     }
 
     @Test void failedValidationClaimRequiresAnAuditedStaffDecision() throws Exception {
@@ -507,6 +538,13 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
         var pausedPlayerClaim = playerClaim(one, submitted.id());
         assertFalse(pausedPlayerClaim.settlementEnabled());
+        approve(submitted.id());
+        PrizeEntitlement pending = prizes.findByWinClaimId(submitted.id()).orElseThrow();
+        assertEquals(PrizeEntitlementStatus.PENDING, pending.getStatus());
+        assertEquals("PRIZE_SETTLEMENT_BLOCKED", assertThrows(ConflictException.class,
+                () -> games.settleEntitlement(pending.getId(), new BingoUserPrincipal(settler),
+                        new PrizeEntitlementSettlementRequest("PAUSED-" + pending.getId(), "Hold while paused")))
+                .getCode());
 
         var resumeRequest = settlementPolicy.resume(new BingoUserPrincipal(admin),
                 new PrizeSettlementPolicyRequest("Resume after claim review"), "policy-resume-claims").body();
@@ -516,6 +554,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
         var resumedPlayerClaim = playerClaim(one, submitted.id());
         assertTrue(resumedPlayerClaim.settlementEnabled());
+        var settled = games.settleEntitlement(pending.getId(), new BingoUserPrincipal(settler),
+                new PrizeEntitlementSettlementRequest("RESUMED-" + pending.getId(), "Settlement resumed"));
+        assertEquals(PrizeEntitlementStatus.SETTLED, settled.status());
     }
 
     @Test void newPrizeCreditIsBlockedWhilePolicyIsPaused() {

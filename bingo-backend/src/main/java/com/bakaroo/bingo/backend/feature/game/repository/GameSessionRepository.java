@@ -100,6 +100,8 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
 
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 
+    List<GameSession> findByStateInOrderByScheduledStartAtAscIdAsc(List<GameSessionState> states);
+
         List<GameSession> findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
                         List<GameSessionState> states);
 

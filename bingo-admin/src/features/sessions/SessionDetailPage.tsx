@@ -34,6 +34,7 @@ import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -68,6 +69,8 @@ export function SessionDetailPage() {
   const { sessionId } = useParams();
   const id = Number(sessionId);
   const queryClient = useQueryClient();
+  const drawKey = useIdempotencyKey(`admin-manual-draw:${id}`);
+  const stateKey = useIdempotencyKey(`admin-session-state:${id}`);
   const authSession = useSession();
   const [draws, setDraws] = useState<DrawEventResponse[]>([]);
   const [lastTriggeredDraw, setLastTriggeredDraw] =
@@ -150,8 +153,9 @@ export function SessionDetailPage() {
   }, [authSession?.accessToken, id, queryClient]);
 
   const drawMutation = useMutation({
-    mutationFn: () => postDraw(id),
+    mutationFn: () => postDraw(id, drawKey.getKey(`manual-draw:${id}`)),
     onSuccess: async (draw: DrawEventResponse) => {
+      drawKey.resetKey();
       setLastTriggeredDraw(draw);
       setDraws((current: DrawEventResponse[]) => mergeDraws(current, [draw]));
       liveSequenceRef.current = Math.max(
@@ -170,8 +174,13 @@ export function SessionDetailPage() {
   });
 
   const stateMutation = useMutation({
-    mutationFn: (nextState: string) => updateSessionState(id, nextState, sessionQuery.data?.version ?? -1),
+    mutationFn: (nextState: string) => {
+      const version = sessionQuery.data?.version ?? -1;
+      return updateSessionState(id, nextState, version,
+        stateKey.getKey(JSON.stringify({ sessionId: id, nextState, version })));
+    },
     onSuccess: async () => {
+      stateKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["session", id] });
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });

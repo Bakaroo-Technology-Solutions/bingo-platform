@@ -354,45 +354,56 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 String drawPath = "/api/v1/admin/sessions/" + session.id() + "/draws";
 
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
+                                .header("Idempotency-Key", "unauth-state")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "player-state")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-state")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN, session.version()))))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).contentType(MediaType.APPLICATION_JSON)
+                                .header("Idempotency-Key", "unauth-draw")
                                 .content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "player-draw")
                                 .contentType(MediaType.APPLICATION_JSON).content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + supportToken))
+                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-draw"))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeVerifierToken))
+                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeVerifierToken)
+                                .header("Idempotency-Key", "finance-maker-draw"))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeApproverToken))
+                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeApproverToken)
+                                .header("Idempotency-Key", "finance-approver-draw"))
                                 .andExpect(status().isConflict())
                                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                                                 .jsonPath("$.code").value("SESSION_NOT_DRAWING"));
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer invalid-token"))
+                mockMvc.perform(post(drawPath).header("Authorization", "Bearer invalid-token")
+                                .header("Idempotency-Key", "invalid-token-draw"))
                                 .andExpect(status().isUnauthorized());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-draw-body")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"numberDrawn\":42}"))
                                 .andExpect(status().isBadRequest())
                                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                                                 .jsonPath("$.code").value("CALLER_SELECTED_DRAW_NOT_ALLOWED"));
-                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + adminToken))
+                mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-draw-not-drawing"))
                                 .andExpect(status().isConflict())
                                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                                                 .jsonPath("$.code").value("SESSION_NOT_DRAWING"));
@@ -404,6 +415,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
 
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-state-open")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN,
@@ -411,6 +423,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isOk());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-state-started")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.STARTED,
@@ -422,6 +435,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
 
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-state-drawing")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
                                                 new GameSessionStateUpdateRequest(GameSessionState.STARTED,
@@ -440,7 +454,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(dueStart), session.id());
                 String drawResponseJson = mockMvc.perform(post(drawPath)
-                                .header("Authorization", "Bearer " + adminToken))
+                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-draw-first"))
                                 .andExpect(status().isOk())
                                 .andReturn().getResponse().getContentAsString();
                 DrawEventResponse automaticDraw = objectMapper.readValue(drawResponseJson, DrawEventResponse.class);

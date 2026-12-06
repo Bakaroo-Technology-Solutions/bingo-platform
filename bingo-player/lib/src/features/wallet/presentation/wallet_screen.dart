@@ -242,6 +242,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
         _depositOutcomeUnknown = parsed.outcomeUnknown;
         if (!parsed.outcomeUnknown) _pendingDepositIdempotencyKey = null;
       });
+      if (!parsed.outcomeUnknown) ref.invalidate(walletBalanceProvider);
     } finally {
       if (mounted) {
         setState(() => _submittingDeposit = false);
@@ -486,6 +487,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                                   minimum: balance.minimumDepositAmount,
                                   maximum: balance.maximumDepositAmount,
                                   l10n: localizations,
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  localizations.depositAmountMaximum(
+                                    '${NumberFormat.decimalPattern(localizations.localeName).format(num.tryParse(balance.maximumDepositAmount) ?? 0)} ${balance.currency}',
+                                  ),
+                                  key: const ValueKey('deposit-maximum-hint'),
                                 ),
                               ),
                               const SizedBox(height: 12),

@@ -58,6 +58,24 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("en")("Dashboard")).toBe("Dashboard");
     expect(i18n.getFixedT("am")("Dashboard")).toBe("ዳሽቦርድ");
     expect(i18n.getFixedT("am")("Save")).toBe("አስቀምጥ");
+    expect(i18n.getFixedT("am")("Cancellation is available until the first draw, even when tickets have been sold.")).not.toBe("Cancellation is available until the first draw, even when tickets have been sold.");
+    expect(i18n.getFixedT("am")("nav.prizeSettlement")).toBe("የሽልማት ክፍያ");
+  });
+
+  it("translates the reported backend errors in Amharic for the shared API error handler", () => {
+    const expectedTranslations = [
+      "A different eligible staff member must verify this deposit. Assign it to another verifier.",
+      "Record a player claim or an expired-win disposition for each eligible win, then retry settlement.",
+      "Prize settlement is disabled by the environment setting. Ask an operator to enable the settlement gate, then retry.",
+      "A different Admin must approve this resume request. Sign in with another eligible Admin account.",
+      "This resume request is no longer current. Refresh the policy and review the latest request.",
+      "Prize settlement is already enabled. Refresh the policy to see its current state.",
+      "The withdrawal amount is outside the current per-request range. Check the limits shown on the withdrawal page and enter an eligible amount.",
+    ];
+    const amharic = i18n.getFixedT("am");
+    for (const english of expectedTranslations) {
+      expect(amharic(english)).not.toBe(english);
+    }
   });
 
   it("translates core Admin workflows and enum statuses into Tigrinya", () => {
@@ -70,7 +88,6 @@ describe("Admin translations", () => {
       "Fetching current operations",
       "Search sessions",
       "Search deposit, player, payment reference, or operation",
-      "Cancellation unavailable after tickets have been sold.",
       "Search claim, player, ticket, or session",
       "Approve claim",
       "Full payment reference",

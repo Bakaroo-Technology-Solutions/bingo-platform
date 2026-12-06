@@ -62,7 +62,7 @@ public class RoomSessionCadenceService {
         session.setCurrencySnapshot(room.getCurrency());
         session.setSessionCapacitySnapshot(room.getSessionCapacity());
         session.setMaxTicketsPerPlayerSnapshot(room.getMaxTicketsPerPlayer());
-        session.setTicketSalesCloseOnSessionStart(room.isTicketSalesCloseOnSessionStart());
+        session.setTicketSalesCloseOnSessionStart(true);
         session.setAllowMultipleWinnersPerPrize(room.isAllowMultipleWinnersPerPrize());
         session.setPatternsSnapshotJson(room.getConfiguredPatternsJson());
         session.setPrizesSnapshotJson(room.getConfiguredPrizesJson());
