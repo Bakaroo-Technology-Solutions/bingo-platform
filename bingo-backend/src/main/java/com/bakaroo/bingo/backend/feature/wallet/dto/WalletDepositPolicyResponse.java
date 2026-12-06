@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.dto;
 
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletDepositPolicy;
+import java.math.RoundingMode;
 import java.time.Instant;
 
 public record WalletDepositPolicyResponse(
@@ -17,7 +18,7 @@ public record WalletDepositPolicyResponse(
     public static WalletDepositPolicyResponse from(WalletDepositPolicy policy) {
         return new WalletDepositPolicyResponse(
                 policy.getId(),
-                policy.getMaximumAmount().toPlainString(),
+                policy.getMaximumAmount().setScale(2, RoundingMode.UNNECESSARY).toPlainString(),
                 policy.getCurrency(),
                 policy.getEffectiveFrom(),
                 policy.getChangedBy() == null ? null : policy.getChangedBy().getId(),

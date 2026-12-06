@@ -18,6 +18,22 @@ import org.junit.jupiter.api.Test;
 
 class WalletDepositPolicyServiceTest {
     @Test
+    void exposesDeploymentFallbackAsTwoDecimalString() {
+        WalletDepositPolicyRepository repository = mock(WalletDepositPolicyRepository.class);
+        WalletProperties properties = new WalletProperties(
+                "ETB", BigDecimal.ONE, "TELEBIRR", null, "Deposit instructions", new BigDecimal("1000.0"));
+        when(repository.findFirstByEffectiveFromLessThanEqualOrderByEffectiveFromDescIdDesc(any(Instant.class)))
+                .thenReturn(Optional.empty());
+        var service = new WalletDepositPolicyService(
+                repository,
+                properties,
+                mock(IdempotencyService.class),
+                mock(RequestHashService.class));
+
+        assertEquals("1000.00", service.currentPolicy().maximumAmount());
+    }
+
+    @Test
     void usesDeploymentMaximumUntilAnAdminPolicyIsEffective() {
         WalletDepositPolicyRepository repository = mock(WalletDepositPolicyRepository.class);
         WalletProperties properties = new WalletProperties(

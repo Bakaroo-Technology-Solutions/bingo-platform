@@ -13,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.WalletDepositPolicyResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletDepositPolicy;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletDepositPolicyRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -55,7 +56,7 @@ public class WalletDepositPolicyService {
                 .map(WalletDepositPolicyResponse::from)
                 .orElseGet(() -> new WalletDepositPolicyResponse(
                         null,
-                        properties.depositMaximumAmount().toPlainString(),
+                        properties.depositMaximumAmount().setScale(2, RoundingMode.UNNECESSARY).toPlainString(),
                         properties.currency(),
                         null,
                         null,
