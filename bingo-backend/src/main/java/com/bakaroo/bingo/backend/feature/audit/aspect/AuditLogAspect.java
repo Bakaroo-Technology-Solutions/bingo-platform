@@ -47,7 +47,7 @@ public class AuditLogAspect {
             "topUp", "withdraw", "deposit", "send", "upsert", "verify", "suspend", "activate", "cancel",
             "adminSuspend", "adminApprove", "register", "issue", "advance", "adjust", "changePassword",
             "reset", "revoke", "login", "logout", "configure", "start", "stop", "post", "deactivate", "sell",
-            "grant");
+            "grant", "restart");
     private static final List<String> SENSITIVE_KEY_PARTS = List.of(
             "password", "pin", "secret", "token", "credential", "authorization", "otp", "phone", "email",
             "document", "account", "bank", "card", "cvv", "code", "apikey", "accesskey", "message", "comment",

@@ -38,6 +38,23 @@ describe('api types helpers', () => {
     }).message).toContain('Your role cannot approve this deposit');
   });
 
+  it('maps the reported wallet, settlement, and session codes to actionable guidance', () => {
+    const cases = [
+      ['DEPOSIT_SELF_VERIFICATION_DENIED', 'different eligible staff member'],
+      ['SESSION_HAS_UNCLAIMED_WINS', 'expired-win disposition'],
+      ['PRIZE_SETTLEMENT_ENVIRONMENT_BLOCKED', 'environment setting'],
+      ['PRIZE_SETTLEMENT_SELF_APPROVAL', 'different Admin'],
+      ['PRIZE_SETTLEMENT_RESUME_STALE', 'Refresh the policy'],
+      ['PRIZE_SETTLEMENT_ALREADY_ENABLED', 'already enabled'],
+      ['WITHDRAWAL_AMOUNT_OUT_OF_RANGE', 'per-request range'],
+    ] as const;
+    for (const [code, expected] of cases) {
+      const error = parseApiError({ response: { status: 409, data: { code, message: 'Internal detail' } } });
+      expect(error.message, code).toContain(expected);
+      expect(error.message, code).not.toContain('Internal');
+    }
+  });
+
   it('maps receiving-account and statement-evidence failures to actionable deposit guidance', () => {
     const cases = [
       ['DEPOSIT_BANK_TRANSACTION_ALREADY_USED', 'already linked to another deposit'],

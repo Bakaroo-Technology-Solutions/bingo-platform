@@ -118,9 +118,28 @@ describe("SessionCreatePage", () => {
           ticketSalesCloseOnSessionStart: true,
           allowMultipleWinnersPerPrize: true,
         }),
+        expect.any(String),
       ),
     );
     expect(await screen.findByText("Created session details")).toBeInTheDocument();
+  });
+
+  it("retries a create after a lost response with the same request key", async () => {
+    createSessionMock.mockRejectedValueOnce(new Error("Network response lost"));
+    const user = userEvent.setup();
+    render(<SessionCreatePage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("combobox", { name: "Room" }));
+    await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+    await user.type(screen.getByRole("textbox", { name: "Session name" }), "Retry Draw");
+    await user.click(screen.getByRole("button", { name: "Create session" }));
+    await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create session" })).toBeEnabled());
+    const firstKey = createSessionMock.mock.calls[0][2];
+
+    await user.click(screen.getByRole("button", { name: "Create session" }));
+    await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(2));
+    expect(createSessionMock.mock.calls[1][2]).toBe(firstKey);
   });
 
   it("offers only wallet settlement for a new session", async () => {

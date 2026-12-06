@@ -155,35 +155,40 @@ public class AdminGameController {
 
     @PostMapping("/rooms/{id}/sessions")
     @PreAuthorize("hasRole('ADMIN')")
-    public GameSessionResponse createSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody GameSessionRequest request) {
-        return bingoGameService.createSessionForAdmin(principal, id, request);
+    public ResponseEntity<GameSessionResponse> createSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.createSessionForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PutMapping("/sessions/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public GameSessionResponse updateSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody GameSessionUpdateRequest request) {
-        return bingoGameService.updateSessionForAdmin(principal, id, request);
+    public ResponseEntity<GameSessionResponse> updateSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PutMapping("/sessions/{id}/state")
     @PreAuthorize("hasRole('ADMIN')")
-    public GameSessionResponse updateState(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody GameSessionStateUpdateRequest request) {
-        return bingoGameService.updateSessionStateForAdmin(principal, id, request);
+    public ResponseEntity<GameSessionResponse> updateState(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionStateUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionStateForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/sessions/{id}/draws")
     @PreAuthorize("hasRole('ADMIN')")
-    public DrawEventResponse draw(@PathVariable Long id,
+    public ResponseEntity<DrawEventResponse> draw(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             HttpServletRequest request) throws java.io.IOException {
         if (request.getInputStream().read() != -1) {
             throw new BadRequestException("CALLER_SELECTED_DRAW_NOT_ALLOWED",
                     "The server selects the number for every draw; do not include a request body");
         }
-        return bingoGameService.triggerAutomaticDraw(id, principal);
+        IdempotentResult<DrawEventResponse> result = bingoGameService.triggerAutomaticDraw(id, principal, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/win-claims")

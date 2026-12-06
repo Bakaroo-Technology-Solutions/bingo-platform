@@ -183,7 +183,7 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
    foreach ($path in @($stdout,$stderr)) { if (Test-Path -LiteralPath $path) { throw 'Refuse overwrite.' } }
    $javaArgs = @('-jar',"`"$($jar.FullName)`"", "--spring.config.additional-location=$resourceUri",
        '--spring.profiles.active=android-test','--server.address=127.0.0.1','--server.port=0',
-       '--app.qa.test-runtime-identity-reporting-enabled=false','--app.game.draw-scheduler-enabled=false',
+       '--app.qa.test-runtime-identity-reporting-enabled=false',
        '--app.wallet.deposit-simulation-enabled=false','--app.wallet.adjustment-simulation-enabled=false',
        '--app.qa.synthetic-financial-tests-enabled=false',
        '--app.qa.android-test-fixtures-bootstrap-enabled=false','--spring.jpa.hibernate.ddl-auto=validate',

@@ -84,7 +84,7 @@ const navGroups = [
       { to: "/wallet/transfer-policy", label: "nav.transferPolicy", icon: "transfers" },
       { to: "/wallet/deposit-policy", label: "nav.depositPolicy", icon: "wallet" },
       { to: "/wallet/withdrawal-policy", label: "nav.withdrawalPolicy", icon: "wallet" },
-      { to: "/wallet/prize-settlement", label: "Prize settlement", icon: "wallet" },
+      { to: "/wallet/prize-settlement", label: "nav.prizeSettlement", icon: "wallet" },
       { to: "/wallet/transfers", label: "nav.transfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
     ],
@@ -97,6 +97,7 @@ const navGroups = [
       { to: "/game-policy/scheduled-start", label: "nav.scheduledStartPolicy", icon: "sessions" },
       { to: "/audit-logs", label: "nav.audit", icon: "audit" },
       { to: "/reports", label: "nav.reports", icon: "audit" },
+      { to: "/batch-jobs", label: "nav.batchJobs", icon: "audit" },
     ],
   },
 ] as const;
@@ -211,13 +212,15 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/wallet\/deposit-policy$/, title: "nav.depositPolicy" },
   { match: /^\/wallet\/transfers$/, title: "nav.transfers" },
   { match: /^\/wallet\/withdrawals$/, title: "nav.withdrawals" },
-  { match: /^\/wallet\/prize-settlement$/, title: "Prize settlement" },
+  { match: /^\/wallet\/prize-settlement$/, title: "nav.prizeSettlement" },
   { match: /^\/game-policy\/scheduled-start$/, title: "nav.scheduledStartPolicy" },
   { match: /^\/admin-users$/, title: "nav.adminUsers" },
   { match: /^\/admin-users\/new$/, title: "Create admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/admin-users\/[^/]+\/edit$/, title: "Edit admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/audit-logs$/, title: "nav.audit" },
   { match: /^\/reports$/, title: "nav.reports" },
+  { match: /^\/batch-jobs$/, title: "nav.batchJobs" },
+  { match: /^\/batch-jobs\/[^/]+$/, title: "Batch job details", parent: "nav.batchJobs", parentTo: "/batch-jobs" },
 ];
 
 export function AppShell() {

@@ -799,7 +799,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       state = state.copyWith(
         isSubmittingClaim: false,
         pendingClaimIdempotencyKey: null,
-        infoMessage: 'CLAIM_SUBMITTED',
+        infoMessage: claim.settlementEnabled
+            ? 'CLAIM_SUBMITTED'
+            : 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED',
       );
       return ClaimSubmissionOutcome.submitted;
     } catch (error) {

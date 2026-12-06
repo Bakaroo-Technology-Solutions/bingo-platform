@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.api.ApiErrorResponseWriter;
 import com.bakaroo.bingo.backend.common.api.RequestLogSupport;
 import com.bakaroo.bingo.backend.feature.auth.security.JwtAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserDetailsService;
+import com.bakaroo.bingo.backend.feature.batch.security.BatchServiceTokenFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -76,6 +77,7 @@ public class SecurityConfig {
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http,
                         JwtAuthenticationFilter jwtAuthenticationFilter,
+                        BatchServiceTokenFilter batchServiceTokenFilter,
                         ObjectMapper objectMapper,
                         DaoAuthenticationProvider daoAuthenticationProvider) throws Exception {
                 ApiErrorResponseWriter errorWriter = new ApiErrorResponseWriter(objectMapper);
@@ -91,6 +93,7 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/performance-target").permitAll();
                                         }
                                         authorize
+                                                .requestMatchers("/internal/batch/**").hasRole("BATCH_SERVICE")
                                                 .requestMatchers("/api/v1/me", "/api/v1/me/preferences", "/api/v1/auth/me")
                                                 .hasAnyRole("PLAYER", "ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",
@@ -167,6 +170,7 @@ public class SecurityConfig {
                                                                 });
                                 })
                                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                http.addFilterBefore(batchServiceTokenFilter, JwtAuthenticationFilter.class);
 
                 return http.build();
         }

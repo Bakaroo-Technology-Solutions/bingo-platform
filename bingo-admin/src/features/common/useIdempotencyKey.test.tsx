@@ -28,4 +28,16 @@ describe("useIdempotencyKey", () => {
     rerender({ scope: "review:2" });
     expect(result.current.getKey()).toBe("other-key");
   });
+
+  it("reuses the key for the same intent and rotates it for changed intent", () => {
+    vi.stubGlobal("crypto", { randomUUID: vi.fn()
+      .mockReturnValueOnce("first-intent-key")
+      .mockReturnValueOnce("changed-intent-key") });
+    const { result } = renderHook(() => useIdempotencyKey("admin:retry-intent"));
+
+    const firstAttempt = result.current.getKey('{"body":"same"}');
+    expect(result.current.getKey('{"body":"same"}')).toBe(firstAttempt);
+    expect(result.current.getKey('{"body":"changed"}')).toBe("changed-intent-key");
+    expect(JSON.parse(sessionStorage.getItem("admin:retry-intent")!).key).toBe("changed-intent-key");
+  });
 });

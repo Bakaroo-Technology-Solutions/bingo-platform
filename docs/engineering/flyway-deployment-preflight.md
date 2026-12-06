@@ -1,6 +1,6 @@
 # Flyway deployment preflight
 
-**Reviewed migrations:** V7, V54, V55, V56, V57, V58, V59, V60, V61, V62, V63, V64 (latest in this checkout).
+**Reviewed migrations:** V7, V54, V55, V56, V57, V58, V59, V60, V61, V62, V63, V64, V65, V66, V67 (latest verified in this checkout).
 **Purpose:** read-only deployment checks and the guarded test procedure. These checks never infer actor mappings, rewrite references, or delete financial records.
 
 ## Migration findings
@@ -17,6 +17,15 @@
 - **V62:** adds wallet withdrawal policies.
 - **V63:** restores database-level separation of duties for deposit journals and records the statement-entry actor. A temporary-table preflight blocks the migration before persistent DDL when a non-synthetic journal cannot be linked to three distinct actors. It also creates an audited, one-time remediation record for pre-V60 claims missing a receiving account; never assign an account without a reviewed evidence reference.
 - **V64:** creates the singleton database-backed Admin prize-settlement policy. It initializes paused because Flyway cannot verify the prior runtime environment value safely. Verify the environment gate and approved operational decision before enabling through Admin; production resume requires a second Admin. Existing historical migrations are unchanged.
+- **V65:** adds positive daily withdrawal amount and request limits. It does not enforce non-overlapping effective date ranges at the database level; concurrent policy writes can still create overlapping enabled rows unless the application serializes them.
+- **V66:** creates database-backed deposit maximum policies. Effective selection and fallback behavior remain application responsibilities.
+- **V67:** disables AGENT-only users and removes all AGENT role links present during migration. It is a one-time cleanup and does not prevent later direct SQL or import from reintroducing the retired role.
+
+## Forward controls proposed by the Dec 6 source review
+
+No control migration is included in this review. V65 policy overlap validation reads enabled rows before insert/update without a serialization lock; two concurrent writes can each pass and leave overlapping policies. Runtime selection then picks the row with the latest effective date and ID, so the overlap can change the limits players receive. A candidate V68 could add a singleton coordination row (or equivalent per-policy lock) that every create/enable operation locks before checking the existing intervals. Before rollout, a read-only preflight must report overlaps and pause deployment for owner resolution; do not pick a winner or alter existing policy dates automatically.
+
+V67 prevents legacy AGENT access only for the rows present during that migration. The supported API accepts only PLAYER, ADMIN, and SUPPORT roles, but `user_roles.role` has no database allow-list constraint; manual imports or direct writes can reintroduce AGENT. A candidate V68 could add a check constraint allowing only the three supported roles after a read-only preflight confirms zero unsupported rows. The migration should fail closed on any residual role and must not silently delete or translate user-role data. Keep the V59 AGENT_CASH callback guard separate: those are financial records and require financial-owner disposition, unlike V67's role-link cleanup.
 
 ## Read-only preflight
 
@@ -38,7 +47,7 @@ Integration tests inherit `MySqlIntegrationTest`, which verifies the exact loopb
 
 Run through `scripts/ci/run-component-checks.mjs backend` so the local Maven environment is loaded and prevalidated. The suite includes fresh and V6-to-latest migration paths, a V13-to-latest populated-schema path, existing idempotency/deposit/withdrawal concurrency checks, double-entry journal assertions, and withdrawal reservation migration checks. MySQL is mandatory; H2 and mocks are not substitutes.
 
-For deployment, `deployment/aws/flyway-deployment-checks.py pre-v59 <protected-env-file> --candidate-version 64` runs before service replacement. It prints sanitized aggregate counts for restrictive references, multi-role users, and AGENT_CASH rows split across entitlements and room/session prize snapshots. `deployment/aws/flyway-deployment-checks.py post-v59 <protected-env-file>` runs after health succeeds and checks migration history, legacy data, retired objects, and required current tables. The infrastructure component syntax gate compiles this Python entry point and runs `deployment/aws/tests/test_flyway_deployment_checks.py`.
+For deployment, `deployment/aws/flyway-deployment-checks.py pre-v59 <protected-env-file> --candidate-version 67` runs before service replacement. It prints sanitized aggregate counts for restrictive references, multi-role users, and AGENT_CASH rows split across entitlements and room/session prize snapshots. `deployment/aws/flyway-deployment-checks.py post-v59 <protected-env-file>` runs after health succeeds and checks migration history, legacy data, retired objects, and required current tables. The infrastructure component syntax gate compiles this Python entry point and runs `deployment/aws/tests/test_flyway_deployment_checks.py`.
 
 After V64 is applied, the singleton row is paused in every environment. Confirm the applicable `APP_GAME_PAYOUTS_ENABLED` value from its protected GitHub Environment and compare it with the previously verified effective behavior. If settlement should remain enabled, an Admin resumes in QA or requests production resumption; a second Admin must approve in production. If either the prior state or intended decision is unknown, leave the policy paused until the owner explicitly enables it. The production deployment promotion check remains an independent requirement that `APP_GAME_PAYOUTS_ENABLED=true`.
 

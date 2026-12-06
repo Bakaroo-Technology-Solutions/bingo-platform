@@ -134,6 +134,12 @@ function runBackend() {
   }
 }
 
+function runBatch() {
+  const cwd = path.join(repoRoot, 'bingo-batch');
+  requireTool('mvn', 'Install Maven and Java 25 as used by PR Validation Pipeline.');
+  run('mvn', ['-B', 'verify'], cwd);
+}
+
 function runDeployment() {
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
@@ -227,8 +233,9 @@ try {
     case 'website': runWebsite(); break;
     case 'mobile': runMobile(requestedApp); break;
     case 'backend': runBackendPackage(); break;
+    case 'batch': runBatch(); break;
     case 'deployment': runDeployment(); break;
-    default: throw new Error('Usage: node scripts/ci/run-component-checks.mjs <admin|website|backend|mobile|deployment> [--ci] [--app bingo-player] [--flutter-version VERSION]');
+    default: throw new Error('Usage: node scripts/ci/run-component-checks.mjs <admin|website|backend|batch|mobile|deployment> [--ci] [--app bingo-player] [--flutter-version VERSION]');
   }
   console.log(`\n${component} checks passed.`);
 } catch (error) {

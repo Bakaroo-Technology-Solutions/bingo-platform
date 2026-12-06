@@ -460,7 +460,7 @@ public class WalletService {
     }
 
     private boolean canVerifyReference(User viewer, DepositClaim claim) {
-        return viewer.isActive() && claim.getVerifiedBy() == null
+        return viewer.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
                 && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
                         || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
     }

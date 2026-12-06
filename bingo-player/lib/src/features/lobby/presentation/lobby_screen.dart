@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/support/presentation/support_shortcut.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -41,12 +42,65 @@ final activeSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
 final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
   ref,
 ) async {
-  final sessions = await ref.read(lobbyRepositoryProvider).getActiveSessions();
+  final sessions = await ref.watch(activeSessionsProvider.future);
   final now = DateTime.now();
   return sessions
-      .where((session) => session.scheduledStartAt.isAfter(now))
+      .where(
+        (session) =>
+            session.state.toUpperCase() == 'OPEN' &&
+            session.scheduledStartAt.isAfter(now),
+      )
       .toList();
 });
+
+final liveSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
+  ref,
+) async {
+  final sessions = await ref.watch(activeSessionsProvider.future);
+  return sessions
+      .where(
+        (session) =>
+            const {'STARTED', 'DRAWING'}.contains(session.state.toUpperCase()),
+      )
+      .toList();
+});
+
+const _maxLobbyHistoryPages = 100;
+
+Future<List<T>> _loadUniquePages<T>({
+  required Future<PageResult<T>> Function(int page, int size) fetch,
+  required Object Function(T) keyOf,
+}) async {
+  final values = <Object, T>{};
+  final fingerprints = <String>{};
+  var completed = false;
+  for (var page = 0; page < _maxLobbyHistoryPages; page++) {
+    final result = await fetch(page, 100);
+    if (result.totalPages > _maxLobbyHistoryPages) {
+      throw StateError('The player history exceeds the supported page limit.');
+    }
+    if (result.content.isEmpty) {
+      completed = true;
+      break;
+    }
+    final fingerprint = result.content.map(keyOf).toSet().toList()..sort();
+    if (!fingerprints.add(fingerprint.join(','))) {
+      completed = true;
+      break;
+    }
+    for (final value in result.content) {
+      values.putIfAbsent(keyOf(value), () => value);
+    }
+    if (result.last) {
+      completed = true;
+      break;
+    }
+  }
+  if (!completed) {
+    throw StateError('The player history exceeds the supported page limit.');
+  }
+  return values.values.toList(growable: false);
+}
 
 final myUnclaimedWinSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
   ref,
@@ -105,19 +159,17 @@ final myGameSessionTicketCountsProvider =
           .watch(myUnclaimedWinSessionIdsProvider.future)
           .then<Set<int>?>((ids) => ids, onError: (Object _) => null);
       final ticketCountsFuture = () async {
+        final entries = await _loadUniquePages(
+          fetch: (page, size) => api.getGameHistory(page: page, size: size),
+          keyOf: (entry) => entry.ticketId,
+        );
         final ticketCounts = <int, int>{};
-        var page = 0;
-        while (true) {
-          final result = await api.getGameHistory(page: page, size: 100);
-          for (final entry in result.content) {
-            ticketCounts.update(
-              entry.sessionId,
-              (count) => count + 1,
-              ifAbsent: () => 1,
-            );
-          }
-          if (result.last || result.content.isEmpty) break;
-          page++;
+        for (final entry in entries) {
+          ticketCounts.update(
+            entry.sessionId,
+            (count) => count + 1,
+            ifAbsent: () => 1,
+          );
         }
         return ticketCounts;
       }();
@@ -130,15 +182,10 @@ final myGameSessionTicketCountsProvider =
         // Older backend deployments may not expose the player-wide endpoint
         // yet. Reconstruct the same result through the existing ticket APIs.
         final sessions = await sessionsFuture;
-        final claims = <WinClaimRecord>[];
-        for (var claimPage = 0; ; claimPage++) {
-          final result = await gameApi.getMyWinClaims(
-            page: claimPage,
-            size: 100,
-          );
-          claims.addAll(result.content);
-          if (result.last || result.content.isEmpty) break;
-        }
+        final claims = await _loadUniquePages(
+          fetch: (page, size) => gameApi.getMyWinClaims(page: page, size: size),
+          keyOf: (claim) => claim.id,
+        );
 
         unclaimedWinSessionIds = <int>{};
         final now = DateTime.now();
@@ -151,27 +198,23 @@ final myGameSessionTicketCountsProvider =
               claimWindowSeconds != null &&
               now.isBefore(endedAt.add(Duration(seconds: claimWindowSeconds)));
         })) {
-          for (var ticketPage = 0; ; ticketPage++) {
-            final result = await gameApi.getMyTickets(
-              session.id,
-              page: ticketPage,
-              size: 100,
-            );
-            final hasUnclaimedWin = result.content.any(
-              (ticket) => ticket.eligibleClaimPatterns.any(
-                (pattern) => !claims.any(
-                  (claim) =>
-                      claim.serverValidationPassed &&
-                      claim.ticketId == ticket.id &&
-                      claim.claimedPattern == pattern,
-                ),
+          final tickets = await _loadUniquePages(
+            fetch: (page, size) =>
+                gameApi.getMyTickets(session.id, page: page, size: size),
+            keyOf: (ticket) => ticket.id,
+          );
+          final hasUnclaimedWin = tickets.any(
+            (ticket) => ticket.eligibleClaimPatterns.any(
+              (pattern) => !claims.any(
+                (claim) =>
+                    claim.serverValidationPassed &&
+                    claim.ticketId == ticket.id &&
+                    claim.claimedPattern == pattern,
               ),
-            );
-            if (hasUnclaimedWin) {
-              unclaimedWinSessionIds.add(session.id);
-              break;
-            }
-            if (result.last || result.content.isEmpty) break;
+            ),
+          );
+          if (hasUnclaimedWin) {
+            unclaimedWinSessionIds.add(session.id);
           }
         }
       }
@@ -265,6 +308,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
       await Future.wait([
         ref.refresh(activeSessionsProvider.future),
         ref.refresh(upcomingSessionsProvider.future),
+        ref.refresh(liveSessionsProvider.future),
       ]);
     } on Object {
       // Each tab renders its own provider error state.
@@ -377,7 +421,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
         .playerTicketPurchasesEnabled;
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Bingo'),
@@ -386,6 +430,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             tabs: [
               Tab(text: localizations.myGamesTab),
               Tab(text: localizations.upcomingGamesTab),
+              Tab(text: localizations.liveGamesTab),
               Tab(text: localizations.unsettledWinsTab),
             ],
           ),
@@ -494,6 +539,33 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                           onRefresh: _refreshSessions,
                           onBuy: (session) =>
                               _buyTickets(context, ref, session),
+                          purchasesEnabled: purchasesEnabled,
+                        ),
+                      ),
+                ),
+                Consumer(
+                  builder: (context, ref, child) => ref
+                      .watch(liveSessionsProvider)
+                      .when(
+                        skipLoadingOnRefresh: true,
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (error, stack) => AppStatusView(
+                          title: localizations.errorGeneric,
+                          message: localizations.lobbyLoadError,
+                          onAction: () => unawaited(_refreshSessions()),
+                        ),
+                        data: (liveSessions) => _SessionList(
+                          sessions: liveSessions
+                            ..sort(
+                              (a, b) => a.scheduledStartAt.compareTo(
+                                b.scheduledStartAt,
+                              ),
+                            ),
+                          emptyTitle: localizations.noLiveGames,
+                          emptyBody: localizations.lobbyEmptyBody,
+                          onRefresh: _refreshSessions,
+                          onBuy: null,
                           purchasesEnabled: purchasesEnabled,
                         ),
                       ),

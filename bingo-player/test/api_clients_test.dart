@@ -80,6 +80,7 @@ void main() {
       expect(sessions.single.ticketSalesCloseOnSessionStart, isTrue);
       expect(sessions.single.allowMultipleWinnersPerPrize, isTrue);
       expect(sessions.single.payoutsEnabled, isFalse);
+      expect(adapter.requests.single.path, '/api/v1/sessions');
     },
   );
 

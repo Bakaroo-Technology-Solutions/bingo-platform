@@ -15,6 +15,13 @@ import {
   recordPlayerVerificationReview,
   searchPlayerVerifications,
   postDraw,
+  createSession,
+  updateSession,
+  updateSessionState,
+  assignSupportTicket,
+  replySupportTicket,
+  noteSupportTicket,
+  updateSupportTicketStatus,
   prizeEntitlements,
   prizeEntitlementsReport,
   rejectDeposit,
@@ -280,7 +287,7 @@ describe("admin API client", () => {
     await listSessions(2, 10, "evening", "LIVE", 3, true);
     await sessionDetail(9);
     await sessionDraws(9, 12);
-    await postDraw(9);
+    await postDraw(9, "draw-key");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/sessions", {
       params: { page: 2, size: 10, query: "evening", state: "LIVE", roomId: 3, upcoming: true },
@@ -289,7 +296,29 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenNthCalledWith(3, "/api/v1/sessions/9/draws", {
       params: { afterSequence: 12 },
     });
-    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/sessions/9/draws");
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/sessions/9/draws", undefined, {
+      headers: { "Idempotency-Key": "draw-key" },
+    });
+  });
+
+  it("sends retained idempotency keys for all retryable Admin session and support mutations", async () => {
+    const sessionBody = { sessionName: "Friday", version: 3 };
+    const statusBody = { status: "CLOSED", resolutionSummary: "Resolved" };
+    await createSession(4, sessionBody, "create-key");
+    await updateSession(9, sessionBody, "update-key");
+    await updateSessionState(9, "STARTED", 3, "state-key");
+    await assignSupportTicket(12, { assignedToUserId: 5 }, "assign-key");
+    await replySupportTicket(12, { body: "Reply" }, "reply-key");
+    await noteSupportTicket(12, { body: "Note" }, "note-key");
+    await updateSupportTicketStatus(12, statusBody, "status-key");
+
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/rooms/4/sessions", sessionBody, { headers: { "Idempotency-Key": "create-key" } });
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/sessions/9", sessionBody, { headers: { "Idempotency-Key": "update-key" } });
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/sessions/9/state", { state: "STARTED", version: 3 }, { headers: { "Idempotency-Key": "state-key" } });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/assign", { assignedToUserId: 5 }, { headers: { "Idempotency-Key": "assign-key" } });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/messages", { body: "Reply" }, { headers: { "Idempotency-Key": "reply-key" } });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/notes", { body: "Note" }, { headers: { "Idempotency-Key": "note-key" } });
+    expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/status", statusBody, { headers: { "Idempotency-Key": "status-key" } });
   });
 
   it("searches sessions and their tickets through the support lookup endpoints", async () => {

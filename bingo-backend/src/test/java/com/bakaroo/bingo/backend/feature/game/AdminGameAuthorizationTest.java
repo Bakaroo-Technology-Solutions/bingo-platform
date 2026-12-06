@@ -115,13 +115,13 @@ class AdminGameAuthorizationTest {
                     .as("%s cannot create game rooms", role).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.updateRoomForAdmin(user, 1L, null))
                     .as("%s cannot edit game rooms", role).isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.createSessionForAdmin(user, 1L, null))
+            assertThatThrownBy(() -> service.createSessionForAdmin(user, 1L, null, "test-key"))
                     .as("%s cannot create game sessions", role).isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.updateSessionForAdmin(user, 1L, null))
+            assertThatThrownBy(() -> service.updateSessionForAdmin(user, 1L, null, "test-key"))
                     .as("%s cannot edit game sessions", role).isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.updateSessionStateForAdmin(user, 1L, null))
+            assertThatThrownBy(() -> service.updateSessionStateForAdmin(user, 1L, null, "test-key"))
                     .as("%s cannot change game session state", role).isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> service.triggerAutomaticDraw(1L, user))
+            assertThatThrownBy(() -> service.triggerAutomaticDraw(1L, user, "test-key"))
                     .as("%s cannot trigger Admin game draws", role).isInstanceOf(AccessDeniedException.class);
         }
     }

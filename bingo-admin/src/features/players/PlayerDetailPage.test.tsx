@@ -116,45 +116,71 @@ describe("PlayerDetailPage", () => {
     expect(screen.getByText("Player Six")).toBeInTheDocument();
   });
 
-  it("requires a reason and sends account status changes through the admin action", async () => {
+  it("only allows active players to become suspended", async () => {
     const user = userEvent.setup();
     render(<PlayerDetailPage />, { wrapper: createWrapper });
 
     await user.click(await screen.findByRole("button", { name: "Change account status" }));
     await user.click(screen.getByRole("combobox", { name: "Account status" }));
-    await user.click(await screen.findByRole("option", { name: "Pending" }));
-    const save = screen.getByRole("button", { name: "Save status" });
-    expect(save).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Policy review");
-    expect(save).toBeEnabled();
-    await user.click(save);
-
-    await waitFor(() => expect(updatePlayerStatusMock).toHaveBeenCalledWith(6, "PENDING", "Policy review"));
-  });
-
-  it.each([
-    ["Suspended", "SUSPENDED", "SUSPECTED_FRAUD", "Suspected fraudulent activity"],
-    ["Disabled", "DISABLED", "PLAYER_REQUESTED_CLOSURE", "Player requested account closure"],
-  ])("uses a categorized reason when changing a player to %s", async (label, status, reason, reasonLabel) => {
-    const user = userEvent.setup();
-    render(<PlayerDetailPage />, { wrapper: createWrapper });
-
-    await user.click(await screen.findByRole("button", { name: "Change account status" }));
-    await user.click(screen.getByRole("combobox", { name: "Account status" }));
-    await user.click(await screen.findByRole("option", { name: label }));
-
-    expect(screen.queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Suspended" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Active" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Pending" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Disabled" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Suspended" }));
     const save = screen.getByRole("button", { name: "Save status" });
     expect(save).toBeDisabled();
     await user.click(screen.getByRole("combobox", { name: "Reason" }));
-    await user.click(await screen.findByRole("option", { name: reasonLabel }));
+    await user.click(await screen.findByRole("option", { name: "Suspected fraudulent activity" }));
     expect(save).toBeEnabled();
     await user.click(save);
 
     await waitFor(() =>
-      expect(updatePlayerStatusMock).toHaveBeenCalledWith(6, status, reason),
+      expect(updatePlayerStatusMock).toHaveBeenCalledWith(
+        6,
+        "SUSPENDED",
+        "SUSPECTED_FRAUD",
+      ),
     );
   });
+
+  it("only allows suspended players to become active", async () => {
+    const user = userEvent.setup();
+    playerDetailMock.mockResolvedValue({ ...player, status: "SUSPENDED" });
+    render(<PlayerDetailPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("button", { name: "Change account status" }));
+    await user.click(screen.getByRole("combobox", { name: "Account status" }));
+    expect(await screen.findByRole("option", { name: "Active" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Pending" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Suspended" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Disabled" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Active" }));
+    const save = screen.getByRole("button", { name: "Save status" });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Review complete");
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(updatePlayerStatusMock).toHaveBeenCalledWith(
+        6,
+        "ACTIVE",
+        "Review complete",
+      ),
+    );
+  });
+
+  it.each(["PENDING", "DISABLED"])(
+    "does not allow account status changes from %s",
+    async (status) => {
+      playerDetailMock.mockResolvedValue({ ...player, status });
+      render(<PlayerDetailPage />, { wrapper: createWrapper });
+
+      expect(
+        await screen.findByRole("button", { name: "Change account status" }),
+      ).toBeDisabled();
+    },
+  );
 
   it("keeps a back-to-players button available while the profile is loading", async () => {
     const user = userEvent.setup();

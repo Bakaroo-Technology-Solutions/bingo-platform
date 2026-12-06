@@ -62,17 +62,25 @@ class IdempotencyServiceIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void idempotencyIsScopedToTheActor() {
+    void lostResponseRetryReplaysOriginalResultAndRejectsDifferentPayload() {
+        AtomicInteger mutations = new AtomicInteger();
         var first = idempotencyService.execute(firstActor.getId(), "shared-key", "hash-a", "op-a", 201, String.class,
-                () -> "alpha");
+                () -> {
+                    mutations.incrementAndGet();
+                    return "alpha";
+                });
         var second = idempotencyService.execute(secondActor.getId(), "shared-key", "hash-b", "op-b", 201, String.class,
                 () -> "beta");
         var replay = idempotencyService.execute(firstActor.getId(), "shared-key", "hash-a", "op-c", 201, String.class,
-                () -> "gamma");
+                () -> {
+                    mutations.incrementAndGet();
+                    return "gamma";
+                });
 
         assertEquals("alpha", first.body());
         assertEquals("beta", second.body());
         assertEquals("alpha", replay.body());
+        assertEquals(1, mutations.get());
         assertEquals(2L, idempotencyRecordRepository.count());
 
         assertThrows(ConflictException.class, () -> idempotencyService.execute(firstActor.getId(), "shared-key",

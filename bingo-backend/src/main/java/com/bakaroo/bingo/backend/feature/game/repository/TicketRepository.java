@@ -79,6 +79,19 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     @Query("""
             select s from GameSession s
+            where s.state in (
+                    com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAWING,
+                    com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED)
+                and exists (
+                    select t.id from Ticket t
+                    where t.session.id = s.id and t.owner.id = :ownerId)
+            order by s.scheduledStartAt asc, s.id asc
+            """)
+    List<com.bakaroo.bingo.backend.feature.game.entity.GameSession> findOwnedClaimableSessions(
+            @Param("ownerId") Long ownerId);
+
+    @Query("""
+            select s from GameSession s
             where s.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED
                 and exists (
                     select t.id from Ticket t

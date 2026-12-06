@@ -1,19 +1,47 @@
 import { useCallback, useEffect, useRef } from 'react';
 
+interface RetainedKey {
+  value: string | null;
+  intent?: string;
+}
+
+function loadKey(storageKey?: string): RetainedKey {
+  if (!storageKey) return { value: null };
+  const stored = sessionStorage.getItem(storageKey);
+  if (!stored) return { value: null };
+  try {
+    const parsed = JSON.parse(stored) as { key?: unknown; intent?: unknown };
+    if (typeof parsed.key === 'string') {
+      return { value: parsed.key, intent: typeof parsed.intent === 'string' ? parsed.intent : undefined };
+    }
+  } catch {
+    // Existing callers stored the UUID directly; continue to honor it.
+  }
+  return { value: stored };
+}
+
+function saveKey(storageKey: string | undefined, retained: RetainedKey): void {
+  if (!storageKey || !retained.value) return;
+  sessionStorage.setItem(storageKey, retained.intent === undefined
+    ? retained.value
+    : JSON.stringify({ key: retained.value, intent: retained.intent }));
+}
+
 export function useIdempotencyKey(storageKey?: string) {
-  const keyRef = useRef<{ storageKey?: string; value: string | null }>({
+  const keyRef = useRef<{ storageKey?: string } & RetainedKey>({
     storageKey,
-    value: storageKey ? sessionStorage.getItem(storageKey) : null,
+    ...loadKey(storageKey),
   });
 
   useEffect(() => {
-    keyRef.current = { storageKey, value: storageKey ? sessionStorage.getItem(storageKey) : null };
+    keyRef.current = { storageKey, ...loadKey(storageKey) };
   }, [storageKey]);
 
-  const getKey = useCallback(() => {
-    if (!keyRef.current.value) {
+  const getKey = useCallback((intent?: string) => {
+    if (!keyRef.current.value || (intent !== undefined && keyRef.current.intent !== intent)) {
       keyRef.current.value = crypto.randomUUID();
-      if (storageKey) sessionStorage.setItem(storageKey, keyRef.current.value);
+      keyRef.current.intent = intent;
+      saveKey(storageKey, keyRef.current);
     }
     return keyRef.current.value;
   }, [storageKey]);

@@ -115,6 +115,8 @@ describe("ClaimsPage", () => {
       prizeAmount: "25.00",
       currency: "ETB",
       claimDeadline: "2020-01-01T00:00:00Z",
+      sessionState: "CLOSED",
+      resultStatus: "ACTIONABLE",
     }]);
     expireUnclaimedWinMock.mockResolvedValue({} as Awaited<ReturnType<typeof expireUnclaimedWin>>);
     render(<ClaimsPage />, { wrapper: createWrapper });
@@ -124,6 +126,29 @@ describe("ClaimsPage", () => {
     await userEvent.type(screen.getByLabelText("Expired win disposition reason"), "Claim period expired");
     await userEvent.click(screen.getByRole("button", { name: "Record expired disposition" }));
     await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired", expect.any(String)));
+  });
+
+  it("labels drawing wins provisional and prevents expiry disposition before closure", async () => {
+    unclaimedWinsMock.mockResolvedValue([{
+      sessionId: 15,
+      sessionName: "Friday Game",
+      ticketId: 81,
+      ticketCode: "81",
+      playerId: 10,
+      playerName: "Player One",
+      pattern: "LINE",
+      prizeAmount: "25.00",
+      currency: "ETB",
+      claimDeadline: null,
+      sessionState: "DRAWING",
+      resultStatus: "PROVISIONAL",
+    }]);
+    render(<ClaimsPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByText("Provisional (draw in progress)")).toBeInTheDocument();
+    expect(screen.getByText("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")).toBeInTheDocument();
+    expect(screen.getByText("Available after session closure")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record expired disposition" })).toBeDisabled();
   });
 
   it("uses the pending review status when opened from the dashboard claim metric", async () => {

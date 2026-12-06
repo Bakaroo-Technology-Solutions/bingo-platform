@@ -41,6 +41,150 @@ export interface PrizeSettlementPolicyResponse {
   canApproveResume: boolean;
 }
 
+export interface BatchJobSummary {
+  name: string;
+  description: string;
+  schedule: string;
+  intervalSeconds: number;
+  timeZone: string;
+  enabled: boolean;
+  lastExecutionStatus: string;
+  lastStartedAt: string | null;
+  nextScheduledRun: string | null;
+  canPause: boolean;
+  canEditSchedule: boolean;
+  canEditTimeZone: boolean;
+  canRunNow: boolean;
+  canRestart: boolean;
+}
+
+export interface BatchJobExecutionSummary {
+  executionId: number;
+  status: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationMillis: number | null;
+  failureSummary: string | null;
+}
+
+export interface BatchJobExecutionPage {
+  content: BatchJobExecutionSummary[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
+}
+
+export interface BatchJobStepExecution {
+  name: string;
+  status: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationMillis: number | null;
+  readCount: number;
+  writeCount: number;
+  filterCount: number;
+  commitCount: number;
+  rollbackCount: number;
+  skipCount: number;
+  sessionsStarted: number | null;
+  drawsAdvanced: number | null;
+  overdueWins: number | null;
+  stuckSessions: number | null;
+}
+
+export interface BatchJobExecutionDetail extends BatchJobExecutionSummary {
+  jobName: string;
+  steps: BatchJobStepExecution[];
+}
+
+export interface BatchSchedulePreview {
+  schedule: string;
+  timeZone: string;
+  nextScheduledRun: string;
+}
+
+export interface BatchActionAccepted {
+  requestId: string;
+  executionId: number | null;
+  status: string;
+}
+
+export async function batchJobs() {
+  const { data } = await http.get<BatchJobSummary[]>("/api/v1/admin/batch-jobs");
+  return data;
+}
+
+export async function batchJob(jobName: string) {
+  const { data } = await http.get<BatchJobSummary>(`/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}`);
+  return data;
+}
+
+export async function batchJobExecutions(jobName: string, page = 0, size = 20) {
+  const { data } = await http.get<BatchJobExecutionPage>(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/executions`,
+    { params: { page, size } },
+  );
+  return data;
+}
+
+export async function batchJobExecution(jobName: string, executionId: number) {
+  const { data } = await http.get<BatchJobExecutionDetail>(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/executions/${executionId}`,
+  );
+  return data;
+}
+
+export async function previewBatchJobSchedule(
+  jobName: string,
+  intervalSeconds: number,
+  requestId: string,
+) {
+  const { data } = await http.post<BatchSchedulePreview>(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/schedule-preview`,
+    { intervalSeconds, timeZone: "UTC", requestId },
+  );
+  return data;
+}
+
+export async function updateBatchJobSchedule(
+  jobName: string,
+  intervalSeconds: number,
+  requestId: string,
+) {
+  const { data } = await http.put(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/schedule`,
+    { intervalSeconds, timeZone: "UTC", requestId },
+  );
+  return data;
+}
+
+export async function updateBatchJobEnabled(jobName: string, enabled: boolean, requestId: string) {
+  const { data } = await http.put<unknown>(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/enabled`,
+    { enabled, requestId },
+  );
+  return data;
+}
+
+export async function runBatchJob(jobName: string, requestId: string) {
+  const { data } = await http.post<BatchActionAccepted>(
+    `/api/v1/admin/batch-jobs/${encodeURIComponent(jobName)}/run`,
+    { requestId },
+  );
+  return data;
+}
+
+export async function restartBatchExecution(executionId: number, requestId: string) {
+  const { data } = await http.post<BatchActionAccepted>(
+    `/api/v1/admin/batch-jobs/executions/${executionId}/restart`,
+    { requestId },
+  );
+  return data;
+}
+
 export interface ScheduledSessionStartPolicyResponse {
   gracePeriodMinutes: number;
   version: number;
@@ -596,7 +740,9 @@ export interface UnclaimedWinResponse {
   pattern: string;
   prizeAmount: string;
   currency: string;
-  claimDeadline: string;
+  claimDeadline: string | null;
+  sessionState: "DRAWING" | "CLOSED";
+  resultStatus: "PROVISIONAL" | "ACTIONABLE" | "BLOCKED";
 }
 
 export async function unclaimedWins() {
@@ -1205,18 +1351,18 @@ export async function sessionDetail(sessionId: number) {
   return data;
 }
 
-export async function createSession(roomId: number, body: Record<string, unknown>) {
-  const { data } = await http.post<GameSessionResponse>(`/api/v1/admin/rooms/${roomId}/sessions`, body);
+export async function createSession(roomId: number, body: Record<string, unknown>, idempotencyKey: string) {
+  const { data } = await http.post<GameSessionResponse>(`/api/v1/admin/rooms/${roomId}/sessions`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function updateSession(sessionId: number, body: Record<string, unknown>) {
-  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`, body);
+export async function updateSession(sessionId: number, body: Record<string, unknown>, idempotencyKey: string) {
+  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function updateSessionState(sessionId: number, state: string, version: number) {
-  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state, version });
+export async function updateSessionState(sessionId: number, state: string, version: number, idempotencyKey: string) {
+  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state, version }, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
@@ -1227,8 +1373,8 @@ export async function sessionDraws(sessionId: number, afterSequence?: number) {
   return data;
 }
 
-export async function postDraw(sessionId: number) {
-  const { data } = await http.post<DrawEventResponse>(`/api/v1/admin/sessions/${sessionId}/draws`);
+export async function postDraw(sessionId: number, idempotencyKey: string) {
+  const { data } = await http.post<DrawEventResponse>(`/api/v1/admin/sessions/${sessionId}/draws`, undefined, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
@@ -1716,22 +1862,22 @@ export async function supportTicketDetail(ticketId: number) {
   return data;
 }
 
-export async function assignSupportTicket(ticketId: number, body: SupportTicketAssignmentRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/assign`, body);
+export async function assignSupportTicket(ticketId: number, body: SupportTicketAssignmentRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/assign`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function replySupportTicket(ticketId: number, body: SupportTicketMessageRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/messages`, body);
+export async function replySupportTicket(ticketId: number, body: SupportTicketMessageRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/messages`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function noteSupportTicket(ticketId: number, body: SupportTicketMessageRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/notes`, body);
+export async function noteSupportTicket(ticketId: number, body: SupportTicketMessageRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/notes`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function updateSupportTicketStatus(ticketId: number, body: SupportTicketStatusUpdateRequest) {
-  const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body);
+export async function updateSupportTicketStatus(ticketId: number, body: SupportTicketStatusUpdateRequest, idempotencyKey: string) {
+  const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }

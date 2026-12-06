@@ -31,6 +31,7 @@ import {
 } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { getDefaultEthiopianRoomScheduleTime, resolveEthiopianRoomScheduleTime } from "./sessionScheduleTime";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const prizePatterns = [
   "LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE",
@@ -88,6 +89,7 @@ export function SessionCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const createKey = useIdempotencyKey("admin-session-create");
   const roomsQuery = useQuery({ queryKey: ["rooms"], queryFn: listRooms });
   const rooms = (roomsQuery.data ?? []).filter((room) => room.active);
   const calendarPreference = currentCalendarPreference();
@@ -109,7 +111,7 @@ export function SessionCreatePage() {
       if (!room) throw new Error("Choose an active room before creating a session.");
       const resolvedStart = resolveEthiopianRoomScheduleTime(body.scheduledDate, body.scheduledTime, room.timezone);
       if (!resolvedStart.instant) throw new Error(resolvedStart.error);
-      return createSession(Number(body.roomId), {
+      const payload = {
         sessionName: body.sessionName,
         scheduledStartAt: resolvedStart.instant.toISOString(),
         state: body.state,
@@ -125,9 +127,12 @@ export function SessionCreatePage() {
           amount: Number(prize.amount),
           settlementPath: prize.settlementPath,
         })),
-      });
+      };
+      return createSession(Number(body.roomId), payload,
+        createKey.getKey(JSON.stringify({ roomId: body.roomId, payload })));
     },
     onSuccess: async (session) => {
+      createKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       navigate(`/sessions/${session.id}${location.search}`);
@@ -278,7 +283,7 @@ export function SessionCreatePage() {
                       currency: "",
                       sessionCapacity: "",
                       maxTicketsPerPlayer: "",
-                      ticketSalesCloseOnSessionStart: room?.ticketSalesCloseOnSessionStart ?? true,
+                      ticketSalesCloseOnSessionStart: true,
                       configuredPrizes: room
                         ? room.configuredPrizes
                             .filter((prize) =>
@@ -313,7 +318,6 @@ export function SessionCreatePage() {
                 <Grid item xs={12} md={3}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
-                <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.ticketSalesCloseOnSessionStart} onChange={(event) => updateDraft({ ticketSalesCloseOnSessionStart: event.target.checked })} />} label={t("Close ticket sales when session starts")} /></Grid>
                 <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.allowMultipleWinnersPerPrize} onChange={(event) => updateDraft({ allowMultipleWinnersPerPrize: event.target.checked })} />} label={t("Allow multiple winners per prize")} /></Grid>
               </> : null}
               <Grid item xs={12} md={6}>

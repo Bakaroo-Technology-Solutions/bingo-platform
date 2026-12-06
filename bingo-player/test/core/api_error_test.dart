@@ -200,6 +200,42 @@ void main() {
     expect(error.userMessage(localizations), localizations.errorGameFull);
   });
 
+  test(
+    'maps withdrawal policy and player deposit evidence errors in both locales',
+    () async {
+      final amharic = await AppLocalizations.delegate.load(const Locale('am'));
+      final cases = <String, String Function(AppLocalizations)>{
+        'WITHDRAWAL_AMOUNT_OUT_OF_RANGE': (l) => l.errorWithdrawalAmountRange,
+        'WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED': (l) =>
+            l.errorWithdrawalDailyAmountLimit,
+        'WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED': (l) =>
+            l.errorWithdrawalDailyRequestLimit,
+        'WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED': (l) =>
+            l.errorWithdrawalSeparation,
+        'DEPOSIT_BANK_ACCOUNT_INACTIVE': (l) =>
+            l.errorDepositBankAccountInactive,
+        'DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE': (l) =>
+            l.errorDepositBankAccountNotEligible,
+        'DEPOSIT_BANK_EVIDENCE_REQUIRED': (l) => l.errorDepositBankEvidence,
+      };
+
+      for (final entry in cases.entries) {
+        final error = ApiError(code: entry.key, statusCode: 409);
+        expect(
+          error.userMessage(localizations),
+          entry.value(localizations),
+          reason: entry.key,
+        );
+        expect(
+          error.userMessage(amharic),
+          entry.value(amharic),
+          reason: entry.key,
+        );
+        expect(error.userMessage(amharic), isNot(entry.key));
+      }
+    },
+  );
+
   test('maps the scheduled ticket sales cutoff to a localized message', () {
     final error = ApiError(
       code: 'SESSION_SALES_CUTOFF_REACHED',

@@ -38,7 +38,7 @@ test('existing admin lifecycle presents funding, rules, review and wallet settle
     claimedPattern: 'LINE', claimStatus, sessionName: 'Evening Bingo', publicTicketCode: 'B-44', prizeType: 'LINE',
     settlementPath: 'PLAYER_WALLET', status: prizeStatus, prizeAmount: '250.00', currency: 'ETB', operationId: 'test-prize',
     createdAt: '2026-11-11T23:10:00Z', settledAt: null, settledBy: null, settlementReference: prizeStatus === 'SETTLED' ? 'WALLET-24' : null, settlementNote: null, payoutsEnabled: true });
-  await page.route('http://127.0.0.1:8099/**', async route => {
+  await page.route('**/api/v1/**', async route => {
     const request = route.request(); const pathname = new URL(request.url()).pathname;
     let body: unknown = {};
     if (pathname.endsWith('/auth/me')) body = { user: { id: 1, displayName: 'Test administrator', email: 'admin@example.test', phoneNumber: null, roles: ['ADMIN'], status: 'ACTIVE', preferredLanguage: 'en', createdAt: '2026-11-11', updatedAt: '2026-11-11' } };

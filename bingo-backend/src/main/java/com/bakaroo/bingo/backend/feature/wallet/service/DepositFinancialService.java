@@ -126,7 +126,7 @@ public class DepositFinancialService {
         try {
             return idempotencyService.execute(verifier.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                     HttpStatus.OK.value(), DepositVerificationResponse.class,
-                    () -> verifyOnce(depositId, verifier, input));
+                    () -> withMaskedReference(verifyOnce(depositId, verifier, input)));
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             if (exception.getMessage() != null && exception.getMessage().toLowerCase().contains("statement")) {
                 throw new ConflictException("DEPOSIT_BANK_TRANSACTION_ALREADY_USED",
@@ -170,7 +170,9 @@ public class DepositFinancialService {
                     auditLogService.record(recorder, "DEPOSIT_BANK_STATEMENT_RECONCILED", "BANK_STATEMENT_ENTRY",
                             entryId, "Statement transaction reconciled", null,
                             Map.of("receivingBankAccountId", input.receivingBankAccountId()));
-                    return statementEntryResponse(findStatement(entryId), true);
+                    // The recorder is not necessarily eligible to verify this claim. Keep the
+                    // full bank reference inside the service and return only its masked form.
+                    return statementEntryResponse(findStatement(entryId), false);
                 });
     }
 
@@ -285,7 +287,7 @@ public class DepositFinancialService {
     }
 
     private boolean canVerifyClaim(User user, DepositClaim claim) {
-        return user.isActive() && claim.getVerifiedBy() == null
+        return user.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
                 && (claim.getStatus() == DepositClaimStatus.PENDING && user.hasRole(UserRole.SUPPORT)
                         || claim.getStatus() == DepositClaimStatus.REJECTED && user.hasRole(UserRole.ADMIN));
     }
@@ -303,7 +305,7 @@ public class DepositFinancialService {
                             referenceNormalizer.normalize(input.paymentReference()))
                     || input.statementEntryId() != null && existingVerification != null;
             if (sameEvidence && existingVerification != null) {
-                return toVerification(existingVerification);
+                return withMaskedReference(toVerification(existingVerification));
             }
             throw new ConflictException("DEPOSIT_ALREADY_REVIEWED", "This deposit has already been posted");
         }
@@ -387,7 +389,7 @@ public class DepositFinancialService {
             auditLogService.record(verifier, "PLAYER_DEPOSIT_REJECTION_REVIEWED", "DEPOSIT_CLAIM", depositId,
                     claim.getReviewNote(), null, Map.of("verificationOutcome", outcome));
         }
-        return toVerification(verificationId);
+        return withMaskedReference(toVerification(verificationId));
     }
 
     @Transactional
@@ -547,9 +549,7 @@ public class DepositFinancialService {
         User viewer = requireFinanceStaff(principal.getUser());
         DepositClaim claim = claims.findById(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
-        boolean reveal = claim.getVerifiedBy() == null
-                && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
+        boolean reveal = canVerifyClaim(viewer, claim);
         return jdbc.query("""
                 select id from deposit_verification_attempts
                 where deposit_claim_id=? order by id

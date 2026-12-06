@@ -23,14 +23,20 @@ BASH = str(Path('C:/Program Files/Git/bin/bash.exe')) if Path('C:/Program Files/
 
 class ChangeSelectionTest(unittest.TestCase):
     def test_independent_applications(self):
-        for folder, expected in [('bingo-backend', 'backend'), ('bingo-admin', 'admin'), ('bingo-website', 'website')]:
+        for folder, expected in [
+            ('bingo-backend', 'backend'),
+            ('bingo-batch', 'batch'),
+            ('bingo-admin', 'admin'),
+            ('bingo-website', 'website'),
+        ]:
             with self.subTest(folder=folder):
                 self.assertEqual(changes.affected([folder + '/src/app']), {expected})
 
     def test_shared_and_backend_deployment_changes(self):
         self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), {'backend'})
+        self.assertEqual(changes.affected(['deployment/aws/deploy-batch.sh']), {'batch'})
         self.assertEqual(changes.affected(['deployment/aws/deploy-frontend.sh']), {'admin', 'website'})
-        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), {'backend', 'admin', 'website'})
+        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), {'backend', 'batch', 'admin', 'website'})
 
     def test_docs_and_mobile_do_not_deploy(self):
         self.assertEqual(changes.affected(['docs/setup.md', 'bingo-admin/README.md', 'bingo-player/lib/main.dart']), set())
@@ -57,6 +63,7 @@ class ChangeSelectionTest(unittest.TestCase):
                            env=dict(os.environ, GITHUB_OUTPUT=str(output)), check=True, capture_output=True)
             self.assertIn('backend=true', output.read_text())
             self.assertIn('admin=true', output.read_text())
+            self.assertIn('batch=false', output.read_text())
             self.assertIn('website=false', output.read_text())
 
     def test_push_diff_covers_every_commit_in_the_pushed_range(self):
@@ -86,17 +93,24 @@ class ChangeSelectionTest(unittest.TestCase):
                            check=True, capture_output=True)
             self.assertIn('admin=true', output.read_text())
             self.assertIn('backend=true', output.read_text())
+            self.assertIn('batch=false', output.read_text())
             self.assertIn('website=false', output.read_text())
 
     def test_manual_targets_do_not_need_git_history(self):
-        for target, selected in [('all', {'backend', 'admin', 'website'}), ('backend', {'backend'}),
-                                 ('frontend', {'admin', 'website'}), ('admin', {'admin'}), ('website', {'website'})]:
+        for target, selected in [
+            ('all', {'backend', 'batch', 'admin', 'website'}),
+            ('backend', {'backend'}),
+            ('batch', {'batch'}),
+            ('frontend', {'admin', 'website'}),
+            ('admin', {'admin'}),
+            ('website', {'website'}),
+        ]:
             with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / 'outputs'
                 subprocess.run([sys.executable, str(AWS / 'detect-deployment-changes.py'), '--target', target],
                                cwd=directory, env=dict(os.environ, GITHUB_OUTPUT=str(output)),
                                check=True, capture_output=True)
-                for app in ['backend', 'admin', 'website']:
+                for app in ['backend', 'batch', 'admin', 'website']:
                     self.assertIn(f'{app}={str(app in selected).lower()}', output.read_text())
 
 

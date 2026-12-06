@@ -46,6 +46,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -72,6 +73,7 @@ function availableTransitions(session: { state: string; ticketCount: number; dra
 export function SessionsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const stateKey = useIdempotencyKey("admin-session-state-transition");
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -149,8 +151,10 @@ export function SessionsPage() {
       sessionId: number;
       nextState: string;
       version: number;
-    }) => updateSessionState(sessionId, nextState, version),
+    }) => updateSessionState(sessionId, nextState, version,
+      stateKey.getKey(JSON.stringify({ sessionId, nextState, version }))),
     onSuccess: async () => {
+      stateKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       setPendingTransition(null);
@@ -404,7 +408,7 @@ export function SessionsPage() {
                         ) ? (
                           <Typography variant="caption" color="text.secondary">
                             {t(
-                              "Cancellation unavailable after tickets have been sold.",
+                              "Cancellation is available until the first draw, even when tickets have been sold.",
                             )}
                           </Typography>
                         ) : null}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../../api/session";
@@ -8,6 +9,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 export function PrizeSettlementPolicyPage() {
+  const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
   const pauseKey = useIdempotencyKey(`prize-settlement-pause-${session?.user.id ?? "unknown"}`);
@@ -28,29 +30,29 @@ export function PrizeSettlementPolicyPage() {
   const policy = status.data;
   const isAdmin = session?.user.roles.includes("ADMIN") === true;
   return <Stack spacing={3}>
-    <AdminPageHeader title="Prize settlement" description="Pause or resume wallet settlement for bingo prizes. Ticket refunds remain available for eligible undrawn cancellations." />
-    {status.error && <Alert severity="error">{getUserFacingErrorMessage(status.error) ?? "Unable to load prize settlement policy."}</Alert>}
+    <AdminPageHeader title={t("Prize settlement")} description={t("Pause or resume wallet settlement for bingo prizes. Ticket refunds remain available for eligible undrawn cancellations.")} />
+    {status.error && <Alert severity="error">{t(getUserFacingErrorMessage(status.error) ?? "Unable to load prize settlement policy.")} <Button size="small" onClick={() => void status.refetch()} disabled={status.isFetching}>{status.isFetching ? t("Retrying") : t("Retry")}</Button></Alert>}
     {policy && <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}><CardContent><Stack spacing={2}>
-      <Typography variant="h6">{policy.settlementEnabled ? "Prize settlement enabled" : "Prize settlement paused"}</Typography>
-      {!policy.environmentEnabled && <Alert severity="warning">The environment gate blocks prize settlement. An Admin resume cannot override it.</Alert>}
-      {policy.environmentEnabled && !policy.adminEnabled && <Alert severity="warning">Paused by Admin policy: {policy.reason}</Alert>}
-      {policy.resumePending && <Alert severity="info">Resume approval pending from Admin {policy.resumeRequestedByUserId}. Reason: {policy.resumeReason}</Alert>}
-      <Typography variant="body2">Environment gate: {policy.environmentEnabled ? "enabled" : "disabled"} · Admin policy: {policy.adminEnabled ? "enabled" : "paused"}</Typography>
-      <Typography variant="caption">Last policy change: {policy.reason} · {new Date(policy.changedAt).toLocaleString()}</Typography>
-      {(update.error || approve.error) && <Alert severity="error">{getUserFacingErrorMessage(update.error ?? approve.error) ?? "Unable to update prize settlement policy."}</Alert>}
+      <Typography variant="h6">{policy.settlementEnabled ? t("Prize settlement enabled") : t("Prize settlement paused")}</Typography>
+      {!policy.environmentEnabled && <Alert severity="warning">{t("The environment gate blocks prize settlement. An Admin resume cannot override it.")}</Alert>}
+      {policy.environmentEnabled && !policy.adminEnabled && <Alert severity="warning">{t("Paused by Admin policy: {{reason}}", { reason: policy.reason })}</Alert>}
+      {policy.resumePending && <Alert severity="info">{t("Resume approval pending from Admin {{userId}}. Reason: {{reason}}", { userId: policy.resumeRequestedByUserId, reason: policy.resumeReason })}</Alert>}
+      <Typography variant="body2">{t("Environment gate: {{environmentStatus}} · Admin policy: {{adminStatus}}", { environmentStatus: policy.environmentEnabled ? t("enabled") : t("disabled"), adminStatus: policy.adminEnabled ? t("enabled") : t("paused") })}</Typography>
+      <Typography variant="caption">{t("Last policy change: {{reason}} · {{changedAt}}", { reason: policy.reason, changedAt: new Date(policy.changedAt).toLocaleString() })}</Typography>
+      {(update.error || approve.error) && <Alert severity="error">{t(getUserFacingErrorMessage(update.error ?? approve.error) ?? "Unable to update prize settlement policy.")}</Alert>}
       {policy.canPause && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-        <TextField label="Pause reason (required)" value={reason} onChange={event => setReason(event.target.value)} fullWidth />
-        <Button color="error" variant="contained" disabled={!isAdmin || update.isPending || !reason.trim()} onClick={() => update.mutate({ action: "pause", note: reason.trim() })}>Pause settlement</Button>
+        <TextField label={t("Pause reason (required)")} value={reason} onChange={event => setReason(event.target.value)} required fullWidth />
+        <Button color="error" variant="contained" disabled={!isAdmin || update.isPending || !reason.trim()} onClick={() => update.mutate({ action: "pause", note: reason.trim() })}>{update.isPending ? t("Saving...") : t("Pause settlement")}</Button>
       </Stack>}
       {(policy.canResume || policy.canRequestResume) && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-        <TextField label="Resume reason (required)" value={reason} onChange={event => setReason(event.target.value)} fullWidth />
-        <Button variant="contained" disabled={!isAdmin || update.isPending || !reason.trim()} onClick={() => update.mutate({ action: "resume", note: reason.trim() })}>{policy.canRequestResume ? "Request resume" : "Resume settlement"}</Button>
+        <TextField label={t("Resume reason (required)")} value={reason} onChange={event => setReason(event.target.value)} required fullWidth />
+        <Button variant="contained" disabled={!isAdmin || update.isPending || !reason.trim()} onClick={() => update.mutate({ action: "resume", note: reason.trim() })}>{update.isPending ? t("Saving...") : policy.canRequestResume ? t("Request resume") : t("Resume settlement")}</Button>
       </Stack>}
       {policy.canApproveResume && policy.resumeRequestId && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-        <TextField label="Approval reason (required)" value={approvalReason} onChange={event => setApprovalReason(event.target.value)} fullWidth />
-        <Button variant="contained" disabled={!isAdmin || approve.isPending || !approvalReason.trim()} onClick={() => approve.mutate({ id: policy.resumeRequestId!, note: approvalReason.trim() })}>Approve resume</Button>
+        <TextField label={t("Approval reason (required)")} value={approvalReason} onChange={event => setApprovalReason(event.target.value)} required fullWidth />
+        <Button variant="contained" disabled={!isAdmin || approve.isPending || !approvalReason.trim()} onClick={() => approve.mutate({ id: policy.resumeRequestId!, note: approvalReason.trim() })}>{approve.isPending ? t("Saving...") : t("Approve resume")}</Button>
       </Stack>}
-      {policy.productionApprovalRequired && <Typography variant="caption">Production resumption requires a second Admin to approve the current request.</Typography>}
+      {policy.productionApprovalRequired && <Typography variant="caption">{t("Production resumption requires a second Admin to approve the current request.")}</Typography>}
     </Stack></CardContent></Card>}
   </Stack>;
 }

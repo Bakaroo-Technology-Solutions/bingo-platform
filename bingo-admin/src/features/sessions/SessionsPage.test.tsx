@@ -174,4 +174,12 @@ describe("SessionsPage", () => {
       expect(listSessionsMock).toHaveBeenLastCalledWith(0, 20, undefined, "OPEN", undefined, undefined),
     );
   });
+
+  it("shows the cancellation rule and Cancel control for an undrawn session with sold tickets", async () => {
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByText("Cancellation is available until the first draw, even when tickets have been sold.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelled" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
 });

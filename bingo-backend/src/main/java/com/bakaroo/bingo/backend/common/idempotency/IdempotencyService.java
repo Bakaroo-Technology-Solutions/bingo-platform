@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.common.idempotency;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.IdempotencyRecord;
 import com.bakaroo.bingo.backend.feature.wallet.repository.IdempotencyRecordRepository;
@@ -64,6 +65,10 @@ public class IdempotencyService {
             Supplier<T> supplier,
             boolean lockRecord) {
         Objects.requireNonNull(actorId, "actorId must not be null");
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 80) {
+            throw new BadRequestException("IDEMPOTENCY_KEY_REQUIRED",
+                    "A non-empty Idempotency-Key of at most 80 characters is required");
+        }
         userRepository.findByIdForUpdate(actorId)
                 .orElseThrow(() -> new IllegalStateException("Idempotency actor does not exist"));
 

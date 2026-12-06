@@ -259,12 +259,13 @@ void main() {
       expect(repo.submittedKeys, hasLength(1));
       expect(repo.submittedKeys.first, firstKey);
 
+      repo.settlementEnabled = false;
       await controller.submitClaim();
 
       expect(repo.submittedKeys, hasLength(2));
       expect(repo.submittedKeys[1], firstKey);
       expect(controller.state.pendingClaimIdempotencyKey, isNull);
-      expect(controller.state.infoMessage, 'CLAIM_SUBMITTED');
+      expect(controller.state.infoMessage, 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED');
       await controller.submitClaim();
       expect(repo.submittedKeys, hasLength(2));
       expect(controller.state.infoMessage, 'CLAIM_ALREADY_SUBMITTED');
@@ -677,6 +678,7 @@ void main() {
 
 class _FakeRepo implements LiveGameRepository {
   final List<String> submittedKeys = <String>[];
+  bool settlementEnabled = true;
   var _failNext = true;
   ApiError? forcedError;
   ApiError? purchaseError;
@@ -857,6 +859,7 @@ class _FakeRepo implements LiveGameRepository {
       calledNumbersSnapshot: const [1, 2, 3, 4, 5],
       evidenceJson: '{}',
       operationId: idempotencyKey,
+      settlementEnabled: settlementEnabled,
       reviewNote: null,
       reviewedBy: null,
       reviewedAt: null,
