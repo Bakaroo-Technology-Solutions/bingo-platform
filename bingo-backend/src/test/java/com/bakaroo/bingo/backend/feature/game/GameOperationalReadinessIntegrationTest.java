@@ -398,6 +398,34 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("SESSION_NOT_CLAIMABLE", assertThrows(ConflictException.class, () -> claim(ticket, one)).getCode());
     }
 
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void completedSessionWinnerSummaryPersistsAfterSettlement() {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        state(GameSessionState.CLOSED);
+
+        var winnersBeforeSettlement = games.getAdminSessionWinningTickets(session);
+        assertEquals(1, winnersBeforeSettlement.size());
+        var winner = winnersBeforeSettlement.getFirst();
+        assertEquals(ticket, winner.ticketId());
+        assertEquals(one.getDisplayName(), winner.playerName());
+        assertEquals("LINE", winner.prizeType().name());
+        assertEquals(new BigDecimal("10.01"), winner.prizeAmount());
+        assertEquals("ETB", winner.currency());
+
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setEndedAt(Instant.now().minusSeconds(86401));
+        sessions.saveAndFlush(game);
+        games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                new WinClaimReviewRequest("Claim window expired without a player claim"),
+                "winner-summary-expiry-" + UUID.randomUUID());
+        state(GameSessionState.SETTLED);
+
+        assertEquals(winnersBeforeSettlement, games.getAdminSessionWinningTickets(session));
+    }
+
     @Test void failedValidationClaimRequiresAnAuditedStaffDecision() throws Exception {
         long existingEntitlements = prizes.count();
         Long ticket = buy(one);
