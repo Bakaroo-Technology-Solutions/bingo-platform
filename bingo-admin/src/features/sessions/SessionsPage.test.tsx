@@ -120,45 +120,6 @@ describe("SessionsPage", () => {
     await waitFor(() => expect(listSessionsMock).toHaveBeenLastCalledWith(0, 20, "Friday", "OPEN", 4, true));
   });
 
-  it.each([
-    ["DRAWING", "In progress"],
-    ["CLOSED", "Completed"],
-  ])("labels %s sessions as %s", async (state, label) => {
-    listSessionsMock.mockResolvedValueOnce({
-      content: [
-        {
-          id: 15,
-          version: 0,
-          roomId: 4,
-          roomName: "Evening Room",
-          sessionName: "Friday Draw",
-          state,
-          scheduledStartAt: "2026-10-21T15:00:00Z",
-          startedAt: "2026-10-21T15:00:00Z",
-          endedAt: state === "CLOSED" ? "2026-10-21T15:30:00Z" : null,
-          ticketPrice: "10.00",
-          currency: "ETB",
-          sessionCapacity: 100,
-          ticketCount: 18,
-          drawCount: 75,
-          winClaimCount: 0,
-          supportTicketCount: 0,
-          configuredPrizes: [],
-        },
-      ],
-      page: 0,
-      size: 20,
-      totalElements: 1,
-      totalPages: 1,
-      first: true,
-      last: true,
-    });
-
-    render(<SessionsPage />, { wrapper: createWrapper });
-
-    expect(await screen.findByText(label)).toBeInTheDocument();
-  });
-
   it("requests the next server page", async () => {
     const user = userEvent.setup();
     render(<SessionsPage />, { wrapper: createWrapper });

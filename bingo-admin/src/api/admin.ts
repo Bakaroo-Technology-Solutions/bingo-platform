@@ -531,15 +531,6 @@ export interface GameSessionResponse {
   updatedAt: string;
 }
 
-export interface SessionWinningTicketResponse {
-  ticketId: number;
-  ticketCode: string;
-  playerName: string;
-  prizeType: string;
-  prizeAmount: string;
-  currency: string;
-}
-
 export interface DrawEventResponse {
   id: number;
   sessionId: number;
@@ -1211,13 +1202,6 @@ export async function liveSessions() {
 
 export async function sessionDetail(sessionId: number) {
   const { data } = await http.get<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`);
-  return data;
-}
-
-export async function sessionWinningTickets(sessionId: number) {
-  const { data } = await http.get<SessionWinningTicketResponse[]>(
-    `/api/v1/admin/sessions/${sessionId}/winning-tickets`,
-  );
   return data;
 }
 

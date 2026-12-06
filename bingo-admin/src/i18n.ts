@@ -497,13 +497,6 @@ export function translateAdminStatus(value: string, t: (key: string) => string) 
   return label ? t(label) : value.replace(/_/g, " ");
 }
 
-export function translateSessionState(value: string, t: (key: string) => string) {
-  const state = value.toUpperCase();
-  if (state === "STARTED" || state === "DRAWING") return t("In progress");
-  if (state === "CLOSED") return t("Completed");
-  return translateAdminStatus(value, t);
-}
-
 export function translateAdminValue(value: string, t: (key: string) => string) {
   const label = displayValueLabels[value.toUpperCase()];
   return label ? t(label) : value.replace(/_/g, " ");
