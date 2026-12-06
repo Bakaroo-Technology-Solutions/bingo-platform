@@ -12,11 +12,13 @@ spec.loader.exec_module(checks)
 
 
 class FakeDatabase:
-    def __init__(self, version, entitlement_count="0", restrictive_fk_rows="", restrictive_reference_count="0"):
+    def __init__(self, version, entitlement_count="0", restrictive_fk_rows="", restrictive_reference_count="0",
+                 retired_agent_role_count="0"):
         self.version = str(version)
         self.entitlement_count = entitlement_count
         self.restrictive_fk_rows = restrictive_fk_rows
         self.restrictive_reference_count = restrictive_reference_count
+        self.retired_agent_role_count = retired_agent_role_count
         self.calls = []
         self.multi_role_reads = 0
 
@@ -28,6 +30,8 @@ class FakeDatabase:
             return self.version
         if "success=0" in sql:
             return "0"
+        if "SELECT COUNT(*) FROM user_roles WHERE role='AGENT'" in sql:
+            return self.retired_agent_role_count
         if "information_schema.tables" in sql and "'bingo_rooms'" in sql:
             return "\n".join(checks.REQUIRED_PRE_V59_TABLES)
         if "information_schema.key_column_usage" in sql:
@@ -62,6 +66,19 @@ class FlywayDeploymentChecksTest(unittest.TestCase):
         already_upgraded = FakeDatabase(59)
         checks.pre_v59(already_upgraded, 62)
         self.assertFalse(any("settlement_path='AGENT_CASH'" in sql for sql in already_upgraded.calls))
+
+    def test_existing_agent_roles_require_cleanup_migration_before_service_replacement(self):
+        db = FakeDatabase(65, retired_agent_role_count="2")
+        with self.assertRaisesRegex(RuntimeError, "candidate must include Flyway V67"):
+            checks.pre_v59(db, 66)
+        self.assertTrue(any("user_roles WHERE role='AGENT'" in sql for sql in db.calls))
+
+    def test_existing_agent_roles_are_allowed_when_candidate_includes_cleanup(self):
+        db = FakeDatabase(65, retired_agent_role_count="1")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            checks.pre_v59(db, 67)
+        self.assertIn("candidate includes V67 cleanup", output.getvalue())
 
     def test_legacy_financial_value_blocks_v59_with_diagnostic(self):
         db = FakeDatabase(58, entitlement_count="1")
@@ -99,6 +116,11 @@ class FlywayDeploymentChecksTest(unittest.TestCase):
         self.assertGreater(len(db.calls), 2)
         self.assertTrue(any("payout_verification_records" in sql for sql in db.calls))
         self.assertTrue(any("user_roles WHERE role='AGENT'" in sql for sql in db.calls))
+
+    def test_post_v59_assertions_reject_residual_agent_roles(self):
+        db = FakeDatabase(67, retired_agent_role_count="1")
+        with self.assertRaisesRegex(RuntimeError, "retired AGENT role remains"):
+            checks.post_v59(db)
 
 
 if __name__ == "__main__":

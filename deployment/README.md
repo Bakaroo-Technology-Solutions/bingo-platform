@@ -60,7 +60,9 @@ deployer has one narrowly scoped recovery for the withdrawn
 `V41__remove_legacy_prize_winner_caps.sql` migration: it removes that failed
 history entry only when it is the sole failed migration and the candidate JAR
 does not contain V41. Any other failed migration still blocks deployment for
-manual investigation.
+manual investigation. A pre-deploy migration-safety check also blocks older
+candidates when residual retired `AGENT` roles exist; Flyway V67 removes those
+role links, disables AGENT-only users, and preserves their user/history rows.
 backend deploy retains the previous JAR/environment pair and attempts
 restoration after a failed restart/health check only if the previous pair was
 healthy and Flyway did not advance during the failed attempt. A JAR rollback

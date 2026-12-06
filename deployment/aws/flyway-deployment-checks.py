@@ -16,6 +16,7 @@ REQUIRED_PRE_V59_TABLES = (
     "agent_floats", "commission_rules", "float_bank_statement_entries",
     "float_receiving_bank_accounts", "bingo_agents",
 )
+AGENT_ROLE_REPAIR_VERSION = 67
 
 
 def parse_env(path):
@@ -66,8 +67,20 @@ def schema_version(db):
 
 def pre_v59(db, candidate):
     current = schema_version(db)
-    if candidate < 59 or current == 0 or current >= 59:
+    if candidate < 59 or current == 0:
         print(f"V59 preflight not applicable (schema V{current}, candidate through V{candidate}).")
+        return
+    if current >= 59:
+        agent_roles = int(db.query("SELECT COUNT(*) FROM user_roles WHERE role='AGENT'"))
+        if agent_roles and candidate < AGENT_ROLE_REPAIR_VERSION:
+            raise RuntimeError(
+                f"Pre-deploy check found {agent_roles} retired AGENT role link(s) at schema V{current}; "
+                f"candidate must include Flyway V{AGENT_ROLE_REPAIR_VERSION} or later before replacing the backend."
+            )
+        if agent_roles:
+            print(f"Found {agent_roles} retired AGENT role link(s); candidate includes V{AGENT_ROLE_REPAIR_VERSION} cleanup.")
+        else:
+            print(f"V59 preflight not applicable (schema V{current}, candidate through V{candidate}).")
         return
     failed = db.query("SELECT COUNT(*) FROM flyway_schema_history WHERE success=0") if current else "0"
     if int(failed):
