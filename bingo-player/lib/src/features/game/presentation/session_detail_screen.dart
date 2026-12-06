@@ -2079,8 +2079,14 @@ class _ClaimCard extends ConsumerWidget {
                     final outcome = await controller.submitClaim();
                     if (!context.mounted) return;
                     if (outcome == ClaimSubmissionOutcome.submitted) {
-                      final submittedMessage = controller.state.infoMessage ==
-                              'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
+                      final submittedState = session == null
+                          ? null
+                          : ref.read(
+                              liveGameControllerProvider(session.id),
+                            );
+                      final submittedMessage =
+                          submittedState?.infoMessage ==
+                                  'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
                           ? localizations.claimSubmittedSettlementPaused
                           : localizations.claimSubmitted;
                       ScaffoldMessenger.of(context).showSnackBar(
