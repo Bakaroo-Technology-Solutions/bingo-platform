@@ -259,6 +259,19 @@
   "myGamesEmptyBody": "ጸወታታትካ ኣብዚ ንምርኣይ ትኬት ዓድግ።",
   "gameStarts": "ዝጅምረሉ ግዜ",
   "upcomingGamesTab": "ዝመጽኡ ጸወታታት",
+  "unsettledWinsTab": "ዘይተኸፍሉ ሽልማታት",
+  "unsettledWinsEmpty": "ዘይተኸፍሉ ሽልማታት የብልካን።",
+  "unsettledWinDetails": "ጸወታ {sessionId} · ቲኬት {ticketCode}",
+  "@unsettledWinDetails": {
+    "placeholders": {
+      "sessionId": {
+        "type": "int"
+      },
+      "ticketCode": {
+        "type": "String"
+      }
+    }
+  },
   "previousGamesTab": "ዝሓለፉ ጸወታታት",
   "noLiveGames": "ኣብዚ እዋን ቀጥታ ጸወታ የለን።",
   "noUpcomingGames": "ዝመጽኡ ጸወታታት ኣይተመደቡን።",

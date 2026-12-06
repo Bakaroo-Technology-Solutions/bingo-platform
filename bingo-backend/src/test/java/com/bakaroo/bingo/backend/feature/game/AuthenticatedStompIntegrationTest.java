@@ -66,11 +66,13 @@ import java.util.Date;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
-    // Funding and eligibility have database-backed coverage in GameOperationalReadinessIntegrationTest.
+    // Funding has database-backed coverage in GameOperationalReadinessIntegrationTest.
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.bakaroo.bingo.backend.feature.game.service.GameFundingService funding;
+
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
+
     private static final String PLAYER_PIN = "123456";
 
     @LocalServerPort

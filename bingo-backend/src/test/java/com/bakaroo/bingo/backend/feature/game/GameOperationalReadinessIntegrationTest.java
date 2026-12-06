@@ -47,6 +47,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired PrizeSettlementPolicyService settlementPolicy;
+    @Autowired ScheduledSessionStartPolicyService scheduledStartPolicy;
     private User admin;
     private User settler;
     private User one;
@@ -126,6 +127,44 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         ConflictException cutoff = assertThrows(ConflictException.class,
                 () -> games.purchaseTicket(session, new BingoUserPrincipal(one), UUID.randomUUID().toString()));
         assertEquals("SESSION_SALES_CUTOFF_REACHED", cutoff.getCode());
+    }
+
+    @Test
+    void adminCanConfigureTheScheduledStartGracePeriod() {
+        var current = scheduledStartPolicy.current();
+        assertEquals(15, current.gracePeriodMinutes());
+
+        var updated = scheduledStartPolicy.update(new BingoUserPrincipal(admin),
+                new ScheduledSessionStartPolicyRequest(20, "Allow more time for delayed starts", current.version()),
+                UUID.randomUUID().toString()).body();
+
+        assertEquals(20, updated.gracePeriodMinutes());
+        assertEquals(current.version() + 1, updated.version());
+        assertEquals(admin.getId(), updated.changedByUserId());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sessionsBeyondTheGracePeriodRemainOpenForAdminAction() {
+        buy(one);
+        Instant now = Instant.now();
+        jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
+                java.sql.Timestamp.from(now.minusSeconds(16 * 60)), session);
+
+        assertEquals(0, games.startDueScheduledSessions(now));
+        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sessionsWithinTheGracePeriodStillStartWhenFunded() {
+        buy(one);
+        Instant now = Instant.now();
+        jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
+                java.sql.Timestamp.from(now.minusSeconds(14 * 60)), session);
+
+        assertEquals(1, games.startDueScheduledSessions(now));
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
 
     @Test void createSessionHonorsCapacityOverrideWithinRoomLimitAndUsesRoomCutoffDefault() {

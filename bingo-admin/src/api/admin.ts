@@ -41,6 +41,33 @@ export interface PrizeSettlementPolicyResponse {
   canApproveResume: boolean;
 }
 
+export interface ScheduledSessionStartPolicyResponse {
+  gracePeriodMinutes: number;
+  version: number;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+}
+
+export async function scheduledSessionStartPolicy() {
+  const { data } = await http.get<ScheduledSessionStartPolicyResponse>("/api/v1/admin/game-policy/scheduled-start");
+  return data;
+}
+
+export async function updateScheduledSessionStartPolicy(
+  gracePeriodMinutes: number,
+  reason: string,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.put<ScheduledSessionStartPolicyResponse>(
+    "/api/v1/admin/game-policy/scheduled-start",
+    { gracePeriodMinutes, reason, version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
 export async function prizeSettlementPolicy() {
   const { data } = await http.get<PrizeSettlementPolicyResponse>("/api/v1/admin/wallet/prize-settlement-policy");
   return data;

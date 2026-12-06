@@ -78,6 +78,7 @@ void i18n.use(initReactI18next).init({
         "nav.claims": "Win claims",
         "nav.deposits": "Deposits",
         "nav.sessions": "Sessions",
+        "nav.scheduledStartPolicy": "Scheduled start policy",
         "nav.sessionTickets": "Session tickets",
         "nav.rooms": "Rooms",
         "nav.community": "Player community",
