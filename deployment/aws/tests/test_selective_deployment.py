@@ -59,6 +59,35 @@ class ChangeSelectionTest(unittest.TestCase):
             self.assertIn('admin=true', output.read_text())
             self.assertIn('website=false', output.read_text())
 
+    def test_push_diff_covers_every_commit_in_the_pushed_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, text=True)
+            git('init')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Test')
+            (root / 'README.md').write_text('base')
+            git('add', '.')
+            git('commit', '-m', 'Initial')
+            before = git('rev-parse', 'HEAD').stdout.strip()
+            (root / 'bingo-admin').mkdir()
+            (root / 'bingo-admin/app.ts').write_text('admin')
+            git('add', '.')
+            git('commit', '-m', 'Admin')
+            (root / 'bingo-backend').mkdir()
+            (root / 'bingo-backend/App.java').write_text('backend')
+            git('add', '.')
+            git('commit', '-m', 'Backend')
+            head = git('rev-parse', 'HEAD').stdout.strip()
+            output = root / 'outputs'
+            subprocess.run([sys.executable, str(AWS / 'detect-deployment-changes.py')], cwd=root,
+                           env=dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_EVENT_BEFORE=before, GITHUB_SHA=head),
+                           check=True, capture_output=True)
+            self.assertIn('admin=true', output.read_text())
+            self.assertIn('backend=true', output.read_text())
+            self.assertIn('website=false', output.read_text())
+
     def test_manual_targets_do_not_need_git_history(self):
         for target, selected in [('all', {'backend', 'admin', 'website'}), ('backend', {'backend'}),
                                  ('frontend', {'admin', 'website'}), ('admin', {'admin'}), ('website', {'website'})]:
@@ -105,7 +134,7 @@ esac
                         script.chmod(0o755)
                     env = dict(os.environ, PATH=str(binaries).replace('\\', '/') + ':' + os.environ['PATH'].replace(';', ':'),
                                DEPLOY_TEST_LOG=str(log), SERVER='test@example.invalid', SSH_KEY='/unused',
-                               DEPLOY_SSH_HOST_KEY=host_public,
+                               LIGHTSAIL_KNOWN_HOSTS=f'example.invalid {host_public}',
                                DEPLOY_ENVIRONMENT='test' if protocol == 'http' else 'prod',
                                ALLOW_INSECURE_HTTP='true' if protocol == 'http' else 'false',
                                VITE_API_BASE_URL=f'{protocol}://api.example.invalid')
@@ -392,7 +421,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_production_workflow_has_no_tofu_or_default_admin_recipients(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
         self.assertNotIn('ssh-keyscan', workflow)
-        self.assertIn('vars.DEPLOY_SSH_HOST_KEY', workflow)
+        self.assertIn('secrets.LIGHTSAIL_KNOWN_HOSTS', workflow)
+        self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
         self.assertIn('approve_initial_admin_bootstrap', workflow)
         self.assertIn('ADMIN_BOOTSTRAP_APPROVAL_RUN_ID', workflow)
         self.assertNotIn('apps@bakaroo.com,equarhishe@gmail.com', workflow)

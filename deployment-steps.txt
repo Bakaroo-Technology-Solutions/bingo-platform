@@ -5,82 +5,63 @@ databases, DNS, firewall rules, Nginx, and TLS must be provisioned and managed
 separately. The workflow does not provision infrastructure and does not depend
 on Terraform.
 
-## 1. Configure GitHub Actions
+## 1. Configure production deployment
 
-1. Create GitHub Environments named `test` and `production`. Require reviewer
-   approval for `production`.
-2. Populate each Environment with the variables and secrets listed in
-   [deploymentVariables.txt](deploymentVariables.txt). Use distinct host
-   credentials and database credentials for each environment.
-3. Configure the test URLs as `http://api.test.bakaroo.com`,
-   `http://admin.test.bakaroo.com`, and `http://test.bakaroo.com`; configure
-   production with the corresponding HTTPS production hosts. The deployment
-   validator rejects a test environment configured with production URLs.
-4. Verify `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_HOST_KEY`, and
-   `DEPLOY_SSH_KEY_B64` are present in each Environment. The SSH account must
-   be able to run the required deployment commands and passwordless `sudo`.
-5. Ensure the backend database, application user, schema, and network access
-   already exist. Test deployment can create its test app account; production
-   database provisioning and migration are separate operations.
+1. Configure repository-level production settings listed in
+   [deploymentVariables.txt](deploymentVariables.txt). The web/backend
+   workflow always uses production configuration; it does not deploy to the
+   test host.
+2. Provide `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, and
+   `LIGHTSAIL_KNOWN_HOSTS`. Verify the SSH host key out of band and keep strict
+   host checking enabled. The SSH account needs passwordless `sudo`.
+3. Configure the production database, JWT and email credentials, public HTTPS
+   URLs/origins, payout enablement, and explicit wallet withdrawal limits.
+   Preserve the existing bank encryption key; the workflow has a legacy secret
+   name fallback for `BINGO_FLOAT_BANK_ENCRYPTION_KEY`.
+4. Ensure the database, application user, schema, and network access already
+   exist. Production database provisioning and migration are separate
+   operations.
 
-Do not copy production values into test to work around validation failures.
-Fix the test Environment configuration instead. GitHub secrets are write-only;
-verify secret names and Environment scoping without trying to read their values.
+GitHub secrets are write-only; verify secret names and scopes without trying
+to read their values. Do not copy test settings into production or generate a
+replacement bank encryption key.
 
-## 2. Validate before dispatch
+## 2. Deploy on merge to develop
 
-Before deploying:
+Pull requests do not deploy. Every push to `develop` automatically deploys the
+applications changed across that push's commit range to production. Review the
+Actions run and smoke-test the API, Admin, and public site over HTTPS.
+Production uses schema `bingo` and API port `8081`.
 
-- Merge reviewed changes to `develop` for test. Promote production changes
-  through the protected `develop` -> `release` -> `main` branch flow.
-- Confirm the deployment workflow and required Environment protection are
-  enabled.
-- Verify the target host is reachable over SSH from the GitHub-hosted runner,
-  DNS resolves correctly, and the database is available.
-- Review the applicable changes and confirm any required database migration
-  has been completed separately.
-
-Pull requests and branch pushes do not deploy automatically.
-
-## 3. Deploy to test
-
-1. Open **Actions → Build and Deploy Bingo → Run workflow**.
-2. Select branch `develop` and choose the desired deployment scope (`all`,
-   `backend`, `admin`, or `website`).
-3. Start the workflow and confirm the `test` Environment values are used.
-4. Review the workflow result and smoke-test the API, Admin, and public site.
-   The test backend uses schema `bingotest` and API port `8091`; test is HTTP
-   only.
+To redeploy without a source change, or to choose a specific deployment scope,
+open **Actions → Build and Deploy Bingo → Run workflow**, select `develop` or
+`main`, explicitly confirm production, choose `all`, `backend`, `admin`, or
+`website`, and start the run.
 
 Deploy the backend before its dependent frontend if deploying components
 separately. Use `all` to reconcile all application components after a partial
 failure.
 
-## 4. Deploy to production
-
-1. Promote reviewed code to `main` only after test verification.
-2. Open **Actions → Build and Deploy Bingo → Run workflow**.
-3. Select branch `main`, explicitly confirm production, and choose the desired
-   deployment scope.
-4. Have an authorized reviewer approve the protected `production` Environment.
-5. Verify the API, Admin, and public site over HTTPS. Production uses schema
-   `bingo` and API port `8081`.
+## 3. Production prerequisites
 
 The workflow does not migrate production data, create production database
 accounts, provision hosts, update DNS, or configure Nginx/TLS. Complete and
-verify those operations separately before deployment.
+verify those operations separately before deployment. Review applicable
+database migrations before merging; take a database snapshot before a risky
+Flyway release.
 
-## 5. Recovery
+## 4. Recovery
 
 If a deployment partially fails, inspect the failed Actions step and host
 service logs. Fix the underlying cause, then manually dispatch `all` from the
 same branch to reconcile application artifacts. For an application regression,
-roll back through a reviewed code change and redeploy from `main`; do not
-restore or alter database state as an application rollback.
+roll back through a reviewed code change and redeploy; do not restore or alter
+database state as an application rollback.
 
 The backend deploy stages files under `/opt/bingo-deploy` and removes the
 run-specific staging directory when deployment exits. Frontend deployment
 uses the deployment user's private cache directory.
 
 Mobile build, promotion, and store submission use their separate workflows;
-see [deployment/mobile/README.md](deployment/mobile/README.md).
+see [deployment/mobile/README.md](deployment/mobile/README.md). Their internal
+testing flows may continue to use the test API.
