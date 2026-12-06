@@ -17,7 +17,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequ
 import com.bakaroo.bingo.backend.feature.game.dto.PayoutConfigurationResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
-import com.bakaroo.bingo.backend.feature.game.dto.SessionWinningTicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -146,12 +145,6 @@ public class AdminGameController {
     @PreAuthorize("hasRole('ADMIN')")
     public GameSessionResponse session(@PathVariable Long id) {
         return bingoGameService.getSession(id);
-    }
-
-    @GetMapping("/sessions/{id}/winning-tickets")
-    @PreAuthorize("hasRole('ADMIN')")
-    public List<SessionWinningTicketResponse> sessionWinningTickets(@PathVariable Long id) {
-        return bingoGameService.getAdminSessionWinningTickets(id);
     }
 
     @GetMapping("/tickets/{id}")

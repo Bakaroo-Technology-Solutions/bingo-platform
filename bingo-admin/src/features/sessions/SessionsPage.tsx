@@ -44,7 +44,7 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
-import { translateAdminStatus, translateAdminValue, translateSessionState } from "../../i18n";
+import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 
 const allowedStates: Record<string, string[]> = {
@@ -362,7 +362,7 @@ export function SessionsPage() {
                     <TableCell>
                       <AdminStatusChip
                         status={session.state}
-                        label={translateSessionState(session.state, t)}
+                        label={translateAdminStatus(session.state, t)}
                         size="small"
                       />
                     </TableCell>
