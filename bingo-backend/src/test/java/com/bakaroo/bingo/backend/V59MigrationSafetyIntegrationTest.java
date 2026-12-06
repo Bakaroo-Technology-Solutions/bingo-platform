@@ -29,34 +29,67 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void retainedRestrictiveForeignKeyBlocksBeforeAnyV59Ddl() {
+    void retainedRestrictiveReferencesPreserveAndDisableAgentOnlyUsers() {
         Flyway current = flyway(true);
         current.clean();
         flywayThroughV58().migrate();
         JdbcTemplate jdbc = jdbc();
         long agentId = insertUser(jdbc, "AGENT-ONLY");
+        long playerId = insertUser(jdbc, "ENTITLEMENT-PLAYER");
         jdbc.update("insert into user_roles(user_id, role) values (?, 'AGENT')", agentId);
+        jdbc.update("insert into user_roles(user_id, role) values (?, 'PLAYER')", playerId);
         jdbc.update("""
                 insert into idempotency_records
                     (actor_id, idempotency_key, request_hash, response_status, response_body,
                      operation_id, created_at, updated_at)
                 values (?, ?, 'v59-blocker', 200, '{}', ?, now(6), now(6))
                 """, agentId, "v59-blocker-" + UUID.randomUUID(), UUID.randomUUID().toString());
+        long roomId = insertRoom(jdbc);
+        long sessionId = insertSession(jdbc, roomId, "[]");
+        String ticketCode = "V59REF" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String ticketOperationId = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into bingo_tickets (session_id, owner_id, public_ticket_code, operation_id, grid_json, purchased_at)
+                values (?, ?, ?, ?, '{}', now(6))
+                """, sessionId, playerId, ticketCode, ticketOperationId);
+        Long ticketId = jdbc.queryForObject(
+                "select id from bingo_tickets where public_ticket_code=?", Long.class, ticketCode);
+        String claimOperationId = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into bingo_win_claims
+                    (ticket_id, session_id, claimant_id, claimed_pattern, status, server_validation_passed,
+                     draw_sequence_snapshot, called_numbers_snapshot_json, evidence_json, operation_id,
+                     created_at, updated_at)
+                values (?, ?, ?, 'LINE', 'PENDING', true, 0, '[]', '{}', ?, now(6), now(6))
+                """, ticketId, sessionId, playerId, claimOperationId);
+        Long claimId = jdbc.queryForObject(
+                "select id from bingo_win_claims where operation_id=?", Long.class, claimOperationId);
+        String entitlementOperationId = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into bingo_prize_entitlements
+                    (win_claim_id, session_id, ticket_id, claimant_id, prize_type, settlement_path, status,
+                     prize_amount, currency, operation_id, created_at)
+                values (?, ?, ?, ?, 'LINE', 'PLAYER_WALLET', 'PENDING', 10.00, 'ETB', ?, now(6))
+                """, claimId, sessionId, ticketId, agentId, entitlementOperationId);
 
-        FlywayException failure = assertThrows(FlywayException.class, current::migrate);
+        current.migrate();
 
-        assertTrue(rootMessage(failure).contains("V59 preflight blocked migration"));
-        assertEquals(1, jdbc.queryForObject("""
-                select count(*) from information_schema.tables
-                where table_schema=database() and table_name='agent_floats'
-                """, Integer.class));
-        assertEquals(1, jdbc.queryForObject("""
-                select count(*) from information_schema.columns
-                where table_schema=database() and table_name='users' and column_name='agent_pin_hash'
-                """, Integer.class));
+        assertEquals(MigrationVersion.fromVersion("65"), current.info().current().getVersion());
+        assertEquals("DISABLED", jdbc.queryForObject(
+                "select status from users where id=?", String.class, agentId));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from user_roles where user_id=? and role='AGENT'
+                """, Integer.class, agentId));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from idempotency_records where actor_id=?
                 """, Integer.class, agentId));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from bingo_prize_entitlements where operation_id=? and claimant_id=?
+                """, Integer.class, entitlementOperationId, agentId));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from information_schema.tables
+                where table_schema=database() and table_name='agent_floats'
+                """, Integer.class));
     }
 
     @Test

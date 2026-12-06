@@ -89,7 +89,6 @@ def pre_v59(db, candidate):
         count = int(db.query(f"SELECT COUNT(*) FROM `{table}` child JOIN users u ON u.id=child.`{column}` WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='AGENT') AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('ADMIN','PLAYER','SUPPORT'))"))
         if count:
             restrictive_references += count
-            blockers.append(f"{table}.{column} retains {count} restrictive reference(s) to AGENT-only users")
     multirole = int(db.query("SELECT COUNT(*) FROM (SELECT user_id FROM user_roles GROUP BY user_id HAVING SUM(role='AGENT')>0 AND SUM(role IN ('ADMIN','PLAYER','SUPPORT'))>0) x"))
     legacy_entitlements = int(db.query("SELECT COUNT(*) FROM bingo_prize_entitlements WHERE settlement_path='AGENT_CASH'"))
     legacy_room_prizes = 0
@@ -105,7 +104,7 @@ def pre_v59(db, candidate):
           f"restrictive historical references={restrictive_references}, multi-role users={multirole}, "
           f"legacy AGENT_CASH entitlements={legacy_entitlements}, "
           f"room prize records={legacy_room_prizes}, session prize records={legacy_session_prizes}.")
-    print("V59 callback preserves supported roles and removes only the legacy AGENT role link.")
+    print("V59 callback preserves supported roles and disables referenced AGENT-only users while removing their AGENT role.")
     if legacy_entitlements:
         blockers.append("bingo_prize_entitlements contains AGENT_CASH settlement history with no safe wallet mapping")
     if legacy_room_prizes:
@@ -129,7 +128,7 @@ def post_v59(db):
         "legacy AGENT_CASH entitlement remains": "SELECT COUNT(*) FROM bingo_prize_entitlements WHERE settlement_path='AGENT_CASH'",
         "legacy AGENT_CASH room prize remains": "SELECT COUNT(*) FROM bingo_rooms WHERE configured_prizes_json REGEXP '\\\"settlementPath\\\"[[:space:]]*:[[:space:]]*\\\"AGENT_CASH\\\"'",
         "legacy AGENT_CASH session prize remains": "SELECT COUNT(*) FROM bingo_sessions WHERE prizes_snapshot_json REGEXP '\\\"settlementPath\\\"[[:space:]]*:[[:space:]]*\\\"AGENT_CASH\\\"'",
-        "AGENT role remains on supported user": "SELECT COUNT(*) FROM (SELECT user_id FROM user_roles GROUP BY user_id HAVING SUM(role='AGENT')>0 AND SUM(role IN ('ADMIN','PLAYER','SUPPORT'))>0) roles",
+        "retired AGENT role remains": "SELECT COUNT(*) FROM user_roles WHERE role='AGENT'",
         "missing users table": "SELECT COUNT(*)=0 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'",
         "missing user_roles table": "SELECT COUNT(*)=0 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='user_roles'",
         "missing prize entitlements": "SELECT COUNT(*)=0 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='bingo_prize_entitlements'",
