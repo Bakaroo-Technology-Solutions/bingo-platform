@@ -73,6 +73,9 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     @Query("select c from WinClaim c where c.id = :id")
     Optional<WinClaim> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select claim.session.id from WinClaim claim where claim.id = :id")
+    Optional<Long> findSessionIdById(@Param("id") Long id);
+
     boolean existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(Long ticketId, BingoPatternType claimedPattern,
             int drawSequenceSnapshot);
 

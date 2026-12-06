@@ -1073,11 +1073,12 @@ public class BingoGameService {
     public WinClaimResponse reviewWinClaim(Long claimId, BingoUserPrincipal principal, WinClaimReviewRequest request,
             boolean approve) {
         User admin = requireAdmin(principal);
+        Long sessionId = winClaimRepository.findSessionIdById(claimId)
+                .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
+        GameSession lockedSession = gameSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         WinClaim claim = winClaimRepository.findByIdForUpdate(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
-
-        GameSession lockedSession = gameSessionRepository.findByIdForUpdate(claim.getSession().getId())
-                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         winClaimSessionValidator.validate(lockedSession.getState());
         if (approve && !claim.isServerValidationPassed()) {
             throw new ConflictException("SERVER_VALIDATION_FAILED",

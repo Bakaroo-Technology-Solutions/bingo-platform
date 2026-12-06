@@ -115,13 +115,23 @@ void main() {
           prizeStatus: 'SETTLED',
         ),
         _winClaim(
-          id: 4,
+          id: 6,
           ticketId: 50,
           ticketCode: 'T-50',
           pattern: 'LINE',
           status: 'PENDING_REVIEW',
           serverValidationPassed: true,
           prizeAmount: 100,
+        ),
+        _winClaim(
+          id: 4,
+          ticketId: 50,
+          ticketCode: 'T-50',
+          pattern: 'LINE',
+          status: 'APPROVED',
+          serverValidationPassed: true,
+          prizeAmount: 100,
+          prizeStatus: 'PENDING',
         ),
         _winClaim(
           id: 5,
@@ -148,11 +158,12 @@ void main() {
       await tester.tap(find.text('Unsettled wins'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('unsettled-win-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unsettled-win-1')), findsNothing);
       expect(find.byKey(const ValueKey('unsettled-win-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('unsettled-win-3')), findsNothing);
-      expect(find.byKey(const ValueKey('unsettled-win-4')), findsNothing);
+      expect(find.byKey(const ValueKey('unsettled-win-4')), findsOneWidget);
       expect(find.byKey(const ValueKey('unsettled-win-5')), findsNothing);
+      expect(find.byKey(const ValueKey('unsettled-win-6')), findsNothing);
       expect(find.textContaining('LINE · 100.00 ETB'), findsOneWidget);
       expect(find.textContaining('TWO_LINES · 50.00 ETB'), findsOneWidget);
       expect(find.textContaining('Game 1 · Ticket T-50'), findsNWidgets(2));

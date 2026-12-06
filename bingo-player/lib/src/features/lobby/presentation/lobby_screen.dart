@@ -74,11 +74,14 @@ final unsettledWinClaimsProvider =
         if (claimsForWin.any((claim) => claim.prizeStatus == 'SETTLED')) {
           continue;
         }
-        for (final claim in claimsForWin) {
-          if (_isUnsettledWinClaim(claim)) {
-            unsettledClaims.add(claim);
-            break;
-          }
+        final candidates = claimsForWin.where(_isUnsettledWinClaim).toList();
+        if (candidates.isNotEmpty) {
+          unsettledClaims.add(
+            candidates.firstWhere(
+              (claim) => claim.status == 'APPROVED',
+              orElse: () => candidates.first,
+            ),
+          );
         }
       }
       return unsettledClaims;
