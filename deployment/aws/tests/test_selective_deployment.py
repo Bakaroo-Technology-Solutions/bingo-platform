@@ -503,6 +503,17 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn('work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"', deployment)
         self.assertIn('work="$(mktemp -d "$work_root/bingo-backend.XXXXXXXX")"', deployment)
 
+    def test_backend_remote_staging_uses_private_opt_directory_and_is_cleaned(self):
+        deployment = BACKEND_DEPLOY.read_text()
+        self.assertIn('staging_directory=/opt/bingo-deploy', deployment)
+        self.assertIn(
+            'sudo -n install -d -o "$(id -un)" -g "$(id -gn)" -m 700 "$staging_directory"',
+            deployment,
+        )
+        self.assertIn('mktemp -d "$staging_directory/backend.XXXXXXXX"', deployment)
+        self.assertIn('^/opt/bingo-deploy/backend\\.[a-zA-Z0-9]+$', deployment)
+        self.assertIn('ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "rm -rf \'$remote\'"', deployment)
+
     def test_empty_failed_migration_list_is_null_safe(self):
         source = BACKEND_DEPLOY.read_text()
         self.assertIn(
