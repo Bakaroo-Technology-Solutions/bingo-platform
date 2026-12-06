@@ -2,10 +2,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, CardContent, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
-import { currentWalletDepositPolicy, saveWalletDepositPolicy, walletDepositPolicyHistory } from "../../api/admin";
+import { currentWalletDepositPolicy, saveWalletDepositPolicy, walletDepositPolicyHistory, type WalletDepositPolicyRequest } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+
+type SavePolicyVariables = { request: WalletDepositPolicyRequest; idempotencyKey: string };
+const depositMaximumPattern = /^(?:0|[1-9]\d{0,16})(?:\.\d{1,2})?$/;
 
 export function WalletDepositPolicyPage() {
   const { t } = useTranslation();
@@ -16,16 +19,26 @@ export function WalletDepositPolicyPage() {
   const [maximumAmount, setMaximumAmount] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const maximumInput = maximumAmount ?? current.data?.maximumAmount ?? "10000.00";
+  const maximumAmountValid = depositMaximumPattern.test(maximumInput) && /[1-9]/.test(maximumInput);
   const save = useMutation({
-    mutationFn: () => saveWalletDepositPolicy({
-      maximumAmount: Number(maximumInput),
-      reason: reason.trim() || undefined,
-    }, saveKey.getKey()),
+    mutationFn: ({ request, idempotencyKey }: SavePolicyVariables) =>
+      saveWalletDepositPolicy(request, idempotencyKey),
     onSuccess: async () => {
       saveKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["wallet-deposit-policy"] });
     },
   });
+  const submit = () => {
+    if (save.isError) {
+      if (save.variables) save.mutate(save.variables);
+      return;
+    }
+    save.mutate({
+      request: { maximumAmount: maximumInput, reason: reason.trim() || undefined },
+      idempotencyKey: saveKey.getKey(),
+    });
+  };
+  const inputsDisabled = save.isPending || save.isError;
 
   return <Stack spacing={3}>
     <AdminPageHeader
@@ -44,16 +57,17 @@ export function WalletDepositPolicyPage() {
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
           <TextField
             label={t("Maximum deposit (ETB)")}
-            type="number"
-            inputProps={{ min: 0.01, step: 0.01 }}
+            type="text"
+            inputProps={{ inputMode: "decimal" }}
             value={maximumInput}
             onChange={event => setMaximumAmount(event.target.value)}
+            disabled={inputsDisabled}
           />
-          <TextField label={t("Reason")} value={reason} onChange={event => setReason(event.target.value)} fullWidth />
+          <TextField label={t("Reason")} value={reason} onChange={event => setReason(event.target.value)} fullWidth disabled={inputsDisabled} />
           <Button
             variant="contained"
-            disabled={save.isPending || !Number.isFinite(Number(maximumInput)) || Number(maximumInput) <= 0}
-            onClick={() => save.mutate()}
+            disabled={save.isPending || (save.isError ? !save.variables : !maximumAmountValid)}
+            onClick={submit}
           >
             {save.isError ? t("Retry same request") : t("Save policy")}
           </Button>

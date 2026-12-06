@@ -106,6 +106,7 @@ const supportRestrictedNavPaths = new Set([
   "/prize-entitlements",
   "/wallet/promotional-reward",
   "/wallet/transfer-policy",
+  "/wallet/deposit-policy",
   "/wallet/prize-settlement",
   "/admin-users",
   "/player-app",

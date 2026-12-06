@@ -440,7 +440,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', workflow)
         backend_deployment = (AWS / 'deploy-backend.sh').read_text()
         self.assertIn(
-            "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', '')",
+            "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00'",
             backend_deployment,
         )
         self.assertIn('approve_initial_admin_bootstrap', workflow)

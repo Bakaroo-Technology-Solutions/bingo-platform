@@ -1,14 +1,11 @@
 package com.bakaroo.bingo.backend.feature.wallet.dto;
 
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.math.BigDecimal;
 
 public record WalletDepositPolicyRequest(
-        @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        BigDecimal maximumAmount,
+        @NotBlank @Pattern(regexp = "^(?:0|[1-9][0-9]{0,16})(?:\\.[0-9]{1,2})?$")
+        String maximumAmount,
         @Size(max = 500) String reason) {
 }

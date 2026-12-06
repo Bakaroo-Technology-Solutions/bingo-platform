@@ -800,7 +800,7 @@ export interface WalletDepositPolicyResponse {
 }
 
 export interface WalletDepositPolicyRequest {
-  maximumAmount: number;
+  maximumAmount: string;
   reason?: string;
 }
 

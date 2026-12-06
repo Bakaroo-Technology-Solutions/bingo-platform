@@ -1,12 +1,11 @@
 package com.bakaroo.bingo.backend.feature.wallet.dto;
 
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletDepositPolicy;
-import java.math.BigDecimal;
 import java.time.Instant;
 
 public record WalletDepositPolicyResponse(
         Long id,
-        BigDecimal maximumAmount,
+        String maximumAmount,
         String currency,
         Instant effectiveFrom,
         Long changedByUserId,
@@ -18,7 +17,7 @@ public record WalletDepositPolicyResponse(
     public static WalletDepositPolicyResponse from(WalletDepositPolicy policy) {
         return new WalletDepositPolicyResponse(
                 policy.getId(),
-                policy.getMaximumAmount(),
+                policy.getMaximumAmount().toPlainString(),
                 policy.getCurrency(),
                 policy.getEffectiveFrom(),
                 policy.getChangedBy() == null ? null : policy.getChangedBy().getId(),

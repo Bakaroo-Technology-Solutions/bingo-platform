@@ -65,15 +65,36 @@ describe("WalletDepositPolicyPage", () => {
     renderPage();
 
     const maximum = await screen.findByLabelText("Maximum deposit (ETB)");
-    expect(maximum).toHaveValue(10000);
+    expect(maximum).toHaveValue("10000.00");
 
-    fireEvent.change(maximum, { target: { value: "25000" } });
+    fireEvent.change(maximum, { target: { value: "25000.00" } });
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Increase limit" } });
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
 
     await waitFor(() => expect(savePolicyMock).toHaveBeenCalledWith(
-      { maximumAmount: 25000, reason: "Increase limit" },
+      { maximumAmount: "25000.00", reason: "Increase limit" },
       expect.any(String),
     ));
+  });
+
+  it("retries the exact decimal string with the original idempotency key", async () => {
+    savePolicyMock.mockRejectedValueOnce(new Error("Request timed out"));
+    renderPage();
+
+    const maximum = await screen.findByLabelText("Maximum deposit (ETB)");
+    fireEvent.change(maximum, { target: { value: "99999999999999999.99" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Increase limit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+
+    await waitFor(() => expect(savePolicyMock).toHaveBeenCalledTimes(1));
+    const request = { maximumAmount: "99999999999999999.99", reason: "Increase limit" };
+    const idempotencyKey = savePolicyMock.mock.calls[0][1];
+    await screen.findByRole("button", { name: "Retry same request" });
+    expect(maximum).toBeDisabled();
+    expect(screen.getByLabelText("Reason")).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry same request" }));
+    await waitFor(() => expect(savePolicyMock).toHaveBeenCalledTimes(2));
+    expect(savePolicyMock).toHaveBeenNthCalledWith(2, request, idempotencyKey);
   });
 });

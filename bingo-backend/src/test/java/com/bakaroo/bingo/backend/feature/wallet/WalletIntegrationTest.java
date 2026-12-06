@@ -988,7 +988,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
                                 .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.maximumAmount").value(1000.0))
+                                .andExpect(jsonPath("$.maximumAmount").value("1000.00"))
                                 .andExpect(jsonPath("$.deploymentFallback").value(true));
 
                 mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
@@ -999,9 +999,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + adminToken)
                                 .header("Idempotency-Key", "deposit-policy-change")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"maximumAmount\":25.00,\"reason\":\"Approved deposit limit change\"}"))
+                                .content("{\"maximumAmount\":\"9007199254740993.99\",\"reason\":\"Approved deposit limit change\"}"))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.maximumAmount").value(25.0))
+                                .andExpect(jsonPath("$.maximumAmount").value("9007199254740993.99"))
                                 .andExpect(jsonPath("$.deploymentFallback").value(false));
 
                 mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy/history")
@@ -1012,14 +1012,14 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(get("/api/v1/wallet/balance")
                                 .header("Authorization", "Bearer " + playerToken))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.maximumDepositAmount").value("25.00"));
+                                .andExpect(jsonPath("$.maximumDepositAmount").value("9007199254740993.99"));
 
                 mockMvc.perform(post("/api/v1/wallet/deposits")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "deposit-over-admin-maximum")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                depositRequest(new BigDecimal("25.01"), "ETB", "TBR-ADMIN-MAX"))))
+                                                depositRequest(new BigDecimal("9007199254740994.00"), "ETB", "TBR-ADMIN-MAX"))))
                                 .andExpect(status().isBadRequest())
                                 .andExpect(jsonPath("$.code").value("DEPOSIT_AMOUNT_ABOVE_MAXIMUM"));
         }

@@ -1,7 +1,6 @@
 package com.bakaroo.bingo.backend.feature.wallet.service;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
-import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
@@ -56,7 +55,7 @@ public class WalletDepositPolicyService {
                 .map(WalletDepositPolicyResponse::from)
                 .orElseGet(() -> new WalletDepositPolicyResponse(
                         null,
-                        properties.depositMaximumAmount(),
+                        properties.depositMaximumAmount().toPlainString(),
                         properties.currency(),
                         null,
                         null,
@@ -94,7 +93,7 @@ public class WalletDepositPolicyService {
             WalletDepositPolicyRequest request) {
         BigDecimal maximumAmount;
         try {
-            maximumAmount = MoneyValues.requireMoneyPrecision(request.maximumAmount());
+            maximumAmount = MoneyValues.requireMoneyPrecision(new BigDecimal(request.maximumAmount()));
         } catch (IllegalArgumentException exception) {
             throw new BadRequestException("INVALID_AMOUNT_PRECISION", "Deposit maximum must fit two decimal places");
         }

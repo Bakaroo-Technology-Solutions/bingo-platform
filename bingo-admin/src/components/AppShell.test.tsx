@@ -228,6 +228,7 @@ describe("AppShell", () => {
       "/wallet/promotional-reward-grants",
     );
     expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Deposit policy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Admin users" })).not.toBeInTheDocument();
   });
 
