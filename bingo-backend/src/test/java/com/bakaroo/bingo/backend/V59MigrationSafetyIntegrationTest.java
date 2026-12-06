@@ -74,7 +74,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
 
         current.migrate();
 
-        assertEquals(MigrationVersion.fromVersion("66"), current.info().current().getVersion());
+        assertEquals(MigrationVersion.fromVersion("67"), current.info().current().getVersion());
         assertEquals("DISABLED", jdbc.queryForObject(
                 "select status from users where id=?", String.class, agentId));
         assertEquals(0, jdbc.queryForObject("""
@@ -90,6 +90,43 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                 select count(*) from information_schema.tables
                 where table_schema=database() and table_name='agent_floats'
                 """, Integer.class));
+    }
+
+    @Test
+    void v67RemovesResidualAgentRolesWithoutDeletingUsersOrHistoricalRecords() {
+        Flyway throughV66 = flywayThroughV66();
+        throughV66.clean();
+        throughV66.migrate();
+        JdbcTemplate jdbc = jdbc();
+
+        long agentOnlyUser = insertUser(jdbc, "RESIDUAL-AGENT-ONLY");
+        long multiRoleUser = insertUser(jdbc, "RESIDUAL-MULTI-ROLE");
+        jdbc.update("insert into user_roles(user_id, role) values (?, 'AGENT'), (?, 'AGENT'), (?, 'PLAYER')",
+                agentOnlyUser, multiRoleUser, multiRoleUser);
+        jdbc.update("""
+                insert into idempotency_records
+                    (actor_id, idempotency_key, request_hash, response_status, response_body,
+                     operation_id, created_at, updated_at)
+                values (?, ?, 'v67-agent-retention', 200, '{}', ?, now(6), now(6))
+                """, agentOnlyUser, "v67-agent-" + UUID.randomUUID(), UUID.randomUUID().toString());
+
+        Flyway current = flyway(true);
+        current.migrate();
+
+        assertEquals(MigrationVersion.fromVersion("67"), current.info().current().getVersion());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from user_roles where role='AGENT'", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from users where id=?", Integer.class, agentOnlyUser));
+        assertEquals("DISABLED", jdbc.queryForObject(
+                "select status from users where id=?", String.class, agentOnlyUser));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from idempotency_records where actor_id=?", Integer.class, agentOnlyUser));
+        assertEquals("ACTIVE", jdbc.queryForObject(
+                "select status from users where id=?", String.class, multiRoleUser));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from user_roles where user_id=? and role='PLAYER'
+                """, Integer.class, multiRoleUser));
     }
 
     @Test
@@ -298,7 +335,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                     Integer.class, key));
             jdbc.update("delete from idempotency_records where idempotency_key=?", key);
             guarded.migrate();
-            assertEquals(MigrationVersion.fromVersion("66"), guarded.info().current().getVersion());
+            assertEquals(MigrationVersion.fromVersion("67"), guarded.info().current().getVersion());
             assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, agentId));
             assertEquals(1, jdbc.queryForObject("""
                     select count(*) from flyway_schema_history where version='59' and success=1
@@ -361,6 +398,18 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .target(MigrationVersion.fromVersion("58"))
+                .load();
+    }
+
+    private static Flyway flywayThroughV66() {
+        TestDatabase database = requireIsolatedTestDatabase();
+        return Flyway.configure()
+                .dataSource(new DriverManagerDataSource(database.url(), database.username(), database.password()))
+                .locations("classpath:db/migration")
+                .defaultSchema(DATABASE)
+                .schemas(DATABASE)
+                .target(MigrationVersion.fromVersion("66"))
+                .cleanDisabled(false)
                 .load();
     }
 

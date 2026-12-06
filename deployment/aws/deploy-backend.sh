@@ -346,8 +346,8 @@ if [[ -f /opt/bingo/.env ]]; then
   fi
 fi
 if (( candidate_schema_version >= 59 )); then
-  command -v mysql >/dev/null 2>&1 || { echo 'MySQL client is required for the V59 preflight.' >&2; exit 1; }
-  [[ -f /etc/bingo/database-ca-bundle.pem ]] || { echo 'RDS CA bundle is required for the V59 preflight.' >&2; exit 1; }
+  command -v mysql >/dev/null 2>&1 || { echo 'MySQL client is required for the migration-safety preflight.' >&2; exit 1; }
+  [[ -f /etc/bingo/database-ca-bundle.pem ]] || { echo 'RDS CA bundle is required for the migration-safety preflight.' >&2; exit 1; }
   python3 "$incoming/flyway-deployment-checks.py" pre-v59 "$incoming/backend.env" --candidate-version "$candidate_schema_version"
 fi
 
