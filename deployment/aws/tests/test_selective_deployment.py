@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 AWS = Path(__file__).resolve().parents[1]
+BACKEND_DEPLOY = AWS / 'deploy-backend.sh'
 spec = importlib.util.spec_from_file_location('changes', AWS / 'detect-deployment-changes.py')
 changes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(changes)
@@ -25,6 +26,13 @@ class ChangeSelectionTest(unittest.TestCase):
 
     def test_docs_and_mobile_do_not_deploy(self):
         self.assertEqual(changes.affected(['docs/setup.md', 'bingo-admin/README.md', 'bingo-player/lib/main.dart']), set())
+
+    def test_backend_deployment_stages_off_tmp(self):
+        source = BACKEND_DEPLOY.read_text()
+        self.assertIn('work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"', source)
+        self.assertIn('staging_directory="$HOME/.cache/bingo-deploy"', source)
+        self.assertIn('mktemp -d "$staging_directory/backend.XXXXXXXX"', source)
+        self.assertNotIn('mktemp -d /tmp/bingo-backend.XXXXXXXX', source)
 
     def test_git_diff_includes_deleted_and_renamed_application_files(self):
         with tempfile.TemporaryDirectory() as directory:

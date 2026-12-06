@@ -7,7 +7,12 @@ python3 "$ROOT/deployment/aws/validate-config.py"
 [[ -f "$SSH_KEY" ]] || { echo 'SSH key not found' >&2; exit 1; }
 export MYSQL_DATABASE=bingo SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081
 export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
-work="$(mktemp -d)"
+work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+if ! mkdir -p "$work_root" 2>/dev/null || [[ ! -w "$work_root" ]]; then
+  work_root="$ROOT/.tmp"
+  mkdir -p "$work_root"
+fi
+work="$(mktemp -d "$work_root/bingo-backend.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 umask 077
 python3 - "$work/backend.env" <<'PYENV'
@@ -38,8 +43,14 @@ if [[ ! -f "$jar" ]]; then
   (cd "$ROOT/bingo-backend" && mvn -B -Dmaven.test.skip=true clean package)
 fi
 [[ -f "$jar" ]] || { echo 'Bingo backend JAR not found' >&2; exit 1; }
-remote="$(ssh -o BatchMode=yes -i "$SSH_KEY" "$SERVER" 'umask 077; mktemp -d /tmp/bingo-backend.XXXXXXXX')"
-[[ "$remote" =~ ^/tmp/bingo-backend\.[a-zA-Z0-9]+$ ]]
+remote="$(ssh -o BatchMode=yes -i "$SSH_KEY" "$SERVER" '
+  set -e
+  umask 077
+  staging_directory="$HOME/.cache/bingo-deploy"
+  install -d -m 700 "$staging_directory"
+  mktemp -d "$staging_directory/backend.XXXXXXXX"
+')"
+[[ "$remote" =~ ^/home/[a-z_][a-z0-9_-]*/\.cache/bingo-deploy/backend\.[a-zA-Z0-9]+$ ]]
 cleanup() {
   status=$?
   trap - EXIT
