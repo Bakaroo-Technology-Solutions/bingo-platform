@@ -26,6 +26,16 @@ if ($null -eq $maven) {
     throw 'Maven was not found on PATH. Install Maven 3.9+ and open a new terminal.'
 }
 
+if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_SERVICE_TOKEN)) {
+    $env:BINGO_BATCH_SERVICE_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_SERVICE_TOKEN', 'User')
+}
+
+$javaTempDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\java-tmp\backend'
+New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null
+$javaOptions = @($env:JAVA_TOOL_OPTIONS, "-Djava.io.tmpdir=`"$javaTempDirectory`"") |
+    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+$env:JAVA_TOOL_OPTIONS = $javaOptions -join ' '
+
 $mavenArguments = @()
 if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
     $mavenArguments += @('--settings', $settingsFile)

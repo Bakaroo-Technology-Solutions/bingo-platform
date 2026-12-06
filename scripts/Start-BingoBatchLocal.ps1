@@ -22,6 +22,19 @@ if ($null -eq $maven) {
     throw 'Maven was not found on PATH. Install Maven 3.9+ and open a new terminal.'
 }
 
+if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_SERVICE_TOKEN)) {
+    $env:BINGO_BATCH_SERVICE_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_SERVICE_TOKEN', 'User')
+}
+if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
+    $env:BINGO_BATCH_BACKEND_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_BACKEND_TOKEN', 'User')
+}
+
+$javaTempDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\java-tmp\batch'
+New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null
+$javaOptions = @($env:JAVA_TOOL_OPTIONS, "-Djava.io.tmpdir=`"$javaTempDirectory`"") |
+    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+$env:JAVA_TOOL_OPTIONS = $javaOptions -join ' '
+
 if ($EnableScheduler -and [string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
     throw 'Set BINGO_BATCH_BACKEND_TOKEN before enabling scheduled jobs; this token authenticates backend operations.'
 }

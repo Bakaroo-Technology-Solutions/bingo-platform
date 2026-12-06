@@ -21,10 +21,9 @@ public class BatchJobsProxyService {
     private final String serviceToken;
 
     public BatchJobsProxyService(
-            RestClient.Builder restClientBuilder,
             @Value("${app.batch.management.base-url:http://127.0.0.1:8092}") String batchBaseUrl,
             @Value("${app.batch.service-token:}") String serviceToken) {
-        this.restClient = restClientBuilder.baseUrl(batchBaseUrl).build();
+        this.restClient = RestClient.builder().baseUrl(batchBaseUrl).build();
         this.serviceToken = serviceToken;
     }
 

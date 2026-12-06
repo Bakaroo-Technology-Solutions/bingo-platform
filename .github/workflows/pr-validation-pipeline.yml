@@ -102,8 +102,7 @@ jobs:
           cache: maven
 
       - name: Run Batch tests and verify package
-        working-directory: bingo-batch
-        run: mvn -B verify
+        run: node scripts/ci/run-component-checks.mjs batch --ci
 
       - name: Upload Batch test reports
         if: always()
