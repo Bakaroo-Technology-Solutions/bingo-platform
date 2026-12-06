@@ -1,9 +1,10 @@
 package com.bakaroo.bingo.backend.feature.game.repository;
 
-import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
+import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -77,13 +78,15 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     List<Ticket> findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(Long sessionId, Long ownerId);
 
     @Query("""
-            select distinct t.session from Ticket t
-            where t.owner.id = :ownerId
-                and t.session.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED
-            order by t.session.scheduledStartAt asc, t.session.id asc
+            select s from GameSession s
+            where s.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED
+                and exists (
+                    select t.id from Ticket t
+                    where t.owner.id = :ownerId and t.session.id = s.id
+                )
+            order by s.scheduledStartAt asc, s.id asc
             """)
-    List<com.bakaroo.bingo.backend.feature.game.entity.GameSession> findOwnedClosedSessions(
-            @Param("ownerId") Long ownerId);
+    List<GameSession> findOwnedClosedSessions(@Param("ownerId") Long ownerId);
 
     Optional<Ticket> findByIdAndOwnerId(Long id, Long ownerId);
 
