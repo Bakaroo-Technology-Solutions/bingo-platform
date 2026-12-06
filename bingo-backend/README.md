@@ -93,10 +93,11 @@ the protected runtime environment and secret setup.
 The checked-in [OpenAPI contract](openapi.json) is a documentation and fixture
 snapshot. During local development the live contract is at
 `http://localhost:8080/v3/api-docs`. Backend validation tests required API
-operations and fields directly from that generated contract; they do not
-compare the entire generated document with this snapshot, so harmless
-Springdoc output changes cannot block deployment. Refresh `openapi.json` when
-publishing a deliberate API documentation update.
+operations and fields directly from that generated contract and compare its
+paths, components, and global security with this snapshot. Refresh
+`openapi.json` when publishing an API documentation update by running
+`OpenApiContractIntegrationTest` with `-DupdateOpenApi=true` against the
+isolated Maven MySQL test database.
 Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Player
 consumes public auth/game/wallet/support operations.
 
