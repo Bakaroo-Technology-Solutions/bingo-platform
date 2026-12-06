@@ -1,4 +1,4 @@
-name: Validate AWS infrastructure
+name: Validate application deployment
 
 on:
   pull_request:
@@ -9,8 +9,10 @@ on:
       - deployment/mobile/release_provenance.py
       - deployment/mobile/test_release_provenance.py
       - deployment/mobile/test_fastlane_release_policy.rb
-      - deployment/terraform/**
       - docs/infrastructure/**
+      - deployment/README.md
+      - deploymentVariables.txt
+      - deployment-steps.txt
       - scripts/hooks/Invoke-BingoGitChecks.ps1
       - .githooks/pre-commit
       - .githooks/pre-push
@@ -21,7 +23,7 @@ on:
       - .github/workflows/bingo-player-android-production.yml
       - .github/workflows/bingo-player-ios-testflight.yml
       - .github/workflows/bingo-player-ios-app-store.yml
-      - .github/workflows/validate-deployment-infrastructure.yml
+      - .github/workflows/validate-application-deployment.yml
       - .github/BRANCH-AND-DEPLOYMENT-POLICY.md
       - bingo-player/fastlane/Fastfile
       - bingo-player/tooling/validate_release_api_base_url.sh
@@ -34,30 +36,12 @@ permissions:
 
 jobs:
   validate:
-    name: Validate Terraform and deployment scripts
+    name: Validate deployment scripts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_wrapper: false
-
-      - name: Validate Terraform
-        run: |
-          terraform fmt -check -recursive deployment/terraform
-          terraform -chdir=deployment/terraform init -backend=false -input=false
-          terraform -chdir=deployment/terraform validate
-          terraform -chdir=deployment/terraform/test-database init -backend=false -input=false
-          terraform -chdir=deployment/terraform/test-database validate
-
-      - name: Plan Terraform roots with mocked providers
-        run: |
-          terraform -chdir=deployment/terraform test
-          terraform -chdir=deployment/terraform/test-database test
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -67,8 +51,8 @@ jobs:
       - name: Install workflow YAML validator dependency
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
 
-      - name: Lint infrastructure and deployment scripts
-        run: node scripts/ci/run-component-checks.mjs infrastructure --ci
+      - name: Validate application deployment scripts
+        run: node scripts/ci/run-component-checks.mjs deployment --ci
 
       - name: Validate rendered Nginx configuration
         shell: bash
@@ -87,9 +71,4 @@ jobs:
             | sudo tee /etc/nginx/sites-available/bingo.conf >/dev/null
           sudo rm -f /etc/nginx/sites-enabled/default
           sudo ln -sfn /etc/nginx/sites-available/bingo.conf /etc/nginx/sites-enabled/bingo.conf
-          sudo nginx -t
-          env SITE_DOMAIN=test.example.com ADMIN_DOMAIN=admin.test.example.com API_DOMAIN=api.test.example.com \
-            envsubst '${SITE_DOMAIN} ${ADMIN_DOMAIN} ${API_DOMAIN}' \
-            < deployment/terraform/templates/test-nginx-http.conf.tftpl \
-            | sudo tee /etc/nginx/sites-available/bingo.conf >/dev/null
           sudo nginx -t

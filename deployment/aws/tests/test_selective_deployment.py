@@ -466,13 +466,6 @@ class PinnedSshHostKeyTest(unittest.TestCase):
         )
         self.assertNotEqual(rejected.returncode, 0)
 
-    def test_test_ec2_bootstrap_reloads_nginx_after_installing_vhosts(self):
-        bootstrap = (
-            ROOT / 'deployment/terraform/templates/test-ec2-bootstrap.sh.tftpl'
-        ).read_text()
-        self.assertLess(bootstrap.index('nginx -t'), bootstrap.index('systemctl reload nginx'))
-        self.assertIn('systemctl enable --now nginx\nsystemctl reload nginx', bootstrap)
-
 class BackendFlywayPreflightTest(unittest.TestCase):
     def test_test_and_production_deployments_use_isolated_schema_and_ports(self):
         source = BACKEND_DEPLOY.read_text()

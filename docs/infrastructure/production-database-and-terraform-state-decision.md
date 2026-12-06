@@ -1,5 +1,10 @@
 # Production database and Terraform state decision
 
+> Historical infrastructure decision record. The Terraform project has since
+> been moved outside the application repository; all `deployment/terraform`
+> paths and CI recommendations below describe the previous repository layout.
+> Application build and deployment workflows do not run Terraform.
+
 **Review date:** 2026-11-22
 **Scope:** repository configuration only. No AWS account, production host, database, or Terraform state was queried.
 
