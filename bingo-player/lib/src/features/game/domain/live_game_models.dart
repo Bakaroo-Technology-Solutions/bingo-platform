@@ -24,7 +24,9 @@ class LiveDrawEvent {
       sequenceNo: (json['sequenceNo'] as num?)?.toInt() ?? 0,
       numberDrawn: (json['numberDrawn'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString(),
-      drawnAt: DateTime.tryParse(json['drawnAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      drawnAt:
+          DateTime.tryParse(json['drawnAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }
@@ -45,6 +47,7 @@ class WinClaimRecord {
     required this.updatedAt,
     this.serverValidationCode,
     this.serverValidationMessage,
+    this.publicTicketCode,
     this.evidenceJson,
     this.reviewNote,
     this.reviewedBy,
@@ -68,6 +71,7 @@ class WinClaimRecord {
   final bool serverValidationPassed;
   final String? serverValidationCode;
   final String? serverValidationMessage;
+  final String? publicTicketCode;
   final int drawSequenceSnapshot;
   final List<int> calledNumbersSnapshot;
   final String? evidenceJson;
@@ -97,10 +101,13 @@ class WinClaimRecord {
       serverValidationPassed: jsonBool(json['serverValidationPassed']),
       serverValidationCode: json['serverValidationCode']?.toString(),
       serverValidationMessage: json['serverValidationMessage']?.toString(),
-      drawSequenceSnapshot: (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
-      calledNumbersSnapshot: (json['calledNumbersSnapshot'] as List? ?? const [])
-          .map((item) => (item as num?)?.toInt() ?? 0)
-          .toList(),
+      publicTicketCode: json['publicTicketCode']?.toString(),
+      drawSequenceSnapshot:
+          (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
+      calledNumbersSnapshot:
+          (json['calledNumbersSnapshot'] as List? ?? const [])
+              .map((item) => (item as num?)?.toInt() ?? 0)
+              .toList(),
       evidenceJson: json['evidenceJson']?.toString(),
       operationId: json['operationId']?.toString() ?? '',
       reviewNote: json['reviewNote']?.toString(),
@@ -114,12 +121,21 @@ class WinClaimRecord {
       claimDeadline: DateTime.tryParse(json['claimDeadline']?.toString() ?? ''),
       nextAction: json['nextAction']?.toString(),
       settlementEnabled: jsonBool(json['settlementEnabled']),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      createdAt:
+          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
-  bool get isFinalStatus => status == 'APPROVED' || status == 'REJECTED' || status == 'FAILED_SERVER_VALIDATION' || status == 'EXPIRED' || status == 'VOID';
+  bool get isFinalStatus =>
+      status == 'APPROVED' ||
+      status == 'REJECTED' ||
+      status == 'FAILED_SERVER_VALIDATION' ||
+      status == 'EXPIRED' ||
+      status == 'VOID';
 
   bool get hasSettlementRecord => entitlementId != null;
 }

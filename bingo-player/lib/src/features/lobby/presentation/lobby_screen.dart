@@ -54,6 +54,42 @@ final myUnclaimedWinSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
   return ref.read(gameApiProvider).getMyUnclaimedWinSessionIds();
 });
 
+final unsettledWinClaimsProvider =
+    FutureProvider.autoDispose<List<WinClaimRecord>>((ref) async {
+      final repository = ref.read(gameRepositoryProvider);
+      final claims = <WinClaimRecord>[];
+      for (var page = 0; ; page++) {
+        final result = await repository.getMyWinClaims(page: page, size: 100);
+        claims.addAll(result.content);
+        if (result.last || result.content.isEmpty) break;
+      }
+      final claimsByWin = <(int, String), List<WinClaimRecord>>{};
+      for (final claim in claims) {
+        claimsByWin
+            .putIfAbsent((claim.ticketId, claim.claimedPattern), () => [])
+            .add(claim);
+      }
+      final unsettledClaims = <WinClaimRecord>[];
+      for (final claimsForWin in claimsByWin.values) {
+        if (claimsForWin.any((claim) => claim.prizeStatus == 'SETTLED')) {
+          continue;
+        }
+        for (final claim in claimsForWin) {
+          if (_isUnsettledWinClaim(claim)) {
+            unsettledClaims.add(claim);
+            break;
+          }
+        }
+      }
+      return unsettledClaims;
+    });
+
+bool _isUnsettledWinClaim(WinClaimRecord claim) =>
+    claim.serverValidationPassed &&
+    const {'PENDING_REVIEW', 'APPROVED'}.contains(claim.status) &&
+    claim.prizeStatus != 'SETTLED' &&
+    claim.prizeStatus != 'VOID';
+
 final myGameSessionTicketCountsProvider =
     FutureProvider.autoDispose<
       ({Map<int, int> ticketCounts, Set<int> unclaimedWinSessionIds})
@@ -122,6 +158,7 @@ final myGameSessionTicketCountsProvider =
               (ticket) => ticket.eligibleClaimPatterns.any(
                 (pattern) => !claims.any(
                   (claim) =>
+                      claim.serverValidationPassed &&
                       claim.ticketId == ticket.id &&
                       claim.claimedPattern == pattern,
                 ),
@@ -220,6 +257,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   Future<void> _refreshSessions() async {
     if (!mounted || !_isAppActive || !_isLobbyVisible) return;
     ref.invalidate(myGameSessionTicketCountsProvider);
+    ref.invalidate(unsettledWinClaimsProvider);
     try {
       await Future.wait([
         ref.refresh(activeSessionsProvider.future),
@@ -336,7 +374,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
         .playerTicketPurchasesEnabled;
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Bingo'),
@@ -345,6 +383,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             tabs: [
               Tab(text: localizations.myGamesTab),
               Tab(text: localizations.upcomingGamesTab),
+              Tab(text: localizations.unsettledWinsTab),
             ],
           ),
           actions: [
@@ -456,12 +495,75 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                         ),
                       ),
                 ),
+                const _UnsettledWinsTab(),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _UnsettledWinsTab extends ConsumerWidget {
+  const _UnsettledWinsTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localizations = AppLocalizations.of(context)!;
+    return ref
+        .watch(unsettledWinClaimsProvider)
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stack) => AppStatusView(
+            title: localizations.errorGeneric,
+            message: localizations.gameHistoryLoadError,
+            onAction: () => ref.invalidate(unsettledWinClaimsProvider),
+          ),
+          data: (claims) => RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(unsettledWinClaimsProvider);
+              await ref.read(unsettledWinClaimsProvider.future);
+            },
+            child: claims.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      const SizedBox(height: 120),
+                      AppStatusView(
+                        title: localizations.unsettledWinsTab,
+                        message: localizations.unsettledWinsEmpty,
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    itemCount: claims.length,
+                    itemBuilder: (context, index) {
+                      final claim = claims[index];
+                      final status = claim.status == 'PENDING_REVIEW'
+                          ? localizations.claimPatternPending
+                          : localizations.claimPatternApproved;
+                      final amount = claim.prizeAmount?.toStringAsFixed(2);
+                      return Card(
+                        key: ValueKey('unsettled-win-${claim.id}'),
+                        child: ListTile(
+                          leading: const Icon(Icons.emoji_events_outlined),
+                          title: Text(
+                            '${claim.claimedPattern} · ${amount ?? '—'} ${claim.prizeCurrency ?? ''}',
+                          ),
+                          subtitle: Text(
+                            '${localizations.unsettledWinDetails(claim.sessionId, claim.publicTicketCode ?? claim.ticketId.toString())}\n$status'
+                            '${claim.settlementEnabled ? '' : '\n${localizations.prizeSettlementPaused}'}',
+                          ),
+                          isThreeLine: !claim.settlementEnabled,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        );
   }
 }
 

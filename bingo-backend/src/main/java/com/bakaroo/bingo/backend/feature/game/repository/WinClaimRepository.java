@@ -76,6 +76,20 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     boolean existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(Long ticketId, BingoPatternType claimedPattern,
             int drawSequenceSnapshot);
 
+    boolean existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+            Long ticketId, BingoPatternType claimedPattern);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select claim from WinClaim claim
+            where claim.ticket.id = :ticketId
+                and claim.claimedPattern = :pattern
+                and claim.serverValidationPassed = true
+            """)
+    List<WinClaim> findValidatedByTicketIdAndClaimedPatternForUpdate(
+            @Param("ticketId") Long ticketId,
+            @Param("pattern") BingoPatternType pattern);
+
     boolean existsByTicketIdAndClaimedPattern(Long ticketId, BingoPatternType claimedPattern);
 
     List<WinClaim> findBySessionIdOrderByCreatedAtDesc(Long sessionId);

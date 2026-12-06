@@ -14,6 +14,7 @@ import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/game/data/game_api.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
@@ -80,6 +81,83 @@ void main() {
     expect(find.textContaining('Ticket sales close:'), findsWidgets);
     expect(find.textContaining('Available seats: 29'), findsWidgets);
   });
+
+  testWidgets(
+    'Unsettled wins lists each ticket-pattern claim and hides settled prizes',
+    (tester) async {
+      final claims = [
+        _winClaim(
+          id: 1,
+          ticketId: 50,
+          ticketCode: 'T-50',
+          pattern: 'LINE',
+          status: 'PENDING_REVIEW',
+          serverValidationPassed: true,
+          prizeAmount: 100,
+        ),
+        _winClaim(
+          id: 2,
+          ticketId: 50,
+          ticketCode: 'T-50',
+          pattern: 'TWO_LINES',
+          status: 'APPROVED',
+          serverValidationPassed: true,
+          prizeAmount: 50,
+          prizeStatus: 'PENDING',
+        ),
+        _winClaim(
+          id: 3,
+          ticketId: 51,
+          ticketCode: 'T-51',
+          pattern: 'LINE',
+          status: 'APPROVED',
+          serverValidationPassed: true,
+          prizeStatus: 'SETTLED',
+        ),
+        _winClaim(
+          id: 4,
+          ticketId: 50,
+          ticketCode: 'T-50',
+          pattern: 'LINE',
+          status: 'PENDING_REVIEW',
+          serverValidationPassed: true,
+          prizeAmount: 100,
+        ),
+        _winClaim(
+          id: 5,
+          ticketId: 51,
+          ticketCode: 'T-51',
+          pattern: 'LINE',
+          status: 'PENDING_REVIEW',
+          serverValidationPassed: true,
+          prizeAmount: 100,
+        ),
+      ];
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(),
+          history: _PlayerContentApi([]),
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            claims: claims,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Unsettled wins'));
+      await tester.tap(find.text('Unsettled wins'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('unsettled-win-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unsettled-win-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unsettled-win-3')), findsNothing);
+      expect(find.byKey(const ValueKey('unsettled-win-4')), findsNothing);
+      expect(find.byKey(const ValueKey('unsettled-win-5')), findsNothing);
+      expect(find.textContaining('LINE · 100.00 ETB'), findsOneWidget);
+      expect(find.textContaining('TWO_LINES · 50.00 ETB'), findsOneWidget);
+      expect(find.textContaining('Game 1 · Ticket T-50'), findsNWidgets(2));
+    },
+  );
 
   testWidgets(
     'My Games offers a separate Buy more action when sales are open',
@@ -488,6 +566,9 @@ Widget _app(
   overrides: [
     lobbyRepositoryProvider.overrideWithValue(repository),
     myUnclaimedWinSessionIdsProvider.overrideWith((ref) async => <int>{}),
+    gameRepositoryProvider.overrideWithValue(
+      gameRepository ?? _FakeGameRepository(ownedTicketCount: 0),
+    ),
     playerContentApiProvider.overrideWithValue(
       history ??
           _PlayerContentApi([
@@ -509,8 +590,6 @@ Widget _app(
       lobbySessionUpdatesTransportProvider.overrideWithValue(
         sessionUpdatesTransport,
       ),
-    if (gameRepository != null)
-      gameRepositoryProvider.overrideWithValue(gameRepository),
   ],
   child: MaterialApp(
     navigatorObservers: [if (navigatorObserver != null) navigatorObserver],
@@ -642,9 +721,25 @@ GameSession _session(
 );
 
 class _FakeGameRepository extends GameRepository {
-  _FakeGameRepository({required this.ownedTicketCount}) : super(GameApi(Dio()));
+  _FakeGameRepository({required this.ownedTicketCount, this.claims = const []})
+    : super(GameApi(Dio()));
 
   final int ownedTicketCount;
+  final List<WinClaimRecord> claims;
+
+  @override
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: page == 0 ? claims : const [],
+    page: page,
+    size: size,
+    totalElements: claims.length,
+    totalPages: claims.isEmpty ? 0 : 1,
+    first: page == 0,
+    last: true,
+  );
 
   @override
   Future<PageResult<TicketResponse>> getMyTickets(
@@ -661,6 +756,34 @@ class _FakeGameRepository extends GameRepository {
     last: true,
   );
 }
+
+WinClaimRecord _winClaim({
+  required int id,
+  required int ticketId,
+  required String ticketCode,
+  required String pattern,
+  required String status,
+  required bool serverValidationPassed,
+  num? prizeAmount,
+  String? prizeStatus,
+}) => WinClaimRecord(
+  id: id,
+  ticketId: ticketId,
+  sessionId: 1,
+  claimantId: 7,
+  claimedPattern: pattern,
+  status: status,
+  serverValidationPassed: serverValidationPassed,
+  drawSequenceSnapshot: 5,
+  calledNumbersSnapshot: const [],
+  operationId: 'operation-$id',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+  publicTicketCode: ticketCode,
+  prizeAmount: prizeAmount,
+  prizeCurrency: 'ETB',
+  prizeStatus: prizeStatus,
+);
 
 PlayerGameHistoryItem _historyEntry(int sessionId, {int? ticketId}) =>
     PlayerGameHistoryItem(

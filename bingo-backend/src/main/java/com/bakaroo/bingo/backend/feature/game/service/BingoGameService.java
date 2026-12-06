@@ -863,8 +863,10 @@ public class BingoGameService {
                         throw new ConflictException("TICKET_PRIZE_ALREADY_AWARDED", "This ticket has already received this prize");
                     }
 
-                    if (winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(ticketId,
-                            request.claimedPattern(), currentDrawSequence(sessionId))) {
+                    if (!winClaimRepository.findValidatedByTicketIdAndClaimedPatternForUpdate(
+                            ticketId, request.claimedPattern()).isEmpty()
+                            || winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(ticketId,
+                                    request.claimedPattern(), currentDrawSequence(sessionId))) {
                         throw new ConflictException("DUPLICATE_WIN_CLAIM",
                                 "A claim already exists for this ticket, pattern, and draw snapshot");
                     }
@@ -975,7 +977,9 @@ public class BingoGameService {
                 for (int index = 0; index < winnersForPattern.size(); index++) {
                     Long ticketId = winnersForPattern.get(index);
                     Ticket ticket = ownedTickets.get(ticketId);
-                    if (ticket == null || winClaimRepository.existsByTicketIdAndClaimedPattern(ticketId, pattern)) continue;
+                    if (ticket == null
+                            || winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+                                    ticketId, pattern)) continue;
                     result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticketId,
                             ticket.getPublicTicketCode(), player.getId(), player.getDisplayName(), pattern,
                             GameWinnerService.split(pool, winnersForPattern.size(), index),
@@ -1452,7 +1456,8 @@ public class BingoGameService {
                     .findFirst().orElse(BigDecimal.ZERO);
             for (int index = 0; index < winnersForPattern.size(); index++) {
                 Long winnerId = winnersForPattern.get(index);
-                if (winClaimRepository.existsByTicketIdAndClaimedPattern(winnerId, pattern)) continue;
+                if (winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+                        winnerId, pattern)) continue;
                 Ticket ticket = ticketRepository.findById(winnerId).orElse(null);
                 if (ticket == null) continue;
                 result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticket.getId(),

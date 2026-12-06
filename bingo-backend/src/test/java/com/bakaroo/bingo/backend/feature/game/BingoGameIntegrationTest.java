@@ -564,6 +564,17 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 }
                 drawSession.setState(GameSessionState.DRAWING);
 
+                var closedSession = gameSessionRepository.findById(session.id()).orElseThrow();
+                closedSession.setState(GameSessionState.CLOSED);
+                closedSession.setEndedAt(Instant.now());
+                closedSession.setClaimWindowSeconds(3600L);
+                gameSessionRepository.saveAndFlush(closedSession);
+
+                mockMvc.perform(get("/api/v1/me/unclaimed-wins")
+                                .header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$[0].ticketId").value(ticket.getId()));
+
                 mockMvc.perform(post("/api/v1/tickets/" + ticket.getId() + "/win-claims")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "claim-1")
@@ -573,6 +584,11 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.serverValidationPassed").value(true))
                                 .andExpect(jsonPath("$.status").value("PENDING_REVIEW"));
 
+                mockMvc.perform(get("/api/v1/me/unclaimed-wins")
+                                .header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$").isEmpty());
+
                 mockMvc.perform(post("/api/v1/tickets/" + ticket.getId() + "/win-claims")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "claim-2")
@@ -580,6 +596,26 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .content(objectMapper.writeValueAsString(new WinClaimRequest(BingoPatternType.LINE))))
                                 .andExpect(status().isConflict())
                                 .andExpect(jsonPath("$.code").value("DUPLICATE_WIN_CLAIM"));
+
+                int additionalNumber = java.util.stream.IntStream.rangeClosed(1, 75)
+                                .filter(number -> !winningNumbers.contains(number))
+                                .findFirst().orElseThrow();
+                DrawEvent laterDraw = new DrawEvent();
+                laterDraw.setSession(drawSession);
+                laterDraw.setSequenceNo(sequenceNo);
+                laterDraw.setNumberDrawn(additionalNumber);
+                laterDraw.setDrawnBy(adminPrincipal.getUser());
+                laterDraw.setOperationId(java.util.UUID.randomUUID().toString());
+                laterDraw.setDrawnAt(Instant.now().plusMillis(sequenceNo));
+                laterDraw = drawEventRepository.save(laterDraw);
+                mockMvc.perform(post("/api/v1/tickets/" + ticket.getId() + "/win-claims")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "claim-3")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new WinClaimRequest(BingoPatternType.LINE))))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("DUPLICATE_WIN_CLAIM"));
+                drawEventRepository.delete(laterDraw);
 
                 WinClaimRequest fullHouseBeforeDraws = new WinClaimRequest(BingoPatternType.FULL_HOUSE);
                 mockMvc.perform(post("/api/v1/tickets/" + ticket.getId() + "/win-claims")
