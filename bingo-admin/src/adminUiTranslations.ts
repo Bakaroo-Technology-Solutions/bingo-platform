@@ -1222,6 +1222,7 @@ export const adminUiTranslations = {
   "The daily number of withdrawal requests has been reached.": "የቀኑ የማውጣት ጥያቄ ብዛት ገደብ ደርሷል።",
   "Withdrawal policy": "የማውጣት ፖሊሲ",
   "Deposit policy": "የተቀማጭ ፖሊሲ",
+  "nav.depositPolicy": "የተቀማጭ ፖሊሲ",
   "Set the maximum ETB deposit players can request. The deployment value applies until an administrator saves a policy.": "ተጫዋቾች ሊጠይቁት የሚችሉትን ከፍተኛ የETB ተቀማጭ መጠን ያዘጋጁ። አስተዳዳሪ ፖሊሲ እስኪያስቀምጥ ድረስ የማሰማራት ነባሪ ዋጋ ይተገበራል።",
   "Current deposit maximum": "አሁን ያለው ከፍተኛ ተቀማጭ",
   "Maximum deposit (ETB)": "ከፍተኛ ተቀማጭ (ETB)",
