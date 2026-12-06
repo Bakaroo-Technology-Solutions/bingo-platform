@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduledSessionStartPolicy, updateScheduledSessionStartPolicy } from "../../api/admin";
+import { ApiError } from "../../api/types";
 import { ScheduledSessionStartPolicyPage } from "./ScheduledSessionStartPolicyPage";
 
 vi.mock("../../api/admin", () => ({
@@ -50,5 +51,43 @@ describe("ScheduledSessionStartPolicyPage", () => {
       3,
       expect.any(String),
     ));
+  });
+
+  it.each([
+    ["a lost response", new ApiError("No connection", { status: 0 })],
+    ["a request timeout", new ApiError("Request timed out", { status: 408 })],
+    ["a server error", new ApiError("Server error", { status: 503 })],
+  ])("reuses the idempotency key after %s", async (_failure, error) => {
+    updateMock.mockRejectedValueOnce(error);
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save policy" });
+
+    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
+      target: { value: "Retry the same update" },
+    });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    const firstKey = updateMock.mock.calls[0][3];
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][3]).toBe(firstKey);
+  });
+
+  it("uses a fresh idempotency key after a definite client rejection", async () => {
+    updateMock.mockRejectedValueOnce(new ApiError("Version conflict", { status: 409 }));
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save policy" });
+
+    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
+      target: { value: "Retry after conflict" },
+    });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    const firstKey = updateMock.mock.calls[0][3];
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][3]).not.toBe(firstKey);
   });
 });

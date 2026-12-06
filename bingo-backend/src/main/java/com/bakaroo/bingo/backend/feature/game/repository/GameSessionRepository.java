@@ -95,8 +95,17 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
 
         List<GameSession> findByRoomIdOrderByScheduledStartAtDesc(Long roomId);
 
-        List<GameSession> findByStateAndScheduledStartAtLessThanEqualOrderByScheduledStartAtAscIdAsc(
-                        GameSessionState state, Instant scheduledStartAt);
+        @Query("""
+                        select s from GameSession s
+                        where s.state = :state
+                                and s.scheduledStartAt >= :graceCutoff
+                                and s.scheduledStartAt <= :now
+                        order by s.scheduledStartAt asc, s.id asc
+                        """)
+        List<GameSession> findDueScheduledSessionsWithinGrace(
+                        @Param("state") GameSessionState state,
+                        @Param("graceCutoff") Instant graceCutoff,
+                        @Param("now") Instant now);
 
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 

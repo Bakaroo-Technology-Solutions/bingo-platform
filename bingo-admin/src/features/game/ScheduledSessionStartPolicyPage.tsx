@@ -41,7 +41,11 @@ export function ScheduledSessionStartPolicyPage() {
       setReason("");
     },
     onError: error => {
-      if (!parseApiError(error).outcomeUnknown) key.resetKey();
+      const failure = parseApiError(error);
+      if (!failure.outcomeUnknown && !failure.cancelled
+          && failure.status >= 400 && failure.status < 500 && failure.status !== 408) {
+        key.resetKey();
+      }
     },
   });
   const value = Number(gracePeriod);

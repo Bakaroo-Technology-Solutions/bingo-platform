@@ -15,3 +15,6 @@ INSERT INTO scheduled_session_start_policy
     (id, grace_period_minutes, version, reason, changed_at)
 VALUES
     (1, 15, 0, 'Initial 15-minute scheduled start grace period', CURRENT_TIMESTAMP(6));
+
+CREATE INDEX idx_bingo_sessions_state_start_id
+    ON bingo_sessions (state, scheduled_start_at, id);
