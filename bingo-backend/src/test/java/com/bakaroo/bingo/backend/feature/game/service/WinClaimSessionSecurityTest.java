@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -168,10 +169,8 @@ class WinClaimSessionSecurityTest {
         when(locked.getState()).thenReturn(GameSessionState.CLOSED);
         for (long id : java.util.List.of(333L, 335L)) {
             WinClaim claim = mock(WinClaim.class);
-            GameSession claimSession = mock(GameSession.class);
-            when(claim.getSession()).thenReturn(claimSession);
-            when(claimSession.getId()).thenReturn(SESSION_ID);
             when(claim.getStatus()).thenReturn(id == 333L ? WinClaimStatus.EXPIRED : WinClaimStatus.VOID);
+            when(winClaimRepository.findSessionIdById(id)).thenReturn(Optional.of(SESSION_ID));
             when(winClaimRepository.findByIdForUpdate(id)).thenReturn(Optional.of(claim));
             ConflictException error = assertThrows(ConflictException.class, () -> service.reviewWinClaim(id,
                     new BingoUserPrincipal(admin), new WinClaimReviewRequest("review"), false));
@@ -188,11 +187,9 @@ class WinClaimSessionSecurityTest {
         when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
         GameSession locked = mock(GameSession.class);
         WinClaim claim = mock(WinClaim.class);
-        GameSession claimSession = mock(GameSession.class);
-        when(claim.getSession()).thenReturn(claimSession);
-        when(claimSession.getId()).thenReturn(SESSION_ID);
         when(claim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
         when(claim.getClaimant()).thenReturn(admin);
+        when(winClaimRepository.findSessionIdById(334L)).thenReturn(Optional.of(SESSION_ID));
         when(winClaimRepository.findByIdForUpdate(334L)).thenReturn(Optional.of(claim));
         when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(locked));
         when(locked.getState()).thenReturn(GameSessionState.CLOSED);
@@ -202,6 +199,10 @@ class WinClaimSessionSecurityTest {
 
         assertEquals("CLAIMANT_CANNOT_REVIEW", error.getCode());
         verify(winClaimRepository, never()).save(any());
+        var lockOrder = inOrder(gameSessionRepository, winClaimRepository);
+        lockOrder.verify(winClaimRepository).findSessionIdById(334L);
+        lockOrder.verify(gameSessionRepository).findByIdForUpdate(SESSION_ID);
+        lockOrder.verify(winClaimRepository).findByIdForUpdate(334L);
     }
 
     @Test

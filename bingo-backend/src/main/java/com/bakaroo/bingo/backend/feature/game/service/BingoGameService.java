@@ -863,8 +863,10 @@ public class BingoGameService {
                         throw new ConflictException("TICKET_PRIZE_ALREADY_AWARDED", "This ticket has already received this prize");
                     }
 
-                    if (winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(ticketId,
-                            request.claimedPattern(), currentDrawSequence(sessionId))) {
+                    if (!winClaimRepository.findValidatedByTicketIdAndClaimedPatternForUpdate(
+                            ticketId, request.claimedPattern()).isEmpty()
+                            || winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(ticketId,
+                                    request.claimedPattern(), currentDrawSequence(sessionId))) {
                         throw new ConflictException("DUPLICATE_WIN_CLAIM",
                                 "A claim already exists for this ticket, pattern, and draw snapshot");
                     }
@@ -975,7 +977,9 @@ public class BingoGameService {
                 for (int index = 0; index < winnersForPattern.size(); index++) {
                     Long ticketId = winnersForPattern.get(index);
                     Ticket ticket = ownedTickets.get(ticketId);
-                    if (ticket == null || winClaimRepository.existsByTicketIdAndClaimedPattern(ticketId, pattern)) continue;
+                    if (ticket == null
+                            || winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+                                    ticketId, pattern)) continue;
                     result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticketId,
                             ticket.getPublicTicketCode(), player.getId(), player.getDisplayName(), pattern,
                             GameWinnerService.split(pool, winnersForPattern.size(), index),
@@ -1069,11 +1073,12 @@ public class BingoGameService {
     public WinClaimResponse reviewWinClaim(Long claimId, BingoUserPrincipal principal, WinClaimReviewRequest request,
             boolean approve) {
         User admin = requireAdmin(principal);
+        Long sessionId = winClaimRepository.findSessionIdById(claimId)
+                .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
+        GameSession lockedSession = gameSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         WinClaim claim = winClaimRepository.findByIdForUpdate(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
-
-        GameSession lockedSession = gameSessionRepository.findByIdForUpdate(claim.getSession().getId())
-                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         winClaimSessionValidator.validate(lockedSession.getState());
         if (approve && !claim.isServerValidationPassed()) {
             throw new ConflictException("SERVER_VALIDATION_FAILED",
@@ -1452,7 +1457,8 @@ public class BingoGameService {
                     .findFirst().orElse(BigDecimal.ZERO);
             for (int index = 0; index < winnersForPattern.size(); index++) {
                 Long winnerId = winnersForPattern.get(index);
-                if (winClaimRepository.existsByTicketIdAndClaimedPattern(winnerId, pattern)) continue;
+                if (winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+                        winnerId, pattern)) continue;
                 Ticket ticket = ticketRepository.findById(winnerId).orElse(null);
                 if (ticket == null) continue;
                 result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticket.getId(),

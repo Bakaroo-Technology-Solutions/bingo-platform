@@ -274,6 +274,19 @@
   "myGamesEmptyBody": "Buy a ticket to see your games here.",
   "gameStarts": "Starts",
   "upcomingGamesTab": "Upcoming games",
+  "unsettledWinsTab": "Unsettled wins",
+  "unsettledWinsEmpty": "You have no unsettled wins.",
+  "unsettledWinDetails": "Game {sessionId} · Ticket {ticketCode}",
+  "@unsettledWinDetails": {
+    "placeholders": {
+      "sessionId": {
+        "type": "int"
+      },
+      "ticketCode": {
+        "type": "String"
+      }
+    }
+  },
   "previousGamesTab": "Previous games",
   "noLiveGames": "No games are live right now.",
   "noUpcomingGames": "No upcoming games are scheduled.",
