@@ -14,13 +14,17 @@ export function WalletWithdrawalPolicyPage() {
   const statusKey = useIdempotencyKey();
   const current = useQuery({ queryKey: ["wallet-policies", "withdrawal-current"], queryFn: currentWalletWithdrawalPolicy });
   const history = useQuery({ queryKey: ["wallet-policies", "withdrawal-history"], queryFn: () => walletWithdrawalPolicyHistory() });
-  const [minimumAmount, setMinimumAmount] = useState("10.00");
-  const [maximumAmount, setMaximumAmount] = useState("5000.00");
-  const [dailyAmountLimit, setDailyAmountLimit] = useState("10000.00");
-  const [dailyRequestLimit, setDailyRequestLimit] = useState("5");
+  const [minimumAmount, setMinimumAmount] = useState<string | null>(null);
+  const [maximumAmount, setMaximumAmount] = useState<string | null>(null);
+  const [dailyAmountLimit, setDailyAmountLimit] = useState<string | null>(null);
+  const [dailyRequestLimit, setDailyRequestLimit] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const minimumInput = minimumAmount ?? current.data?.minimumAmount ?? "500.00";
+  const maximumInput = maximumAmount ?? current.data?.maximumAmount ?? "100000.00";
+  const dailyAmountInput = dailyAmountLimit ?? current.data?.dailyAmountLimit ?? "10000.00";
+  const dailyRequestInput = dailyRequestLimit ?? String(current.data?.dailyRequestLimit ?? 5);
   const save = useMutation({ mutationFn: () => saveWalletWithdrawalPolicy({
-    enabled: true, minimumAmount: Number(minimumAmount), maximumAmount: Number(maximumAmount), dailyAmountLimit: Number(dailyAmountLimit), dailyRequestLimit: Number(dailyRequestLimit), currency: "ETB",
+    enabled: true, minimumAmount: Number(minimumInput), maximumAmount: Number(maximumInput), dailyAmountLimit: Number(dailyAmountInput), dailyRequestLimit: Number(dailyRequestInput), currency: "ETB",
     effectiveFrom: new Date().toISOString(), reason: reason.trim() || undefined,
   }, saveKey.getKey()), onSuccess: async () => { saveKey.resetKey(); await queryClient.invalidateQueries({ queryKey: ["wallet-policies"] }); } });
   const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => setWalletWithdrawalPolicyStatus(id, enabled, statusKey.getKey()),
@@ -32,12 +36,12 @@ export function WalletWithdrawalPolicyPage() {
       {save.error && <Alert severity="error">{t(getUserFacingErrorMessage(save.error) ?? "Unable to save withdrawal policy.")}</Alert>}
       <Typography variant="h6">{t("Create policy")}</Typography>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-        <TextField label={t("Minimum withdrawal (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={minimumAmount} onChange={e => setMinimumAmount(e.target.value)} />
-        <TextField label={t("Maximum withdrawal (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={maximumAmount} onChange={e => setMaximumAmount(e.target.value)} />
-        <TextField label={t("Daily withdrawal amount limit (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={dailyAmountLimit} onChange={e => setDailyAmountLimit(e.target.value)} />
-        <TextField label={t("Daily withdrawal request limit")} type="number" inputProps={{ min: 1, step: 1 }} value={dailyRequestLimit} onChange={e => setDailyRequestLimit(e.target.value)} />
+        <TextField label={t("Minimum withdrawal (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={minimumInput} onChange={e => setMinimumAmount(e.target.value)} />
+        <TextField label={t("Maximum withdrawal (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={maximumInput} onChange={e => setMaximumAmount(e.target.value)} />
+        <TextField label={t("Daily withdrawal amount limit (ETB)")} type="number" inputProps={{ min: 0.01, step: 0.01 }} value={dailyAmountInput} onChange={e => setDailyAmountLimit(e.target.value)} />
+        <TextField label={t("Daily withdrawal request limit")} type="number" inputProps={{ min: 1, step: 1 }} value={dailyRequestInput} onChange={e => setDailyRequestLimit(e.target.value)} />
         <TextField label={t("Reason")} value={reason} onChange={e => setReason(e.target.value)} fullWidth />
-        <Button variant="contained" disabled={save.isPending || Number(minimumAmount) <= 0 || Number(maximumAmount) < Number(minimumAmount) || Number(dailyAmountLimit) <= 0 || Number(dailyRequestLimit) < 1} onClick={() => save.mutate()}>{save.isError ? t("Retry same request") : t("Save policy")}</Button>
+        <Button variant="contained" disabled={save.isPending || Number(minimumInput) <= 0 || Number(maximumInput) < Number(minimumInput) || Number(dailyAmountInput) <= 0 || Number(dailyRequestInput) < 1} onClick={() => save.mutate()}>{save.isError ? t("Retry same request") : t("Save policy")}</Button>
       </Stack>
     </Stack></CardContent></Card>
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}><CardContent>

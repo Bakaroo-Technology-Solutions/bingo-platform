@@ -93,6 +93,7 @@ void i18n.use(initReactI18next).init({
         "Refreshing": "Refreshing",
         "Refresh results": "Refresh results",
         "nav.transferPolicy": "Transfer policy",
+        "nav.depositPolicy": "Deposit policy",
         "nav.withdrawalPolicy": "Withdrawal policy",
         "nav.transfers": "Transfer history",
         "nav.withdrawals": "Withdrawals",

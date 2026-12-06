@@ -41,6 +41,7 @@ promotion/submission separately uses `bingo-app-android-production` and
 | `ADMIN_ACCOUNT_ACTIVATION_URL` | Required URL on the Admin origin | `http://admin.test.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
 | `PUBLIC_SITE_INDEXABLE` | Required boolean | `false` | Keep `false` unless indexing is intentionally approved |
 | `APP_GAME_PAYOUTS_ENABLED` | Required repository variable for payouts | — | Must be `true` to permit prize settlement; database Admin policy must also be enabled |
+| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Repository variable | `10000.00` ETB | Production fallback deposit maximum; an ADMIN-saved policy overrides it |
 | `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Existing repository variables for production | — | Passed through and validated by deployment; do not rename or duplicate |
 | `ADMIN_EMAIL_BOOTSTRAP_ENABLED` | Optional boolean; default disabled | Keep `false` | Keep `false`; workflow dispatch approval and expiry are also required |
 | `ADMIN_BOOTSTRAP_EMAILS` | Comma-separated recipients only when email bootstrap is explicitly enabled | No default recipients | No default recipients; configure only for an approved one-time provisioning run |
@@ -78,6 +79,7 @@ and verified.
 | `APP_EMAIL_PROVIDER` | `graph` | Repository-level production email provider. |
 | `APP_EMAIL_FROM` | `noreply@bakaroo.com` | Repository-level production sender. |
 | `APP_GAME_PAYOUTS_ENABLED` | `true` | Repository-level permission for prize settlement; this does not override an Admin pause. Verify the effective state in Admin → Wallet Policies → Prize Settlement and `GET /api/v1/admin/wallet/prize-settlement-policy`. |
+| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | `10000.00` | Configured repository-level deployment fallback; an ADMIN-saved deposit policy overrides it. |
 | `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Configured | Existing repository-level production payout policy values, passed through by the workflow. |
 | `MYSQL_HOST` | `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` | Existing repository-level production endpoint; keep unchanged until a database migration is approved and verified. |
 | `MYSQL_USER` | `dbmasteruser` | Existing repository-level production DB user; prefer a least-privilege app account when available. |

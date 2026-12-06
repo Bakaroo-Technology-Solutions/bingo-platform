@@ -141,6 +141,13 @@ configuration, public HTTPS URLs and matching CORS origins, and
 `APP_GAME_PAYOUTS_ENABLED=true`. Existing repository variables
 `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` and
 `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` are passed through and validated.
+Their configured defaults are 500 ETB minimum and 100000 ETB maximum. An
+ADMIN can change the active withdrawal policy and daily limits from the Admin
+dashboard; saved policies override these deployment fallbacks without a redeploy.
+`APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` is passed through and validated with a
+10000 ETB default. An ADMIN can set a new effective deposit maximum from the
+Admin dashboard; saved policies override this deployment fallback without a
+redeploy.
 Preserve the existing bank-encryption key: the
 workflow accepts `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and temporarily falls
 back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Never
@@ -189,7 +196,8 @@ Repository **variables**:
 | `VITE_API_BASE_URL`, `ADMIN_PUBLIC_URL` | Production API and Admin HTTPS origins |
 | `PUBLIC_SITE_URL`, `PUBLIC_SITE_INDEXABLE` | Website origin and approved indexing state |
 | `APP_GAME_PAYOUTS_ENABLED` | Must be `true` for production prize settlement |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Existing production payout policy values, validated before deployment |
+| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Defaults to 10000 ETB; an ADMIN-saved deposit policy overrides it |
+| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Defaults to 500 ETB minimum and 100000 ETB maximum; ADMIN-saved policies override them |
 | `PUBLIC_ANDROID_AVAILABILITY`, `PUBLIC_ANDROID_URL`, `PUBLIC_IOS_AVAILABILITY`, `PUBLIC_IOS_URL` | Optional public app download state/URLs |
 | `PUBLIC_SUPPORT_EMAIL`, `PUBLIC_SUPPORT_TELEGRAM_URL`, `PUBLIC_SUPPORT_WHATSAPP_URL` | Optional public contact channels |
 | `APP_PAYMENT_PROVIDER_NAME`, `APP_PAYMENT_BUSINESS_ACCOUNT`, `APP_PAYMENT_INSTRUCTIONS` | Public payment instructions; defaults to Telebirr |

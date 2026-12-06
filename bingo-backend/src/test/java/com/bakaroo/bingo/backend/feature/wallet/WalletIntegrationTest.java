@@ -50,6 +50,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransferPolicyRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletWithdrawalPolicyRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WalletDepositPolicyRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransferRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
@@ -129,6 +130,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         WalletWithdrawalPolicyRepository walletWithdrawalPolicyRepository;
+
+        @Autowired
+        WalletDepositPolicyRepository walletDepositPolicyRepository;
 
         @Autowired
         WalletTransferRepository walletTransferRepository;
@@ -228,6 +232,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 walletTransferRepository.deleteAll();
                 walletTransferPolicyRepository.deleteAll();
                 walletWithdrawalPolicyRepository.deleteAll();
+                walletDepositPolicyRepository.deleteAll();
                 depositClaimRepository.deleteAll();
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();
@@ -973,6 +978,50 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
                 assertEquals(0L, walletTransactionRepository.count());
+        }
+
+        @Test
+        void adminCanChangeDepositMaximumAndTheEffectiveLimitIsEnforced() throws Exception {
+                String playerToken = loginToken("0911000102", "123456");
+                String adminToken = jwtService.generateToken(adminUser);
+
+                mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.maximumAmount").value("1000.00"))
+                                .andExpect(jsonPath("$.deploymentFallback").value(true));
+
+                mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
+                                .header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isForbidden());
+
+                mockMvc.perform(post("/api/v1/admin/wallet/deposit-policy")
+                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "deposit-policy-change")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"maximumAmount\":\"9007199254740993.99\",\"reason\":\"Approved deposit limit change\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.maximumAmount").value("9007199254740993.99"))
+                                .andExpect(jsonPath("$.deploymentFallback").value(false));
+
+                mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy/history")
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.totalElements").value(1));
+
+                mockMvc.perform(get("/api/v1/wallet/balance")
+                                .header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.maximumDepositAmount").value("9007199254740993.99"));
+
+                mockMvc.perform(post("/api/v1/wallet/deposits")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "deposit-over-admin-maximum")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(
+                                                depositRequest(new BigDecimal("9007199254740994.00"), "ETB", "TBR-ADMIN-MAX"))))
+                                .andExpect(status().isBadRequest())
+                                .andExpect(jsonPath("$.code").value("DEPOSIT_AMOUNT_ABOVE_MAXIMUM"));
         }
 
         @Test

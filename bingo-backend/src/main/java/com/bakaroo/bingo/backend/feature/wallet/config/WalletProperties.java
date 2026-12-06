@@ -24,9 +24,9 @@ public record WalletProperties(
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
         BigDecimal depositMaximumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        @DefaultValue("10.00") BigDecimal withdrawalMinimumAmount,
+        @DefaultValue("500.00") BigDecimal withdrawalMinimumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
-        @DefaultValue("5000.00") BigDecimal withdrawalMaximumAmount,
+        @DefaultValue("100000.00") BigDecimal withdrawalMaximumAmount,
         @NotNull @DecimalMin("0.01") @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
         @DefaultValue("10000.00") BigDecimal withdrawalDailyAmountLimit,
         @NotNull @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(1000)
@@ -39,13 +39,13 @@ public record WalletProperties(
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
             String businessAccount, String paymentInstructions) {
         this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
-                new BigDecimal("10000.00"), new BigDecimal("10.00"), new BigDecimal("5000.00"), new BigDecimal("10000.00"), 5);
+                new BigDecimal("10000.00"), new BigDecimal("500.00"), new BigDecimal("100000.00"), new BigDecimal("10000.00"), 5);
     }
 
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,
             String businessAccount, String paymentInstructions, BigDecimal depositMaximumAmount) {
         this(currency, depositConversionRate, paymentProviderName, businessAccount, paymentInstructions,
-                depositMaximumAmount, new BigDecimal("10.00"), new BigDecimal("5000.00"), new BigDecimal("10000.00"), 5);
+                depositMaximumAmount, new BigDecimal("500.00"), new BigDecimal("100000.00"), new BigDecimal("10000.00"), 5);
     }
 
     public WalletProperties(String currency, BigDecimal depositConversionRate, String paymentProviderName,

@@ -16,6 +16,14 @@ if deployment_environment == 'prod':
                          + '; set the production environment variable to true for real payouts')
 if deployment_environment == 'prod':
     try:
+        deposit_maximum = Decimal(os.environ['APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT'])
+        if (deposit_maximum <= 0 or deposit_maximum > Decimal('99999999999999999.99')
+                or deposit_maximum.as_tuple().exponent < -2):
+            raise ValueError()
+    except (KeyError, InvalidOperation, ValueError):
+        raise SystemExit('Production deployment requires a valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT '
+                         '(positive ETB amount, at most 2 decimals)')
+    try:
         withdrawal_minimum = Decimal(os.environ['APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT'])
         withdrawal_maximum = Decimal(os.environ['APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT'])
         if (withdrawal_minimum <= 0 or withdrawal_maximum < withdrawal_minimum
