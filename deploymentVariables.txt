@@ -1,10 +1,11 @@
 # Deployment variables and secrets
 
 GitHub secrets are write-only. This inventory records names, scope, and safe
-configuration guidance without exposing secret contents. The application
-workflow runs only through manual dispatch: choose `develop` for test or `main`
-for production (which requires explicit confirmation). Database name, backend
-port, TLS mode, and Java memory settings are selected by the workflow.
+configuration guidance without exposing secret contents. Pushes to `develop`
+automatically deploy changed applications to test. Manual dispatch supports
+targeted redeployments and confirmed production deployment from `main`.
+Database name, backend port, TLS mode, and Java memory settings are selected by
+the workflow.
 
 See the [deployment flow diagram](.github/modernize/assessment/engines/facts/architecture-diagram.md)
 and the [deployment runbook](deployment/README.md) for the end-to-end process.

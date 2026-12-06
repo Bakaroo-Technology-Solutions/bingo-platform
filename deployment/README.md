@@ -1,9 +1,10 @@
 # Test and Production Deployment
 
 Application deployments use `.github/workflows/deploy.yml` to build selected
-components and upload them over SSH to already-provisioned Ubuntu hosts. The
-workflow is manual-dispatch only: `develop` targets the `test` GitHub
-Environment, while `main` requires explicit production confirmation and
+components and upload them over SSH to already-provisioned Ubuntu hosts. Every
+push to `develop` automatically deploys the applications changed in that push
+to the `test` GitHub Environment. Manual dispatch is also available for
+targeted redeployments; `main` requires explicit production confirmation and
 targets `production`. Configure each Environment with its own host, database
 connection, secrets, and public URLs; production should require an Environment
 reviewer before deployment. There is no OIDC deployment role.
@@ -163,9 +164,9 @@ production environment uses `bingo`. Configure production reviewers in
 the repository's environment protection settings.
 
 After the test host is ready and the `test` environment is configured, manually
-run **Actions → Build and Deploy Bingo** on `develop` with target
-`all` once. This deploys the initial backend and Admin/site assets; later
-selective deployments can then update only changed components.
+run **Actions → Build and Deploy Bingo** on `develop` with target `all` once to
+deploy all initial components. Afterward, pushes to `develop` deploy only
+components changed in the pushed commits.
 
 For automated import, copy `deployment/aws/github-actions.env.example` to an
 ignored environment-specific file, enter one `KEY=VALUE` per line, and run
@@ -239,9 +240,9 @@ infrastructure and does not run Terraform.
    uses `/opt/bingo`, not the old `/opt/bingo/backend/current` layout. Plan the
    JAR/service and static-root cutover together with Nginx; back up existing
    files first.
-3. Manually dispatch the deployment workflow from `develop` to deploy to test.
-   Verify the `bingotest` schema and API on port 8091 before promoting reviewed
-   code through `release` to `main`. Production dispatch requires explicit
+3. Each push to `develop` starts the test deployment automatically. Verify the
+   `bingotest` schema and API on port 8091 before promoting reviewed code
+   through `release` to `main`. Production dispatch requires explicit
    confirmation and waits for approval through the protected `production`
    Environment.
 4. Verify website, Admin login, `/actuator/health`, CORS, authenticated
@@ -267,7 +268,8 @@ and SMTP settings. Both providers support deployment admin bootstrap.
 
 ## Selective deployments
 
-For a merged PR, the workflow compares the merged commit with its first parent:
+For pushes to `develop`, the workflow compares the pushed commit range with the
+previous branch tip:
 
 | Changed files | Applications deployed |
 |---|---|
@@ -284,8 +286,8 @@ and renamed files count as changes. Frontend uploads replace only selected stati
 roots and preserve their individual backups. Production frontends require working HTTPS; test frontends use HTTP. Both
 require a healthy API for verification.
 
-To deploy after changing environment secrets/variables, or to redeploy without a
-source change, use **Actions → Build and Deploy Bingo → Run workflow**,
+To deploy after changing environment secrets/variables, target a specific
+component, or redeploy without a source change, use **Actions → Build and Deploy Bingo → Run workflow**,
 select **develop** for test or **main** for production, confirm production
 when prompted, and choose `all`,
 `backend`, `frontend`, `admin`, or `website`. `frontend` selects both frontends.

@@ -32,12 +32,17 @@ def require(condition, message):
 def main():
     workflows = {path.name: load(path) for path in sorted(WORKFLOWS.glob("*.yml"))}
     deploy = workflows["deploy.yml"]
-    require(set(deploy["on"]) == {"workflow_dispatch"}, "web/backend deployment must be manual-dispatch only")
+    require(set(deploy["on"]) == {"push", "workflow_dispatch"}, "web/backend deployment must support develop pushes and manual dispatch")
+    require(deploy["on"]["push"].get("branches") == ["develop"], "automatic web/backend deployment must be limited to develop")
     deploy_job = deploy["jobs"]["build-and-deploy"]
     deploy_gate = deploy_job["if"]
-    for required in ("equar/bingo-platform", "workflow_dispatch", "refs/heads/develop", "refs/heads/main", "confirm_production"):
+    for required in ("equar/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
+                     "refs/heads/develop", "refs/heads/main", "confirm_production"):
         require(required in deploy_gate, f"deploy job gate is missing {required}")
     require("production" in deploy_job["environment"]["name"] and "test" in deploy_job["environment"]["name"], "deploy must map to test/production environments")
+    changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
+    require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
+            "automatic deployment must detect the complete push range")
 
     ci = workflows["pr-validation-pipeline.yml"]
     require(set(ci["on"]["pull_request"]["branches"]) >= {"develop", "release", "main"}, "CI must validate PRs to all promotion branches")

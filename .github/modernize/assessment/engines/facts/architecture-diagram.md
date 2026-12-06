@@ -52,7 +52,7 @@ flowchart TD
     aChecks -->|"permits merge"| aDevelop
     aDevelop -->|"approved promotion"| aRelease
     aRelease -->|"approved promotion"| aMain
-    aDevelop -->|"manual dispatch selects test"| aDeployWorkflow
+    aDevelop -->|"push automatically selects test"| aDeployWorkflow
     aMain -->|"confirmed manual dispatch selects production"| aDeployWorkflow
     aGitHubConfig --> aDeployWorkflow
     aDeployWorkflow -->|"develop branch"| aTestDeploy
@@ -86,7 +86,7 @@ flowchart TD
 | Lane | Flow |
 |---|---|
 | Test prerequisites | Provision the host, local MySQL, Nginx, DNS, and firewall out of band. Configure the GitHub `test` Environment with test-only hosts, credentials, origins, and URLs. |
-| Test application | Manually dispatch `.github/workflows/deploy.yml` from `develop`. It validates settings, builds selected backend/Admin/site components, and deploys over SSH. Test uses schema `bingotest`, API port `8091`, and HTTP origins. |
+| Test application | Every push to `develop` runs `.github/workflows/deploy.yml`; it validates settings, builds components changed in the pushed commit range, and deploys over SSH. Test uses schema `bingotest`, API port `8091`, and HTTP origins. Manual dispatch remains available for targeted redeployments. |
 | Production prerequisites | Maintain the production host, database, DNS, firewall, Nginx, and TLS out of band. Configure the GitHub `production` Environment with production-only settings and required reviewers. |
 | Production application | Manually dispatch from `main`, explicitly confirm production, and approve the protected Environment. Production uses schema `bingo`, API port `8081`, HTTPS, and verified database TLS. |
 | Mobile testing | Manually dispatch Android internal testing or iOS TestFlight from `main`; the default backend is `http://api.test.bakaroo.com`. |
@@ -180,7 +180,7 @@ flowchart LR
 | Component | Layer | Type | Responsibility |
 |---|---|---|---|
 | PR validation pipeline | Validation | GitHub Actions workflow | Tests proposed changes before merge |
-| Build and Deploy Bingo | Delivery | GitHub Actions workflow | Manually deploys selected applications to test or confirmed production after code is merged |
+| Build and Deploy Bingo | Delivery | GitHub Actions workflow | Automatically deploys changed applications from `develop`; manually deploys selected applications to test or confirmed production |
 | Changed component detector | Validation | Python script | Limits builds and deployments to changed components |
 | Deployment config validator | Validation | Python script | Checks environment-specific origins, bootstrap, and email settings |
 | Maven backend build | Build | Maven | Produces the Spring Boot JAR |

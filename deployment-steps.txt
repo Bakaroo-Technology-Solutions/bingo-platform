@@ -27,7 +27,7 @@ Do not copy production values into test to work around validation failures.
 Fix the test Environment configuration instead. GitHub secrets are write-only;
 verify secret names and Environment scoping without trying to read their values.
 
-## 2. Validate before dispatch
+## 2. Validate before deployment
 
 Before deploying:
 
@@ -40,17 +40,19 @@ Before deploying:
 - Review the applicable changes and confirm any required database migration
   has been completed separately.
 
-Pull requests and branch pushes do not deploy automatically.
+Pull requests do not deploy. A push to `develop` starts the test deployment
+automatically; production remains a manual dispatch from `main`.
 
 ## 3. Deploy to test
 
-1. Open **Actions → Build and Deploy Bingo → Run workflow**.
-2. Select branch `develop` and choose the desired deployment scope (`all`,
-   `backend`, `admin`, or `website`).
-3. Start the workflow and confirm the `test` Environment values are used.
-4. Review the workflow result and smoke-test the API, Admin, and public site.
-   The test backend uses schema `bingotest` and API port `8091`; test is HTTP
-   only.
+Every push to `develop` deploys the applications changed across that push's
+commit range. Review the Actions run and smoke-test the API, Admin, and public
+site. The test backend uses schema `bingotest` and API port `8091`; test is
+HTTP only.
+
+To redeploy without a source change, or to choose a specific deployment scope,
+open **Actions → Build and Deploy Bingo → Run workflow**, select `develop`,
+choose `all`, `backend`, `admin`, or `website`, and start the run.
 
 Deploy the backend before its dependent frontend if deploying components
 separately. Use `all` to reconcile all application components after a partial

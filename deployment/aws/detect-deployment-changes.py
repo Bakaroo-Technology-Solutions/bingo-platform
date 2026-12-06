@@ -30,8 +30,17 @@ def main():
     parser.add_argument('--target', default='auto', choices=['auto', 'all', 'backend', 'frontend', 'admin', 'website'])
     args = parser.parse_args()
     if args.target == 'auto':
-        # First-parent diff captures exactly what this merge introduced, including deletions.
-        paths = subprocess.check_output(['git', 'diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD']).decode().split('\0')
+        before = os.environ.get('GITHUB_EVENT_BEFORE', '')
+        if before and before.strip('0'):
+            # Push events may contain several commits; compare the whole pushed range.
+            head = os.environ.get('GITHUB_SHA', 'HEAD')
+            diff_range = [before, head]
+        else:
+            # Local invocations without a push range use the latest first-parent diff.
+            diff_range = ['HEAD^1', 'HEAD']
+        paths = subprocess.check_output(
+            ['git', 'diff', '--name-only', '--no-renames', '-z', *diff_range]
+        ).decode().split('\0')
         selected = affected(paths)
     elif args.target == 'all':
         selected = {'backend', 'admin', 'website'}

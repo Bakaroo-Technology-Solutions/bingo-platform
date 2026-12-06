@@ -1,6 +1,9 @@
 name: Build and Deploy Bingo
 
 on:
+  push:
+    branches:
+      - develop
   workflow_dispatch:
     inputs:
       target:
@@ -34,10 +37,11 @@ jobs:
   build-and-deploy:
     if: >-
       github.repository == 'equar/bingo-platform' &&
-      github.event_name == 'workflow_dispatch' &&
       github.ref_type == 'branch' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+      (github.event_name == 'workflow_dispatch' &&
       (github.ref == 'refs/heads/develop' ||
-      (github.ref == 'refs/heads/main' && inputs.confirm_production == true))
+      (github.ref == 'refs/heads/main' && inputs.confirm_production == true))))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -100,7 +104,7 @@ jobs:
       APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT: ${{ github.ref == 'refs/heads/develop' && '10.00' || vars.APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT || '' }}
       APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT: ${{ github.ref == 'refs/heads/develop' && '5000.00' || vars.APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT || '' }}
     steps:
-      - name: Checkout requested protected branch commit
+      - name: Checkout deployment commit
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
@@ -114,11 +118,13 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == 'equar/bingo-platform' ]]
-          [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
           [[ "$GITHUB_REF_TYPE" == 'branch' ]]
           case "$DEPLOY_REF" in
-            refs/heads/develop) ;;
+            refs/heads/develop)
+              [[ "$GITHUB_EVENT_NAME" == 'push' || "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
+              ;;
             refs/heads/main)
+              [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
               [[ "$CONFIRM_PRODUCTION" == true ]]
               git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
               ;;
@@ -137,7 +143,8 @@ jobs:
       - name: Detect affected applications
         id: changes
         env:
-          DEPLOY_TARGET: ${{ inputs.target || 'auto' }}
+          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
         run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Set up Java
         if: steps.changes.outputs.backend == 'true'
