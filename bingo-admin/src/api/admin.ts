@@ -787,6 +787,23 @@ export interface WalletWithdrawalPolicyRequest {
   effectiveFrom: string; effectiveUntil?: string | null; reason?: string | null;
 }
 
+export interface WalletDepositPolicyResponse {
+  id: number | null;
+  maximumAmount: string;
+  currency: string;
+  effectiveFrom: string | null;
+  changedByUserId: number | null;
+  reason: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  deploymentFallback: boolean;
+}
+
+export interface WalletDepositPolicyRequest {
+  maximumAmount: number;
+  reason?: string;
+}
+
 export interface DepositClaimResponse {
   id: number;
   operationId: string;
@@ -1487,6 +1504,18 @@ export async function saveWalletWithdrawalPolicy(request: WalletWithdrawalPolicy
 }
 export async function setWalletWithdrawalPolicyStatus(policyId: number, enabled: boolean, key: string) {
   const { data } = await http.put<WalletWithdrawalPolicyResponse>(`/api/v1/admin/wallet/withdrawals/policy/${policyId}/status`, { enabled }, { headers: { "Idempotency-Key": key } });
+  return data;
+}
+export async function currentWalletDepositPolicy() {
+  const { data } = await http.get<WalletDepositPolicyResponse>("/api/v1/admin/wallet/deposit-policy");
+  return data;
+}
+export async function walletDepositPolicyHistory(page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<WalletDepositPolicyResponse>>("/api/v1/admin/wallet/deposit-policy/history", { params: { page, size } });
+  return data;
+}
+export async function saveWalletDepositPolicy(request: WalletDepositPolicyRequest, key: string) {
+  const { data } = await http.post<WalletDepositPolicyResponse>("/api/v1/admin/wallet/deposit-policy", request, { headers: { "Idempotency-Key": key } });
   return data;
 }
 

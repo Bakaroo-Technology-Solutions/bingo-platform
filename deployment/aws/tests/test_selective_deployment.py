@@ -187,6 +187,7 @@ esac
 class DeploymentUrlValidationTest(unittest.TestCase):
     def test_real_payout_deployment_requires_explicit_true_but_test_can_remain_disabled(self):
         common = {
+            'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
             'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
@@ -224,6 +225,14 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                                      env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
                                           'APP_GAME_PAYOUTS_ENABLED': 'true'}, capture_output=True, text=True)
         self.assertEqual(production.returncode, 0, production.stderr)
+        for value in ['', '0', '-1', '10000.001', '100000000000000000.00']:
+            invalid_deposit_limit = subprocess.run(
+                [sys.executable, str(AWS / 'validate-config.py')],
+                env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
+                     'APP_GAME_PAYOUTS_ENABLED': 'true', 'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': value},
+                capture_output=True, text=True)
+            self.assertNotEqual(invalid_deposit_limit.returncode, 0)
+            self.assertIn('valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', invalid_deposit_limit.stderr)
 
         test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test', 'MYSQL_SSL_MODE': 'DISABLED',
                     'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
@@ -346,6 +355,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         base_env = {
             'DEPLOY_ENVIRONMENT': 'prod',
             'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
             'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
@@ -389,6 +399,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         valid = {
             'DEPLOY_ENVIRONMENT': 'prod',
             'APP_GAME_PAYOUTS_ENABLED': 'true',
+            'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
             'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
@@ -426,6 +437,12 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('ssh-keyscan -T 20 -H "$DEPLOY_HOST"', workflow)
         self.assertNotIn('LIGHTSAIL_KNOWN_HOSTS', workflow)
         self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
+        self.assertIn('vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', workflow)
+        backend_deployment = (AWS / 'deploy-backend.sh').read_text()
+        self.assertIn(
+            "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', '')",
+            backend_deployment,
+        )
         self.assertIn('approve_initial_admin_bootstrap', workflow)
         self.assertIn('ADMIN_BOOTSTRAP_APPROVAL_RUN_ID', workflow)
         self.assertNotIn('apps@bakaroo.com,equarhishe@gmail.com', workflow)

@@ -73,6 +73,7 @@ public class WalletService {
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
     private final DepositBankAccountService depositBankAccountService;
+    private final WalletDepositPolicyService depositPolicyService;
     private final JdbcTemplate jdbc;
 
     public WalletService(WalletRepository walletRepository,
@@ -85,6 +86,7 @@ public class WalletService {
             IdempotencyService idempotencyService,
             RequestHashService requestHashService,
             DepositBankAccountService depositBankAccountService,
+            WalletDepositPolicyService depositPolicyService,
             JdbcTemplate jdbc) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -96,6 +98,7 @@ public class WalletService {
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
         this.depositBankAccountService = depositBankAccountService;
+        this.depositPolicyService = depositPolicyService;
         this.jdbc = jdbc;
     }
 
@@ -103,9 +106,10 @@ public class WalletService {
     public WalletBalanceResponse getBalance(BingoUserPrincipal principal) {
         User player = requirePlayer(principal);
         Wallet wallet = ensureWallet(player);
+        BigDecimal depositMaximumAmount = depositPolicyService.currentMaximumAmount();
         return new WalletBalanceResponse(wallet.getId(), wallet.getCurrency(), wallet.getAvailableBalance(),
                 wallet.getPromotionalBalance(), wallet.getTotalBalance(), wallet.getUpdatedAt(),
-                MINIMUM_DEPOSIT_AMOUNT, walletProperties.depositMaximumAmount().toPlainString());
+                MINIMUM_DEPOSIT_AMOUNT, depositMaximumAmount.toPlainString());
     }
 
     @Transactional
@@ -215,10 +219,11 @@ public class WalletService {
             return idempotencyService.execute(
                     player.getId(), idempotencyKey, requestHash, operationId,
                     HttpStatus.CREATED.value(), DepositClaimResponse.class, () -> {
-                    if (submittedAmount.compareTo(walletProperties.depositMaximumAmount()) > 0) {
+                    BigDecimal maximumDepositAmount = depositPolicyService.currentMaximumAmount();
+                    if (submittedAmount.compareTo(maximumDepositAmount) > 0) {
                         throw new BadRequestException("DEPOSIT_AMOUNT_ABOVE_MAXIMUM",
                                 "Deposit amount exceeds the configured maximum of "
-                                        + walletProperties.depositMaximumAmount().toPlainString());
+                                        + maximumDepositAmount.toPlainString());
                     }
                     depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
                     if (depositClaimRepository.existsByNormalizedTelebirrReference(normalizedReference)) {
