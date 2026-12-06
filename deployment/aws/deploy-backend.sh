@@ -74,11 +74,11 @@ fi
 remote="$(ssh "${SSH_OPTIONS[@]}" -o ConnectTimeout=20 -i "$SSH_KEY" "$SERVER" '
   set -e
   umask 077
-  staging_directory="$HOME/.cache/bingo-deploy"
-  install -d -m 700 "$staging_directory"
+  staging_directory=/opt/bingo-deploy
+  sudo -n install -d -o "$(id -un)" -g "$(id -gn)" -m 700 "$staging_directory"
   mktemp -d "$staging_directory/backend.XXXXXXXX"
 ')"
-[[ "$remote" =~ ^/home/[a-z_][a-z0-9_-]*/\.cache/bingo-deploy/backend\.[a-zA-Z0-9]+$ ]]
+[[ "$remote" =~ ^/opt/bingo-deploy/backend\.[a-zA-Z0-9]+$ ]]
 cleanup() {
   status=$?
   trap - EXIT
