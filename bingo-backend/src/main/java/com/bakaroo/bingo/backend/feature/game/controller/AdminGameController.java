@@ -15,6 +15,8 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PayoutConfigurationResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -25,6 +27,7 @@ import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus;
 import com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus;
 import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
+import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -57,6 +60,7 @@ public class AdminGameController {
 
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
     private final com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy;
+    private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
     private final BingoGameService bingoGameService;
     private final PrizeEntitlementRepository prizeEntitlementRepository;
 
@@ -64,17 +68,26 @@ public class AdminGameController {
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy) {
+            com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy,
+            ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
         this.policy = policy;
         this.prizeSettlementPolicy = prizeSettlementPolicy;
+        this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.bingoGameService = bingoGameService;
         this.prizeEntitlementRepository = prizeEntitlementRepository;
     }
 
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
+            com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
+            com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy) {
+        this(bingoGameService, prizeEntitlementRepository, policy, prizeSettlementPolicy, null);
+    }
+
+    public AdminGameController(BingoGameService bingoGameService,
+            PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy) {
-        this(bingoGameService, prizeEntitlementRepository, policy, null);
+        this(bingoGameService, prizeEntitlementRepository, policy, null, null);
     }
 
     @GetMapping("/game-policy/payouts")
@@ -82,6 +95,23 @@ public class AdminGameController {
     public PayoutConfigurationResponse payoutConfiguration() {
         return new PayoutConfigurationResponse(prizeSettlementPolicy == null ? policy.payoutsEnabled()
                 : prizeSettlementPolicy.isSettlementEnabled());
+    }
+
+    @GetMapping("/game-policy/scheduled-start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ScheduledSessionStartPolicyResponse scheduledSessionStartPolicy() {
+        return scheduledSessionStartPolicy.current();
+    }
+
+    @PutMapping("/game-policy/scheduled-start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ScheduledSessionStartPolicyResponse> updateScheduledSessionStartPolicy(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody ScheduledSessionStartPolicyRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<ScheduledSessionStartPolicyResponse> result =
+                scheduledSessionStartPolicy.update(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/rooms")

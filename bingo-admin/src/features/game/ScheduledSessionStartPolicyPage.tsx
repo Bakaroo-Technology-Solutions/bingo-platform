@@ -1,0 +1,104 @@
+import { useEffect, useState } from "react";
+import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { scheduledSessionStartPolicy, updateScheduledSessionStartPolicy } from "../../api/admin";
+import { useSession } from "../../api/session";
+import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
+
+export function ScheduledSessionStartPolicyPage() {
+  const { t } = useTranslation();
+  const session = useSession();
+  const client = useQueryClient();
+  const key = useIdempotencyKey(`scheduled-start-policy-${session?.user.id ?? "unknown"}`);
+  const status = useQuery({
+    queryKey: ["game-policies", "scheduled-start"],
+    queryFn: scheduledSessionStartPolicy,
+  });
+  const [gracePeriod, setGracePeriod] = useState("");
+  const [reason, setReason] = useState("");
+  const policy = status.data;
+
+  useEffect(() => {
+    if (policy) setGracePeriod(String(policy.gracePeriodMinutes));
+  }, [policy]);
+
+  const update = useMutation({
+    mutationFn: () => {
+      if (!policy) throw new Error(t("Unable to load scheduled start policy."));
+      return updateScheduledSessionStartPolicy(
+        Number(gracePeriod),
+        reason.trim(),
+        policy.version,
+        key.getKey(),
+      );
+    },
+    onSuccess: () => {
+      key.resetKey();
+      void client.invalidateQueries({ queryKey: ["game-policies", "scheduled-start"] });
+      setReason("");
+    },
+    onError: error => {
+      if (!parseApiError(error).outcomeUnknown) key.resetKey();
+    },
+  });
+  const value = Number(gracePeriod);
+  const canSave = Number.isInteger(value) && value >= 1 && value <= 1440 && reason.trim().length > 0;
+  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+
+  return <Stack spacing={3}>
+    <AdminPageHeader
+      title={t("Scheduled start policy")}
+      description={t("Configure how long the scheduler will attempt to start a due game.")}
+    />
+    {status.error && <Alert severity="error">
+      {getUserFacingErrorMessage(status.error) ?? t("Unable to load scheduled start policy.")}
+    </Alert>}
+    {policy && <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
+      <CardContent><Stack spacing={2}>
+        <Typography variant="h6">{t("Scheduled start grace period")}</Typography>
+        <Alert severity="info">
+          {t("Games more than {{minutes}} minutes past their scheduled start remain open for an admin to cancel or reschedule. No automatic cancellation or refund is performed.", {
+            minutes: policy.gracePeriodMinutes,
+          })}
+        </Alert>
+        <TextField
+          type="number"
+          label={t("Grace period in minutes")}
+          value={gracePeriod}
+          onChange={event => setGracePeriod(event.target.value)}
+          inputProps={{ min: 1, max: 1440, step: 1 }}
+          helperText={t("Choose a value from 1 to 1440 minutes.")}
+          fullWidth
+        />
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+          <TextField
+            label={t("Change reason (required)")}
+            value={reason}
+            onChange={event => setReason(event.target.value)}
+            inputProps={{ maxLength: 500 }}
+            fullWidth
+          />
+          <Button
+            variant="contained"
+            disabled={!isAdmin || update.isPending || !canSave}
+            onClick={() => update.mutate()}
+          >
+            {update.isPending ? t("Saving...") : t("Save policy")}
+          </Button>
+        </Stack>
+        {update.error && <Alert severity="error">
+          {getUserFacingErrorMessage(update.error) ?? t("Unable to update scheduled start policy.")}
+        </Alert>}
+        <Typography variant="caption">
+          {t("Last changed: {{reason}} · {{time}}", {
+            reason: policy.reason,
+            time: new Date(policy.changedAt).toLocaleString(),
+          })}
+        </Typography>
+      </Stack></CardContent>
+    </Card>}
+  </Stack>;
+}

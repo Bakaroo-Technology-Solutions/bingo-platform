@@ -65,6 +65,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -132,6 +133,7 @@ public class BingoGameService {
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AuditLogService auditLogService;
+    private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
             GameSessionRepository gameSessionRepository,
@@ -155,7 +157,8 @@ public class BingoGameService {
             PrizeSettlementPolicyService prizeSettlementPolicy,
             PlatformTransactionManager transactionManager,
             RoomSessionCadenceService roomSessionCadence,
-            AuditLogService auditLogService) {
+            AuditLogService auditLogService,
+            ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -183,6 +186,7 @@ public class BingoGameService {
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
         this.auditLogService = auditLogService;
+        this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -589,9 +593,18 @@ public class BingoGameService {
 
     /** Starts every due OPEN session under its row lock; repeat sweeps and manual start races are harmless. */
     public int startDueScheduledSessions(Instant now) {
+        Instant graceCutoff = now.minus(Duration.ofMinutes(scheduledSessionStartPolicy.gracePeriodMinutes()));
         List<Long> dueIds = gameSessionRepository
                 .findByStateAndScheduledStartAtLessThanEqualOrderByScheduledStartAtAscIdAsc(GameSessionState.OPEN, now)
-                .stream().map(GameSession::getId).toList();
+                .stream()
+                .filter(session -> {
+                    if (session.getScheduledStartAt().isBefore(graceCutoff)) {
+                        consecutiveScheduledStartFailures.remove(session.getId());
+                        return false;
+                    }
+                    return true;
+                })
+                .map(GameSession::getId).toList();
         int started = 0;
         int failed = 0;
         for (Long sessionId : dueIds) {
@@ -599,7 +612,8 @@ public class BingoGameService {
                 Boolean didStart = scheduledSessionTransaction.execute(status -> {
                     GameSession session = gameSessionRepository.findByIdForUpdate(sessionId).orElse(null);
                     if (session == null || session.getState() != GameSessionState.OPEN
-                            || session.getScheduledStartAt().isAfter(now)) return false;
+                            || session.getScheduledStartAt().isAfter(now)
+                            || session.getScheduledStartAt().isBefore(graceCutoff)) return false;
                     validateSessionPrizeConfiguration(session);
                     funding.requireFunded(session);
                     session.setState(GameSessionState.STARTED);

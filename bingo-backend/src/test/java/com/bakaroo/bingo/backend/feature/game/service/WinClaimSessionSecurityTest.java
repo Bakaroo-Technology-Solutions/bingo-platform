@@ -100,7 +100,8 @@ class WinClaimSessionSecurityTest {
                 new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000, java.math.BigDecimal.ZERO,
                         java.time.Duration.ofHours(24), false), mock(com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService.class),
                 mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,
-                mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class));
+                mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class),
+                mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class));
 
     }
 
