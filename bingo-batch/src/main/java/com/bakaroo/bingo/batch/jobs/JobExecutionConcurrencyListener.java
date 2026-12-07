@@ -2,7 +2,7 @@ package com.bakaroo.bingo.batch.jobs;
 
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.listener.JobExecutionListener;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -11,11 +11,11 @@ import org.springframework.stereotype.Component;
 public class JobExecutionConcurrencyListener implements JobExecutionListener {
 
     private final JdbcTemplate jdbcTemplate;
-    private final JobExplorer jobExplorer;
+    private final JobRepository jobRepository;
 
-    public JobExecutionConcurrencyListener(JdbcTemplate jdbcTemplate, JobExplorer jobExplorer) {
+    public JobExecutionConcurrencyListener(JdbcTemplate jdbcTemplate, JobRepository jobRepository) {
         this.jdbcTemplate = jdbcTemplate;
-        this.jobExplorer = jobExplorer;
+        this.jobRepository = jobRepository;
     }
 
     @Override
@@ -38,7 +38,7 @@ public class JobExecutionConcurrencyListener implements JobExecutionListener {
                     jobName);
             JobExecution currentExecution = currentExecutionId == null
                     ? null
-                    : jobExplorer.getJobExecution(currentExecutionId);
+                    : jobRepository.getJobExecution(currentExecutionId);
             if (currentExecution != null && currentExecution.getStatus().isRunning()) {
                 throw new IllegalStateException("Another execution of this job is already running", duplicate);
             }

@@ -23,8 +23,8 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
-import org.springframework.batch.core.launch.JobLauncher;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.repository.JobRepository;
 
 @ExtendWith(MockitoExtension.class)
 class BatchSchedulePollerTest {
@@ -34,9 +34,9 @@ class BatchSchedulePollerTest {
     @Mock
     private BatchScheduleRepository schedules;
     @Mock
-    private JobExplorer jobExplorer;
+    private JobRepository jobRepository;
     @Mock
-    private JobLauncher jobLauncher;
+    private JobOperator jobOperator;
 
     private Job job;
     private BatchSchedulePoller poller;
@@ -46,8 +46,8 @@ class BatchSchedulePollerTest {
         job = mock(Job.class);
         poller = new BatchSchedulePoller(
                 schedules,
-                jobExplorer,
-                jobLauncher,
+                jobRepository,
+                jobOperator,
                 Map.of(BatchJobDefinition.UNCLAIMED_WIN_REPORT, job),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(schedules.prepareOrFindActiveRun(anyString(), eq(NOW))).thenReturn(Optional.empty());
@@ -58,11 +58,11 @@ class BatchSchedulePollerTest {
         var due = activeRun(null);
         when(schedules.prepareOrFindActiveRun(BatchJobDefinition.UNCLAIMED_WIN_REPORT, NOW))
                 .thenReturn(Optional.of(due));
-        when(jobExplorer.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any(JobParameters.class)))
+        when(jobRepository.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any(JobParameters.class)))
                 .thenReturn(null);
         var execution = mock(JobExecution.class);
         when(execution.getId()).thenReturn(51L);
-        when(jobLauncher.run(eq(job), any(JobParameters.class))).thenReturn(execution);
+        when(jobOperator.run(eq(job), any(JobParameters.class))).thenReturn(execution);
 
         poller.poll();
 
@@ -77,13 +77,13 @@ class BatchSchedulePollerTest {
                 .thenReturn(Optional.of(due));
         var previous = mock(JobExecution.class);
         when(previous.getStatus()).thenReturn(BatchStatus.STARTED);
-        when(jobExplorer.getJobExecution(41L)).thenReturn(previous);
+        when(jobRepository.getJobExecution(41L)).thenReturn(previous);
 
         poller.poll();
 
         verify(schedules).recordExecution(
                 BatchJobDefinition.UNCLAIMED_WIN_REPORT, due.activeScheduledAt(), previous.getId());
-        verify(jobLauncher, never()).run(any(), any(JobParameters.class));
+        verify(jobOperator, never()).run(any(), any(JobParameters.class));
     }
 
     @Test
@@ -94,7 +94,7 @@ class BatchSchedulePollerTest {
                     .thenReturn(Optional.of(due));
             var previous = mock(JobExecution.class);
             when(previous.getStatus()).thenReturn(status);
-            when(jobExplorer.getJobExecution(42L)).thenReturn(previous);
+            when(jobRepository.getJobExecution(42L)).thenReturn(previous);
 
             poller.poll();
         }
@@ -107,11 +107,11 @@ class BatchSchedulePollerTest {
         var due = activeRun(null);
         when(schedules.prepareOrFindActiveRun(BatchJobDefinition.UNCLAIMED_WIN_REPORT, NOW))
                 .thenReturn(Optional.of(due));
-        when(jobLauncher.run(eq(job), any(JobParameters.class)))
+        when(jobOperator.run(eq(job), any(JobParameters.class)))
                 .thenThrow(mock(org.springframework.batch.core.launch.JobExecutionAlreadyRunningException.class));
         var running = mock(JobExecution.class);
         when(running.getId()).thenReturn(77L);
-        when(jobExplorer.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any(JobParameters.class)))
+        when(jobRepository.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any(JobParameters.class)))
                 .thenReturn(null, running);
 
         poller.poll();
@@ -136,7 +136,7 @@ class BatchSchedulePollerTest {
 
         poller.poll();
 
-        verify(jobLauncher, never()).run(any(), any(JobParameters.class));
+        verify(jobOperator, never()).run(any(), any(JobParameters.class));
     }
 
     private static BatchJobSchedule activeRun(Long executionId) {

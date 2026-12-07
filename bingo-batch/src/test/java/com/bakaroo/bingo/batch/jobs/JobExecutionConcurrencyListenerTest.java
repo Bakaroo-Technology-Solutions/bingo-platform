@@ -16,16 +16,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.JobInstance;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class JobExecutionConcurrencyListenerTest {
 
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    private final JobExplorer jobExplorer = mock(JobExplorer.class);
+    private final JobRepository jobRepository = mock(JobRepository.class);
     private final JobExecutionConcurrencyListener listener =
-            new JobExecutionConcurrencyListener(jdbcTemplate, jobExplorer);
+            new JobExecutionConcurrencyListener(jdbcTemplate, jobRepository);
 
     @Test
     void insertsLockForNewExecutionAndDeletesItAfterCompletion() {
@@ -53,7 +53,7 @@ class JobExecutionConcurrencyListenerTest {
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT)))
                 .thenReturn(10L);
         var current = execution(10L, BatchStatus.STARTED);
-        when(jobExplorer.getJobExecution(10L)).thenReturn(current);
+        when(jobRepository.getJobExecution(10L)).thenReturn(current);
 
         assertThrows(IllegalStateException.class, () -> listener.beforeJob(execution));
         verify(jdbcTemplate, never()).update(
@@ -70,7 +70,7 @@ class JobExecutionConcurrencyListenerTest {
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT)))
                 .thenReturn(10L);
         var previous = execution(10L, BatchStatus.COMPLETED);
-        when(jobExplorer.getJobExecution(10L)).thenReturn(previous);
+        when(jobRepository.getJobExecution(10L)).thenReturn(previous);
 
         listener.beforeJob(execution);
         verify(jdbcTemplate).update(

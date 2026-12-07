@@ -31,9 +31,9 @@ import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobExecutionAlreadyRunningException;
 import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
-import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.launch.JobRestartException;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.http.HttpStatus;
@@ -48,8 +48,8 @@ public class BatchJobManagementService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final Map<String, Job> jobs;
-    private final JobExplorer jobExplorer;
-    private final JobLauncher jobLauncher;
+    private final JobRepository jobRepository;
+    private final JobOperator jobOperator;
     private final BatchScheduleRepository schedules;
     private final BatchActionRequestRepository actionRequests;
     private final JdbcTemplate jdbcTemplate;
@@ -57,15 +57,15 @@ public class BatchJobManagementService {
 
     public BatchJobManagementService(
             Map<String, Job> jobs,
-            JobExplorer jobExplorer,
-            JobLauncher jobLauncher,
+            JobRepository jobRepository,
+            JobOperator jobOperator,
             BatchScheduleRepository schedules,
             BatchActionRequestRepository actionRequests,
             JdbcTemplate jdbcTemplate,
             Clock clock) {
         this.jobs = jobs;
-        this.jobExplorer = jobExplorer;
-        this.jobLauncher = jobLauncher;
+        this.jobRepository = jobRepository;
+        this.jobOperator = jobOperator;
         this.schedules = schedules;
         this.actionRequests = actionRequests;
         this.jdbcTemplate = jdbcTemplate;
@@ -138,7 +138,7 @@ public class BatchJobManagementService {
 
     public JobExecutionDetailResponse execution(String jobName, long executionId) {
         requireDefinition(jobName);
-        JobExecution execution = jobExplorer.getJobExecution(executionId);
+        JobExecution execution = jobRepository.getJobExecution(executionId);
         if (execution == null || !jobName.equals(execution.getJobInstance().getJobName())) {
             throw notFound("BATCH_EXECUTION_NOT_FOUND", "Batch execution was not found");
         }
@@ -256,7 +256,7 @@ public class BatchJobManagementService {
     }
 
     public ActionAcceptedResponse restartExecution(long executionId, String requestId) {
-        JobExecution failedExecution = jobExplorer.getJobExecution(executionId);
+        JobExecution failedExecution = jobRepository.getJobExecution(executionId);
         if (failedExecution == null) {
             throw notFound("BATCH_EXECUTION_NOT_FOUND", "Batch execution was not found");
         }
@@ -282,7 +282,7 @@ public class BatchJobManagementService {
             return accepted(request);
         }
         JobInstance instance = failedExecution.getJobInstance();
-        JobExecution latest = jobExplorer.getLastJobExecution(instance);
+        JobExecution latest = jobRepository.getLastJobExecution(instance);
         if (latest != null && latest.getStatus().isRunning()) {
             actionRequests.updateExecution(validatedRequestId, latest.getId(), latest.getStatus().name());
             return accepted(actionRequests.find(validatedRequestId).orElseThrow());
@@ -303,7 +303,7 @@ public class BatchJobManagementService {
         if (request.executionId() != null) {
             return accepted(request);
         }
-        JobExecution previous = jobExplorer.getLastJobExecution(definition.name(), parameters);
+        JobExecution previous = jobRepository.getLastJobExecution(definition.name(), parameters);
         if (previous != null) {
             if (previous.getStatus().isRunning() || previous.getStatus() == BatchStatus.COMPLETED) {
                 actionRequests.updateExecution(request.requestId(), previous.getId(), previous.getStatus().name());
@@ -322,18 +322,18 @@ public class BatchJobManagementService {
             BatchActionRequestRepository.ActionRequest request,
             JobParameters parameters) {
         try {
-            JobExecution execution = jobLauncher.run(requireJob(definition.name()), parameters);
+            JobExecution execution = jobOperator.run(requireJob(definition.name()), parameters);
             actionRequests.updateExecution(request.requestId(), execution.getId(), execution.getStatus().name());
             return accepted(actionRequests.find(request.requestId()).orElseThrow());
         } catch (JobExecutionAlreadyRunningException exception) {
-            JobExecution running = jobExplorer.getLastJobExecution(definition.name(), parameters);
+            JobExecution running = jobRepository.getLastJobExecution(definition.name(), parameters);
             if (running == null) {
                 throw conflict("BATCH_JOB_ALREADY_RUNNING", "Another execution of this job is already running");
             }
             actionRequests.updateExecution(request.requestId(), running.getId(), running.getStatus().name());
             return accepted(actionRequests.find(request.requestId()).orElseThrow());
         } catch (JobInstanceAlreadyCompleteException exception) {
-            JobExecution completed = jobExplorer.getLastJobExecution(definition.name(), parameters);
+            JobExecution completed = jobRepository.getLastJobExecution(definition.name(), parameters);
             if (completed == null) {
                 throw conflict("BATCH_EXECUTION_ALREADY_COMPLETE", "This job instance has already completed");
             }
@@ -348,8 +348,8 @@ public class BatchJobManagementService {
 
     private JobSummaryResponse jobSummary(BatchJobDefinition definition) {
         BatchJobSchedule schedule = schedules.find(definition.name());
-        JobInstance lastInstance = jobExplorer.getLastJobInstance(definition.name());
-        JobExecution lastExecution = lastInstance == null ? null : jobExplorer.getLastJobExecution(lastInstance);
+        JobInstance lastInstance = jobRepository.getLastJobInstance(definition.name());
+        JobExecution lastExecution = lastInstance == null ? null : jobRepository.getLastJobExecution(lastInstance);
         return new JobSummaryResponse(
                 definition.name(),
                 definition.description(),
@@ -394,7 +394,7 @@ public class BatchJobManagementService {
     }
 
     private boolean hasOtherRunningExecution(String jobName) {
-        return jobExplorer.findRunningJobExecutions(jobName).stream().findAny().isPresent();
+        return jobRepository.findRunningJobExecutions(jobName).stream().findAny().isPresent();
     }
 
     private BatchJobDefinition requireDefinition(String jobName) {
