@@ -721,6 +721,8 @@
   },
   "purchaseUnknownOutcome": "ናይ መወዳእታ ግዢ ቲኬት ኩነታቱ ገና ኣይተረጋገጸን። ብውሑስ መንገዲ ንምርግጋጽ ወይ ዳግማይ ንምፍታን እቲ ዝተዓቀበ መፍትሕ ክጥቀም እዩ፤ ቅድሚ ምርግጋጹ ካልእ ግዢ ኣይትጀምር።",
   "transferHistoryTitle": "ታሪኽ ምምሕልላፋትካ",
+  "depositHistoryTitle": "ታሪኽ ተቐማጢ ገንዘብካ",
+  "withdrawalHistoryTitle": "ናይ ገንዘብ ምውጻእ ሕቶታትካ",
   "transferHistoryEmpty": "ገና ዝለኣኽካዮ ገንዘብ የለን።",
   "myActiveGamesTitle": "እቶም ዝመጹን ቀጻልን ዘለዉ ጸወታታትካ",
   "playingCardsCount": "ኣብ ቦርድ ዘለዉ ካርድታት: {count}",
