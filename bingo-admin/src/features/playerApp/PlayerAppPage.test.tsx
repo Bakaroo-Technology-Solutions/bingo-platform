@@ -127,7 +127,9 @@ describe("PlayerAppPage", () => {
     });
 
     await user.click(await screen.findByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(deletePlayerAnnouncement.mock.calls[0]?.[0]).toBe(12));
+    await waitFor(() =>
+      expect(vi.mocked(deletePlayerAnnouncement).mock.calls[0]?.[0]).toBe(12),
+    );
   }, 60000);
 
   it("updates a carousel slide, uploads its image, and supports canceling edits", async () => {
