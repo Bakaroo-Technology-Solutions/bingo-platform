@@ -27,11 +27,6 @@ final walletBalanceProvider = FutureProvider.autoDispose<WalletBalance>((
   return ref.read(walletRepositoryProvider).getBalance();
 });
 
-final walletDepositReceivingAccountsProvider =
-    FutureProvider.autoDispose<List<DepositReceivingAccount>>(
-      (ref) => ref.read(walletRepositoryProvider).getDepositReceivingAccounts(),
-    );
-
 final walletDepositPaymentInstructionsProvider =
     FutureProvider.autoDispose<PaymentInstructions>(
       (ref) =>
@@ -149,7 +144,6 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     ref.invalidate(walletDepositsProvider(_depositPage));
     ref.invalidate(walletTransfersProvider);
     ref.invalidate(walletWithdrawalsProvider(0));
-    ref.invalidate(walletDepositReceivingAccountsProvider);
     ref.invalidate(walletDepositPaymentInstructionsProvider);
   }
 
@@ -324,7 +318,6 @@ class DepositSubmissionScreen extends ConsumerStatefulWidget {
 
 class _DepositSubmissionScreenState
     extends ConsumerState<DepositSubmissionScreen> {
-  int? _selectedReceivingAccountId;
   bool _submittingDeposit = false;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
@@ -355,21 +348,7 @@ class _DepositSubmissionScreenState
       return;
     }
     if (!_depositFormKey.currentState!.validate()) return;
-    final accounts = await ref.read(
-      walletDepositReceivingAccountsProvider.future,
-    );
-    if (accounts.isEmpty) {
-      if (mounted) {
-        setState(
-          () => _depositError = AppLocalizations.of(
-            context,
-          )!.noDepositReceivingAccounts,
-        );
-      }
-      return;
-    }
     _pendingDeposit = DepositRequest(
-      receivingBankAccountId: _selectedReceivingAccountId ?? accounts.first.id,
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
@@ -426,11 +405,9 @@ class _DepositSubmissionScreenState
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
     final balanceAsync = ref.watch(walletBalanceProvider);
-    final accountsAsync = ref.watch(walletDepositReceivingAccountsProvider);
     final paymentInstructionsAsync = ref.watch(
       walletDepositPaymentInstructionsProvider,
     );
-    final accountsReady = accountsAsync.asData?.value.isNotEmpty ?? false;
     final paymentInstructionsReady =
         paymentInstructionsAsync.asData?.value.paymentInstructions
             .trim()
@@ -489,69 +466,6 @@ class _DepositSubmissionScreenState
                           '${paymentInstructionsAsync.value!.businessAccount} · '
                           '${paymentInstructionsAsync.value!.currency}\n'
                           '${paymentInstructionsAsync.value!.paymentInstructions}',
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (accountsAsync.isLoading)
-                        Text(localizations.depositReceivingAccountsLoading)
-                      else if (accountsAsync.hasError)
-                        Text(
-                          localizations.depositReceivingAccountsUnavailable,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        )
-                      else if (!accountsReady)
-                        Text(
-                          localizations.noDepositReceivingAccounts,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        )
-                      else ...[
-                        Builder(
-                          builder: (context) {
-                            final accounts = accountsAsync.asData!.value;
-                            final selected = accounts.firstWhere(
-                              (account) =>
-                                  account.id ==
-                                  (_selectedReceivingAccountId ??
-                                      accounts.first.id),
-                            );
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                DropdownButtonFormField<int>(
-                                  key: const ValueKey(
-                                    'deposit-receiving-account-field',
-                                  ),
-                                  initialValue: selected.id,
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        localizations.depositReceivingAccount,
-                                  ),
-                                  items: accounts
-                                      .map(
-                                        (account) => DropdownMenuItem<int>(
-                                          value: account.id,
-                                          child: Text(
-                                            '${account.bankName} · ${account.accountNumber}',
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (value) => setState(
-                                    () => _selectedReceivingAccountId = value,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${selected.accountHolderName}\n${selected.bankName} · '
-                                  '${selected.accountNumber} · ${selected.currency}',
-                                ),
-                              ],
-                            );
-                          },
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -638,7 +552,6 @@ class _DepositSubmissionScreenState
                                   ),
                                   onPressed:
                                       _submittingDeposit ||
-                                          !accountsReady ||
                                           !paymentInstructionsReady
                                       ? null
                                       : () => _confirmDeposit(balance.currency),
@@ -762,10 +675,6 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
           ),
         ],
         const SizedBox(height: 12),
-        Text(
-          'Your withdrawal requests',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
         async.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, s) => Text(
@@ -774,18 +683,43 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
           ),
           data: (result) => Column(
             children: [
-              for (final r in result.content)
-                Card(
-                  child: ListTile(
-                    title: Text(
-                      '${r.amount} ${r.currency} · ${r.destinationType}',
+              SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppLocalizations.of(context)!.withdrawalHistoryTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    subtitle: Text(
-                      '${r.accountName} · ${r.status}${r.transferReference == null ? '' : ' · Ref ${r.transferReference}'}${r.reviewNote == null ? '' : ' · ${r.reviewNote}'}',
-                    ),
-                    trailing: Text('${r.createdAt.toLocal()}'),
-                  ),
+                    const SizedBox(height: 8),
+                    for (final r in result.content)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.north_east_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${r.amount} ${r.currency} · ${r.destinationType}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            Text(
+                              r.status,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          '${r.accountName}${r.transferReference == null ? '' : ' · Ref ${r.transferReference}'}${r.reviewNote == null ? '' : ' · ${r.reviewNote}'}\n${DateFormat.yMMMd().add_jm().format(r.createdAt.toLocal())}',
+                        ),
+                      ),
+                  ],
                 ),
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1718,61 +1652,78 @@ class _TransactionsPane extends StatelessWidget {
         return Column(
           children: [
             Expanded(
-              child: ListView.builder(
-                itemCount: result.content.length,
-                itemBuilder: (context, index) {
-                  final entry = result.content[index];
-                  final campaignReward = isWalletCampaignReward(
-                    entry.transactionType,
-                  );
-                  final outgoing = entry.transactionType.endsWith('_DEBIT');
-                  final incoming = entry.transactionType.endsWith('_CREDIT');
-                  final directionColor = outgoing
-                      ? Colors.red.shade700
-                      : incoming
-                      ? Colors.green.shade700
-                      : Theme.of(context).colorScheme.secondary;
-                  final transactionDate = DateFormat.yMMMd().add_jm().format(
-                    entry.createdAt.toLocal(),
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SectionCard(
-                      padding: const EdgeInsets.all(12),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: directionColor.withValues(
-                            alpha: 0.12,
-                          ),
-                          child: Icon(
-                            outgoing
-                                ? Icons.north_east_rounded
-                                : incoming
-                                ? Icons.south_west_rounded
-                                : Icons.swap_horiz_rounded,
-                            color: directionColor,
-                          ),
+              child: ListView(
+                children: [
+                  SectionCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          localizations.transactionsTitle,
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        title: Text(
-                          campaignReward
-                              ? walletTransactionCampaignName(
-                                  localizations,
-                                  entry.transactionType,
-                                  entry.note,
-                                )
-                              : walletTransactionDisplayLabel(
-                                  localizations,
-                                  entry,
+                        const SizedBox(height: 8),
+                        for (final entry in result.content)
+                          Builder(
+                            builder: (context) {
+                              final campaignReward = isWalletCampaignReward(
+                                entry.transactionType,
+                              );
+                              final outgoing = entry.transactionType.endsWith(
+                                '_DEBIT',
+                              );
+                              final incoming = entry.transactionType.endsWith(
+                                '_CREDIT',
+                              );
+                              final directionColor = outgoing
+                                  ? Colors.red.shade700
+                                  : incoming
+                                  ? Colors.green.shade700
+                                  : Theme.of(context).colorScheme.secondary;
+                              final transactionDate = DateFormat.yMMMd()
+                                  .add_jm()
+                                  .format(entry.createdAt.toLocal());
+                              return ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: directionColor.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  child: Icon(
+                                    outgoing
+                                        ? Icons.north_east_rounded
+                                        : incoming
+                                        ? Icons.south_west_rounded
+                                        : Icons.swap_horiz_rounded,
+                                    color: directionColor,
+                                    size: 19,
+                                  ),
                                 ),
-                        ),
-                        subtitle: Text(
-                          '${entry.amount} ${entry.currency} · $transactionDate',
-                        ),
-                        trailing: Text('${entry.balanceAfter}'),
-                      ),
+                                title: Text(
+                                  campaignReward
+                                      ? walletTransactionCampaignName(
+                                          localizations,
+                                          entry.transactionType,
+                                          entry.note,
+                                        )
+                                      : walletTransactionDisplayLabel(
+                                          localizations,
+                                          entry,
+                                        ),
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                subtitle: Text(
+                                  '${entry.amount} ${entry.currency} · $transactionDate',
+                                ),
+                                trailing: Text('${entry.balanceAfter}'),
+                              );
+                            },
+                          ),
+                      ],
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
             ),
             Wrap(
@@ -1846,30 +1797,42 @@ class _DepositsPane extends StatelessWidget {
         return Column(
           children: [
             Expanded(
-              child: ListView.builder(
-                itemCount: result.content.length,
-                itemBuilder: (context, index) {
-                  final entry = result.content[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SectionCard(
-                      padding: const EdgeInsets.all(12),
-                      child: ListTile(
-                        title: Text(
-                          '${entry.submittedCashAmount} ${entry.currency}',
+              child: SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      localizations.depositHistoryTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    for (final entry in result.content)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.south_west_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${entry.submittedCashAmount} ${entry.currency}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            Text(
+                              entry.displayStatus,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
                         ),
                         subtitle: Text(
-                          '${entry.normalizedTelebirrReference}\n${entry.displayStatus}',
-                        ),
-                        isThreeLine: true,
-                        trailing: Text(
-                          entry.paymentInstructions?.providerName ??
-                              localizations.statusPending,
+                          '${entry.normalizedTelebirrReference}\n${entry.paymentInstructions?.providerName ?? localizations.statusPending}',
                         ),
                       ),
-                    ),
-                  );
-                },
+                  ],
+                ),
               ),
             ),
             Wrap(

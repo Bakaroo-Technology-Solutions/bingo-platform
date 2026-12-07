@@ -31,6 +31,9 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  final _currentPinController = TextEditingController();
+  final _newPinController = TextEditingController();
+  final _confirmPinController = TextEditingController();
   UserProfile? _serverProfile;
   bool _isRefreshing = true;
   bool _isSavingAutoMark = false;
@@ -126,9 +129,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _showChangePinDialog() async {
     final localizations = AppLocalizations.of(context)!;
     final formKey = GlobalKey<FormState>();
-    final currentPinController = TextEditingController();
-    final newPinController = TextEditingController();
-    final confirmPinController = TextEditingController();
+    _currentPinController.clear();
+    _newPinController.clear();
+    _confirmPinController.clear();
     var saving = false;
     var changed = false;
     String? errorMessage;
@@ -148,7 +151,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   children: [
                     TextFormField(
                       key: const ValueKey('profile-current-pin-field'),
-                      controller: currentPinController,
+                      controller: _currentPinController,
                       obscureText: true,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
@@ -164,7 +167,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     TextFormField(
                       key: const ValueKey('profile-new-pin-field'),
-                      controller: newPinController,
+                      controller: _newPinController,
                       obscureText: true,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
@@ -180,7 +183,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     TextFormField(
                       key: const ValueKey('profile-confirm-pin-field'),
-                      controller: confirmPinController,
+                      controller: _confirmPinController,
                       obscureText: true,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
@@ -196,7 +199,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         if (!RegExp(r'^[0-9]{6}$').hasMatch(value)) {
                           return localizations.passwordTooShort;
                         }
-                        return value == newPinController.text
+                        return value == _newPinController.text
                             ? null
                             : localizations.pinConfirmationMismatch;
                       },
@@ -237,8 +240,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             .read(authRepositoryProvider)
                             .changePin(
                               ChangePlayerPinRequest(
-                                currentPin: currentPinController.text,
-                                newPin: newPinController.text,
+                                currentPin: _currentPinController.text,
+                                newPin: _newPinController.text,
                               ),
                             );
                         changed = true;
@@ -272,14 +275,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ),
     );
 
-    currentPinController.dispose();
-    newPinController.dispose();
-    confirmPinController.dispose();
     if (changed && mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(localizations.pinChanged)));
     }
+  }
+
+  @override
+  void dispose() {
+    _currentPinController.dispose();
+    _newPinController.dispose();
+    _confirmPinController.dispose();
+    super.dispose();
   }
 
   @override

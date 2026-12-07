@@ -225,7 +225,9 @@ public class WalletService {
                                 "Deposit amount exceeds the configured maximum of "
                                         + maximumDepositAmount.toPlainString());
                     }
-                    depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
+                    if (request.receivingBankAccountId() != null) {
+                        depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
+                    }
                     if (depositClaimRepository.existsByNormalizedTelebirrReference(normalizedReference)) {
                         throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
                                 "That telebirr reference has already been submitted");

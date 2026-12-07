@@ -276,7 +276,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
             });
             assertTrue(ready.await(5, TimeUnit.SECONDS));
             start.countDown();
-            assertEquals(Set.of(201), Set.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)));
+            assertEquals(201, first.get(20, TimeUnit.SECONDS));
+            assertEquals(201, second.get(20, TimeUnit.SECONDS));
         } finally {
             executor.shutdownNow();
         }

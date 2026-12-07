@@ -351,19 +351,20 @@ class DepositClaim {
 
 class DepositRequest {
   const DepositRequest({
-    required this.receivingBankAccountId,
+    this.receivingBankAccountId,
     required this.submittedCashAmount,
     required this.currency,
     required this.telebirrReference,
   });
 
-  final int receivingBankAccountId;
+  final int? receivingBankAccountId;
   final num submittedCashAmount;
   final String currency;
   final String telebirrReference;
 
   Map<String, dynamic> toJson() => {
-    'receivingBankAccountId': receivingBankAccountId,
+    if (receivingBankAccountId != null)
+      'receivingBankAccountId': receivingBankAccountId,
     'submittedCashAmount': submittedCashAmount,
     'currency': currency,
     'telebirrReference': telebirrReference,
