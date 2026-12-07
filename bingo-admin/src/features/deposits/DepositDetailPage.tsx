@@ -192,7 +192,7 @@ export function DepositDetailPage() {
             <Typography variant="body2" color="text.secondary">{canAdminVerify ? t("Review the rejected payment reference. Another authorized administrator must approve a match.") : t("Verify the payment reference first. A different authorized staff member must approve a match before the wallet is credited.")}</Typography>
           </Box>
           {canRemediate ? <>
-            <Alert severity="warning">{t("This historical claim has no receiving account. Bind one only after reviewing supporting evidence.")}</Alert>
+            <Alert severity="warning">{t("This claim has no linked company Telebirr account. Link one after reviewing supporting evidence.")}</Alert>
             <TextField select label={t("Receiving account")} value={remediationAccountId} onChange={(e) => setRemediationAccountId(Number(e.target.value))} required fullWidth>
               {(bankAccounts.data ?? []).filter((account) => account.currency === d.currency).map((account) =>
                 <MenuItem key={account.id} value={account.id}>{account.bankName} · {account.maskedAccountNumber} · {account.active ? t("Active") : t("Inactive")}</MenuItem>)}

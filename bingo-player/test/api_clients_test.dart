@@ -201,6 +201,39 @@ void main() {
     );
 
     test(
+      'submits a manual Telebirr claim without a receiving account',
+      () async {
+        adapter.response = {
+          'id': 10,
+          'operationId': 'manual-deposit-op',
+          'playerId': 3,
+          'submittedCashAmount': 25,
+          'currency': 'ETB',
+          'conversionRateSnapshot': 1,
+          'calculatedCreditAmount': 25,
+          'normalizedTelebirrReference': 'AB123',
+          'status': 'PENDING',
+          'submittedAt': '2026-05-01T10:00:00Z',
+        };
+
+        await WalletApi(dio).submitDeposit(
+          const DepositRequest(
+            submittedCashAmount: 25,
+            currency: 'ETB',
+            telebirrReference: 'AB123',
+          ),
+          'manual-deposit-key',
+        );
+
+        expect(adapter.requests.single.data, {
+          'submittedCashAmount': 25,
+          'currency': 'ETB',
+          'telebirrReference': 'AB123',
+        });
+      },
+    );
+
+    test(
       'posts the retained withdrawal request with its idempotency key',
       () async {
         adapter.response = {

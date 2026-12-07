@@ -12,6 +12,64 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('renders transaction history with pagination controls', (
+    tester,
+  ) async {
+    final repository = _DepositRepository();
+    final requestedPages = <int>[];
+    PageResult<WalletTransaction> transactions(int page) {
+      requestedPages.add(page);
+      final content = page == 0
+          ? List.generate(
+              10,
+              (index) => WalletTransaction(
+                id: index + 1,
+                operationId: 'transaction-${index + 1}',
+                transactionType: index.isEven
+                    ? 'DEPOSIT_CREDIT'
+                    : 'TRANSFER_DEBIT',
+                amount: index + 1,
+                balanceBefore: index,
+                balanceAfter: index + 1,
+                currency: 'ETB',
+                createdAt: DateTime.utc(2026, 1, index + 1),
+                note: index == 0 ? 'campaign reward' : null,
+              ),
+            )
+          : <WalletTransaction>[];
+      return PageResult(
+        content: content,
+        page: page,
+        size: 10,
+        totalElements: 11,
+        totalPages: 2,
+        first: page == 0,
+        last: page == 1,
+      );
+    }
+
+    _setTestViewport(tester);
+    await tester.pumpWidget(
+      _app(repository, initialTab: 0, transactionPage: transactions),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('1 ETB'), findsOneWidget);
+    expect(find.textContaining('1/2'), findsOneWidget);
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(WalletScreen)),
+    )!;
+    final next = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, localizations.next),
+    );
+    final previous = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, localizations.previous),
+    );
+    expect(next.onPressed, isNotNull);
+    expect(previous.onPressed, isNull);
+    expect(requestedPages, contains(0));
+  });
+
   testWidgets('validates before API call and retains key for unknown retry', (
     tester,
   ) async {
@@ -44,6 +102,13 @@ void main() {
     final confirmButton = find.byKey(
       const ValueKey('wallet-confirm-deposit-button'),
     );
+    expect(tester.widget<FilledButton>(confirmButton).onPressed, isNotNull);
+    expect(
+      find.text(
+        'No receiving bank account is currently available for deposits.',
+      ),
+      findsNothing,
+    );
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
@@ -74,6 +139,7 @@ void main() {
     expect(repository.keys[1], repository.keys[0]);
     expect(repository.requests[0].submittedCashAmount, 5.25);
     expect(repository.requests[0].telebirrReference, 'TBR-123');
+    expect(repository.requests[0].receivingBankAccountId, isNull);
     expect(
       find.byKey(const ValueKey('wallet-deposit-submission-screen')),
       findsNothing,
@@ -166,26 +232,18 @@ void _setTestViewport(WidgetTester tester) {
 Widget _app(
   _DepositRepository repository, {
   Locale locale = const Locale('en'),
+  int initialTab = 1,
+  PageResult<WalletTransaction> Function(int page)? transactionPage,
 }) => ProviderScope(
   overrides: [
     walletRepositoryProvider.overrideWithValue(repository),
     walletBalanceProvider.overrideWith((ref) => repository.getBalance()),
     walletTransactionsProvider.overrideWith(
-      (ref, page) async => _emptyPage<WalletTransaction>(page),
+      (ref, page) async =>
+          transactionPage?.call(page) ?? _emptyPage<WalletTransaction>(page),
     ),
     walletDepositsProvider.overrideWith(
       (ref, page) async => _emptyPage<DepositClaim>(page),
-    ),
-    walletDepositReceivingAccountsProvider.overrideWith(
-      (ref) async => const [
-        DepositReceivingAccount(
-          id: 2,
-          bankName: 'Test Bank',
-          accountNumber: '12345678',
-          accountHolderName: 'Bingo Platform',
-          currency: 'ETB',
-        ),
-      ],
     ),
     walletDepositPaymentInstructionsProvider.overrideWith(
       (ref) async => const PaymentInstructions(
@@ -205,7 +263,7 @@ Widget _app(
       GlobalCupertinoLocalizations.delegate,
     ],
     supportedLocales: AppLocalizations.supportedLocales,
-    home: const WalletScreen(initialTab: 1),
+    home: WalletScreen(initialTab: initialTab),
   ),
 );
 

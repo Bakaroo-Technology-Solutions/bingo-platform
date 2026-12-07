@@ -274,6 +274,22 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void playerCanSubmitManualTelebirrClaimWithoutAReceivingAccountRecord() {
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts where id=?", receivingAccountId);
+                var request = new DepositClaimRequest(null, new BigDecimal("17.25"), "ETB", "TBR-MANUAL-ONLY");
+
+                DepositClaimResponse created = walletService.submitDeposit(new BingoUserPrincipal(playerUser), request,
+                                "manual-telebirr-no-account").body();
+
+                assertNull(created.receivingBankAccountId());
+                assertEquals("PENDING", created.status());
+                assertThrows(ConflictException.class, () -> walletService.submitDeposit(
+                                new BingoUserPrincipal(playerUser),
+                                new DepositClaimRequest(null, new BigDecimal("17.25"), "ETB", "TBR MANUAL ONLY"),
+                                "manual-telebirr-duplicate-reference"));
+        }
+
+        @Test
         void reconciledBankTransactionMatchesOnlyExactDepositAndPostsOneBalancedCredit() {
                 User recorder = financeUser("0911000110", Set.of(UserRole.SUPPORT));
                 User verifier = financeUser("0911000111", Set.of(UserRole.SUPPORT));
@@ -1733,7 +1749,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(post("/api/v1/auth/register")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new RegisterRequest("New Player", phone, "123456"))))
+                                                new RegisterRequest(
+                                                        "New Player",
+                                                        phone,
+                                                        "123456",
+                                                        null,
+                                                        "3de7b36a-4a2d-4c5d-8840-942972f34cde"))))
                                 .andExpect(status().isCreated())
                                 .andExpect(jsonPath("$.tokenType").value("Bearer"));
 
@@ -1783,7 +1804,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void duplicateAndConcurrentRegistrationRetriesCannotDuplicateWalletOrGrant() throws Exception {
                 String phone = "0911000103";
-                String body = objectMapper.writeValueAsString(new RegisterRequest("Retry Player", phone, "123456"));
+                String body = objectMapper.writeValueAsString(new RegisterRequest(
+                                "Retry Player", phone, "123456", null, "4c3a95c2-1240-4b9d-9f7e-611289210894"));
                 mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                                 .andExpect(status().isCreated());
                 mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -1791,7 +1813,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
                 String concurrentPhone = "0911000104";
                 String concurrentBody = objectMapper.writeValueAsString(
-                                new RegisterRequest("Concurrent Player", concurrentPhone, "123456"));
+                                new RegisterRequest(
+                                                "Concurrent Player",
+                                                concurrentPhone,
+                                                "123456",
+                                                null,
+                                                "202f497a-c0fc-4756-a5ad-0db357c8cf8f"));
                 int attempts = 4;
                 ExecutorService executor = Executors.newFixedThreadPool(attempts);
                 CountDownLatch ready = new CountDownLatch(attempts);

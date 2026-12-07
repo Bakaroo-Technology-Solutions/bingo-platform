@@ -368,6 +368,8 @@
   "depositsTitle": "Deposits",
   "transactionHistoryEmpty": "No wallet transactions yet.",
   "depositHistoryEmpty": "No deposits yet.",
+  "depositHistoryTitle": "Your deposits",
+  "withdrawalHistoryTitle": "Your withdrawal requests",
   "walletPageLabel": "Page",
   "walletTransferableBalanceLabel": "Transferable",
   "walletPromotionalShortLabel": "Promo",

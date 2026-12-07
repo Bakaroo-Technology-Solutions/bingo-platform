@@ -48,11 +48,13 @@ import {
   changePrizeSettlementPolicy,
   approvePrizeSettlementResume,
 } from "./admin";
+import * as adminApi from "./admin";
 
 const httpMock = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  delete: vi.fn(),
 }));
 
 vi.mock("./http", () => ({ http: httpMock }));
@@ -62,6 +64,7 @@ describe("admin API client", () => {
     httpMock.get.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.post.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.put.mockReset().mockResolvedValue({ data: { result: true } });
+    httpMock.delete.mockReset().mockResolvedValue({ data: { result: true } });
   });
 
   afterEach(() => vi.clearAllMocks());
@@ -373,6 +376,213 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/prize-settlement-policy/pause", { reason: "Operational review" }, { headers: { "Idempotency-Key": "pause-key" } });
     expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/prize-settlement-policy/resume", { reason: "Verified recovery" }, { headers: { "Idempotency-Key": "resume-key" } });
     expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/wallet/prize-settlement-policy/resume/resume-id/approve", { reason: "Independent approval" }, { headers: { "Idempotency-Key": "approve-key" } });
+  });
+
+  it("requests the remaining admin, player, room, session, and report resources", async () => {
+    expect(adminApi.buildQuery()).toEqual({ page: 0, size: 20 });
+    expect(adminApi.buildQuery({ page: 3, size: 10 })).toEqual({ page: 3, size: 10 });
+
+    await Promise.all([
+      adminApi.batchJobs(),
+      adminApi.batchJob("liveDrawSweepJob"),
+      adminApi.batchJobExecutions("liveDrawSweepJob", 1, 25),
+      adminApi.batchJobExecution("liveDrawSweepJob", 19),
+      adminApi.scheduledSessionStartPolicy(),
+      adminApi.playerAppSettings(),
+      adminApi.playerAnnouncements(),
+      adminApi.playerBannerSlides(),
+      adminApi.unclaimedWins(),
+      adminApi.me(),
+      adminApi.dashboardMetrics(),
+      adminApi.dashboardTrends(7),
+      adminApi.searchPlayers("Ada", 1, 15, "ACTIVE"),
+      adminApi.playerDetail(8),
+      adminApi.adminSessionDetail(9),
+      adminApi.adminTicketDetail(10),
+      adminApi.adminWinClaimDetail(11),
+      adminApi.playerDeposits(8, 1, 15),
+      adminApi.playerSupportTickets(8, 1, 15),
+      adminApi.playerTickets(8, 1, 15),
+      adminApi.playerWinClaims(8, 1, 15),
+      adminApi.lookupWalletRecipient("251911000008"),
+      adminApi.listAdminRooms(1, 15, "main", true),
+      adminApi.getAdminRoom(12),
+      adminApi.liveSessions(),
+      adminApi.adminPrizeEntitlement(13),
+      adminApi.deposit(14),
+      adminApi.depositReceivingAccounts(),
+      adminApi.currentSignupRewardSettings(),
+      adminApi.signupRewardSettingsHistory(1, 15, "January", true),
+      adminApi.signupRewardGrants(1, 15, "Ada"),
+      adminApi.promotionalRewardCampaigns(1, 15, "January", true),
+      adminApi.promotionalRewardGrants(1, 15, "Ada"),
+      adminApi.currentWalletTransferSettings(),
+      adminApi.walletTransferSettingsHistory(1, 15, "Ada", true),
+      adminApi.currentWalletDepositPolicy(),
+      adminApi.walletDepositPolicyHistory(1, 15),
+      adminApi.walletTransfers("Ada", "COMPLETED", "251911000001", "251911000002", 1, 15),
+      adminApi.walletTransferDetail(15),
+      adminApi.auditLogs(1, 15),
+      adminApi.searchAuditLogs(1, 15, { action: "UPDATE" }),
+      adminApi.auditActivityReport("2026-01-01", "2026-01-31", 1, 15, "Ada"),
+      adminApi.sessionActivityReport("2026-01-01", "2026-01-31", 1, 15, "Ada", "LIVE"),
+      adminApi.playerVerificationReport("2026-01-01", "2026-01-31", 1, 15, "Ada", "VERIFIED"),
+      adminApi.depositReport("2026-01-01", "2026-01-31", 1, 15, "Ada", "PENDING"),
+      adminApi.auditLogDetail(16),
+      adminApi.reviewQueue(1, 15),
+      adminApi.adminUsers(1, 15, "Ada", "ACTIVE"),
+      adminApi.refreshAdminUserProfile(),
+      adminApi.supportTickets("Ada", "OPEN", "GENERAL", "5", "HIGH", 1, 15),
+      adminApi.supportTicketReport("2026-01-01", "2026-01-31", 1, 15, "Ada", "OPEN"),
+      adminApi.supportAssignees(),
+      adminApi.supportTicketDetail(17),
+    ]);
+
+    expect(httpMock.get.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      "/api/v1/admin/batch-jobs",
+      "/api/v1/admin/batch-jobs/liveDrawSweepJob",
+      "/api/v1/admin/batch-jobs/liveDrawSweepJob/executions",
+      "/api/v1/admin/batch-jobs/liveDrawSweepJob/executions/19",
+      "/api/v1/admin/game-policy/scheduled-start",
+      "/api/v1/admin/player-app/content",
+      "/api/v1/admin/player-app/messages",
+      "/api/v1/admin/player-app/banners",
+      "/api/v1/admin/unclaimed-wins",
+      "/api/v1/me",
+      "/api/v1/admin/dashboard/metrics",
+      "/api/v1/admin/dashboard/trends",
+      "/api/v1/admin/players",
+      "/api/v1/admin/players/8",
+      "/api/v1/admin/sessions/9",
+      "/api/v1/admin/tickets/10",
+      "/api/v1/admin/win-claims/11",
+      "/api/v1/admin/players/8/deposits",
+      "/api/v1/admin/players/8/support-tickets",
+      "/api/v1/admin/players/8/tickets",
+      "/api/v1/admin/players/8/win-claims",
+      "/api/v1/wallet/transfers/recipient",
+      "/api/v1/admin/rooms",
+      "/api/v1/admin/rooms/12",
+      "/api/v1/admin/sessions/live",
+      "/api/v1/admin/prize-entitlements/13",
+      "/api/v1/admin/deposits/14",
+      "/api/v1/admin/deposit-bank-accounts",
+      "/api/v1/admin/wallet/signup-rewards/settings",
+      "/api/v1/admin/wallet/signup-rewards/settings/history",
+      "/api/v1/admin/wallet/signup-rewards/grants",
+      "/api/v1/admin/wallet/signup-rewards/campaigns",
+      "/api/v1/admin/wallet/signup-rewards/promotional-grants",
+      "/api/v1/admin/wallet/transfers/settings",
+      "/api/v1/admin/wallet/transfers/settings/history",
+      "/api/v1/admin/wallet/deposit-policy",
+      "/api/v1/admin/wallet/deposit-policy/history",
+      "/api/v1/admin/wallet/transfers",
+      "/api/v1/admin/wallet/transfers/15",
+      "/api/v1/admin/audit-logs",
+      "/api/v1/admin/reports/audit-activity",
+      "/api/v1/admin/reports/sessions",
+      "/api/v1/admin/player-verifications/report",
+      "/api/v1/admin/deposits/report",
+      "/api/v1/admin/audit-logs/16",
+      "/api/v1/admin/review-queue",
+      "/api/v1/admin/users",
+      "/api/v1/auth/me",
+      "/api/v1/admin/support/tickets",
+      "/api/v1/admin/support/tickets/report",
+      "/api/v1/admin/support/tickets/assignees",
+      "/api/v1/admin/support/tickets/17",
+    ]));
+  });
+
+  it("sends remaining admin mutations to the expected routes with their request data", async () => {
+    const announcement = {
+      titleEn: "Announcement",
+      titleAm: null,
+      bodyEn: "Details",
+      bodyAm: null,
+      imageUrl: null,
+      published: true,
+      showInCarousel: false,
+      displayOrder: 1,
+    };
+    const appSettings = {
+      bannerTitleEn: "Welcome",
+      bannerTitleAm: null,
+      bannerBodyEn: "Play bingo",
+      bannerBodyAm: null,
+      bannerImageUrl: null,
+      termsUrl: null,
+      telegramUrl: null,
+      tiktokUrl: null,
+      supportPhoneNumbers: null,
+    };
+    const user = {
+      displayName: "Operator",
+      email: "operator@example.test",
+      phoneNumber: null,
+      status: "ACTIVE",
+      roles: ["SUPPORT"],
+    };
+
+    await Promise.all([
+      adminApi.previewBatchJobSchedule("unclaimedWinReportJob", 600, "preview-key"),
+      adminApi.updateBatchJobSchedule("unclaimedWinReportJob", 900, "schedule-key"),
+      adminApi.updateBatchJobEnabled("unclaimedWinReportJob", false, "enabled-key"),
+      adminApi.runBatchJob("unclaimedWinReportJob", "run-key"),
+      adminApi.restartBatchExecution(19, "restart-key"),
+      adminApi.updateScheduledSessionStartPolicy(15, "Reason", 2, "policy-key"),
+      adminApi.savePlayerAppSettings(appSettings),
+      adminApi.createPlayerAnnouncement(announcement),
+      adminApi.updatePlayerAnnouncement(18, announcement),
+      adminApi.deletePlayerAnnouncement(18),
+      adminApi.uploadPlayerBannerImage(18, new File(["image"], "banner.png", { type: "image/png" })),
+      adminApi.activateAdminAccount({ token: "activation-token", newPassword: "temporary-password" }),
+      adminApi.changeAdminPassword({ currentPassword: "current-password", newPassword: "new-password" }),
+      adminApi.updatePlayerStatus(8, "SUSPENDED", "Review"),
+      adminApi.updateMyPreferences({ preferredLanguage: "am", preferredCalendar: "ethiopian" }),
+      adminApi.updateMyProfile({ displayName: "Operator", phoneNumber: "251911000008" }),
+      adminApi.createAdminUser(user),
+      adminApi.resendAdminUserActivation(18),
+      adminApi.resetAdminUserPassword(18),
+      adminApi.resetAdminAccountPassword({ token: "reset-token", newPassword: "replacement-password" }),
+      adminApi.updateAdminUser(18, user),
+      adminApi.createRoom({ name: "Test room" }),
+      adminApi.updateRoom(12, { name: "Updated room" }),
+      adminApi.setSignupRewardPolicyStatus(4, false),
+      adminApi.setWalletTransferPolicyStatus(5, false),
+      adminApi.setWalletWithdrawalPolicyStatus(6, false, "withdrawal-key"),
+      adminApi.saveWalletDepositPolicy({ maximumAmount: "500.00", reason: "Updated limit" }, "deposit-key"),
+      adminApi.awardPromotionalReward(4, 8),
+    ]);
+
+    expect(httpMock.post.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/schedule-preview",
+      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/run",
+      "/api/v1/admin/batch-jobs/executions/19/restart",
+      "/api/v1/admin/player-app/messages",
+      "/api/v1/admin/player-app/messages/18/image",
+      "/api/v1/admin/activate",
+      "/api/v1/admin/users",
+      "/api/v1/admin/reset-password",
+      "/api/v1/admin/wallet/signup-rewards/grants",
+    ]));
+    expect(httpMock.put.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/schedule",
+      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/enabled",
+      "/api/v1/admin/game-policy/scheduled-start",
+      "/api/v1/admin/player-app/content",
+      "/api/v1/admin/player-app/messages/18",
+      "/api/v1/admin/me/password",
+      "/api/v1/admin/players/8/status",
+      "/api/v1/me/preferences",
+      "/api/v1/me/profile",
+      "/api/v1/admin/users/18",
+      "/api/v1/admin/rooms/12",
+      "/api/v1/admin/wallet/signup-rewards/settings/4/status",
+      "/api/v1/admin/wallet/transfers/settings/5/status",
+      "/api/v1/admin/wallet/withdrawals/policy/6/status",
+    ]));
+    expect(httpMock.delete).toHaveBeenCalledWith("/api/v1/admin/player-app/messages/18");
   });
 
 });

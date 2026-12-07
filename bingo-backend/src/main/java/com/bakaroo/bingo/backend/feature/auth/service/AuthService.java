@@ -13,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.UpdateMyPreferencesRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UpdateMyProfileRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserProfileResponse;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
+import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardDeviceRegistrationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -42,6 +43,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final WalletService walletService;
     private final SignupRewardService signupRewardService;
+    private final SignupRewardDeviceRegistrationService signupRewardDeviceRegistrationService;
     private final AuthenticationAttemptThrottleService throttleService;
 
     public AuthService(UserRepository userRepository,
@@ -51,6 +53,7 @@ public class AuthService {
             JwtService jwtService,
             WalletService walletService,
             SignupRewardService signupRewardService,
+            SignupRewardDeviceRegistrationService signupRewardDeviceRegistrationService,
             AuthenticationAttemptThrottleService throttleService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -59,6 +62,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.walletService = walletService;
         this.signupRewardService = signupRewardService;
+        this.signupRewardDeviceRegistrationService = signupRewardDeviceRegistrationService;
         this.throttleService = throttleService;
     }
 
@@ -98,8 +102,10 @@ public class AuthService {
             }
             throw exception;
         }
+        boolean signupRewardEligible = signupRewardDeviceRegistrationService
+                .registerDevice(saved, request.installationId());
         walletService.createWalletIfMissing(saved);
-        signupRewardService.grantForNewPlayer(saved);
+        signupRewardService.grantForNewPlayer(saved, signupRewardEligible);
         if (referrer != null) signupRewardService.grantReferralReward(referrer, saved);
         String sessionId = jwtService.newPlayerSessionId();
         saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt());

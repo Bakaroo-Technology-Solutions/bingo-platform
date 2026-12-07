@@ -519,7 +519,7 @@ export function WalletPoliciesPage() {
                   ) : null}
                   <Alert severity="info">
                     {t(
-                      rewardDraft.triggerType === "SIGNUP" ? "Signup rewards are credited once after player registration." : rewardDraft.triggerType === "REFERRAL" ? "Referral rewards are credited to the referring player when a new player registers with their referral code." : "Wallet credit rewards are credited once after verified deposits reach the configured threshold.",
+                      rewardDraft.triggerType === "SIGNUP" ? "Signup rewards are credited once after player registration on a new app installation." : rewardDraft.triggerType === "REFERRAL" ? "Referral rewards are credited to the referring player when a new player registers with their referral code." : "Wallet credit rewards are credited once after verified deposits reach the configured threshold.",
                     )}
                   </Alert>
                 </Stack>

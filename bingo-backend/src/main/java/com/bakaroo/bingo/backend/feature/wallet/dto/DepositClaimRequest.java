@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 
 public record DepositClaimRequest(
-        @NotNull Long receivingBankAccountId,
+        Long receivingBankAccountId,
         @NotNull @DecimalMin(value = "0.01", inclusive = true)
         @DecimalMax("99999999999999999.99") @Digits(integer = 17, fraction = 2)
         BigDecimal submittedCashAmount,

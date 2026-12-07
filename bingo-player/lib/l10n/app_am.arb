@@ -374,6 +374,8 @@
   "depositsTitle": "ተቀማጮች",
   "transactionHistoryEmpty": "እስካሁን የቦርሳ ተግባር የለም።",
   "depositHistoryEmpty": "እስካሁን ተቀማጭ የለም።",
+  "depositHistoryTitle": "የእርስዎ ተቀማጮች",
+  "withdrawalHistoryTitle": "የእርስዎ የማውጣት ጥያቄዎች",
   "walletPageLabel": "ገጽ",
   "walletTransferableBalanceLabel": "ሊተላለፍ የሚችል",
   "walletPromotionalShortLabel": "ማስተዋወቂያ",

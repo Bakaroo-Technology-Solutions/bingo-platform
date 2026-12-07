@@ -108,7 +108,7 @@ describe("DepositDetailPage", () => {
   it("requires support evidence when remediating a legacy claim", async () => {
     staff(["ADMIN"]); depositMock.mockResolvedValue({ ...claim("REJECTED"), receivingBankAccountId: null });
     const user = userEvent.setup(); render(<DepositDetailPage />, { wrapper });
-    expect(await screen.findByText("This historical claim has no receiving account. Bind one only after reviewing supporting evidence.")).toBeInTheDocument();
+    expect(await screen.findByText("This claim has no linked company Telebirr account. Link one after reviewing supporting evidence.")).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Bind receiving account with evidence" });
     expect(button).toBeDisabled();
     await user.click(screen.getByRole("combobox", { name: "Receiving account" }));

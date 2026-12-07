@@ -184,7 +184,7 @@ public class DepositFinancialService {
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         if (claim.getReceivingBankAccountId() == null) {
             throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
-                    "This historical claim requires an audited receiving-account remediation before evidence search");
+                    "An audited receiving-account link is required before evidence search");
         }
         if (!canVerifyClaim(verifier, claim)) {
             throw new ConflictException("DEPOSIT_REFERENCE_SEARCH_NOT_AUTHORIZED",
@@ -236,7 +236,7 @@ public class DepositFinancialService {
         User actor = requireFinanceStaff(principal.getUser());
         if (!actor.hasRole(UserRole.ADMIN)) {
             throw new ConflictException("DEPOSIT_REMEDIATION_ADMIN_REQUIRED",
-                    "An active administrator must bind a receiving account to a historical claim");
+                    "An active administrator must link the company Telebirr account to the claim");
         }
         claims.findByIdForUpdate(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
@@ -248,12 +248,12 @@ public class DepositFinancialService {
                             .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
                     if (claim.getReceivingBankAccountId() != null) {
                         throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_ALREADY_BOUND",
-                                "The historical claim already has a receiving account");
+                                "The claim already has a receiving account");
                     }
                     if (claim.getStatus() != DepositClaimStatus.PENDING
                             && claim.getStatus() != DepositClaimStatus.REJECTED) {
                         throw new ConflictException("DEPOSIT_REMEDIATION_NOT_ALLOWED",
-                                "Only unposted historical claims can be remediated");
+                                "Only unposted claims can be remediated");
                     }
                     Integer evidence = jdbc.queryForObject("""
                             select (select count(*) from deposit_verification_attempts where deposit_claim_id=?)
