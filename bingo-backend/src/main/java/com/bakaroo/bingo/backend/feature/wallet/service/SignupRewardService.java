@@ -66,6 +66,14 @@ public class SignupRewardService {
 
     @Transactional
     public void grantForNewPlayer(User player) {
+        grantForNewPlayer(player, true);
+    }
+
+    @Transactional
+    public void grantForNewPlayer(User player, boolean deviceEligible) {
+        if (!deviceEligible) {
+            return;
+        }
         if (!player.hasRole(UserRole.PLAYER) || !player.isActive()) {
             return;
         }

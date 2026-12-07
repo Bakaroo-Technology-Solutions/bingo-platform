@@ -193,7 +193,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
     @Test
     void registrationWithPositivePolicyCreditsNewWallet() throws Exception {
         String registrationBody = objectMapper.writeValueAsString(
-                new RegisterRequest("M03D Rewarded Registration", REGISTER_PHONE, "123456"));
+                new RegisterRequest("M03D Rewarded Registration", REGISTER_PHONE, "123456", null,
+                        "65a3b630-c3f9-4ee8-a675-490ceb579cb6"));
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
                 .content(registrationBody))
                 .andExpect(status().isCreated());
@@ -206,6 +207,92 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         assertEquals(initialGrantCount + 1, grantRepository.count());
         assertEquals(initialWalletCount + 1, walletRepository.count());
         assertEquals(initialTransactionCount + 1, transactionRepository.count());
+    }
+
+    @Test
+    void sameInstallationCanRegisterAnotherPlayerButSignupBonusIsOnlyGrantedOnce() throws Exception {
+        String installationId = "d32b36f3-658d-4513-ae80-21dc2c97dd71";
+        mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new RegisterRequest(
+                        "First installation account", REGISTER_PHONE, "123456", null, installationId))))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new RegisterRequest(
+                        "Second installation account", SECOND_REGISTER_PHONE, "123456", null, installationId))))
+                .andExpect(status().isCreated());
+
+        User firstPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(REGISTER_PHONE))
+                .orElseThrow();
+        User secondPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(SECOND_REGISTER_PHONE))
+                .orElseThrow();
+        assertEquals(new BigDecimal("25.00"), walletRepository.findByOwnerId(firstPlayer.getId()).orElseThrow()
+                .getPromotionalBalance());
+        assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(secondPlayer.getId()).orElseThrow()
+                .getPromotionalBalance());
+        assertEquals(initialGrantCount + 1, grantRepository.count());
+        assertEquals(initialTransactionCount + 1, transactionRepository.count());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_device_registrations", Integer.class));
+    }
+
+    @Test
+    void registrationWithoutInstallationIdentitySucceedsButDoesNotReceiveSignupBonus() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new RegisterRequest("No installation identity", REGISTER_PHONE, "123456"))))
+                .andExpect(status().isCreated());
+
+        User registeredPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(REGISTER_PHONE))
+                .orElseThrow();
+        assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(registeredPlayer.getId()).orElseThrow()
+                .getPromotionalBalance());
+        assertEquals(initialGrantCount, grantRepository.count());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_device_registrations", Integer.class));
+    }
+
+    @Test
+    void concurrentRegistrationsFromOneInstallationGrantOnlyOneSignupBonus() throws Exception {
+        String installationId = "b4669bf2-68b8-488e-9246-00e1ef159b84";
+        String firstBody = objectMapper.writeValueAsString(new RegisterRequest(
+                "Concurrent install account A", REGISTER_PHONE, "123456", null, installationId));
+        String secondBody = objectMapper.writeValueAsString(new RegisterRequest(
+                "Concurrent install account B", SECOND_REGISTER_PHONE, "123456", null, installationId));
+        var executor = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(firstBody)).andReturn().getResponse().getStatus();
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(secondBody)).andReturn().getResponse().getStatus();
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(Set.of(201), Set.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)));
+        } finally {
+            executor.shutdownNow();
+        }
+
+        User firstPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(REGISTER_PHONE))
+                .orElseThrow();
+        User secondPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(SECOND_REGISTER_PHONE))
+                .orElseThrow();
+        BigDecimal totalBonus = walletRepository.findByOwnerId(firstPlayer.getId()).orElseThrow()
+                .getPromotionalBalance().add(walletRepository.findByOwnerId(secondPlayer.getId()).orElseThrow()
+                        .getPromotionalBalance());
+        assertEquals(new BigDecimal("25.00"), totalBonus);
+        assertEquals(initialGrantCount + 1, grantRepository.count());
+        assertEquals(initialTransactionCount + 1, transactionRepository.count());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_device_registrations", Integer.class));
     }
 
     @Test
@@ -292,7 +379,7 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 "Referral reward", SignupRewardPolicy.TriggerType.REFERRAL, true, new BigDecimal("15.00"), "ETB",
                 now.minusSeconds(60), now.plusSeconds(3600), admin, "registration trigger", now));
         RegisterRequest request = new RegisterRequest("M03D Referred Player", REGISTER_PHONE, "123456",
-                player.getReferralCode().toLowerCase(Locale.ROOT));
+                player.getReferralCode().toLowerCase(Locale.ROOT), "c2103248-0153-4615-9c46-9aed3708f5aa");
         String body = objectMapper.writeValueAsString(request);
 
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -327,7 +414,7 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isConflict());
 
         RegisterRequest secondRequest = new RegisterRequest("M03D Second Referred Player", SECOND_REGISTER_PHONE,
-                "123456", player.getReferralCode());
+                "123456", player.getReferralCode(), "ab31e1a7-343f-4861-8b73-f37b3c987d13");
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(secondRequest))).andExpect(status().isCreated());
         var referralGrants = grantRepository.findAll().stream()
@@ -356,7 +443,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 "Referral reward", SignupRewardPolicy.TriggerType.REFERRAL, true, new BigDecimal("15.00"), "ETB",
                 now.minusSeconds(60), now.plusSeconds(3600), admin, null, now));
         String body = objectMapper.writeValueAsString(new RegisterRequest(
-                "M03D Concurrent Referral", REGISTER_PHONE, "123456", player.getReferralCode()));
+                "M03D Concurrent Referral", REGISTER_PHONE, "123456", player.getReferralCode(),
+                "93887965-bfab-4abe-9e55-6c27df45eaa7"));
         var executor = Executors.newFixedThreadPool(2);
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
@@ -570,6 +658,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         String registerNormalized = phoneNormalizer.normalize(REGISTER_PHONE);
         String secondRegisterNormalized = phoneNormalizer.normalize(SECOND_REGISTER_PHONE);
         jdbcTemplate.update("delete from signup_reward_grants where player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
+                adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
+        jdbcTemplate.update("delete from signup_reward_device_registrations where first_player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
                 adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
         jdbcTemplate.update("delete from wallet_transactions where wallet_id in (select id from wallets where owner_id in (select id from users where normalized_phone in (?, ?, ?, ?)))",
                 adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);

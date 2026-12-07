@@ -1,4 +1,9 @@
 export const adminUiTigrinya = {
+  "Signup rewards are credited once after player registration on a new app installation.": "ኣብ ሓድሽ ናይ መተግበሪ ቅጥዒ ድሕሪ ምዝገባ ተጫዋቲ ሓደ ግዜ ይወሃብ።",
+  "Player app sections": "ናይ ተጫዋቲ መተግበሪ ክፍልታት",
+  "App information": "ሓበሬታ መተግበሪ",
+  "Carousel slides": "ስላይድታት ካሮሰል",
+  "Messages and announcements": "መልእኽትታትን ምልክታታትን",
   "Batch Jobs": "ናይ ባች ስራሕቲ",
   "View scheduled Spring Batch work and its latest execution status.": "ዝተመደቡ ስራሕቲ Spring Batchን ናይ መወዳእታ ኩነታት ኣፈጻጽማኦምን ርአ።",
   "Loading batch jobs": "ናይ ባች ስራሕቲ ይጽዕን ኣሎ",

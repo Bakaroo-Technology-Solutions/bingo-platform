@@ -52,6 +52,23 @@ class SignupRewardServiceTest {
     }
 
     @Test
+    void doesNotAwardSignupRewardWhenInstallationWasPreviouslyRegistered() {
+        SignupRewardPolicyRepository policies = mock(SignupRewardPolicyRepository.class);
+        SignupRewardGrantRepository grants = mock(SignupRewardGrantRepository.class);
+        WalletRepository wallets = mock(WalletRepository.class);
+        WalletTransactionRepository transactions = mock(WalletTransactionRepository.class);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
+                Set.of(UserRole.PLAYER), Instant.now());
+        SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
+                new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
+                mock(UserRepository.class));
+
+        service.grantForNewPlayer(player, false);
+
+        verifyNoInteractions(policies, grants, wallets, transactions);
+    }
+
+    @Test
     void creditsReferralRewardToReferrerOnceForEachNewPlayer() {
         SignupRewardPolicyRepository policies = mock(SignupRewardPolicyRepository.class);
         SignupRewardGrantRepository grants = mock(SignupRewardGrantRepository.class);

@@ -10,6 +10,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
+import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardDeviceRegistrationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import java.time.Instant;
 import java.util.Set;
@@ -57,6 +58,7 @@ class AuthServiceTokenRevocationTest {
     private static AuthService service(UserRepository users, JwtService jwtService) {
         return new AuthService(users, mock(PasswordEncoder.class), mock(AuthenticationManager.class),
                 new EthiopianPhoneNormalizer(), jwtService, mock(WalletService.class),
-                mock(SignupRewardService.class), mock(AuthenticationAttemptThrottleService.class));
+                mock(SignupRewardService.class), mock(SignupRewardDeviceRegistrationService.class),
+                mock(AuthenticationAttemptThrottleService.class));
     }
 }

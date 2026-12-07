@@ -1,4 +1,8 @@
 export const adminUiTranslations = {
+  "Player app sections": "የተጫዋች መተግበሪያ ክፍሎች",
+  "App information": "የመተግበሪያ መረጃ",
+  "Carousel slides": "የካሮሰል ስላይዶች",
+  "Messages and announcements": "መልዕክቶች እና ማስታወቂያዎች",
   "Batch Jobs": "የባች ስራዎች",
   "View scheduled Spring Batch work and its latest execution status.": "የታቀዱ የSpring Batch ስራዎችንና የቅርብ ጊዜ አፈጻጸማቸውን ይመልከቱ።",
   "Loading batch jobs": "የባች ስራዎች በመጫን ላይ",
@@ -640,7 +644,7 @@ export const adminUiTranslations = {
   "Qualifying wallet credits": "ብቁ የኪስ ቦርሳ ተቀማጭ መጠን",
   "Reward is granted once verified ETB deposits posted during the campaign reach this amount.": "በዘመቻው ጊዜ የተለጠፉ የተረጋገጡ የETB ተቀማጮች ይህን መጠን ሲደርሱ ሽልማቱ አንድ ጊዜ ይሰጣል።",
   "Campaign dates use the Africa/Addis_Ababa timezone. Start dates cannot be in the past.": "የዘመቻ ቀኖች Africa/Addis_Ababa የሰዓት ሰቅን ይጠቀማሉ። የመጀመሪያ ቀን ያለፈ መሆን አይችልም።",
-  "Signup rewards are credited once after player registration.": "ከተጫዋች ምዝገባ በኋላ የምዝገባ ሽልማቱ አንድ ጊዜ ይገባል።",
+  "Signup rewards are credited once after player registration on a new app installation.": "በአዲስ የመተግበሪያ ጭነት ላይ ከተጫዋች ምዝገባ በኋላ የምዝገባ ሽልማቱ አንድ ጊዜ ይገባል።",
   "Referral rewards are credited to the referring player when a new player registers with their referral code.": "አዲስ ተጫዋች የሪፈራል ኮድ ተጠቅሞ ሲመዘገብ ለጋበዘው ተጫዋች ሽልማት ይገባል።",
   "Wallet credit rewards are credited once after verified deposits reach the configured threshold.": "የተረጋገጡ ተቀማጮች የተወሰነውን መጠን ሲደርሱ የተቀማጭ ሽልማት አንድ ጊዜ ይገባል።",
   "Configure signup, referral, and verified wallet credit bonus campaigns.": "የምዝገባ፣ የሪፈራል እና የተረጋገጠ የኪስ ቦርሳ ተቀማጭ ሽልማቶችን ያዋቅሩ።",

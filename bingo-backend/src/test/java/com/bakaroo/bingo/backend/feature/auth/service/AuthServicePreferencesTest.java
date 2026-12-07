@@ -17,6 +17,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
+import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardDeviceRegistrationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import java.time.Instant;
 import java.util.Optional;
@@ -44,6 +45,7 @@ class AuthServicePreferencesTest {
                 new JwtService(new JwtProperties("01234567890123456789012345678901", 3600L)),
                 mock(WalletService.class),
                 mock(SignupRewardService.class),
+                mock(SignupRewardDeviceRegistrationService.class),
                 mock(AuthenticationAttemptThrottleService.class));
 
         player = User.create("251911000003", "Player One", "hash", AccountStatus.ACTIVE,
