@@ -6,6 +6,8 @@ on:
       - deployment/aws/**
       - deployment/mobile/prepare-store-credentials.py
       - deployment/mobile/test_prepare_store_credentials.py
+      - deployment/mobile/configure_ios_bundle_id.py
+      - deployment/mobile/test_configure_ios_bundle_id.py
       - deployment/mobile/release_provenance.py
       - deployment/mobile/test_release_provenance.py
       - deployment/mobile/test_fastlane_release_policy.rb

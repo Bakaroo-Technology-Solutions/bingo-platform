@@ -359,15 +359,17 @@ origins and an explicit indexability boolean.
 
 ## Mobile publishing configuration
 
-Mobile API URLs are selected in the workflow, not supplied as GitHub variables:
+Mobile API URLs are selected in the workflow, not supplied as GitHub variables.
+App IDs are environment-scoped: `test` builds use distinct test listings, and
+`prod` builds keep the existing production listings.
 
 | Branch | Environment | Backend URL | HTTP exception |
 |---|---|---|---|
 | `develop` | `test` | `http://api.test.bingo.bakaroo.com` | Enabled only for test builds |
 | `release` | `prod` | `https://api.bingo.bakaroo.com` | Disabled |
 
-Both lanes use the same existing store app IDs/listings. Test builds may
-replace production builds on a tester's device. Production promotion and iOS
+Test and production use different Android package IDs and iOS bundle IDs, so
+both apps can be installed on a device at once. Production promotion and iOS
 App Store review submission remain manual and verify release-branch build
 provenance.
 
@@ -375,35 +377,46 @@ provenance.
 
 | Variable | Required value / source | Current name status |
 |---|---|---|
-| `ANDROID_PACKAGE_NAME` | `com.bakaroo.bingo_app`; must match the Player `applicationId` and Play Console listing | Present in both Environments by name. |
-| `IOS_BUNDLE_ID` | `com.bakaroo.bingo.bingoApp`; must match the Xcode target, provisioning profile and App Store Connect record | Missing by name in both Environments; add it. |
-| `MOBILE_BUILD_NUMBER_BASE` | Highest existing store build/version code; use one consistent base in `test` and `prod` | Missing by name in both Environments; add it after checking both stores. |
+| `ANDROID_PACKAGE_NAME` | `test`: `test.com.bakaroo.bingo_app`; `prod`: `com.bakaroo.bingo_app` | Present by name; set the environment-specific IDs. |
+| `IOS_BUNDLE_ID` | `test`: `test.com.bakaroo.bingo.bingoApp`; `prod`: `com.bakaroo.bingo.bingoApp` | Missing by name in both Environments in the last snapshot; add the matching ID to each. |
+| `MOBILE_BUILD_NUMBER_BASE` | Highest uploaded build/version number for that Environment's separate app listing | Missing by name in both Environments in the last snapshot; set independently after checking each store listing. |
 
 Each upload adds the workflow's `GITHUB_RUN_NUMBER` to the base. Keep the
 resulting Android version code below `2,100,000,000`. Do not use a sample or
-guess for the base; check the current Play and App Store build histories first.
+guess for either base; check the test and production Play/App Store histories
+separately.
 
-Set the fixed app IDs and the verified build base in both Environments. This
-example prompts for the non-secret build base instead of embedding a guessed
-value:
+Set the environment-specific app IDs and verified build bases. This example
+prompts for non-secret build bases instead of embedding guessed values:
 
 ```bash
 set -euo pipefail
-read -r -p 'Verified latest store build/version code: ' MOBILE_BUILD_NUMBER_BASE
-[[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || { echo 'Build base must be an integer' >&2; exit 1; }
+read -r -p 'Latest test app build/version code: ' TEST_MOBILE_BUILD_NUMBER_BASE
+read -r -p 'Latest production app build/version code: ' PROD_MOBILE_BUILD_NUMBER_BASE
+[[ "$TEST_MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || { echo 'Test build base must be an integer' >&2; exit 1; }
+[[ "$PROD_MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || { echo 'Production build base must be an integer' >&2; exit 1; }
 for environment in test prod; do
-  gh variable set ANDROID_PACKAGE_NAME --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo_app
-  gh variable set IOS_BUNDLE_ID --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo.bingoApp
-  gh variable set MOBILE_BUILD_NUMBER_BASE --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body "$MOBILE_BUILD_NUMBER_BASE"
+  if [[ "$environment" == test ]]; then
+    android_package_name=test.com.bakaroo.bingo_app
+    ios_bundle_id=test.com.bakaroo.bingo.bingoApp
+    mobile_build_number_base="$TEST_MOBILE_BUILD_NUMBER_BASE"
+  else
+    android_package_name=com.bakaroo.bingo_app
+    ios_bundle_id=com.bakaroo.bingo.bingoApp
+    mobile_build_number_base="$PROD_MOBILE_BUILD_NUMBER_BASE"
+  fi
+  gh variable set ANDROID_PACKAGE_NAME --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body "$android_package_name"
+  gh variable set IOS_BUNDLE_ID --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body "$ios_bundle_id"
+  gh variable set MOBILE_BUILD_NUMBER_BASE --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body "$mobile_build_number_base"
 done
-unset MOBILE_BUILD_NUMBER_BASE
+unset TEST_MOBILE_BUILD_NUMBER_BASE PROD_MOBILE_BUILD_NUMBER_BASE mobile_build_number_base
 ```
 
 ### Mobile signing and store secrets
 
 Set these in both `test` and `prod`. Use the same Android upload key and Apple
-distribution signing identity for the same app records; use separately scoped
-store API/service accounts per Environment where practical.
+distribution signing identity across the separate app listings; use separately
+scoped store API/service accounts per Environment where practical.
 
 | Secret | Source and generation |
 |---|---|
@@ -415,12 +428,8 @@ store API/service accounts per Environment where practical.
 | `APPSTORE_DEPLOYER_KEY` | Raw JSON containing `key_id`, `issuer_id`, and `private_key` from an App Store Connect API key. Download the `.p8` once and protect it. |
 | `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` containing the private key. |
 | `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12`; enter it without echoing it. |
-| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile matching `IOS_BUNDLE_ID`. |
+| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile matching that Environment's `IOS_BUNDLE_ID`; test and production require different profiles. |
 | `BINGO_IOS_KEYCHAIN_PASSWORD` | Independent random CI keychain password per Environment; generate with `openssl rand -hex 32`. It protects only the temporary runner keychain. |
-| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` containing the private key. |
-| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12`. |
-| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile for `IOS_BUNDLE_ID`. |
-| `BINGO_IOS_KEYCHAIN_PASSWORD` | Independent random CI keychain password per Environment; generate with `openssl rand -hex 32`. It protects a temporary runner keychain, not an Apple account. |
 
 Do not regenerate an Android upload key or Apple signing identity for an
 update unless the corresponding store-side key/profile change has been
@@ -437,47 +446,55 @@ Remove legacy names only after confirming no external automation uses them.
 ### Store account and publishing setup
 
 The `develop` workflows upload Android and iOS test candidates using the test
-API. The `release` workflows use the production API after `prod` Environment
-approval is configured. Both use the same Play Console app and App Store
-Connect record, so installing a test build can replace the production app on a
-tester device. Uploading a production-configured candidate does not itself
-promote it to the Play production track or submit it for App Review; those are
-separate manual workflows.
+API and test app IDs. The `release` workflows use the production API and
+existing production app IDs after `prod` Environment approval is configured.
+Each platform needs a separate test listing and production listing. The
+different IDs allow both apps to remain installed on one device. Uploading a
+production-configured candidate does not itself promote it to the Play
+production track or submit it for App Review; those are separate manual
+workflows.
 
 **Google Play**
 
-1. Enroll in Play Console and create the app with package name
-   `com.bakaroo.bingo_app`. Package name must match the Player `applicationId`
-   and cannot be changed after app creation.
-2. Enroll in Play App Signing. Keep the existing registered upload key; do not
-   generate a replacement for an update.
+1. Keep the existing production Play app with package ID
+   `com.bakaroo.bingo_app` and create a separate test app with package ID
+   `test.com.bakaroo.bingo_app`. Package IDs must match their Environment's
+   `ANDROID_PACKAGE_NAME` and cannot be changed after app creation.
+2. Enroll each app in Play App Signing and register the upload certificate for
+   each listing. The existing upload keystore can sign both; do not generate a
+   replacement for the production app.
 3. In Google Cloud, enable the Android Publisher API and create a service
    account. Invite its email in Play Console **Users and permissions** and
    grant only the app-level permissions needed for internal-track uploads.
    Use separately scoped test and production service accounts where practical.
-4. Save the raw service-account JSON in `GOOGLE_PLAY_JSON` for each GitHub
-   Environment. Create the **Internal testing** track and add testers or
-   configure its opt-in link. Complete app listing, privacy policy, Data
-   safety, app access, ads, target audience, content rating, and permission
-   declarations. The current app targets API 36; recheck Google Play's target
-   API requirement before each release.
+4. Save service-account JSON in `GOOGLE_PLAY_JSON` for each Environment, with
+   access to that Environment's app listing. Create the **Internal testing**
+   track for both apps and add testers or configure opt-in links. Complete
+   each app's listing, privacy policy, Data safety, app access, ads, target
+   audience, content rating, and permission declarations. If Play Billing is
+   used, configure the required products in both listings. The app targets API
+   36; recheck Google Play's target API requirement before each release.
 
 **Apple**
 
-1. Enroll in the Apple Developer Program, register the explicit App ID
-   `com.bakaroo.bingo.bingoApp`, and create the App Store Connect app with that
-   exact bundle ID. The test and production workflows use this same app record.
+1. Keep the existing production App ID and App Store Connect app
+   `com.bakaroo.bingo.bingoApp`. Register the separate test App ID
+   `test.com.bakaroo.bingo.bingoApp` and create a second App Store Connect app
+   with that bundle ID. Each must match its Environment's `IOS_BUNDLE_ID`.
 2. In App Store Connect **Users and Access → Integrations**, create an API key
    with App Manager or the narrowest role that can upload TestFlight builds
    and submit releases. Download the `.p8` key once and store it as JSON in
-   `APPSTORE_DEPLOYER_KEY` in both Environments. Use separate API keys where
-   practical. The JSON fields are `key_id`, `issuer_id`, and `private_key`.
-3. Create an Apple Distribution certificate and an App Store provisioning
-   profile for the bundle ID. Export the certificate and private key together
-   as a password-protected `.p12`; configure the CI certificate, profile, and
-   keychain secrets listed above. TestFlight does not need tester device UDIDs.
-   Verify the Xcode `DEVELOPMENT_TEAM` belongs to the team that owns the app
-   and signing assets.
+   `APPSTORE_DEPLOYER_KEY` for each Environment. The test key must access the
+   test app record; the production key must access the production record. Use
+   separate API keys where practical. The JSON fields are `key_id`,
+   `issuer_id`, and `private_key`.
+3. Use an Apple Distribution certificate for both apps, and create a separate
+   App Store provisioning profile for each bundle ID. Export the certificate
+   and private key together as a password-protected `.p12`; configure the same
+   certificate secrets and the matching profile in each Environment.
+   TestFlight does not need tester device UDIDs. Verify the Xcode
+   `DEVELOPMENT_TEAM` belongs to the team that owns both app records and
+   signing assets.
 4. Create an internal TestFlight group and add users who have App Store
    Connect access. External groups require Beta App Review. Complete the app
    listing, privacy disclosures, age rating, pricing/availability, support and
@@ -485,8 +502,8 @@ separate manual workflows.
 
 Use the mobile [store publishing runbook](deployment/mobile/README.md) for
 credential preparation and non-printing `gh secret set` commands. Set
-`MOBILE_BUILD_NUMBER_BASE` in both Environments to the actual latest build
-number/code already used by the stores. Upload workflows add
+`MOBILE_BUILD_NUMBER_BASE` in each Environment to the latest build number/code
+for that Environment's separate listing. Upload workflows add
 `GITHUB_RUN_NUMBER`; keep the resulting Android version code below
 `2,100,000,000`.
 

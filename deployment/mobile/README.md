@@ -20,8 +20,8 @@ Recipients permit installation from the app they use to open the APK.
 The helper creates or reuses the Player release keystore if no
 `android/key.properties` exists. Back up `signing/` securely and keep the same
 key for future updates. Signing files and build outputs are ignored by Git.
-The Player Android application ID is `com.bakaroo.bingo_app`. Previously
-installed debug/demo builds may need uninstalling if signing differs.
+The production Player Android application ID is `com.bakaroo.bingo_app`.
+Previously installed debug/demo builds may need uninstalling if signing differs.
 
 The Play Store helper (`playstoreBuild.sh`) never generates a signing key. For
 the Player, it restores the ignored `bingo-player/android/key.properties` from
@@ -64,7 +64,7 @@ Production device validation remains separate from local analysis/widget tests.
 Do not run financial integration scenarios against the production database
 merely to test a package build.
 
-The checked-in Player iOS bundle ID is `com.bakaroo.bingo.bingoApp`. Keep its
+The production Player iOS bundle ID is `com.bakaroo.bingo.bingoApp`. Keep its
 Apple profile and Xcode bundle ID aligned.
 The local Xcode installation currently requires its licence to be reviewed
 and accepted before iOS compilation and native macOS-hosted widget tests work.
@@ -171,29 +171,31 @@ number; check both stores before selecting the shared base.
 
 **Google Play**
 
-1. Enroll in a Google Play developer account and create the Play Console app
-   with package name `com.bakaroo.bingo_app`. It must match the app's Android
-   `applicationId`; package name cannot be changed after the app is created.
-2. Enroll the app in Play App Signing. Keep the existing upload keystore; its
-   certificate must match the upload key registered for this app. Google signs
-   the APKs delivered to users with the app-signing key.
+1. Keep the existing production Play app with package ID
+   `com.bakaroo.bingo_app`; create a separate test Play app with package ID
+   `test.com.bakaroo.bingo_app`. Each must match its Environment's
+   `ANDROID_PACKAGE_NAME`. Package IDs cannot be changed after app creation.
+2. Enroll both apps in Play App Signing and register the upload certificate
+   for each listing. The existing upload keystore can sign both; do not
+   generate a replacement for the production app. Google signs APKs delivered
+   to users with each app's app-signing key.
 3. Create a service account with the required Play Console permissions.
    Enable the Google Play Android Developer API in its Cloud project, then
    invite the service account email under Play Console **Users and
    permissions**. Grant only the app-level permissions needed to manage
    internal testing releases; the production account also needs release
    management permission.
-4. Save the service-account JSON as the `GOOGLE_PLAY_JSON` secret in both the
-   `test` and `prod` Environments. Use a test-only service account for `test`
-   and a separately scoped account for `prod` when possible:
+4. Save service-account JSON as `GOOGLE_PLAY_JSON` in each Environment. Give
+   each account access to its app listing; use separately scoped test and
+   production accounts where possible:
 
    ```bash
    gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/google-play-test-service-account.json
    gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/google-play-prod-service-account.json
    ```
 
-5. In Play Console, create the **Internal testing** track and add tester email
-   addresses or configure the opt-in link. Complete the app listing, privacy
+5. In Play Console, create an **Internal testing** track for each app and add
+   tester email addresses or configure opt-in links. Complete each app listing, privacy
    policy, Data safety, app access, ads, target audience, content rating, and
    any permission declarations before submitting releases. The app currently
    targets API 36 and supports Android 7.0/API 24 and newer; verify Play's
@@ -201,15 +203,16 @@ number; check both stores before selecting the shared base.
 
 **Apple**
 
-1. Enroll in the Apple Developer Program. Register an explicit App ID for
-   `com.bakaroo.bingo.bingoApp`, then create the App Store Connect app using
-   that exact bundle ID. The current workflow uses one app record for both
-   test and production builds.
+1. Keep the existing production App ID and App Store Connect app
+   `com.bakaroo.bingo.bingoApp`. Register the separate test App ID
+   `test.com.bakaroo.bingo.bingoApp` and create a second App Store Connect app
+   with that bundle ID. Each must match its Environment's `IOS_BUNDLE_ID`.
 2. In App Store Connect **Users and Access → Integrations**, create an API key
    with the App Manager role (or the narrowest role that can upload TestFlight
    builds and submit releases). Download the `.p8` private key once. Store a
-   JSON credential bundle as `APPSTORE_DEPLOYER_KEY` in both Environments,
-   using separate API keys if you want to limit test credentials:
+   JSON credential bundle as `APPSTORE_DEPLOYER_KEY` in each Environment.
+   The test key must access the test app record; the production key must
+   access the production record. Use separate API keys where practical:
 
    ```json
    {
@@ -225,11 +228,12 @@ number; check both stores before selecting the shared base.
    gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/appstore-test-key.json
    gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/appstore-prod-key.json
    ```
-3. In the Apple Developer portal, create an Apple Distribution certificate and
-   an App Store provisioning profile for the bundle ID. Export the certificate
-   and private key together as a password-protected `.p12`; TestFlight does not
-   need tester device UDIDs. Verify the Xcode `DEVELOPMENT_TEAM` setting
-   belongs to your enrolled Apple Developer team. The project currently sets
+3. Use an Apple Distribution certificate for both apps, and create a separate
+   App Store provisioning profile for each bundle ID. Export the certificate
+   and private key together as a password-protected `.p12`; configure the
+   matching profile secret in each Environment. TestFlight does not need
+   tester device UDIDs. Verify the Xcode `DEVELOPMENT_TEAM` setting belongs to
+   your enrolled Apple Developer team. The project currently sets
    `DEVELOPMENT_TEAM=5YW3888543`; replace it in the Xcode project if that is
    not the team that owns the app record and signing assets.
 4. In App Store Connect, create an internal TestFlight group and add users who
@@ -266,8 +270,9 @@ echoing it; set the CI keychain password to a random value:
 ```bash
 for environment in test prod; do
   base64 -i /path/to/bingo-distribution-certificate.p12 | tr -d '\n' | gh secret set BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
-  base64 -i /path/to/bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
 done
+base64 -i /path/to/test-bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env test
+base64 -i /path/to/prod-bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env prod
 printf 'Distribution certificate password: '
 IFS= read -r -s IOS_CERT_P12_PASSWORD
 printf '\n'
@@ -313,10 +318,10 @@ URL workflow input to override the branch mapping, and the test HTTP exception
 is enabled only for test builds.
 
 The `release` upload waits for `prod` Environment approval once a reviewer is
-configured, and uploads
-production-backend candidates to the same Play internal track and TestFlight
-app record used by `develop`. A test build can replace the production app on a
-tester device because both lanes use the same app IDs.
+configured, and uploads production-backend candidates to the production Play
+listing and TestFlight app record. `develop` uploads to separate test listings.
+Both environments use distinct app IDs, so test and production apps can remain
+installed on a tester's device together.
 
 ### Production build provenance
 

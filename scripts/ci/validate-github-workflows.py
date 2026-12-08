@@ -119,6 +119,16 @@ def main():
         "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
         "bingo-player-ios-testflight.yml": "IOS_BUNDLE_ID",
     }
+    publishing_app_ids = {
+        "bingo-player-android-internal-testing.yml": {
+            "develop": "test.com.bakaroo.bingo_app",
+            "release": "com.bakaroo.bingo_app",
+        },
+        "bingo-player-ios-testflight.yml": {
+            "develop": "test.com.bakaroo.bingo.bingoApp",
+            "release": "com.bakaroo.bingo.bingoApp",
+        },
+    }
     for name, app_id_variable in publishing_workflows.items():
         workflow = workflows[name]
         require(set(workflow["on"]) == {"push", "workflow_dispatch"},
@@ -153,6 +163,35 @@ def main():
         )
         require(job["env"].get(app_id_variable) == f"${{{{ vars.{app_id_variable} }}}}",
                 f"{name}: app ID must come from the selected environment")
+        validation_steps = [
+            step.get("run", "")
+            for step in job.get("steps", [])
+            if step.get("name") == "Validate store release configuration"
+        ]
+        require(len(validation_steps) == 1, f"{name}: expected one store configuration guard")
+        validation_script = validation_steps[0]
+        for branch, expected_app_id in publishing_app_ids[name].items():
+            arm_start = validation_script.find(f"{branch})")
+            arm_end = validation_script.find(";;", arm_start)
+            require(
+                arm_start >= 0 and arm_end >= 0
+                and f"expected_app_id='{expected_app_id}'" in validation_script[arm_start:arm_end],
+                f"{name}: {branch} must select its registered app ID",
+            )
+        if name == "bingo-player-android-internal-testing.yml":
+            require(
+                job["env"].get("ORG_GRADLE_PROJECT_playerApplicationId")
+                == "${{ vars.ANDROID_PACKAGE_NAME }}",
+                f"{name}: Gradle must use the environment-selected package ID",
+            )
+        else:
+            build_scripts = "\n".join(
+                step.get("run", "") for step in job.get("steps", [])
+            )
+            require(
+                'configure_ios_bundle_id.py "$IOS_BUNDLE_ID"' in build_scripts,
+                f"{name}: Xcode must use the environment-selected bundle ID",
+            )
         require("MOBILE_BUILD_NUMBER_BASE" in job["env"],
                 f"{name}: unique build numbers must be based on MOBILE_BUILD_NUMBER_BASE")
         require("--base-number" in str(job) and "--run-number" in str(job),

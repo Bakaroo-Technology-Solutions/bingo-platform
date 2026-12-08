@@ -21,6 +21,8 @@ val hasReleaseSigning = releaseKeystorePropertiesFile.exists() &&
 val allowDebugSigningForValidation = providers.gradleProperty("allowDebugSigningForValidation")
     .map(String::toBoolean)
     .getOrElse(false)
+val playerApplicationId = providers.gradleProperty("playerApplicationId")
+    .getOrElse("com.bakaroo.bingo_app")
 val requestsReleaseArtifact = gradle.startParameter.taskNames.any { task ->
     task.substringAfterLast(':') in setOf("bundleRelease", "assembleRelease", "packageRelease")
 }
@@ -44,7 +46,7 @@ extensions.configure<ApplicationExtension> {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.bakaroo.bingo_app"
+        applicationId = playerApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 7.0 is the lowest player release target. Keep this explicit

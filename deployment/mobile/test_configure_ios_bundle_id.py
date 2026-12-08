@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from configure_ios_bundle_id import (
+    PRODUCTION_BUNDLE_ID,
+    TEST_BUNDLE_ID,
+    configure_bundle_id,
+)
+
+
+def project_content(bundle_id):
+    return "\n".join(
+        [
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
+        ]
+    ) + "\n"
+
+
+class ConfigureIosBundleIdTest(unittest.TestCase):
+    def test_selects_test_id_for_app_and_runner_tests_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            project.write_text(project_content(PRODUCTION_BUNDLE_ID), encoding="utf-8")
+
+            configure_bundle_id(project, TEST_BUNDLE_ID)
+
+            content = project.read_text(encoding="utf-8")
+            self.assertEqual(content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID};"), 2)
+            self.assertEqual(
+                content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID}.RunnerTests;"),
+                3,
+            )
+
+    def test_switches_back_to_production_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            project.write_text(project_content(TEST_BUNDLE_ID), encoding="utf-8")
+
+            configure_bundle_id(project, PRODUCTION_BUNDLE_ID)
+
+            self.assertEqual(
+                project.read_text(encoding="utf-8"),
+                project_content(PRODUCTION_BUNDLE_ID),
+            )
+
+    def test_rejects_unregistered_id_without_changing_project(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            content = project_content(PRODUCTION_BUNDLE_ID)
+            project.write_text(content, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "configured test or production"):
+                configure_bundle_id(project, "com.example.bingo")
+
+            self.assertEqual(project.read_text(encoding="utf-8"), content)
+
+    def test_rejects_unexpected_project_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            project.write_text(project_content(PRODUCTION_BUNDLE_ID).replace(
+                f"PRODUCT_BUNDLE_IDENTIFIER = {PRODUCTION_BUNDLE_ID};", "", 1
+            ), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "expected app and RunnerTests"):
+                configure_bundle_id(project, TEST_BUNDLE_ID)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,7 @@ on:
     paths:
       - bingo-player/**
       - deployment/mobile/prepare-store-credentials.py
+      - deployment/mobile/configure_ios_bundle_id.py
       - deployment/mobile/release_provenance.py
       - .github/workflows/bingo-player-ios-testflight.yml
   workflow_dispatch:
@@ -67,16 +68,22 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF_NAME" in
-            develop) expected_api='http://api.test.bingo.bakaroo.com' ;;
-            release) expected_api='https://api.bingo.bakaroo.com' ;;
+            develop)
+              expected_api='http://api.test.bingo.bakaroo.com'
+              expected_app_id='test.com.bakaroo.bingo.bingoApp'
+              ;;
+            release)
+              expected_api='https://api.bingo.bakaroo.com'
+              expected_app_id='com.bakaroo.bingo.bingoApp'
+              ;;
             *) echo "Unsupported publishing branch: $GITHUB_REF_NAME" >&2; exit 1 ;;
           esac
           [[ "$MOBILE_API_BASE_URL" == "$expected_api" ]] || {
             echo 'ERROR: Mobile API URL does not match the publishing branch.' >&2
             exit 1
           }
-          [[ "$IOS_BUNDLE_ID" == 'com.bakaroo.bingo.bingoApp' ]] || {
-            echo 'ERROR: IOS_BUNDLE_ID must match the registered Player app.' >&2
+          [[ "$IOS_BUNDLE_ID" == "$expected_app_id" ]] || {
+            echo 'ERROR: IOS_BUNDLE_ID does not match the app registered for this branch.' >&2
             exit 1
           }
           [[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || {
@@ -132,6 +139,7 @@ jobs:
           RELEASE_APP_VERSION="$(python3 ../deployment/mobile/release_provenance.py app-version --pubspec pubspec.yaml)"
           echo "RELEASE_BUILD_NUMBER=$RELEASE_BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "RELEASE_APP_VERSION=$RELEASE_APP_VERSION" >> "$GITHUB_ENV"
+          python3 ../deployment/mobile/configure_ios_bundle_id.py "$IOS_BUNDLE_ID"
           flutter build ipa --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}"
 
       - name: Capture the built IPA path

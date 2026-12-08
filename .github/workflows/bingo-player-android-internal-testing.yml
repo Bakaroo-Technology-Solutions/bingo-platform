@@ -44,6 +44,7 @@ jobs:
       BINGO_TEST_ALLOW_INSECURE_HTTP: ${{ github.ref == 'refs/heads/develop' && 'true' || 'false' }}
       MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       ANDROID_PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME }}
+      ORG_GRADLE_PROJECT_playerApplicationId: ${{ vars.ANDROID_PACKAGE_NAME }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.BINGO_ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.BINGO_ANDROID_KEYSTORE_PASSWORD }}
@@ -74,16 +75,22 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF_NAME" in
-            develop) expected_api='http://api.test.bingo.bakaroo.com' ;;
-            release) expected_api='https://api.bingo.bakaroo.com' ;;
+            develop)
+              expected_api='http://api.test.bingo.bakaroo.com'
+              expected_app_id='test.com.bakaroo.bingo_app'
+              ;;
+            release)
+              expected_api='https://api.bingo.bakaroo.com'
+              expected_app_id='com.bakaroo.bingo_app'
+              ;;
             *) echo "Unsupported publishing branch: $GITHUB_REF_NAME" >&2; exit 1 ;;
           esac
           [[ "$MOBILE_API_BASE_URL" == "$expected_api" ]] || {
             echo 'ERROR: Mobile API URL does not match the publishing branch.' >&2
             exit 1
           }
-          [[ "$ANDROID_PACKAGE_NAME" == 'com.bakaroo.bingo_app' ]] || {
-            echo 'ERROR: ANDROID_PACKAGE_NAME must match the registered Player app.' >&2
+          [[ "$ANDROID_PACKAGE_NAME" == "$expected_app_id" ]] || {
+            echo 'ERROR: ANDROID_PACKAGE_NAME does not match the app registered for this branch.' >&2
             exit 1
           }
           [[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || {
