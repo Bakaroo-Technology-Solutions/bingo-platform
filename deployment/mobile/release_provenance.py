@@ -12,7 +12,6 @@ from urllib.parse import urlsplit
 
 
 PRODUCTION_API_URL = "https://api.bingo.bakaroo.com"
-TEST_API_HOST = "api.test.bingo.bakaroo.com"
 MAX_BUILD_NUMBER = 2_100_000_000
 
 
@@ -31,14 +30,10 @@ def normalize_api_base_url(value):
 
     scheme = parsed.scheme.lower()
     hostname = parsed.hostname.lower().rstrip(".")
-    if scheme not in ("https", "http"):
-        raise ValueError("API base URL must use HTTPS, or HTTP for the exact test API host.")
-    if scheme == "http" and hostname != TEST_API_HOST:
-        raise ValueError("HTTP is allowed only for api.test.bingo.bakaroo.com.")
-    if scheme == "http" and port not in (None, 80):
-        raise ValueError("The HTTP test API must use its default port.")
+    if scheme != "https":
+        raise ValueError("API base URL must use HTTPS.")
 
-    default_port = 443 if scheme == "https" else 80
+    default_port = 443
     authority = hostname if port is None or port == default_port else f"{hostname}:{port}"
     return f"{scheme}://{authority}"
 

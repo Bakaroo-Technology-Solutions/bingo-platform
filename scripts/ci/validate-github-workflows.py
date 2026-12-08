@@ -52,7 +52,6 @@ def main():
             "trusted deployment refs must be checked against the canonical repository")
     for key, value in {
         "DEPLOY_ENVIRONMENT": environment_expression,
-        "ALLOW_INSECURE_HTTP": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
         "MYSQL_DATABASE": "${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}",
         "SERVER_PORT": "${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}",
         "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
@@ -152,14 +151,13 @@ def main():
         )
         expected_api = (
             "${{ github.ref == 'refs/heads/release' && "
-            "'https://api.bingo.bakaroo.com' || 'http://api.test.bingo.bakaroo.com' }}"
+            "'https://api.bingo.bakaroo.com' || 'https://api.test.bingo.bakaroo.com' }}"
         )
         require(job["env"].get("MOBILE_API_BASE_URL") == expected_api,
                 f"{name}: API URL must be selected from the branch")
         require(
-            job["env"].get("BINGO_TEST_ALLOW_INSECURE_HTTP")
-            == "${{ github.ref == 'refs/heads/develop' && 'true' || 'false' }}",
-            f"{name}: cleartext HTTP must be enabled only for test builds",
+            job["env"].get("BINGO_TEST_ALLOW_INSECURE_HTTP") == "false",
+            f"{name}: cleartext HTTP must be disabled for store builds",
         )
         require(job["env"].get(app_id_variable) == f"${{{{ vars.{app_id_variable} }}}}",
                 f"{name}: app ID must come from the selected environment")

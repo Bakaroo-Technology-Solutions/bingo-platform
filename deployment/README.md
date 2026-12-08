@@ -13,8 +13,12 @@ secrets, and mobile publishing configuration.
    configure DNS/firewall rules, install Nginx, or run Terraform.
 2. Install test and production Nginx configurations separately using
    `deployment/aws/setup-test-web-host.sh` and
-   `deployment/aws/setup-web-host.sh`. The production setup validates TLS and
-   restores the previous Bingo Nginx configuration if setup fails.
+   `deployment/aws/setup-web-host.sh`. Both setup scripts use Certbot to issue
+   separate certificates for their three public hosts, validate HTTPS health
+   endpoints, and restore the previous Bingo Nginx configuration if setup
+   fails. Before running the test setup, point all three test DNS records to
+   the host and allow inbound HTTP/HTTPS for ACME validation and application
+   traffic.
 3. Configure the `test` and `prod` GitHub Environments, including required
    values and secrets. Restrict each Environment to its intended deployment
    branch and configure independent production approval before relying on a
@@ -36,6 +40,10 @@ The workflow establishes strict SSH host checking from a runner-local
 directories, and removes those artifacts during cleanup. The SSH deployment
 account requires passwordless `sudo`. The workflow does not alter Nginx or
 certificates, and it does not migrate database data or create DB users/grants.
+Test API, Admin, website, CORS, WebSocket, and mobile publishing URLs must use
+HTTPS. After the test certificate and Nginx vhosts are installed and verified,
+update the `test` GitHub Environment URL/origin variables to their HTTPS
+origins before deploying applications or publishing test mobile builds.
 
 ## Verification and recovery
 

@@ -49,7 +49,6 @@ jobs:
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     env:
       DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
-      ALLOW_INSECURE_HTTP: ${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}
       SPRING_PROFILES_ACTIVE: prod
       MYSQL_DATABASE: ${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}
       SERVER_PORT: ${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}
