@@ -1,4 +1,4 @@
-# Deployment and mobile-release configuration inventory
+# Bingo deployment and mobile publishing guide
 
 This is the source of truth for GitHub Actions settings used to deploy the
 backend, batch service, Admin, and public website, and to publish the Player
@@ -7,10 +7,30 @@ do not put production credentials in repository-wide settings. GitHub secret
 values are write-only, so this inventory records names and setup guidance,
 not secret contents.
 
-See the [application deployment runbook](deployment/README.md), the
-[ordered deployment checklist](deployment-steps.txt), the
-[mobile store guide](deployment/mobile/README.md), and the
-[branch/deployment policy](.github/BRANCH-AND-DEPLOYMENT-POLICY.md).
+**Configuration-name/protection snapshot checked:** 2026-12-07. Secret values,
+environment variable values, live DNS, and the active database endpoint were
+not inspected or verified. Recheck GitHub Settings and production health
+before a release.
+
+This guide is the canonical reference for URLs, ports, schemas, filesystem
+layout, environment settings, and deployment behavior. Specialized runbooks
+remain for executable setup procedures: [deployment operations](deployment/README.md),
+[mobile package building](deployment/mobile/README.md),
+[email provider setup](deployment/aws/EMAIL_PROVIDERS.md),
+[Admin bootstrap](deployment/aws/ADMIN_BOOTSTRAP.md), and
+[branch/deployment policy](.github/BRANCH-AND-DEPLOYMENT-POLICY.md). Follow the
+[ordered deployment checklist](deployment-steps.txt) for initial setup.
+
+## Contents
+
+- [Deployment lanes and readiness](#deployment-lanes-and-current-readiness)
+- [URLs, ports, host layout, and databases](#urls-ports-host-layout-and-databases)
+- [Backend/frontend variables](#backend-and-frontend-environment-variables)
+- [Backend, batch, and deployment secrets](#backend-batch-and-deployment-secrets)
+- [Backend runtime defaults](#additional-backend-runtime-variables-and-defaults)
+- [Mobile publishing and store setup](#mobile-publishing-configuration)
+- [Optional Admin E2E configuration](#optional-admin-browser-e2e-configuration)
+- [Safe settings inspection](#safe-settings-inspection)
 
 ## Deployment lanes and current readiness
 
@@ -50,6 +70,148 @@ Names such as `ADMIN_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS`,
 the mobile Android package variable are present in both Environments. Presence
 does not validate their values. Verify them against the exact requirements
 below in GitHub Settings.
+
+## URLs, ports, host layout, and databases
+
+### Public URLs and allowed origins
+
+| Environment/branch | Public website | Admin | Backend API |
+|---|---|---|---|
+| `test` / `develop` | `http://test.bingo.bakaroo.com` | `http://admin.test.bingo.bakaroo.com` | `http://api.test.bingo.bakaroo.com` |
+| `prod` / `release` | `https://bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
+
+`ADMIN_ACCOUNT_ACTIVATION_URL` is the matching Admin origin followed by
+`/activate-account`. `CORS_ALLOWED_ORIGINS` and
+`WEBSOCKET_ALLOWED_ORIGINS` each contain exactly the Admin and website
+origins for that Environment, comma-separated with no paths or trailing
+slashes. Do not include the API origin in the browser-origin lists.
+
+The mobile API URL is selected in workflow YAML, not a GitHub variable:
+`develop` builds use the test API over HTTP, and `release` builds use the
+production API over HTTPS. The test HTTP exception is enabled only on
+`develop`; do not use an API URL workflow input to override this mapping.
+
+### Network ports and Nginx
+
+| Traffic | Test | Production |
+|---|---|---|
+| Public HTTP | Port 80; test website, Admin, and API vhosts serve HTTP | Port 80 redirects to HTTPS except ACME challenges |
+| Public HTTPS | Not configured for test hosts | Port 443 with the production certificate |
+| Backend listener | `127.0.0.1:8091` | `127.0.0.1:8081` |
+| Batch listener | `127.0.0.1:8092`; scheduler disabled | Same single shared service/listener; scheduler disabled |
+| MySQL | `MYSQL_HOST:3306` | Same host and port; selected schema differs |
+| SSH deployment | Host port 22, restricted to the GitHub runner path as appropriate | Same shared host |
+
+Nginx routes the API hostname to the matching loopback backend port and serves
+the Admin/site from the corresponding static roots below. Configuration files
+are `/etc/nginx/sites-enabled/bingo-test.conf` and
+`/etc/nginx/sites-enabled/bingo.conf`. Install them separately with
+`deployment/aws/setup-test-web-host.sh` and
+`deployment/aws/setup-web-host.sh`; the application workflow does not modify
+Nginx, DNS, certificates, or firewall rules.
+
+Test traffic is unencrypted HTTP, including credentials, session tokens, and
+WebSocket frames. Use test-only accounts and data, and do not use test hosts
+over untrusted networks. Production is HTTPS-only.
+
+### Host filesystem and services
+
+| Component | Test (`develop`) | Production (`release`) |
+|---|---|---|
+| Backend JAR | `/opt/bingotest/backend.jar` | `/opt/bingo/backend.jar` |
+| Backend service | `bingo-backend-test` | `bingo-backend` |
+| Backend environment file | `/opt/bingotest/.env`, root-owned mode `600` | `/opt/bingo/.env`, root-owned mode `600` |
+| Backend working directory | `/opt/bingotest/runtime` | `/opt/bingo/runtime` |
+| Admin static root | `/var/www/bingotest/admin` | `/var/www/bingo/admin` |
+| Website static root | `/var/www/bingotest/website` | `/var/www/bingo/website` |
+| Batch service | One shared instance at `/opt/bingo/batch.jar`, `/opt/bingo/batch.env`; port `8092` | Same shared instance |
+
+The deploy account needs SSH access and passwordless `sudo`. Backend and batch
+transfers use private run-specific staging directories under
+`/opt/bingo-deploy`; frontend transfers use the deploy user's private cache.
+The workflow removes run-specific staging artifacts after completion. Frontend
+deployment keeps `.backup` copies for replaced static roots. The backend
+deployment keeps the previous JAR/environment pair for a guarded rollback.
+The batch service is not environment-isolated: deploying its code from either
+lane replaces the same service and environment file with that lane's
+configuration. Its scheduler is currently forced off. Do not enable scheduling
+until the batch runtime is isolated per environment or a single-environment
+operating model has been explicitly approved.
+
+### Database and migration contract
+
+| Branch/environment | MySQL schema | Connection policy |
+|---|---|---|
+| `develop` / `test` | `bingotest` (test-only) | `VERIFY_IDENTITY`, `allowPublicKeyRetrieval=false` |
+| `release` / `prod` | Existing `bingo` schema | `VERIFY_IDENTITY`, `allowPublicKeyRetrieval=false` |
+
+Both use the MySQL endpoint in the selected Environment's `MYSQL_HOST`, port
+`3306`, the `MYSQL_USER`/`MYSQL_PASSWORD` application account, and the shared
+server. The current live endpoint and credentials are not verified here.
+Pre-provision the schema, account, grants, network path, and trusted CA; the
+deployment does not create database users or grant privileges. The production
+schema remains the existing `bingo` schema; do not redirect it or apply the
+historical Terraform database declaration until the architecture decision is
+resolved in the [database decision record](docs/infrastructure/production-database-and-terraform-state-decision.md).
+
+Both deployments use the hardened `prod` Spring profile,
+`SPRING_JPA_HIBERNATE_DDL_AUTO=validate`, and Flyway migrations at backend
+startup. The deployer compares candidate migration versions against schema
+history before stopping the service. Database migrations are not automatically
+rolled back. Snapshot the target database before a risky migration and verify
+restore procedures independently. The deployment installs the database
+truststore at `/etc/bingo/database-truststore.jks` and the migration-check CA
+bundle at `/etc/bingo/database-ca-bundle.pem`; both are needed for verified
+database TLS and Flyway preflight checks.
+
+### Host and build prerequisites
+
+- One shared host with Java 25, Nginx, systemd, MySQL network access, and the
+  deployment SSH account.
+- DNS for the six public hostnames above must point to the host. Configure
+  test and production Nginx vhosts and TLS independently.
+- GitHub Actions builds Java backend/batch services with Java 25 and Maven;
+  Admin/Astro frontends use Node.js `22.22.0` from `.node-version`.
+- PR validation is the test gate. The deployment package step skips backend
+  tests; `.github/workflows/validate-application-deployment.yml` checks
+  workflow/configuration and rendered production Nginx syntax but does not
+  provision or deploy.
+
+### Deployment selection and recovery
+
+The workflow serializes deployments because both lanes share host-level
+resources, and deploys only affected applications on branch pushes:
+
+| Changed files | Deployment selection |
+|---|---|
+| `bingo-backend/` | Backend only |
+| `bingo-batch/` | Batch only |
+| `bingo-admin/` | Admin only |
+| `bingo-website/` | Website only |
+| Shared deployment workflow/configuration | All affected applications |
+| Markdown documentation or mobile-only files | No server deployment |
+
+Removed and renamed files count as changes. Health endpoints are `/healthz`
+for the website/Admin and `/actuator/health` for the backend and batch
+services. Production frontend verification requires working HTTPS and a
+healthy API. Nginx and DNS are provisioned separately and are not changed by
+application deployment.
+
+Before replacing a backend, the deployer checks Flyway history and refuses a
+candidate whose migrations are behind the target schema. It only repairs the
+withdrawn V41 history row when it is the sole failed migration and the
+candidate no longer contains that migration; any other failed Flyway row blocks
+deployment for manual investigation. A separate safety preflight handles
+residual retired `AGENT` roles before the V67 migration. Failed restart or
+health checks restore the previous JAR/environment pair only when that pair
+was healthy and Flyway did not advance. Database migrations are not rolled
+back automatically; snapshot the database before risky migrations. If a
+frontend check fails, use its retained backup. Fix the cause and redeploy
+through the reviewed branch workflow rather than manually altering live files.
+
+The backend is intentionally single-instance because scheduler and WebSocket
+state are process-local. Configure monitoring, log retention, backups, restore
+ownership, and incident procedures before production use.
 
 ## Backend and frontend Environment variables
 
@@ -221,6 +383,22 @@ Each upload adds the workflow's `GITHUB_RUN_NUMBER` to the base. Keep the
 resulting Android version code below `2,100,000,000`. Do not use a sample or
 guess for the base; check the current Play and App Store build histories first.
 
+Set the fixed app IDs and the verified build base in both Environments. This
+example prompts for the non-secret build base instead of embedding a guessed
+value:
+
+```bash
+set -euo pipefail
+read -r -p 'Verified latest store build/version code: ' MOBILE_BUILD_NUMBER_BASE
+[[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || { echo 'Build base must be an integer' >&2; exit 1; }
+for environment in test prod; do
+  gh variable set ANDROID_PACKAGE_NAME --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo_app
+  gh variable set IOS_BUNDLE_ID --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo.bingoApp
+  gh variable set MOBILE_BUILD_NUMBER_BASE --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body "$MOBILE_BUILD_NUMBER_BASE"
+done
+unset MOBILE_BUILD_NUMBER_BASE
+```
+
 ### Mobile signing and store secrets
 
 Set these in both `test` and `prod`. Use the same Android upload key and Apple
@@ -235,6 +413,10 @@ store API/service accounts per Environment where practical.
 | `BINGO_ANDROID_KEY_PASSWORD` | `keyPassword` from the same ignored metadata. |
 | `GOOGLE_PLAY_JSON` | Raw service-account JSON from Google Cloud; enable the Android Publisher API and grant the account the necessary app-level Play Console permissions. |
 | `APPSTORE_DEPLOYER_KEY` | Raw JSON containing `key_id`, `issuer_id`, and `private_key` from an App Store Connect API key. Download the `.p8` once and protect it. |
+| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` containing the private key. |
+| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12`; enter it without echoing it. |
+| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile matching `IOS_BUNDLE_ID`. |
+| `BINGO_IOS_KEYCHAIN_PASSWORD` | Independent random CI keychain password per Environment; generate with `openssl rand -hex 32`. It protects only the temporary runner keychain. |
 | `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` containing the private key. |
 | `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12`. |
 | `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile for `IOS_BUNDLE_ID`. |
@@ -251,6 +433,89 @@ The repository still has legacy `BINGO_APP_STORE_CONNECT_KEY_ID`,
 `BINGO_APP_STORE_CONNECT_PRIVATE_KEY_BASE64` secret names. Current store
 workflows use `APPSTORE_DEPLOYER_KEY`; the legacy three are not consumed.
 Remove legacy names only after confirming no external automation uses them.
+
+### Store account and publishing setup
+
+The `develop` workflows upload Android and iOS test candidates using the test
+API. The `release` workflows use the production API after `prod` Environment
+approval is configured. Both use the same Play Console app and App Store
+Connect record, so installing a test build can replace the production app on a
+tester device. Uploading a production-configured candidate does not itself
+promote it to the Play production track or submit it for App Review; those are
+separate manual workflows.
+
+**Google Play**
+
+1. Enroll in Play Console and create the app with package name
+   `com.bakaroo.bingo_app`. Package name must match the Player `applicationId`
+   and cannot be changed after app creation.
+2. Enroll in Play App Signing. Keep the existing registered upload key; do not
+   generate a replacement for an update.
+3. In Google Cloud, enable the Android Publisher API and create a service
+   account. Invite its email in Play Console **Users and permissions** and
+   grant only the app-level permissions needed for internal-track uploads.
+   Use separately scoped test and production service accounts where practical.
+4. Save the raw service-account JSON in `GOOGLE_PLAY_JSON` for each GitHub
+   Environment. Create the **Internal testing** track and add testers or
+   configure its opt-in link. Complete app listing, privacy policy, Data
+   safety, app access, ads, target audience, content rating, and permission
+   declarations. The current app targets API 36; recheck Google Play's target
+   API requirement before each release.
+
+**Apple**
+
+1. Enroll in the Apple Developer Program, register the explicit App ID
+   `com.bakaroo.bingo.bingoApp`, and create the App Store Connect app with that
+   exact bundle ID. The test and production workflows use this same app record.
+2. In App Store Connect **Users and Access → Integrations**, create an API key
+   with App Manager or the narrowest role that can upload TestFlight builds
+   and submit releases. Download the `.p8` key once and store it as JSON in
+   `APPSTORE_DEPLOYER_KEY` in both Environments. Use separate API keys where
+   practical. The JSON fields are `key_id`, `issuer_id`, and `private_key`.
+3. Create an Apple Distribution certificate and an App Store provisioning
+   profile for the bundle ID. Export the certificate and private key together
+   as a password-protected `.p12`; configure the CI certificate, profile, and
+   keychain secrets listed above. TestFlight does not need tester device UDIDs.
+   Verify the Xcode `DEVELOPMENT_TEAM` belongs to the team that owns the app
+   and signing assets.
+4. Create an internal TestFlight group and add users who have App Store
+   Connect access. External groups require Beta App Review. Complete the app
+   listing, privacy disclosures, age rating, pricing/availability, support and
+   privacy URLs, review contact, demo account, and reviewer instructions.
+
+Use the mobile [store publishing runbook](deployment/mobile/README.md) for
+credential preparation and non-printing `gh secret set` commands. Set
+`MOBILE_BUILD_NUMBER_BASE` in both Environments to the actual latest build
+number/code already used by the stores. Upload workflows add
+`GITHUB_RUN_NUMBER`; keep the resulting Android version code below
+`2,100,000,000`.
+
+The production Android workflow promotes an already-uploaded release candidate
+without rebuilding (default staged rollout is 10%). The iOS App Store workflow
+submits an already-uploaded release candidate and disables automatic release
+after review by default. Both verify the successful `release` upload's
+application ID, backend URL, version/build number, commit, and source workflow
+run ID. Keep the source run ID for the exact candidate being promoted.
+
+| Workflow | Purpose |
+|---|---|
+| `.github/workflows/bingo-player-mobile-ci.yml` | Flutter validation; does not publish to a store |
+| `.github/workflows/bingo-player-android-internal-testing.yml` | Build and upload candidates to Play internal testing |
+| `.github/workflows/bingo-player-android-production.yml` | Manually promote the verified Android candidate |
+| `.github/workflows/bingo-player-ios-testflight.yml` | Build and upload candidates to TestFlight |
+| `.github/workflows/bingo-player-ios-app-store.yml` | Manually submit the verified iOS candidate for review |
+
+Before publishing, assess whether the app's bingo, wallet, deposits, prizes,
+or payouts are subject to real-money gaming rules. Obtain legal/Product
+approval for target markets; publishing automation does not establish store
+policy or legal compliance. Check current requirements in the official
+[App Store Connect](https://developer.apple.com/help/app-store-connect/),
+[TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview),
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/),
+[Google Play Developer API](https://developers.google.com/android-publisher/getting_started),
+[Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en),
+[real-money games policy](https://support.google.com/googleplay/android-developer/answer/9877032?hl=en),
+and [target API requirements](https://developer.android.com/google/play/requirements/target-sdk).
 
 ## Optional Admin browser E2E configuration
 

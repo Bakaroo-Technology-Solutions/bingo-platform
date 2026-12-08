@@ -1,8 +1,9 @@
 # Bingo deployment and publishing checklist
 
-Use the [configuration inventory](deploymentVariables.txt) for every setting's
-purpose, source, generation/rotation guidance, and current presence status.
-Never print or commit secret values. GitHub secrets are write-only.
+Use the [canonical deployment guide](deployment-guide.md) for all URLs, ports,
+schemas, filesystem paths, variable/secret values, and generation guidance.
+Use this file only as the ordered readiness checklist. Never print or commit
+secret values. GitHub secrets are write-only.
 
 ## 1. Configure the repository and protected environments
 
@@ -22,48 +23,18 @@ Never print or commit secret values. GitHub secrets are write-only.
 
 - [ ] Provision one host with Java 25, Nginx, systemd, MySQL network access,
       and the deployment SSH account with passwordless `sudo`.
-- [ ] Configure DNS and Nginx for both hostname sets:
-      - Test: `test.bingo.bakaroo.com`,
-        `admin.test.bingo.bakaroo.com`, `api.test.bingo.bakaroo.com`.
-      - Production: `bingo.bakaroo.com`, `admin.bingo.bakaroo.com`,
-        `api.bingo.bakaroo.com`.
-- [ ] Install the test HTTP vhosts and production HTTPS vhosts separately;
-      the application workflow does not modify Nginx or DNS.
-- [ ] Pre-provision schemas `bingotest` and `bingo`, and grant the application
-      account access to both. The workflow does not create schemas, users, or
-      grants. Keep production data and credentials protected.
+- [ ] Configure DNS, Nginx, TLS, databases, and per-environment filesystem
+      layout exactly as specified in the canonical guide. The application
+      workflow does not modify host networking or create database resources.
 - [ ] Verify the MySQL server certificate chain supports
       `VERIFY_IDENTITY`; both lanes disable public-key retrieval.
 
 ## 3. Add deployment variables to both Environments
 
-Configure these values in `test` and `prod`. Use the environment-specific
-URLs; keep `MYSQL_HOST` and the database application account consistent with
-the shared-server design.
-
-| Variable | `test` | `prod` |
-|---|---|---|
-| `MYSQL_HOST` | Shared MySQL endpoint | Same shared endpoint |
-| `MYSQL_USER` | Pre-provisioned app account | Same account, with access to `bingo` |
-| `VITE_API_BASE_URL` | `http://api.test.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
-| `ADMIN_PUBLIC_URL` | `http://admin.test.bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` |
-| `PUBLIC_SITE_URL` | `http://test.bingo.bakaroo.com` | `https://bingo.bakaroo.com` |
-| `CORS_ALLOWED_ORIGINS` | Test Admin and website origins | Production Admin and website origins |
-| `WEBSOCKET_ALLOWED_ORIGINS` | Same as test CORS origins | Same as production CORS origins |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | `http://admin.test.bingo.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
-| `PUBLIC_SITE_INDEXABLE` | `false` | `false` until production indexing is approved |
-
-Also configure and verify the email provider and sender
-(`APP_EMAIL_PROVIDER`, `APP_EMAIL_FROM`); production wallet limits and
-`APP_GAME_PAYOUTS_ENABLED=true`; and the payment/public-site settings described
-in the inventory. Keep both Admin bootstrap modes disabled unless running an
-approved, time-limited first-Admin setup.
-
-**Names missing from the `test` and `prod` Environment variable listings when
-checked:** `MYSQL_HOST`, `MYSQL_USER`, `WEBSOCKET_ALLOWED_ORIGINS`,
-`VITE_API_BASE_URL`, `PUBLIC_SITE_URL`, and `PUBLIC_SITE_INDEXABLE`. Add these
-before web/backend deployment. Existing setting names do not prove their
-values match the table; verify values in GitHub Settings.
+Configure and verify every required GitHub Environment variable using the
+canonical guide. This includes database, URL/origin, email, wallet/payout,
+public-site, and bootstrap settings. Confirm current Environment values in
+GitHub Settings; a variable name existing does not prove its value is correct.
 
 ## 4. Add deployment secrets to both Environments
 
@@ -96,29 +67,19 @@ for approval/expiry requirements.
 
 ## 5. Configure mobile publishing
 
-- [ ] In both `test` and `prod`, set `ANDROID_PACKAGE_NAME` to
-      `com.bakaroo.bingo_app` and `IOS_BUNDLE_ID` to
-      `com.bakaroo.bingo.bingoApp`.
-- [ ] Set `MOBILE_BUILD_NUMBER_BASE` in both Environments to the actual latest
-      store build/version code before the next upload. The workflow adds its
-      GitHub run number; Android's result must not exceed `2,100,000,000`.
+- [ ] Configure mobile app IDs, store variables, and build-number base in
+      both Environments as specified in the canonical guide.
 - [ ] Set the Android signing secrets, `GOOGLE_PLAY_JSON`, Apple distribution
       certificate/profile/keychain secrets, and `APPSTORE_DEPLOYER_KEY` as
       detailed in [mobile store setup](deployment/mobile/README.md).
 - [ ] Preserve the registered Android upload key and Apple signing identity.
       Keep signing credentials Environment-scoped; use separately scoped
       store API/service accounts for test/prod where practical.
-- [ ] Verify test and production backend URLs are selected from branch:
-      `develop` → HTTP test API; `release` → HTTPS production API. There is no
-      manual URL override.
+- [ ] Verify mobile backend URLs are selected from branch as specified in the
+      guide; there is no manual URL override.
 - [ ] Confirm `prod` reviewer protection is active before relying on approval
       for release candidates. Android production promotion and iOS App Store
       review submission are separate manual workflows.
-
-**Mobile names missing from the `test` and `prod` variable listings when
-checked:** `IOS_BUNDLE_ID` and `MOBILE_BUILD_NUMBER_BASE`. Add them before the
-next iOS/TestFlight or Android/Play upload. `ANDROID_PACKAGE_NAME` is present
-by name; verify its value.
 
 ## 6. Deploy and verify
 

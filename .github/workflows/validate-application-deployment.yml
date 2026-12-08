@@ -11,7 +11,8 @@ on:
       - deployment/mobile/test_fastlane_release_policy.rb
       - docs/infrastructure/**
       - deployment/README.md
-      - deploymentVariables.txt
+      - deployment/mobile/README.md
+      - deployment-guide.md
       - deployment-steps.txt
       - scripts/hooks/Invoke-BingoGitChecks.ps1
       - .githooks/pre-commit

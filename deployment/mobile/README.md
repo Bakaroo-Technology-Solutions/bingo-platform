@@ -1,9 +1,9 @@
 # Direct-share mobile packages
 
-The Player app builds against `https://api.bingo.bakaroo.com` using the checked-in
-`production.json`. The URL is an origin: existing REST endpoints include
-`/api/v1`, and player WebSockets use `/ws` with WSS. No HTTP exceptions are
-needed on Android or iOS.
+Direct-share Player builds use the checked-in `production.json` production
+configuration. The canonical [deployment guide](../../deployment-guide.md)
+defines the production API URL, REST/WebSocket paths, and the branch-specific
+test/production URLs used by publishing workflows.
 
 ## Android
 
@@ -54,10 +54,11 @@ Unsigned archives are not substitutes for installable packages.
 ## CORS
 
 Native Android/iOS networking is not subject to browser CORS. Do not add `*`,
-Telegram URLs, `file://`, or arbitrary `null` origins. Browser REST/WebSocket
-allowlists use exact HTTPS origins such as `https://admin.bingo.bakaroo.com`
-and `https://bingo.bakaroo.com`; they never contain API paths. JWT and role
-checks apply to native requests as well as browser requests.
+Telegram URLs, `file://`, or arbitrary `null` origins. Use the exact
+environment-specific browser origins in the canonical
+[deployment guide](../../deployment-guide.md); allowlists never contain API
+paths. JWT and role checks apply to native requests as well as browser
+requests.
 
 Production device validation remains separate from local analysis/widget tests.
 Do not run financial integration scenarios against the production database
@@ -155,55 +156,18 @@ promotion and App Store review submission remain manual. Repository files
 cannot verify store account setup, listing metadata, signing profiles,
 Environment settings, or legal approval.
 
-The [deployment configuration inventory](../../deploymentVariables.txt) is
-the source of truth for all GitHub Environment variable/secret names, required
-values, generation guidance, and known missing settings. The `prod`
-Environment currently has no reviewer/protection rules configured, so it will
-not pause for approval until those rules are added in GitHub Settings.
+The [deployment guide](../../deployment-guide.md) is the source of truth for
+GitHub Environment names, required values, generation guidance, and the
+configuration snapshot. Configure production Environment reviewers before
+relying on a release workflow to pause for approval.
 
 ### One-time store and GitHub setup
 
 The publishing workflows use the repository's existing `test` and `prod`
-GitHub Environments. Configure their deployment branch restrictions as
-`develop` and `release`, respectively. Require an independent reviewer and
-prevent self-review for `prod`; do not require approval for `test` if test
-uploads should run automatically. The `release` candidate workflow waits for
-`prod` approval, but does not publish to the Android production track or submit
-the iOS build for App Store review.
-
-Set these variables in **both** Environments:
-
-| Variable | Value |
-|---|---|
-| `ANDROID_PACKAGE_NAME` | `com.bakaroo.bingo_app` |
-| `IOS_BUNDLE_ID` | `com.bakaroo.bingo.bingoApp` |
-| `MOBILE_BUILD_NUMBER_BASE` | The highest version code/build number already uploaded to either store; use at least `24` if no builds have been uploaded |
-
-`IOS_BUNDLE_ID` and `MOBILE_BUILD_NUMBER_BASE` were missing by name in both
-Environment variable listings when checked. Add them before the next store
-upload. `ANDROID_PACKAGE_NAME` is present by name; verify its value. Do not
-assume the example build base is current; check the build histories in both
-stores and set one consistent base in `test` and `prod`.
-
-Build numbers are generated as `MOBILE_BUILD_NUMBER_BASE + GitHub run number`.
-Use the same base in both Environments so each app's sequence remains
-increasing across `develop` and `release`. The resulting Android version code
-must not exceed Play's 2,100,000,000 limit. If the `pubspec.yaml` build
-suffix is increased above the base, raise the base in both Environments too.
-
-Set the environment variables from the repository root (choose a base at least
-as high as the latest Android version code and iOS build number in the store):
-
-```bash
-for environment in test prod; do
-  gh variable set ANDROID_PACKAGE_NAME --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo_app
-  gh variable set IOS_BUNDLE_ID --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body com.bakaroo.bingo.bingoApp
-  gh variable set MOBILE_BUILD_NUMBER_BASE --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment" --body 100
-done
-```
-
-Replace `100` with the actual current maximum; do not copy this example value
-without checking both store records.
+GitHub Environments. Set branch restrictions, store app IDs, build-number
+base, and `prod` reviewer protection as documented in the canonical
+[deployment guide](../../deployment-guide.md). Do not rely on an example build
+number; check both stores before selecting the shared base.
 
 **Google Play**
 
@@ -341,31 +305,12 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
 - `bingo-player-ios-app-store.yml` submits a processed build for App Review after
   manual approval.
 
-Environment variables (set the same values in `test` and `prod`):
-
-- `ANDROID_PACKAGE_NAME`
-- `IOS_BUNDLE_ID`
-- `MOBILE_BUILD_NUMBER_BASE`
-
-Environment secrets (set the appropriate credentials in both `test` and `prod`):
-
-- `BINGO_ANDROID_KEYSTORE_BASE64`
-- `BINGO_ANDROID_KEYSTORE_PASSWORD`
-- `BINGO_ANDROID_KEY_ALIAS`
-- `BINGO_ANDROID_KEY_PASSWORD`
-- `GOOGLE_PLAY_JSON`
-- `APPSTORE_DEPLOYER_KEY`
-- `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64`
-- `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`
-- `BINGO_IOS_PROVISIONING_PROFILE_BASE64`
-- `BINGO_IOS_KEYCHAIN_PASSWORD`
-
-`APPSTORE_DEPLOYER_KEY` and `GOOGLE_PLAY_JSON` are read from the selected
-Environment; GitHub does not expose their contents. The branch determines the
-API URL: `develop` uses `http://api.test.bingo.bakaroo.com`, while `release`
-uses `https://api.bingo.bakaroo.com`. There is no API URL workflow input to
-override this mapping. The test HTTP exception is enabled only on `develop`
-builds.
+The canonical [deployment guide](../../deployment-guide.md) lists all mobile
+Environment variables/secrets and defines the backend URL selected for each
+branch. `APPSTORE_DEPLOYER_KEY` and `GOOGLE_PLAY_JSON` are read from the
+selected Environment; GitHub does not expose their contents. There is no API
+URL workflow input to override the branch mapping, and the test HTTP exception
+is enabled only for test builds.
 
 The `release` upload waits for `prod` Environment approval once a reviewer is
 configured, and uploads
