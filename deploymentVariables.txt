@@ -1,189 +1,290 @@
-# Deployment variables and secrets
+# Deployment and mobile-release configuration inventory
 
-GitHub secrets are write-only. This inventory records names, scope, and safe
-configuration guidance without exposing secret contents. Pushes to `develop`
-automatically deploy changed applications to production. Manual dispatch from
-`develop` or `main` supports targeted, confirmed production redeployments.
-Database name, backend port, TLS mode, and Java memory settings are selected by
-the workflow.
+This is the source of truth for GitHub Actions settings used to deploy the
+backend, batch service, Admin, and public website, and to publish the Player
+app. Configure application values in the `test` and `prod` GitHub Environments;
+do not put production credentials in repository-wide settings. GitHub secret
+values are write-only, so this inventory records names and setup guidance,
+not secret contents.
 
-See the [deployment flow diagram](.github/modernize/assessment/engines/facts/architecture-diagram.md)
-and the [deployment runbook](deployment/README.md) for the end-to-end process.
-For the ordered setup checklist, see [deployment-steps.txt](deployment-steps.txt).
+See the [application deployment runbook](deployment/README.md), the
+[ordered deployment checklist](deployment-steps.txt), the
+[mobile store guide](deployment/mobile/README.md), and the
+[branch/deployment policy](.github/BRANCH-AND-DEPLOYMENT-POLICY.md).
 
-## Application deployment configuration
+## Deployment lanes and current readiness
 
-The web/backend workflow always uses production settings from repository
-variables and secrets and does not select a GitHub Environment. Internal
-mobile testing may still use the test API. Production mobile
-promotion/submission separately uses `bingo-app-android-production` and
-`bingo-app-ios-production`; require reviewers for those workflows.
+| Branch | GitHub Environment | Schema | Backend listener | Public API |
+|---|---|---|---|---|
+| `develop` | `test` | `bingotest` | `127.0.0.1:8091` | `http://api.test.bingo.bakaroo.com` |
+| `release` | `prod` | Existing `bingo` | `127.0.0.1:8081` | `https://api.bingo.bakaroo.com` |
 
-| Setting | Type / when | Test/mobile-only value or source | Production application value or source |
-|---|---|---|---|
-| `LIGHTSAIL_HOST` | Repository secret or variable | — | Address of the pre-provisioned production host |
-| `LIGHTSAIL_USER` | Repository secret or variable | — | SSH account authorized on the production host |
-| `LIGHTSAIL_SSH_KEY_B64` | Required repository secret | — | Base64 private key whose public half is authorized on the production host |
-| `MYSQL_HOST` | Required variable | `127.0.0.1` | Existing production database endpoint; keep unchanged until a database migration is approved and verified. |
-| `MYSQL_USER` | Required variable | Test-only account name; first backend deployment creates the account | Account must already exist on the selected production database; use a least-privilege app account. |
-| `MYSQL_PASSWORD` | Required secret | Generate a unique password for the test app account | Password for the production app account; do not rotate without rotating the database account |
-| `JWT_SECRET` | Required secret, 32+ characters | Generate a unique secret with `openssl rand -hex 32` | Generate a different value; preserve through deployments |
-| `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` or legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Required existing secret, Base64 of 32 bytes | — | Preserve the key for existing encrypted data; the workflow temporarily accepts the legacy secret name |
-| `APP_EMAIL_PROVIDER` | Required variable: `graph` or `smtp` | Choose one provider and configure its credentials | Choose one provider and configure its credentials |
-| `APP_EMAIL_FROM` | Required for Graph; optional for SMTP | Authorized sender mailbox | Authorized sender mailbox |
-| `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` | Secrets required only for Graph | Entra tenant ID, app registration ID, and client secret | Production Entra app credentials with Mail.Send application permission and mailbox access |
-| `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | Secrets required only for authenticated SMTP | SMTP login and provider-supported password | Production SMTP login and provider-supported password |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | Optional variables for SMTP | SMTP provider settings; example uses `smtp.office365.com:587` | Production SMTP provider settings |
-| `VITE_API_BASE_URL` | Required public origin | `http://api.test.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
-| `ADMIN_PUBLIC_URL` | Required public origin | `http://admin.test.bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` |
-| `PUBLIC_SITE_URL` | Required public origin | `http://test.bingo.bakaroo.com` | `https://bingo.bakaroo.com` |
-| `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Required comma-separated origins | Admin and site HTTP origins; no paths or trailing slash | Admin and site HTTPS origins; no paths or trailing slash |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | Required URL on the Admin origin | `http://admin.test.bingo.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
-| `PUBLIC_SITE_INDEXABLE` | Required boolean | `false` | Keep `false` unless indexing is intentionally approved |
-| `APP_GAME_PAYOUTS_ENABLED` | Required repository variable for payouts | — | Must be `true` to permit prize settlement; database Admin policy must also be enabled |
-| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Repository variable | `10000.00` ETB | Production fallback deposit maximum; an ADMIN-saved policy overrides it |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Existing repository variables for production | — | Passed through and validated by deployment; do not rename or duplicate |
-| `ADMIN_EMAIL_BOOTSTRAP_ENABLED` | Optional boolean; default disabled | Keep `false` | Keep `false`; workflow dispatch approval and expiry are also required |
-| `ADMIN_BOOTSTRAP_EMAILS` | Comma-separated recipients only when email bootstrap is explicitly enabled | No default recipients | No default recipients; configure only for an approved one-time provisioning run |
-| `ADMIN_BOOTSTRAP_ENABLED` | One-time account bootstrap; default `false` | Keep `false` | Keep `false` unless an auditable one-time workflow approval is active; cannot be enabled with email bootstrap |
-| `ADMIN_BOOTSTRAP_PHONE`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL` | Variables required only when one-time bootstrap is enabled | Enter the approved test Admin identity | Enter the approved production Admin identity |
-| `ADMIN_BOOTSTRAP_PASSWORD` | Secret required only when one-time bootstrap is enabled | One-time password; remove after setup | One-time password; remove after setup |
-| `PUBLIC_ANDROID_AVAILABILITY`, `PUBLIC_ANDROID_URL`, `PUBLIC_IOS_AVAILABILITY`, `PUBLIC_IOS_URL` | Optional public-site values | Product-approved availability and download links | Product-approved availability and store links |
-| `PUBLIC_SUPPORT_EMAIL`, `PUBLIC_SUPPORT_TELEGRAM_URL`, `PUBLIC_SUPPORT_WHATSAPP_URL` | Optional public-site values | Approved support contact channels | Approved support contact channels |
-| `APP_PAYMENT_PROVIDER_NAME`, `APP_PAYMENT_BUSINESS_ACCOUNT`, `APP_PAYMENT_INSTRUCTIONS` | Optional public payment instructions | Test-only text and account details | Approved production payment instructions; provider defaults to Telebirr |
+Both lanes share the host and MySQL server. They use separate backend folders,
+systemd services, frontend roots, hostnames, and schemas. Schema, backend port,
+TLS policy, Spring profile, and server binding are selected by the workflow;
+they are not GitHub variables.
 
-For Graph app registration, sender mailbox, and SMTP provider details, see the
-[email provider guide](deployment/aws/EMAIL_PROVIDERS.md). Use the
-[Admin bootstrap guide](deployment/aws/ADMIN_BOOTSTRAP.md) for the one-time
-bootstrap identity and password procedure.
+### Items to resolve before relying on deployments
 
-The current web/backend workflow reads repository-level settings directly; it
-does not use the legacy per-environment importer. `MYSQL_DATABASE`,
-`SERVER_PORT`, `MYSQL_SSL_MODE`, `MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL`,
-`SPRING_PROFILES_ACTIVE`, `SERVER_ADDRESS`, and development seeding are fixed
-by the workflow/deploy script and are not user-configurable deployment
-variables.
+These are presence and workflow checks only; no secret values were read.
 
-**Production database decision required:** the workflow does not migrate
-production data or create a production application DB account. Keep the
-existing database endpoint until the target database, schema, app user,
-grants, credentials, data migration, and rollback plan are explicitly agreed
-and verified.
+1. The web/backend job guard and trusted-ref check now use the canonical
+   `Bakaroo-Technology-Solutions/bingo-platform` repository. The branch-flow
+   and Admin E2E guards use the same owner.
+2. The following required variables were absent from the repository-level and
+   `test`/`prod` Environment variable listings when checked. Add them to both
+   Environments before deploying:
+   `MYSQL_HOST`, `MYSQL_USER`, `WEBSOCKET_ALLOWED_ORIGINS`,
+   `VITE_API_BASE_URL`, `PUBLIC_SITE_URL`, and `PUBLIC_SITE_INDEXABLE`.
+   Mobile uploads also need `IOS_BUNDLE_ID` and `MOBILE_BUILD_NUMBER_BASE`;
+   `ANDROID_PACKAGE_NAME` is already present by name.
+3. `test` and `prod` currently have no Environment protection rules. Restrict
+   `test` to `develop`; restrict `prod` to `release` and add an independent
+   reviewer with self-review disabled. Until configured, referencing `prod`
+   does not itself pause a workflow for approval.
+4. The optional `admin-e2e` Environment was not found. It is not required for
+   application deployment or store uploads.
 
-## Repository variables
+Names such as `ADMIN_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS`,
+`ADMIN_ACCOUNT_ACTIVATION_URL`, email settings, wallet policy settings, and
+the mobile Android package variable are present in both Environments. Presence
+does not validate their values. Verify them against the exact requirements
+below in GitHub Settings.
 
-| Name | Current value | Source / use |
+## Backend and frontend Environment variables
+
+Set these as GitHub **variables** in both `test` and `prod`, unless a row
+explicitly says optional. URLs are origins without paths or trailing slashes,
+except for `ADMIN_ACCOUNT_ACTIVATION_URL`.
+
+| Variable | Required value / purpose | Source and notes |
 |---|---|---|
-| `ANDROID_PACKAGE_NAME` | `com.bakaroo.bingo_app` | Must match `applicationId` in `bingo-player/android/app/build.gradle.kts` and the Play Console app. |
-| `IOS_BUNDLE_ID` | `com.bakaroo.bingo.bingoApp` | Must match the player Xcode project and App Store Connect app. |
-| `APP_EMAIL_PROVIDER` | `graph` | Repository-level production email provider. |
-| `APP_EMAIL_FROM` | `noreply@bakaroo.com` | Repository-level production sender. |
-| `APP_GAME_PAYOUTS_ENABLED` | `true` | Repository-level permission for prize settlement; this does not override an Admin pause. Verify the effective state in Admin → Wallet Policies → Prize Settlement and `GET /api/v1/admin/wallet/prize-settlement-policy`. |
-| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | `10000.00` | Configured repository-level deployment fallback; an ADMIN-saved deposit policy overrides it. |
-| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Configured | Existing repository-level production payout policy values, passed through by the workflow. |
-| `MYSQL_HOST` | `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` | Existing repository-level production endpoint; keep unchanged until a database migration is approved and verified. |
-| `MYSQL_USER` | `dbmasteruser` | Existing repository-level production DB user; prefer a least-privilege app account when available. |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | `https://admin.bingo.bakaroo.com/activate-account` | Existing repository-level production URL. |
-| `ADMIN_PUBLIC_URL` | `https://admin.bingo.bakaroo.com` | Existing repository-level production URL. |
-| `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Production Admin and site HTTPS origins | Existing repository-level production allowlists. |
-| `VITE_API_BASE_URL` | `https://api.bingo.bakaroo.com` | Existing repository-level production API origin. |
-| `PUBLIC_SITE_URL` | `https://bingo.bakaroo.com` | Existing repository-level production site origin. |
-| `PUBLIC_SITE_INDEXABLE` | `false` | Existing repository-level production setting. |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | `smtp.office365.com`, `587` | Optional in Graph mode; used if SMTP is selected. |
+| `MYSQL_HOST` | Required; same shared MySQL endpoint for both lanes | Database provider endpoint. Not currently present by name in either Environment. |
+| `MYSQL_USER` | Required; application account with access to `bingotest` and `bingo` | Pre-provision the account and grants in MySQL. The deploy workflow does not create database users or grant privileges. Not currently present by name in either Environment. |
+| `VITE_API_BASE_URL` | Test: `http://api.test.bingo.bakaroo.com`; prod: `https://api.bingo.bakaroo.com` | Required Admin build/API origin. Not currently present by name in either Environment. |
+| `ADMIN_PUBLIC_URL` | Test: `http://admin.test.bingo.bakaroo.com`; prod: `https://admin.bingo.bakaroo.com` | Required Admin origin. Present by name; verify the environment-specific value. |
+| `PUBLIC_SITE_URL` | Test: `http://test.bingo.bakaroo.com`; prod: `https://bingo.bakaroo.com` | Required canonical website origin. Not currently present by name in either Environment. |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated Admin and website origins for the selected environment | Required browser REST allowlist. Present by name; must include both matching frontend origins, without paths. |
+| `WEBSOCKET_ALLOWED_ORIGINS` | Same two origins as `CORS_ALLOWED_ORIGINS` | Required browser WebSocket allowlist. Not currently present by name in either Environment. |
+| `ADMIN_ACCOUNT_ACTIVATION_URL` | Test: `http://admin.test.bingo.bakaroo.com/activate-account`; prod: `https://admin.bingo.bakaroo.com/activate-account` | Required URL on the matching Admin origin. Present by name; verify its value. |
+| `PUBLIC_SITE_INDEXABLE` | `false` for test; `true` only after production indexing is approved | Required literal `true` or `false`. Not currently present by name in either Environment. |
+| `APP_EMAIL_PROVIDER` | `graph` or `smtp` | Required explicit provider selection. Present by name. No automatic fallback; configure credentials only for the selected provider. |
+| `APP_EMAIL_FROM` | Valid sender mailbox; required for Graph | Present by name. For Graph, it must be an authorized Microsoft 365 mailbox. |
+| `APP_GAME_PAYOUTS_ENABLED` | Test: only enable when deliberately testing payouts; prod: `true` is required for a changed production deployment | Required production promotion gate. An Admin policy can still pause payouts at runtime. Present by name. |
+| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Positive ETB amount, at most two decimal places | Present by name. The backend has a `10000.00` fallback, but production validation expects an explicit valid value. An Admin-saved policy can override it. |
+| `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` | Positive ETB amount, at most two decimal places | Present by name. Production validation requires a valid value. |
+| `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | At least the minimum, at most two decimal places | Present by name. Production validation requires a valid value. |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | SMTP host and port, commonly provider host and `587` | Optional variables when SMTP is selected. Defaults in code are `smtp.gmail.com` and `587`; Graph mode does not need them. |
+| `ADMIN_EMAIL_BOOTSTRAP_ENABLED` | `false` normally | Optional one-time email bootstrap flag; the workflow also requires explicit dispatch approval and a time-limited expiry. |
+| `ADMIN_BOOTSTRAP_EMAILS` | Comma-separated approved recipient addresses | Optional and required only when email bootstrap is deliberately enabled. |
+| `ADMIN_BOOTSTRAP_ENABLED` | `false` normally | Optional one-time legacy Admin bootstrap; cannot be enabled together with email bootstrap. |
+| `ADMIN_BOOTSTRAP_PHONE`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL` | Approved initial Admin identity | Optional; required only when legacy bootstrap is deliberately enabled. |
+| `PUBLIC_ANDROID_AVAILABILITY`, `PUBLIC_ANDROID_URL` | `comingSoon` or `released`, and optional public download URL | Optional public-site metadata; absent availability defaults to `comingSoon`. |
+| `PUBLIC_IOS_AVAILABILITY`, `PUBLIC_IOS_URL` | `comingSoon` or `released`, and optional public App Store URL | Optional public-site metadata; absent availability defaults to `comingSoon`. |
+| `PUBLIC_SUPPORT_EMAIL`, `PUBLIC_SUPPORT_TELEGRAM_URL`, `PUBLIC_SUPPORT_WHATSAPP_URL` | Approved public support contact details | Optional website values. These are public build-time settings, not secrets. |
+| `APP_PAYMENT_PROVIDER_NAME`, `APP_PAYMENT_BUSINESS_ACCOUNT`, `APP_PAYMENT_INSTRUCTIONS` | Approved payment display name, account and instructions | Optional player-facing payment details. Defaults include Telebirr and generic instructions. Do not put credentials here. |
 
-Removed repository variables were unused, duplicated, or fixed by the workflow:
-old `BINGO_*` host/service settings, duplicate email-from names,
-`MICROSOFT_GRAPH_SCOPES`, workflow-fixed database/schema/port values, and
-mobile API/rollout fallbacks.
+`MYSQL_DATABASE`, `SERVER_PORT`, `DEPLOY_ENVIRONMENT`, `ALLOW_INSECURE_HTTP`,
+`MYSQL_SSL_MODE`, and `MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL` are derived from the
+branch. The deploy workflow enforces `bingotest`/`8091`/HTTP for `develop` and
+`bingo`/`8081`/HTTPS for `release`; both database lanes use
+`MYSQL_SSL_MODE=VERIFY_IDENTITY` and
+`MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL=false`.
 
-## Configure the application deployment
+## Backend, batch, and deployment secrets
 
-Provision hosts and manage DNS, databases, firewall rules, Nginx, and TLS
-outside the application deployment workflow. Configure the production
-repository-level variables and secrets listed above. Do not configure application deployment values in GitHub Environments; the
-web/backend workflow does not select one. Internal mobile workflows continue
-to use their separate test API. Mobile production environments remain
-separate.
+Set deployment secrets in both Environments. Use the same host and database
+account for the shared host/server arrangement, while keeping independent
+credentials where noted. Secret names below are inputs to the current
+workflow; they are not proof that the stored value is valid.
 
-Before deploying, inspect repository variable values and secret names without
-trying to read secret contents:
+Although non-secret host/database configuration is shared, use distinct JWT
+and batch tokens in `test` and `prod`. A shared JWT signing key could allow a
+test-issued token to validate in production.
+
+| Secret | When required | Source, generation, and handling |
+|---|---|---|
+| `LIGHTSAIL_HOST` | Every backend, batch, or frontend deployment | Public host name/IP from the provisioned server. It is currently stored as a secret, though it is not itself a credential. |
+| `LIGHTSAIL_USER` | Every deployment | SSH account created on the host with passwordless `sudo`. It is currently stored as a secret, though it is not itself a credential. |
+| `LIGHTSAIL_SSH_KEY_B64` | Every deployment | Existing unencrypted private key whose public key is authorized for `LIGHTSAIL_USER`. Preserve the existing key. For a new key only, generate with `ssh-keygen -t ed25519 -N ''`, install the `.pub` key on the host, then base64-encode the private-key file and pipe directly to `gh secret set`. Never print or commit it. |
+| `MYSQL_PASSWORD` | Backend and batch deployment | Password for the pre-provisioned application DB account. Generate/set it at the database, then store the same value in the matching Environment; rotate at both ends together. Do not use a database administrator account. |
+| `JWT_SECRET` | Backend deployment | At least 32 characters; for a new environment generate with `openssl rand -hex 32`. Use a different value in `test` and `prod`, preserve it between deployments, and treat rotation as a sign-out/session revocation event. |
+| `BINGO_BATCH_SERVICE_TOKEN` | Backend and batch deployment, even while the batch scheduler is disabled | Generate a distinct random value per Environment with `openssl rand -hex 32`. The backend and batch service in that Environment must receive the same token. |
+| `BINGO_BATCH_BACKEND_TOKEN` | Backend and batch deployment, even while the batch scheduler is disabled | Generate a second independent random value per Environment with `openssl rand -hex 32`. Backend and batch service values must match within that Environment. |
+| `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Backend deployment | Base64 encoding of exactly 32 random bytes. The current workflow temporarily falls back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY`, which is present by name. Preserve the existing key for stored ciphertext; do not generate a replacement as routine rotation. A new key is only appropriate for a new installation with no ciphertext. |
+| `MICROSOFT_GRAPH_TENANT_ID` | Required when `APP_EMAIL_PROVIDER=graph` | Tenant ID from Microsoft Entra. The workflow consumes it as a secret. |
+| `MICROSOFT_GRAPH_CLIENT_ID` | Required when `APP_EMAIL_PROVIDER=graph` | Application/client ID from the Entra app registration with Microsoft Graph application `Mail.Send` permission and admin consent. |
+| `MICROSOFT_GRAPH_CLIENT_SECRET` | Required when `APP_EMAIL_PROVIDER=graph` | Create a client secret in Entra; store it before its expiry and rotate at Entra and GitHub together. Restrict the app to the authorized sender mailbox. |
+| `SPRING_MAIL_USERNAME` | Required when `APP_EMAIL_PROVIDER=smtp` | SMTP login/mailbox from the mail provider. Present by name in the Environments. |
+| `SPRING_MAIL_PASSWORD` | Required when the SMTP provider requires authenticated delivery | Provider-issued SMTP password/app password. Not currently present by name; not needed in Graph mode. |
+| `ADMIN_BOOTSTRAP_PASSWORD` | Only during approved one-time production bootstrap | Generate a strong one-time password, store only in the `prod` Environment, and remove it after the initial Admin changes it. Normally absent. |
+
+The workflow fixes the batch service to `127.0.0.1:8092` and sets
+`BINGO_BATCH_SCHEDULER_ENABLED=false`. The batch application may be deployed
+when its code changes, but scheduled processing remains disabled until a
+separate cutover is approved.
+
+## Additional backend runtime variables and defaults
+
+These names are Spring configuration placeholders, but they are not all
+exposed by the GitHub deployment workflow. Adding a GitHub variable alone
+does not override a value unless the workflow and deployment environment-file
+writer pass it through. Treat the defaults below as code behavior, not as
+approved production policy.
+
+| Runtime variable(s) | Code default / behavior | Deployment handling |
+|---|---|---|
+| `LOG_LEVEL_ROOT`, `LOG_LEVEL_APP`, `LOG_LEVEL_HIBERNATE_SQL`, `LOG_LEVEL_HIBERNATE_BIND` | `INFO`, `INFO`, `OFF`, `OFF` | Not passed through by the deployment workflow; do not enable SQL/bind logging in production without a privacy review. |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | `logstash` in the production profile | Not exposed as a GitHub setting. |
+| `JWT_ACCESS_TOKEN_TTL_SECONDS` | `3600` | The deploy script writes the default; not exposed as a GitHub setting. |
+| `APP_BUSINESS_TIMEZONE` | `Africa/Addis_Ababa` | The deploy script writes the default; not exposed as a GitHub setting. |
+| `APP_AUTH_ACCOUNT_ATTEMPT_LIMIT`, `APP_AUTH_NETWORK_ATTEMPT_LIMIT` | `5`, `50` | Code defaults; not exposed by the deployment workflow. |
+| `APP_AUTH_ATTEMPT_WINDOW`, `APP_AUTH_LOCKOUT` | `PT15M`, `PT15M` | ISO-8601 durations; code defaults, not exposed by the deployment workflow. |
+| `APP_AUTH_TRUSTED_PROXY_ADDRESSES` | `127.0.0.1,::1` | Code default; keep aligned with the actual reverse-proxy topology before changing. |
+| `APP_WALLET_CURRENCY` | `ETB` | Code default; not exposed by the deployment workflow. |
+| `APP_WALLET_DEPOSIT_CONVERSION_RATE` | `1.000000` | Code default; not exposed by the deployment workflow. |
+| `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | `10000.00`, `500.00`, `100000.00` in base configuration | Deployment variables override these. Production validation requires explicit valid amounts; Admin-saved policies can take precedence at runtime. |
+| Wallet deposit and adjustment simulation flags | Hard-coded `false` in the application configuration; these are not environment-variable placeholders | Not configurable from deployment settings. |
+| `APP_GAME_MINIMUM_HOUSE_MARGIN_BPS` | `1000` | Code default; not exposed by the deployment workflow. |
+| `APP_GAME_SESSION_COST_RESERVE` | `0.00` | Code default; not exposed by the deployment workflow. |
+| `APP_GAME_CLAIM_WINDOW` | `PT24H` | Code default; not exposed by the deployment workflow. |
+| `APP_GAME_PAYOUTS_ENABLED` | `false` in base configuration | Exposed as an Environment variable. Production deployment is blocked unless it is explicitly `true`; Admin policy may still pause payouts. |
+| `APP_GAME_MAX_TICKETS_PER_PLAYER`, `APP_GAME_SESSION_CAPACITY` | `10`, `1000` | Code defaults; not exposed by the deployment workflow. |
+| `APP_GAME_TICKET_SALES_CLOSE_ON_SESSION_START` | `true` | Code default; not exposed by the deployment workflow. |
+| `APP_GAME_DRAW_INTERVAL` | `PT10S` | Code default; not exposed by the deployment workflow. |
+| `BINGO_BATCH_URL` | `http://127.0.0.1:8092` | Internal backend-to-batch URL; fixed to the local batch service. |
+| `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_DATASOURCE_DRIVER_CLASS_NAME` | Local-profile datasource defaults in `application.yml` | Development/local profile only. Production uses required `MYSQL_*` settings instead; never use local fallback credentials in production. |
+
+The deployment scripts also write derived/fixed runtime values:
+`SPRING_PROFILES_ACTIVE=prod`, `SERVER_ADDRESS=127.0.0.1`,
+`SPRING_JPA_HIBERNATE_DDL_AUTO=validate`, `APP_DEV_SEED_ENABLED=false`,
+`BINGO_ENV_IMPORT` empty, `MYSQL_PORT=3306`, and
+`JAVA_TOOL_OPTIONS=-Xms512m -Xmx1g` in the GitHub deployment workflow. The
+batch service derives `BINGO_BATCH_DATASOURCE_URL` from `MYSQL_*`, uses
+`BINGO_BATCH_BACKEND_URL=http://127.0.0.1:8091` or `:8081` as selected, binds
+to `127.0.0.1:8092`, and keeps `BINGO_BATCH_SCHEDULER_ENABLED=false`. When
+run outside that workflow without `JAVA_TOOL_OPTIONS`, the batch script
+fallback is `-Xms128m -Xmx384m`.
+
+### Email provider sources
+
+For Microsoft Graph, create an Entra app registration, grant application
+`Mail.Send` with admin consent, authorize mailbox access, and use the registered
+tenant/client IDs and client secret. For SMTP, obtain the host, port, username,
+and provider-supported password from the email provider. See
+[email provider setup](deployment/aws/EMAIL_PROVIDERS.md). Do not configure
+Graph as an implicit fallback for SMTP or vice versa.
+
+### Initial Admin bootstrap
+
+Both bootstrap modes are disabled by default. To use one, configure only the
+approved identity/mode, then dispatch the deploy workflow from `release` with
+`approve_initial_admin_bootstrap=true` and a UTC expiry within 60 minutes.
+Email bootstrap requires `ADMIN_BOOTSTRAP_EMAILS`; legacy bootstrap requires
+the identity variables and `ADMIN_BOOTSTRAP_PASSWORD`. Do not enable both.
+Disable the selected mode and remove the one-time password after provisioning.
+See the [Admin bootstrap guide](deployment/aws/ADMIN_BOOTSTRAP.md).
+
+## Frontend build-time configuration
+
+The Admin consumes `VITE_API_BASE_URL`. The public website consumes
+`PUBLIC_SITE_URL`, `PUBLIC_SITE_INDEXABLE`, the `PUBLIC_ANDROID_*` and
+`PUBLIC_IOS_*` values, and the `PUBLIC_SUPPORT_*` values listed above. These
+are embedded in static build output and must never contain credentials,
+private keys, or tokens. The website has harmless local defaults for some
+optional metadata; deployment validation still requires the three public
+origins and an explicit indexability boolean.
+
+## Mobile publishing configuration
+
+Mobile API URLs are selected in the workflow, not supplied as GitHub variables:
+
+| Branch | Environment | Backend URL | HTTP exception |
+|---|---|---|---|
+| `develop` | `test` | `http://api.test.bingo.bakaroo.com` | Enabled only for test builds |
+| `release` | `prod` | `https://api.bingo.bakaroo.com` | Disabled |
+
+Both lanes use the same existing store app IDs/listings. Test builds may
+replace production builds on a tester's device. Production promotion and iOS
+App Store review submission remain manual and verify release-branch build
+provenance.
+
+### Mobile variables
+
+| Variable | Required value / source | Current name status |
+|---|---|---|
+| `ANDROID_PACKAGE_NAME` | `com.bakaroo.bingo_app`; must match the Player `applicationId` and Play Console listing | Present in both Environments by name. |
+| `IOS_BUNDLE_ID` | `com.bakaroo.bingo.bingoApp`; must match the Xcode target, provisioning profile and App Store Connect record | Missing by name in both Environments; add it. |
+| `MOBILE_BUILD_NUMBER_BASE` | Highest existing store build/version code; use one consistent base in `test` and `prod` | Missing by name in both Environments; add it after checking both stores. |
+
+Each upload adds the workflow's `GITHUB_RUN_NUMBER` to the base. Keep the
+resulting Android version code below `2,100,000,000`. Do not use a sample or
+guess for the base; check the current Play and App Store build histories first.
+
+### Mobile signing and store secrets
+
+Set these in both `test` and `prod`. Use the same Android upload key and Apple
+distribution signing identity for the same app records; use separately scoped
+store API/service accounts per Environment where practical.
+
+| Secret | Source and generation |
+|---|---|
+| `BINGO_ANDROID_KEYSTORE_BASE64` | Base64 of the existing `deployment/mobile/signing/bingo-app.jks`; preserve the registered Play upload key. |
+| `BINGO_ANDROID_KEYSTORE_PASSWORD` | `storePassword` from the ignored `deployment/mobile/signing/bingo-app.json`. |
+| `BINGO_ANDROID_KEY_ALIAS` | `keyAlias` from the same ignored metadata. |
+| `BINGO_ANDROID_KEY_PASSWORD` | `keyPassword` from the same ignored metadata. |
+| `GOOGLE_PLAY_JSON` | Raw service-account JSON from Google Cloud; enable the Android Publisher API and grant the account the necessary app-level Play Console permissions. |
+| `APPSTORE_DEPLOYER_KEY` | Raw JSON containing `key_id`, `issuer_id`, and `private_key` from an App Store Connect API key. Download the `.p8` once and protect it. |
+| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` containing the private key. |
+| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12`. |
+| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the App Store provisioning profile for `IOS_BUNDLE_ID`. |
+| `BINGO_IOS_KEYCHAIN_PASSWORD` | Independent random CI keychain password per Environment; generate with `openssl rand -hex 32`. It protects a temporary runner keychain, not an Apple account. |
+
+Do not regenerate an Android upload key or Apple signing identity for an
+update unless the corresponding store-side key/profile change has been
+approved and completed. Never print credential files or commit them.
+Step-by-step Apple Developer and Play Console setup and safe `gh secret set`
+commands are in the [mobile store guide](deployment/mobile/README.md).
+
+The repository still has legacy `BINGO_APP_STORE_CONNECT_KEY_ID`,
+`BINGO_APP_STORE_CONNECT_ISSUER_ID`, and
+`BINGO_APP_STORE_CONNECT_PRIVATE_KEY_BASE64` secret names. Current store
+workflows use `APPSTORE_DEPLOYER_KEY`; the legacy three are not consumed.
+Remove legacy names only after confirming no external automation uses them.
+
+## Optional Admin browser E2E configuration
+
+This is not needed for application deployment or mobile publishing. If the
+manual Admin browser E2E workflow is brought into use, create a protected
+`admin-e2e` Environment and configure:
+
+| Setting | GitHub type | Purpose |
+|---|---|---|
+| `ADMIN_E2E_ENABLED` | Variable | Set to `true` to enable the job. |
+| `ADMIN_E2E_API_BASE_URL` | Variable | HTTPS URL of a disposable/non-production API; the workflow rejects the production API host. |
+| `ADMIN_E2E_ADMIN_EMAIL` | Secret | Disposable Admin test account. |
+| `ADMIN_E2E_ADMIN_PASSWORD` | Secret | Password for that account. |
+
+The `admin-e2e` Environment was not present when checked. Local Playwright and
+backend QA settings such as `BINGO_E2E_*` and `BINGO_QA_*` are test-fixture
+configuration, not deployment settings; see `bingo-admin/.env.example`,
+`bingo-backend/.env.qa.example`, the QA scripts, and
+`application-qa.yml`. Never point QA fixtures at production.
+
+## Safe settings inspection
+
+These commands list names only; do not use commands or logs that print secret
+values:
 
 ```bash
-gh variable list --repo equar/bingo-platform
-gh secret list --repo equar/bingo-platform
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/actions/variables --jq '[.variables[].name]'
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/actions/secrets --jq '[.secrets[].name]'
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/environments/test/variables --jq '[.variables[].name]'
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/environments/test/secrets --jq '[.secrets[].name]'
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/environments/prod/variables --jq '[.variables[].name]'
+gh api repos/Bakaroo-Technology-Solutions/bingo-platform/environments/prod/secrets --jq '[.secrets[].name]'
 ```
 
-There is no environment-scoped deployment importer; the workflow reads the
-repository-level production configuration directly.
-
-## Repository mobile-release secrets
-
-| Secret | Status / source |
-|---|---|
-| `BINGO_ANDROID_KEYSTORE_BASE64` | Configured, hidden; Android upload keystore from `deployment/mobile/signing/bingo-app.jks`. |
-| `BINGO_ANDROID_KEYSTORE_PASSWORD` | Configured, hidden; `storePassword` in the ignored `bingo-app.json` metadata. |
-| `BINGO_ANDROID_KEY_ALIAS` | Configured, hidden; `keyAlias` in `bingo-app.json`. |
-| `BINGO_ANDROID_KEY_PASSWORD` | Configured, hidden; `keyPassword` in `bingo-app.json`. |
-| `GOOGLE_PLAY_JSON` | Configured, hidden; raw service-account JSON from Google Cloud with Android Publisher access in Play Console. |
-| `APPSTORE_DEPLOYER_KEY` | Configured at repository scope; GitHub does not expose the value. Confirm it is the JSON bundle with `key_id`, `issuer_id`, and `private_key` described in `deployment/mobile/README.md`. |
-| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64` | Configured, hidden; Apple Distribution `.p12` certificate. |
-| `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | Configured, hidden; password for the `.p12` file. |
-| `BINGO_IOS_PROVISIONING_PROFILE_BASE64` | Configured, hidden; App Store provisioning profile for `IOS_BUNDLE_ID`. |
-| `BINGO_IOS_KEYCHAIN_PASSWORD` | Configured, hidden; ephemeral CI keychain password. |
-
-Store workflows take `mobile_api_base_url` as a manual input: internal Android
-and TestFlight default to the test API; production Android and App Store
-submission default to the public HTTPS API. Production rollout is a workflow
-input with default `0.10`.
-
-The production workflows use the `bingo-app-android-production` and
-`bingo-app-ios-production` environments. These are not currently present in
-the repository; create them and require reviewers before running production
-promotion or submission. Repository-level store secrets are used by the
-internal-testing and TestFlight upload workflows. For production workflows,
-environment secrets with the same names override repository secrets.
-
-The old `BINGO_APP_STORE_CONNECT_*` secrets remain configured but are no longer
-consumed. GitHub secret values cannot be copied or renamed through the CLI;
-validate the new `APPSTORE_DEPLOYER_KEY` with a successful workflow, then
-remove the old secrets. Create or revoke API keys in App Store Connect as
-needed.
-
-## Backend secret status
-
-Repository-level deployment secrets include `LIGHTSAIL_HOST`,
-`LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, `MYSQL_PASSWORD`, `JWT_SECRET`, the
-legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY`, and Microsoft Graph credentials.
-`BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` is not currently configured, but the
-workflow temporarily falls back to the existing legacy encryption secret so
-stored ciphertext remains readable.
-
-| Existing secret name | State |
-|---|---|
-| `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64` | Configured and consumed by the application deployment workflow. |
-| `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Configured legacy name; preserved as a compatibility fallback for existing encrypted data. |
-| `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` | Missing; the workflow falls back to the legacy key above. Do not rotate or regenerate it. |
-| `BINGO_APP_STORE_CONNECT_KEY_ID`, `BINGO_APP_STORE_CONNECT_ISSUER_ID`, `BINGO_APP_STORE_CONNECT_PRIVATE_KEY_BASE64` | Still configured but not consumed. Remove after `APPSTORE_DEPLOYER_KEY` has been validated by a successful iOS workflow. |
-| `ADMIN_BOOTSTRAP_PASSWORD` | Not configured; only required during an explicitly approved one-time bootstrap. |
-| `SPRING_MAIL_PASSWORD` | Not configured; required only if SMTP is selected instead of the current Graph provider. |
-
-The duplicate `GRAPH_*`, `BINGO_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64`,
-`PLAYSTORE_DEPLOYER_KEY`, `BINGO_SSH_KEY_B64`, and old backend environment-file
-secrets have been removed.
-
-## Setup commands
-
-The production SSH private key, endpoint, and wallet policy settings use the
-existing GitHub Actions names; do not create duplicate variables or secrets.
-The workflow scans the configured Lightsail host at runtime to populate its
-temporary `known_hosts` file, so no additional host-key setting is required.
-Verify names and scopes without reading secret values.
-`MYSQL_PASSWORD` must continue to match the existing database account;
-production database provisioning and migration are not automated.
-
-For Android keystore and iOS signing assets, and for Google Play/App Store
-Connect credential setup and upload commands, use the
-[mobile release guide](deployment/mobile/README.md). It pipes file contents
-directly to `gh` and documents the required bundle IDs, certificate/profile
-sources, and production environment-scoped credential overrides. Do not print
-secrets, commit credential files, or place real values in examples.
+GitHub will not reveal a stored secret value. If a value must be changed, get
+it from its source system or generate a new value using the relevant procedure,
+then update the source system and matching GitHub Environment together.

@@ -37,7 +37,7 @@ concurrency:
 jobs:
   build-and-deploy:
     if: >-
-      github.repository == 'equar/bingo-platform' &&
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       github.ref_type == 'branch' &&
       ((github.event_name == 'push' &&
       (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
@@ -120,7 +120,7 @@ jobs:
           CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == 'equar/bingo-platform' ]]
+          [[ "$GITHUB_REPOSITORY" == 'Bakaroo-Technology-Solutions/bingo-platform' ]]
           [[ "$GITHUB_REF_TYPE" == 'branch' ]]
           case "$DEPLOY_REF" in
             refs/heads/develop)

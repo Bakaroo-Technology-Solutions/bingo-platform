@@ -39,7 +39,7 @@ def main():
             "shared-host deployments must serialize across branches")
     deploy_job = deploy["jobs"]["build-and-deploy"]
     deploy_gate = deploy_job["if"]
-    for required in ("equar/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
+    for required in ("Bakaroo-Technology-Solutions/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
                      "refs/heads/develop", "refs/heads/release", "confirm_production"):
         require(required in deploy_gate, f"deploy job gate is missing {required}")
     require("refs/heads/main" not in deploy_gate,
@@ -47,6 +47,9 @@ def main():
     environment_expression = "${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}"
     require(deploy_job.get("environment") == environment_expression,
             "develop must use the test environment and release must use prod")
+    trusted_ref_step = next(step for step in deploy_job["steps"] if step.get("name") == "Verify trusted deployment ref")
+    require("Bakaroo-Technology-Solutions/bingo-platform" in trusted_ref_step["run"],
+            "trusted deployment refs must be checked against the canonical repository")
     for key, value in {
         "DEPLOY_ENVIRONMENT": environment_expression,
         "ALLOW_INSECURE_HTTP": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
@@ -77,7 +80,7 @@ def main():
     admin_e2e = workflows["admin-browser-e2e.yml"]
     require(set(admin_e2e["on"]) == {"workflow_dispatch"}, "Admin browser E2E must be manually dispatched")
     admin_e2e_job = admin_e2e["jobs"]["chromium"]
-    for required in ("equar/bingo-platform", "refs/heads/main", "ADMIN_E2E_ENABLED"):
+    for required in ("Bakaroo-Technology-Solutions/bingo-platform", "refs/heads/main", "ADMIN_E2E_ENABLED"):
         require(required in admin_e2e_job["if"], f"Admin browser E2E gate is missing {required}")
     require(admin_e2e_job["environment"] == "admin-e2e", "Admin browser E2E must use its protected disposable environment")
     require("playwright install --with-deps chromium" in str(admin_e2e_job), "Admin browser E2E must install Chromium")
@@ -85,6 +88,8 @@ def main():
     guard = workflows["branch-flow-guard.yml"]
     require(set(guard["on"]) == {"pull_request"}, "branch policy must run only as a pull_request check")
     guard_text = (WORKFLOWS / "branch-flow-guard.yml").read_text(encoding="utf-8")
+    require("const repository = 'Bakaroo-Technology-Solutions/bingo-platform';" in guard_text,
+            "branch promotion policy must recognize the canonical repository")
     node_block = re.search(r"node <<'NODE'\n(.*?)\n\s+NODE", guard_text, re.DOTALL)
     require(node_block is not None, "branch guard must keep its executable policy cases")
     env = os.environ | {"BRANCH_POLICY_TESTS_ONLY": "1"}

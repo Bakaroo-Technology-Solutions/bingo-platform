@@ -150,10 +150,16 @@ References: [Flutter Android releases](https://docs.flutter.dev/deployment/andro
 The store workflows publish separately from the direct-share APK/Ad Hoc
 workflow above. Mobile app or publishing-tool changes merged to `develop`
 upload test-backend builds automatically; changes merged to `release` upload
-production-backend candidates after `prod` Environment approval. Production
+production-backend candidates after configured `prod` Environment approval. Production
 promotion and App Store review submission remain manual. Repository files
 cannot verify store account setup, listing metadata, signing profiles,
 Environment settings, or legal approval.
+
+The [deployment configuration inventory](../../deploymentVariables.txt) is
+the source of truth for all GitHub Environment variable/secret names, required
+values, generation guidance, and known missing settings. The `prod`
+Environment currently has no reviewer/protection rules configured, so it will
+not pause for approval until those rules are added in GitHub Settings.
 
 ### One-time store and GitHub setup
 
@@ -172,6 +178,12 @@ Set these variables in **both** Environments:
 | `ANDROID_PACKAGE_NAME` | `com.bakaroo.bingo_app` |
 | `IOS_BUNDLE_ID` | `com.bakaroo.bingo.bingoApp` |
 | `MOBILE_BUILD_NUMBER_BASE` | The highest version code/build number already uploaded to either store; use at least `24` if no builds have been uploaded |
+
+`IOS_BUNDLE_ID` and `MOBILE_BUILD_NUMBER_BASE` were missing by name in both
+Environment variable listings when checked. Add them before the next store
+upload. `ANDROID_PACKAGE_NAME` is present by name; verify its value. Do not
+assume the example build base is current; check the build histories in both
+stores and set one consistent base in `test` and `prod`.
 
 Build numbers are generated as `MOBILE_BUILD_NUMBER_BASE + GitHub run number`.
 Use the same base in both Environments so each app's sequence remains
@@ -355,7 +367,8 @@ uses `https://api.bingo.bakaroo.com`. There is no API URL workflow input to
 override this mapping. The test HTTP exception is enabled only on `develop`
 builds.
 
-The `release` upload waits for `prod` Environment approval and uploads
+The `release` upload waits for `prod` Environment approval once a reviewer is
+configured, and uploads
 production-backend candidates to the same Play internal track and TestFlight
 app record used by `develop`. A test build can replace the production app on a
 tester device because both lanes use the same app IDs.
@@ -365,7 +378,7 @@ tester device because both lanes use the same app IDs.
 1. Merge Player or publishing-tool changes to `develop`. Android internal
    testing and TestFlight uploads start automatically using the test backend
    and `test` Environment.
-2. Merge the approved release to `release`. After `prod` approval, the same
+2. Merge the approved release to `release`. After configured `prod` approval, the same
    workflows upload candidates using the production backend. The workflow
    records the backend URL, application ID, build number, commit, and run ID
    in a provenance artifact after the store upload succeeds.

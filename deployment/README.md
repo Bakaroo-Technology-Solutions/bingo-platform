@@ -2,12 +2,20 @@
 
 Application deployments use `.github/workflows/deploy.yml` to build selected
 components and upload them over SSH to the already-provisioned environment
-host. Every push to `develop` deploys changed applications to the test
-environment using its GitHub Environment settings and the `bingotest` schema.
-Every push to `release` deploys changed applications to production using its
-GitHub Environment settings and the existing `bingo` schema. Manual dispatch
-from `develop` supports test redeployments; dispatch from `release` requires
-explicit production confirmation. There is no OIDC deployment role.
+host. The workflow is configured so pushes to `develop` deploy changed
+applications to the `test` Environment and `bingotest` schema, while pushes to
+`release` target the `prod` Environment and existing `bingo` schema. Manual
+dispatch from `develop` supports test redeployments; dispatch from `release`
+requires explicit production confirmation. The repository guards use the
+canonical `Bakaroo-Technology-Solutions/bingo-platform` slug. There is no
+OIDC deployment role.
+
+The Environments still need the missing variables and protection settings
+listed in [deploymentVariables.txt](../deploymentVariables.txt). In
+particular, `test` and `prod` currently have no branch restrictions or
+reviewer rules, so a `prod` Environment reference alone does not pause a run
+for approval. Do not treat a deployment as ready until the checklist is
+complete.
 
 Application deployment does not provision hosts, databases, DNS, or firewall
 rules and has no Terraform dependency. Infrastructure is managed separately
@@ -171,14 +179,13 @@ deployment account.
 
 The workflow selects the `test` GitHub Environment for `develop` and the
 `prod` GitHub Environment for `release`, while both deploy to the same host
-and MySQL server. Configure each environment's own
+and MySQL server. Configure each Environment's own
 `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, application
-secrets, and variables. Replace any placeholder secret values before
-deployment; the literal `temp` is not a valid credential. Keep the shared
-`MYSQL_HOST`, `MYSQL_USER`, and `MYSQL_PASSWORD` values consistent between
-environments. Provision `bingotest` and grant the shared application account
-access before the first `develop` deployment. Set the `test` environment
-variables to:
+secrets, and variables. Do not use placeholder secret values; the literal
+`temp` is not a valid credential. Keep the shared `MYSQL_HOST` and application
+account consistent between Environments, with access to the selected schema.
+Provision `bingotest` and grant the account access before the first `develop`
+deployment. Set the `test` Environment variables to:
 
 ```text
 VITE_API_BASE_URL=http://api.test.bingo.bakaroo.com
@@ -189,7 +196,7 @@ CORS_ALLOWED_ORIGINS=http://admin.test.bingo.bakaroo.com,http://test.bingo.bakar
 WEBSOCKET_ALLOWED_ORIGINS=http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com
 ```
 
-Set the `prod` environment variables to the production HTTPS URLs shown in
+Set the `prod` Environment variables to the production HTTPS URLs shown in
 the table above, with matching production CORS/WebSocket origins and
 `ADMIN_ACCOUNT_ACTIVATION_URL=https://admin.bingo.bakaroo.com/activate-account`.
 The deployment validator rejects production hostnames in the test URL fields
@@ -203,6 +210,13 @@ disabled public-key retrieval. The `release` deployment uses
 frontend roots, verified database TLS, and disabled public-key retrieval.
 Provision the shared host and both schema/virtual-host configurations as
 described above; no separate SSH host-key setting is required.
+
+The current Environment variable listings are missing
+`MYSQL_HOST`, `MYSQL_USER`, `WEBSOCKET_ALLOWED_ORIGINS`,
+`VITE_API_BASE_URL`, `PUBLIC_SITE_URL`, and `PUBLIC_SITE_INDEXABLE`.
+Configure these in both `test` and `prod` before a deployment; the validator
+will stop if required values are absent or host/origin values do not match the
+selected lane.
 
 Production deployment requires database credentials, JWT/email configuration,
 public HTTPS URLs and matching CORS origins, and
@@ -221,10 +235,11 @@ workflow accepts `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and temporarily falls
 back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Never
 generate a replacement key for already-encrypted data.
 
-Mobile publishing uses the existing `test` and `prod` GitHub Environments.
-Allow `develop` deployments to `test`; allow only `release` deployments to
-`prod`, and require an independent reviewer for `prod`. The mobile guide lists
-the app-store variables, signing secrets, and account setup.
+Mobile publishing uses the same `test` and `prod` GitHub Environments.
+Configure `test` to allow `develop` and `prod` to allow only `release`; require
+an independent reviewer and prevent self-review in `prod`. These protections
+are not currently configured. The mobile guide lists the app-store variables,
+signing secrets, and account setup.
 
 **Production database gate:** keep the existing production database target
 until the intended database, schema, app user/grants, credentials, data
@@ -238,33 +253,36 @@ testing candidates against `http://api.test.bingo.bakaroo.com`. Merging to
 production promotion and App Store review submission remain separate manual
 workflows.
 
-Repository **secrets** used by the application deployment:
+GitHub Environment **secrets** used by the application deployment:
 
 | Name | Purpose |
 |---|---|
 | `LIGHTSAIL_SSH_KEY_B64` | Base64 encoding of the deployment SSH private key |
 | `MYSQL_PASSWORD` | Application database password |
 | `JWT_SECRET` | Random signing secret of at least 32 characters |
+| `BINGO_BATCH_SERVICE_TOKEN`, `BINGO_BATCH_BACKEND_TOKEN` | Separate random service credentials shared by the backend and batch service within each Environment |
 | `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP credentials when authenticated delivery is required |
 | `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` | Graph credentials when `APP_EMAIL_PROVIDER=graph` |
 | `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` or legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Existing Base64-encoded 32-byte key; preserve it across deployments |
 | `ADMIN_BOOTSTRAP_PASSWORD` | One-time secret only while the bootstrap is explicitly enabled |
 
-Repository **variables**:
+GitHub Environment **variables** (configure separately in `test` and `prod`):
 
 | Name | Purpose/default |
 |---|---|
-| `LIGHTSAIL_HOST`, `LIGHTSAIL_USER` | Production host address and SSH account |
-| `MYSQL_HOST`, `MYSQL_USER` | Production database DNS and application user; the port defaults to `3306` |
+| `LIGHTSAIL_HOST`, `LIGHTSAIL_USER` | Shared host address and deployment SSH account |
+| `MYSQL_HOST`, `MYSQL_USER` | Shared MySQL endpoint and application account; the port defaults to `3306` |
 | `APP_EMAIL_PROVIDER`, `APP_EMAIL_FROM` | Required email provider selection and authorized sender mailbox |
 | `ADMIN_EMAIL_BOOTSTRAP_ENABLED`, `ADMIN_BOOTSTRAP_EMAILS` | Disabled by default; explicit workflow-run approval and expiry are also required |
-| `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Exact comma-separated production HTTPS browser origins |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | Production Admin URL: `https://admin.bingo.bakaroo.com/activate-account` |
+| `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Exact comma-separated Admin and website origins for the selected Environment |
+| `ADMIN_ACCOUNT_ACTIVATION_URL` | Activation route on that Environment's Admin origin |
 | `ADMIN_BOOTSTRAP_ENABLED` | `false`; enable only for one-time initial Admin setup |
 | `ADMIN_BOOTSTRAP_PHONE`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL` | Initial Admin identity, only while bootstrap is enabled |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | SMTP provider; Gmail defaults are `smtp.gmail.com`, `587` |
 | `VITE_API_BASE_URL`, `ADMIN_PUBLIC_URL` | Production API and Admin HTTPS origins |
 | `PUBLIC_SITE_URL`, `PUBLIC_SITE_INDEXABLE` | Website origin and approved indexing state |
+| `VITE_API_BASE_URL`, `ADMIN_PUBLIC_URL` | Admin's API and Admin HTTPS/HTTP origins for the selected Environment |
+| `IOS_BUNDLE_ID`, `MOBILE_BUILD_NUMBER_BASE`, `ANDROID_PACKAGE_NAME` | Mobile store app IDs and the current highest store build number |
 | `APP_GAME_PAYOUTS_ENABLED` | Must be `true` for production prize settlement |
 | `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Defaults to 10000 ETB; an ADMIN-saved deposit policy overrides it |
 | `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT`, `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` | Defaults to 500 ETB minimum and 100000 ETB maximum; ADMIN-saved policies override them |
@@ -277,8 +295,9 @@ requires the workflow dispatch approval input and a UTC expiry no more than 60
 minutes away. The workflow records who requested and approved the run. Email recipients are
 never supplied by workflow defaults. The two bootstrap modes cannot run at the
 same time. See the [pinned SSH and Admin bootstrap guide](aws/ADMIN_BOOTSTRAP.md).
-The full source/generation instructions for all variables, including optional
-public-site and SMTP settings, are in
+The full source/generation instructions, including required variable names
+currently missing from the Environments, mobile signing, safe secret
+generation, and presence checks, are in
 [`deploymentVariables.txt`](../deploymentVariables.txt).
 
 Both deployments use the hardened `prod` Spring profile, loopback binding,
