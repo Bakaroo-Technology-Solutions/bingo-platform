@@ -30,13 +30,14 @@ class ReleaseProvenanceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "supported maximum"):
                 next_build_number(pubspec, "2100000000", "1")
 
-    def test_http_is_limited_to_test_api_origin(self):
+    def test_api_base_url_must_use_https(self):
         self.assertEqual(
-            normalize_api_base_url("http://api.test.bingo.bakaroo.com/"),
-            "http://api.test.bingo.bakaroo.com",
+            normalize_api_base_url("https://api.test.bingo.bakaroo.com/"),
+            "https://api.test.bingo.bakaroo.com",
         )
         for value in (
             "http://api.bingo.bakaroo.com",
+            "http://api.test.bingo.bakaroo.com",
             "http://api.test.bingo.bakaroo.com:8080",
             "http://api.test.bingo.bakaroo.com/v1",
             "https://api.test.bingo.bakaroo.com?debug=true",
@@ -120,7 +121,7 @@ class ReleaseProvenanceTest(unittest.TestCase):
 
             manifest["api_base_url"] = "http://api.test.bingo.bakaroo.com"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "production API"):
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
                 with mock.patch(
                     "release_provenance._get_source_run", return_value=run
                 ):

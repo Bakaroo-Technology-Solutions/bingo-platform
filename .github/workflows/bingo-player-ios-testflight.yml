@@ -41,8 +41,8 @@ jobs:
         shell: bash
         working-directory: bingo-player
     env:
-      MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'http://api.test.bingo.bakaroo.com' }}
-      BINGO_TEST_ALLOW_INSECURE_HTTP: ${{ github.ref == 'refs/heads/develop' && 'true' || 'false' }}
+      MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'https://api.test.bingo.bakaroo.com' }}
+      BINGO_TEST_ALLOW_INSECURE_HTTP: 'false'
       MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
@@ -62,14 +62,14 @@ jobs:
           channel: stable
 
       - name: Validate release backend URL
-        run: ./tooling/validate_release_api_base_url.sh "$MOBILE_API_BASE_URL" --allow-test-http
+        run: ./tooling/validate_release_api_base_url.sh "$MOBILE_API_BASE_URL"
 
       - name: Validate store release configuration
         run: |
           set -euo pipefail
           case "$GITHUB_REF_NAME" in
             develop)
-              expected_api='http://api.test.bingo.bakaroo.com'
+              expected_api='https://api.test.bingo.bakaroo.com'
               expected_app_id='test.com.bakaroo.bingo.bingoApp'
               ;;
             release)

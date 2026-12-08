@@ -314,8 +314,9 @@ The canonical [deployment guide](../../deployment-guide.md) lists all mobile
 Environment variables/secrets and defines the backend URL selected for each
 branch. `APPSTORE_DEPLOYER_KEY` and `GOOGLE_PLAY_JSON` are read from the
 selected Environment; GitHub does not expose their contents. There is no API
-URL workflow input to override the branch mapping, and the test HTTP exception
-is enabled only for test builds.
+URL workflow input to override the branch mapping. Both test and production
+store builds require HTTPS API URLs; the build flag
+`BINGO_TEST_ALLOW_INSECURE_HTTP` is set to `false` for uploads.
 
 The `release` upload waits for `prod` Environment approval once a reviewer is
 configured, and uploads production-backend candidates to the production Play
