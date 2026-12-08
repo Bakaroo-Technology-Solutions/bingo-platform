@@ -90,29 +90,70 @@ def main():
     env = os.environ | {"BRANCH_POLICY_TESTS_ONLY": "1"}
     subprocess.run(["node", "-e", textwrap.dedent(node_block.group(1))], cwd=ROOT, env=env, check=True)
 
-    production_workflows = {
-        "bingo-player-android-production.yml": "bingo-app-android-production",
-        "bingo-player-ios-app-store.yml": "bingo-app-ios-production",
-    }
-    for name, environment in production_workflows.items():
+    production_workflows = (
+        "bingo-player-android-production.yml",
+        "bingo-player-ios-app-store.yml",
+    )
+    for name in production_workflows:
         workflow = workflows[name]
         require(set(workflow["on"]) == {"workflow_dispatch"}, f"{name}: production publication must be manually dispatched")
         job = next(iter(workflow["jobs"].values()))
-        for required in ("equar/bingo-platform", "workflow_dispatch", "refs/heads/main", "confirm_production"):
+        for required in (
+            "Bakaroo-Technology-Solutions/bingo-platform",
+            "workflow_dispatch",
+            "refs/heads/release",
+            "confirm_production",
+        ):
             require(required in job["if"], f"{name}: production job gate is missing {required}")
-        require(job["environment"] == environment, f"{name}: expected protected environment {environment}")
-        require("--source-branch main" in str(job), f"{name}: provenance must be verified against main")
+        require(job["environment"] == "prod", f"{name}: production jobs must use the prod environment")
+        require("--source-branch release" in str(job), f"{name}: provenance must be verified against release")
+        require(job["env"].get("MOBILE_API_BASE_URL") == "https://api.bingo.bakaroo.com",
+                f"{name}: production actions must use the production API")
 
-    for name in ("bingo-player-android-internal-testing.yml", "bingo-player-ios-testflight.yml"):
+    publishing_workflows = {
+        "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
+        "bingo-player-ios-testflight.yml": "IOS_BUNDLE_ID",
+    }
+    for name, app_id_variable in publishing_workflows.items():
         workflow = workflows[name]
-        require(set(workflow["on"]) == {"workflow_dispatch"}, f"{name}: store upload must not run on pushes or pull requests")
+        require(set(workflow["on"]) == {"push", "workflow_dispatch"},
+                f"{name}: store uploads must run on branch pushes and manual dispatch")
+        require(workflow["on"]["push"].get("branches") == ["develop", "release"],
+                f"{name}: uploads must be limited to develop and release")
+        require("bingo-player/**" in workflow["on"]["push"].get("paths", []),
+                f"{name}: mobile changes must trigger store uploads")
         job = next(iter(workflow["jobs"].values()))
-        require("equar/bingo-platform" in job["if"] and "refs/heads/main" in job["if"], f"{name}: secret-bearing upload must run only from main in the canonical repository")
-        expected_environment = {
-            "bingo-player-android-internal-testing.yml": "bingo-app-android-internal",
-            "bingo-player-ios-testflight.yml": "bingo-app-ios-testflight",
-        }[name]
-        require(job.get("environment") == expected_environment, f"{name}: signing credentials must be scoped to {expected_environment}")
+        for required in (
+            "Bakaroo-Technology-Solutions/bingo-platform",
+            "refs/heads/develop",
+            "refs/heads/release",
+            "github.event_name == 'push'",
+            "github.event_name == 'workflow_dispatch'",
+        ):
+            require(required in job["if"], f"{name}: store upload gate is missing {required}")
+        require(
+            job.get("environment") == "${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}",
+            f"{name}: develop and release must use the test and prod environments respectively",
+        )
+        expected_api = (
+            "${{ github.ref == 'refs/heads/release' && "
+            "'https://api.bingo.bakaroo.com' || 'http://api.test.bingo.bakaroo.com' }}"
+        )
+        require(job["env"].get("MOBILE_API_BASE_URL") == expected_api,
+                f"{name}: API URL must be selected from the branch")
+        require(
+            job["env"].get("BINGO_TEST_ALLOW_INSECURE_HTTP")
+            == "${{ github.ref == 'refs/heads/develop' && 'true' || 'false' }}",
+            f"{name}: cleartext HTTP must be enabled only for test builds",
+        )
+        require(job["env"].get(app_id_variable) == f"${{{{ vars.{app_id_variable} }}}}",
+                f"{name}: app ID must come from the selected environment")
+        require("MOBILE_BUILD_NUMBER_BASE" in job["env"],
+                f"{name}: unique build numbers must be based on MOBILE_BUILD_NUMBER_BASE")
+        require("--base-number" in str(job) and "--run-number" in str(job),
+                f"{name}: each upload must use a unique run-derived build number")
+        require("inputs.mobile_api_base_url" not in str(workflow),
+                f"{name}: users must not be able to override branch-specific API URLs")
 
     for name, workflow in workflows.items():
         require("pull_request_target" not in workflow["on"], f"{name}: pull_request_target is not allowed")

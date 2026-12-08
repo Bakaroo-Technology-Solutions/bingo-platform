@@ -221,20 +221,22 @@ workflow accepts `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and temporarily falls
 back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Never
 generate a replacement key for already-encrypted data.
 
-Create `bingo-app-android-production` and
-`bingo-app-ios-production` with required reviewers before mobile production
-promotion or submission. See the [complete variable
-inventory](../deploymentVariables.txt) for all settings.
+Mobile publishing uses the existing `test` and `prod` GitHub Environments.
+Allow `develop` deployments to `test`; allow only `release` deployments to
+`prod`, and require an independent reviewer for `prod`. The mobile guide lists
+the app-store variables, signing secrets, and account setup.
 
 **Production database gate:** keep the existing production database target
 until the intended database, schema, app user/grants, credentials, data
 migration, and rollback plan are verified. The application workflow does not
 migrate data or create a production application DB user.
 
-Internal Android testing and TestFlight workflows default to
-`http://api.test.bingo.bakaroo.com`; the test API host and DNS are managed
-separately from application deployment. The internal mobile release workflows
-allow HTTP only for that test API hostname; production keeps HTTPS.
+Merging mobile changes to `develop` automatically builds Android and iOS
+testing candidates against `http://api.test.bingo.bakaroo.com`. Merging to
+`release` builds production-configured candidates against
+`https://api.bingo.bakaroo.com` after `prod` Environment approval. Play
+production promotion and App Store review submission remain separate manual
+workflows.
 
 Repository **secrets** used by the application deployment:
 
@@ -301,10 +303,9 @@ does not run Terraform.
 4. Verify website, Admin login, `/actuator/health`, CORS, authenticated
    WebSockets, email activation, encrypted receiving bank accounts, and
    persistence. Confirm Flyway and application health from sanitized logs.
-5. Before a mobile store release, confirm the workflow's
-   `mobile_api_base_url` input is the intended public HTTPS API origin; Player
-   release builds must also receive
-   `--dart-define=API_BASE_URL=https://api.bingo.bakaroo.com`.
+5. Before a mobile production release, verify the `release` candidate uses
+   `https://api.bingo.bakaroo.com`; select that candidate's exact version and
+   provenance run when manually promoting Android or submitting iOS for review.
 
 The active application deployment path is `.github/workflows/deploy.yml`;
 infrastructure provisioning is out of band and separate from this repository.
