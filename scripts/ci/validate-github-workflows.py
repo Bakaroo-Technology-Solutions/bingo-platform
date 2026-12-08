@@ -35,6 +35,8 @@ def main():
     require(set(deploy["on"]) == {"push", "workflow_dispatch"}, "web/backend deployment must support branch pushes and manual dispatch")
     require(deploy["on"]["push"].get("branches") == ["develop", "release"],
             "automatic test and production deployments must be limited to develop and release")
+    require(deploy.get("concurrency", {}).get("group") == "bingo-deploy-shared-host",
+            "shared-host deployments must serialize across branches")
     deploy_job = deploy["jobs"]["build-and-deploy"]
     deploy_gate = deploy_job["if"]
     for required in ("equar/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
@@ -50,8 +52,8 @@ def main():
         "ALLOW_INSECURE_HTTP": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
         "MYSQL_DATABASE": "${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}",
         "SERVER_PORT": "${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}",
-        "MYSQL_SSL_MODE": "${{ github.ref == 'refs/heads/release' && 'VERIFY_IDENTITY' || 'DISABLED' }}",
-        "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
+        "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
+        "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "false",
     }.items():
         require(deploy_job["env"].get(key) == value, f"deployment environment mapping is incorrect for {key}")
     require("LIGHTSAIL_HOST" in deploy_job["env"]["DEPLOY_HOST"]

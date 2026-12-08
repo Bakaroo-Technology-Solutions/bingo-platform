@@ -25,19 +25,24 @@ follow the [deployment steps](../deployment-steps.txt).
 Before dispatching a deployment, provision the destination host and database
 out of band, configure DNS and host firewall access, and verify SSH access from
 the GitHub Actions runner. The deployment account must have passwordless
-`sudo`; production also needs the Nginx/TLS virtual hosts installed. No
-Terraform command or output is used by the application workflow.
+`sudo`. Both lanes use the same host, so provision separate backend services,
+test and production Nginx virtual hosts, and separate frontend roots before
+deploying. No Terraform command or output is used by the application workflow.
 
 ## Runtime layout and deployment behavior
 
 | Component | Test (`develop`) | Production (`release`) |
 |---|---|---|
-| Backend JAR | `/opt/bingo/backend.jar`, service `bingo-backend` | `/opt/bingo/backend.jar`, service `bingo-backend` |
-| Backend environment | `/opt/bingo/.env`, root-owned mode 600 | `/opt/bingo/.env`, root-owned mode 600 |
-| Admin SPA | `/var/www/bingo-admin` on the test host | `/var/www/bingo-admin` on the production host |
-| Public website | `/var/www/bingo-website` on the test host | `/var/www/bingo-website` on the production host |
-| MySQL schema | Local MySQL `bingotest` | Managed MySQL `bingo` |
+| Backend JAR | `/opt/bingo-test/backend.jar`, service `bingo-backend-test` | `/opt/bingo/backend.jar`, service `bingo-backend` |
+| Backend environment | `/opt/bingo-test/.env`, root-owned mode 600 | `/opt/bingo/.env`, root-owned mode 600 |
+| Admin SPA | `/var/www/bingo-test-admin` | `/var/www/bingo-admin` |
+| Public website | `/var/www/bingo-test-website` | `/var/www/bingo-website` |
+| MySQL schema | Shared MySQL host, isolated schema `bingotest` | Shared MySQL host, existing schema `bingo` |
 | API listener | `127.0.0.1:8091` | `127.0.0.1:8081` |
+
+Both deployments are serialized because they share host-level resources. The
+test backend uses its own systemd service, application root, port, and Flyway
+schema history; test static files never replace production assets.
 
 The workflow builds selected applications only: the Java 25 backend with Maven,
 and the Admin/Astro frontends with Node.js 22.22.0 from the repository
@@ -54,7 +59,7 @@ the deployment SSH user and are removed after the run. Frontend artifacts use
 the deployment user's private cache directory.
 
 Before stopping a running backend, the deployer reads the candidate JAR's
-Flyway migrations and compares its highest version with the production schema
+Flyway migrations and compares its highest version with the target schema
 history. It refuses to replace the service when the candidate is behind the
 database, preventing an older JAR from starting against a newer schema. The
 deployer has one narrowly scoped recovery for the withdrawn
@@ -83,28 +88,29 @@ ownership, and incident procedures before production use.
 These prerequisites support the test web/backend deployment and internal
 Android and TestFlight workflows.
 
-1. The test host must already have Java 25, Nginx, and local MySQL installed,
-   with HTTP virtual hosts for `test.bakaroo.com`,
-   `admin.test.bakaroo.com`, and `api.test.bakaroo.com`. Confirm all names
-   resolve to the test host before deploying.
-2. The test EC2 host creates a local `bingotest` schema and app user on its
-   first backend deployment. Test MySQL listens only on loopback; port 3306 is
-   not public. Test JDBC disables TLS only for that loopback connection.
-   RSA key retrieval is enabled only for this local test connection.
-   Production retains the private `bingo` managed database, requires
-   `sslMode=VERIFY_IDENTITY`, and disables key retrieval. The production deployment prepares
+1. The shared host must have Java 25, Nginx, and network access to the shared
+   MySQL server. DNS for `test.bakaroo.com`, `admin.test.bakaroo.com`, and
+   `api.test.bakaroo.com` must resolve to that host. Install the test HTTP
+   virtual hosts once as root with
+   `sudo bash deployment/aws/setup-test-web-host.sh`. This uses a separate
+   Nginx file and does not replace the production HTTPS configuration.
+2. Pre-provision the `bingotest` schema on the shared MySQL server and grant
+   the configured application account access to that schema. The deployment
+   verifies access using the same MySQL host and application credentials as
+   production; it does not use application credentials to create databases or
+   grant privileges. Both lanes require `sslMode=VERIFY_IDENTITY` and disable
+   public-key retrieval. The deployment prepares
    `/etc/bingo/database-truststore.jks` and
    `/etc/bingo/database-ca-bundle.pem` from Java's default roots plus the
-   official AWS database CA bundle. The PEM bundle is used by the deployment
-   migration-compatibility preflight; neither file contains an application
-   credential.
+   official AWS database CA bundle. The PEM bundle is used by database
+   verification and deployment migration checks.
 3. Production DNS for `bingo.bakaroo.com`, `admin.bingo.bakaroo.com`, and
-   `api.bingo.bakaroo.com` must point to the production host. Install the
+   `api.bingo.bakaroo.com` must also point to the shared host. Install the
    production Nginx configuration and certificate separately with
    `deployment/aws/setup-web-host.sh`; it validates HTTPS and restores the
-   previous Bingo Nginx configuration if setup fails. Test Nginx serves HTTP
-   and routes the API to loopback port 8091; production remains HTTPS and uses
-   port 8081.
+   previous production Bingo Nginx configuration if setup fails. Test Nginx
+   serves HTTP and routes the API to loopback port 8091; production remains
+   HTTPS and uses port 8081.
 
 The test environment intentionally sends API credentials, session tokens,
 Admin traffic, and WebSocket frames without encryption. Use test-only accounts
@@ -134,21 +140,24 @@ deployment account.
 ## GitHub Actions configuration
 
 The workflow selects the `test` GitHub Environment for `develop` and the
-`prod` GitHub Environment for `release`. Configure each environment's own
+`prod` GitHub Environment for `release`, while both deploy to the same host
+and MySQL server. Configure each environment's own
 `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, application
 secrets, and variables. Replace any placeholder secret values before
-deployment; the literal `temp` is not a valid credential. The test host must
-be separate from production, and its `MYSQL_HOST` variable must be
-`127.0.0.1`; test database creation is restricted to that host. Test URLs,
-origins, and CORS settings must use the `*.test.bakaroo.com` hosts. Production
-uses its existing database host and `*.bingo.bakaroo.com` HTTPS origins.
+deployment; the literal `temp` is not a valid credential. Keep the shared
+`MYSQL_HOST`, `MYSQL_USER`, and `MYSQL_PASSWORD` values consistent between
+environments. Provision `bingotest` and grant the shared application account
+access before the first `develop` deployment. Test URLs, origins, and CORS
+settings must use the `*.test.bakaroo.com` hosts. Production uses the existing
+`bingo` schema and `*.bingo.bakaroo.com` HTTPS origins.
 
 The `develop` deployment uses `DEPLOY_ENVIRONMENT=test`, schema `bingotest`,
-port `8091`, disabled database TLS, and enabled public-key retrieval only for
-the host-local MySQL connection. The `release` deployment uses
-`DEPLOY_ENVIRONMENT=prod`, schema `bingo`, port `8081`, verified database TLS,
-and disabled public-key retrieval. Both hosts must already be provisioned and
-configured as described above; no separate SSH host-key setting is required.
+backend port `8091`, separate test frontend roots, verified database TLS, and
+disabled public-key retrieval. The `release` deployment uses
+`DEPLOY_ENVIRONMENT=prod`, schema `bingo`, backend port `8081`, production
+frontend roots, verified database TLS, and disabled public-key retrieval.
+Provision the shared host and both schema/virtual-host configurations as
+described above; no separate SSH host-key setting is required.
 
 Production deployment requires database credentials, JWT/email configuration,
 public HTTPS URLs and matching CORS origins, and

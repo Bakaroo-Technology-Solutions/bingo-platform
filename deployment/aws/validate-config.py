@@ -33,8 +33,8 @@ if deployment_environment == 'prod':
     except (KeyError, InvalidOperation, ValueError):
         raise SystemExit('Production deployment requires valid APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and '
                          'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values (positive ETB amounts, at most 2 decimals, max >= min)')
-expected_ssl = 'DISABLED' if deployment_environment == 'test' else 'VERIFY_IDENTITY'
-expected_public_key_retrieval = 'true' if deployment_environment == 'test' else 'false'
+expected_ssl = 'VERIFY_IDENTITY'
+expected_public_key_retrieval = 'false'
 if os.environ.get('MYSQL_SSL_MODE', '').strip() != expected_ssl:
     raise SystemExit('MYSQL_SSL_MODE must be explicitly set to ' + expected_ssl + ' for ' + deployment_environment)
 if os.environ.get('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL', '').strip().lower() != expected_public_key_retrieval:

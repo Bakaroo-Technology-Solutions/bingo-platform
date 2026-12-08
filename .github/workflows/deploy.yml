@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bingo-deploy-${{ github.ref }}
+  group: bingo-deploy-shared-host
   cancel-in-progress: false
 
 jobs:
@@ -53,8 +53,8 @@ jobs:
       SPRING_PROFILES_ACTIVE: prod
       MYSQL_DATABASE: ${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}
       SERVER_PORT: ${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}
-      MYSQL_SSL_MODE: ${{ github.ref == 'refs/heads/release' && 'VERIFY_IDENTITY' || 'DISABLED' }}
-      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: ${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}
+      MYSQL_SSL_MODE: VERIFY_IDENTITY
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'
       JAVA_TOOL_OPTIONS: -Xms512m -Xmx1g
       DEPLOY_HOST: ${{ secrets.LIGHTSAIL_HOST || vars.LIGHTSAIL_HOST }}
       DEPLOY_USER: ${{ secrets.LIGHTSAIL_USER || vars.LIGHTSAIL_USER }}

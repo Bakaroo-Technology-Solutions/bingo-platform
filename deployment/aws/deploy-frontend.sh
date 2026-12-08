@@ -71,12 +71,19 @@ trap cleanup EXIT
 for app in "${apps[@]}"; do
   scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" -r "$ROOT/bingo-$app/dist" "$SERVER:$remote/$app"
 done
-ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' ${apps[*]}" <<'REMOTE'
+ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$deployment_environment' ${apps[*]}" <<'REMOTE'
 set -euo pipefail
 incoming="$1"
 shift
+deployment_environment="$1"
+shift
+case "$deployment_environment" in
+  test) site_prefix=/var/www/bingo-test ;;
+  prod) site_prefix=/var/www/bingo ;;
+  *) echo 'Invalid deployment environment' >&2; exit 1 ;;
+esac
 for app in "$@"; do
-  target="/var/www/bingo-$app"
+  target="$site_prefix-$app"
   if [[ -d "$target" ]]; then
     rm -rf "$target.backup"
     cp -a "$target" "$target.backup"

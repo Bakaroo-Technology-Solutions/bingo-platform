@@ -9,7 +9,7 @@ source "$ROOT/deployment/lib/pinned-ssh-host.sh"
 configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bingo-known_hosts}"
 DEPLOY_ENVIRONMENT="${DEPLOY_ENVIRONMENT:-prod}"
 case "$DEPLOY_ENVIRONMENT" in
-  test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=DISABLED; allow_public_key_retrieval=true ;;
+  test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
   prod) expected_database=bingo; expected_port=8081; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
   *) echo 'DEPLOY_ENVIRONMENT must be test or prod.' >&2; exit 64 ;;
 esac
@@ -32,10 +32,6 @@ fi
 export DEPLOY_ENVIRONMENT MYSQL_DATABASE="$expected_database"
 export SPRING_PROFILES_ACTIVE=prod SERVER_PORT="$expected_port"
 export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
-if [[ "$DEPLOY_ENVIRONMENT" == test && "${MYSQL_HOST:-}" != 127.0.0.1 ]]; then
-  echo 'Test deployments must use the provisioned local MySQL server at 127.0.0.1.' >&2
-  exit 1
-fi
 work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 if ! mkdir -p "$work_root" 2>/dev/null || [[ ! -w "$work_root" ]]; then
   work_root="$ROOT/.tmp"
@@ -90,27 +86,32 @@ cleanup() {
 }
 trap cleanup EXIT
 scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$jar" "$SERVER:$remote/backend.jar"
-scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$work/backend.env" "$ROOT/deployment/aws/bingo-backend.service" "$ROOT/deployment/aws/setup-rds-truststore.sh" "$ROOT/deployment/aws/ensure-test-database.py" "$ROOT/deployment/aws/flyway-deployment-checks.py" "$SERVER:$remote/"
-ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$SERVER_PORT'" <<'REMOTE'
+scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$work/backend.env" "$ROOT/deployment/aws/bingo-backend.service" "$ROOT/deployment/aws/setup-rds-truststore.sh" "$ROOT/deployment/aws/verify-test-database.py" "$ROOT/deployment/aws/flyway-deployment-checks.py" "$SERVER:$remote/"
+ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$SERVER_PORT' '$DEPLOY_ENVIRONMENT'" <<'REMOTE'
 set -euo pipefail
 incoming="$1"
 server_port="$2"
+deployment_environment="$3"
 [[ "$server_port" =~ ^[0-9]{4,5}$ ]] || { echo 'Invalid backend health-check port' >&2; exit 1; }
+case "$deployment_environment" in
+  test) app_root=/opt/bingo-test; service_name=bingo-backend-test ;;
+  prod) app_root=/opt/bingo; service_name=bingo-backend ;;
+  *) echo 'Invalid deployment environment' >&2; exit 1 ;;
+esac
+service_unit="/etc/systemd/system/$service_name.service"
 java -version
 [[ "$(java -version 2>&1)" == *'"25'* ]] || { echo 'Java 25 is required' >&2; exit 1; }
 bash "$incoming/setup-rds-truststore.sh"
-if [[ "$server_port" == 8091 ]]; then
-  [[ -f /etc/bingo-environment && "$(cat /etc/bingo-environment)" == test ]] ||
-    { echo 'Refusing local test database setup on a non-test host.' >&2; exit 1; }
-  python3 "$incoming/ensure-test-database.py" "$incoming/backend.env"
+if [[ "$deployment_environment" == test ]]; then
+  python3 "$incoming/verify-test-database.py" "$incoming/backend.env"
 fi
 id bingo >/dev/null 2>&1 || useradd --system --home /opt/bingo --shell /usr/sbin/nologin bingo
-install -d -o bingo -g bingo -m 755 /opt/bingo /opt/bingo/logs
+install -d -o bingo -g bingo -m 755 "$app_root" "$app_root/logs"
 # Keep relative config imports away from the root-only systemd environment file.
-install -d -o root -g root -m 755 /opt/bingo/runtime
+install -d -o root -g root -m 755 "$app_root/runtime"
 
 read_flyway_schema_version() {
-  python3 - /opt/bingo/.env <<'PY'
+  python3 - "$app_root/.env" <<'PY'
 import os
 import shlex
 import subprocess
@@ -133,13 +134,9 @@ if missing:
 
 environment = os.environ | {'MYSQL_PWD': settings['MYSQL_PASSWORD']}
 ssl_mode = settings.get('MYSQL_SSL_MODE', 'VERIFY_IDENTITY')
-if ssl_mode not in ('DISABLED', 'VERIFY_IDENTITY'):
-    raise SystemExit('Unsupported MYSQL_SSL_MODE in the current backend environment.')
-ssl_arguments = ['--ssl-mode=' + ssl_mode]
-if ssl_mode == 'VERIFY_IDENTITY':
-    ssl_arguments.append('--ssl-ca=/etc/bingo/database-ca-bundle.pem')
-else:
-    ssl_arguments.append('--get-server-public-key')
+if ssl_mode != 'VERIFY_IDENTITY':
+    raise SystemExit('MYSQL_SSL_MODE must be VERIFY_IDENTITY in the current backend environment.')
+ssl_arguments = ['--ssl-mode=VERIFY_IDENTITY', '--ssl-ca=/etc/bingo/database-ca-bundle.pem']
 base = [
     'mysql', '--batch', '--skip-column-names', '--protocol=TCP',
     *ssl_arguments,
@@ -168,7 +165,7 @@ PY
 }
 
 assert_no_failed_flyway_migrations() {
-  python3 - /opt/bingo/.env <<'PY'
+  python3 - "$app_root/.env" <<'PY'
 import os
 import shlex
 import subprocess
@@ -191,13 +188,9 @@ if missing:
 
 environment = os.environ | {'MYSQL_PWD': settings['MYSQL_PASSWORD']}
 ssl_mode = settings.get('MYSQL_SSL_MODE', 'VERIFY_IDENTITY')
-if ssl_mode not in ('DISABLED', 'VERIFY_IDENTITY'):
-    raise SystemExit('Unsupported MYSQL_SSL_MODE in the current backend environment.')
-ssl_arguments = ['--ssl-mode=' + ssl_mode]
-if ssl_mode == 'VERIFY_IDENTITY':
-    ssl_arguments.append('--ssl-ca=/etc/bingo/database-ca-bundle.pem')
-else:
-    ssl_arguments.append('--get-server-public-key')
+if ssl_mode != 'VERIFY_IDENTITY':
+    raise SystemExit('MYSQL_SSL_MODE must be VERIFY_IDENTITY in the current backend environment.')
+ssl_arguments = ['--ssl-mode=VERIFY_IDENTITY', '--ssl-ca=/etc/bingo/database-ca-bundle.pem']
 base = [
     'mysql', '--batch', '--skip-column-names', '--protocol=TCP',
     *ssl_arguments,
@@ -227,7 +220,7 @@ PY
 }
 
 repair_failed_removed_v41_migration() {
-  python3 - /opt/bingo/.env "$1" <<'PY'
+  python3 - "$app_root/.env" "$1" "$service_name" <<'PY'
 import os
 import re
 import shlex
@@ -238,6 +231,7 @@ from pathlib import Path
 
 environment_file = Path(sys.argv[1])
 candidate_jar = Path(sys.argv[2])
+service_name = sys.argv[3]
 removed_migration = 'V41__remove_legacy_prize_winner_caps.sql'
 
 with zipfile.ZipFile(candidate_jar) as archive:
@@ -296,7 +290,7 @@ if failed_rows != [['41', removed_migration]]:
         + removed_migration + '.'
     )
 
-subprocess.run(['systemctl', 'stop', 'bingo-backend'], check=True)
+subprocess.run(['systemctl', 'stop', service_name], check=True)
 failed = subprocess.run(base + ['--execute', failed_query], check=True, capture_output=True, text=True, env=environment)
 failed_rows = [line.split('\t', 1) for line in failed.stdout.splitlines() if line]
 if not failed_rows:
@@ -333,7 +327,7 @@ if not versions:
 print(max(versions))
 PY
 )"
-if [[ -f /opt/bingo/.env ]]; then
+if [[ -f "$app_root/.env" ]]; then
   command -v mysql >/dev/null 2>&1 ||
     { echo 'MySQL client is required for the Flyway compatibility preflight.' >&2; exit 1; }
   [[ -f /etc/bingo/database-ca-bundle.pem ]] ||
@@ -354,21 +348,21 @@ if (( candidate_schema_version >= 59 )); then
 fi
 
 previous_backend_healthy=false
-if systemctl is-active --quiet bingo-backend &&
+if systemctl is-active --quiet "$service_name" &&
    curl -fsS --max-time 3 "http://127.0.0.1:$server_port/actuator/health" 2>/dev/null | grep -q '"status":"UP"'; then
   previous_backend_healthy=true
 fi
 # Keep a complete previous application/config pair. Flyway changes are not reversed.
-if [[ -f /opt/bingo/backend.jar ]]; then
-  cp -p /opt/bingo/backend.jar /opt/bingo/backend.jar.previous
-  cp -p /opt/bingo/.env /opt/bingo/.env.previous
+if [[ -f "$app_root/backend.jar" ]]; then
+  cp -p "$app_root/backend.jar" "$app_root/backend.jar.previous"
+  cp -p "$app_root/.env" "$app_root/.env.previous"
 fi
 rollback() {
   status=$?
   trap - EXIT
   if [[ "$status" != 0 ]]; then
-    systemctl stop bingo-backend || true
-    if [[ "$previous_backend_healthy" == "true" && -f /opt/bingo/backend.jar.previous ]]; then
+    systemctl stop "$service_name" || true
+    if [[ "$previous_backend_healthy" == "true" && -f "$app_root/backend.jar.previous" ]]; then
       if [[ -z "$schema_version_before_deploy" ]]; then
         echo 'Skipping automatic JAR rollback because the prior Flyway schema version is unknown.' >&2
       elif ! schema_version_after_deploy="$(read_flyway_schema_version)"; then
@@ -378,9 +372,9 @@ rollback() {
       elif ! assert_no_failed_flyway_migrations; then
         echo 'Skipping automatic JAR rollback because Flyway has a failed migration row; reconcile partially applied MySQL DDL before retry.' >&2
       else
-        cp -p /opt/bingo/backend.jar.previous /opt/bingo/backend.jar
-        cp -p /opt/bingo/.env.previous /opt/bingo/.env
-        systemctl restart bingo-backend || true
+        cp -p "$app_root/backend.jar.previous" "$app_root/backend.jar"
+        cp -p "$app_root/.env.previous" "$app_root/.env"
+        systemctl restart "$service_name" || true
       fi
     else
       echo 'No healthy previous backend to restore; failed release retained for diagnosis' >&2
@@ -389,22 +383,24 @@ rollback() {
   exit "$status"
 }
 trap rollback EXIT
-systemctl stop bingo-backend || true
-install -o bingo -g bingo -m 644 "$incoming/backend.jar" /opt/bingo/backend.jar
-install -o root -g root -m 600 "$incoming/backend.env" /opt/bingo/.env
-install -o root -g root -m 644 "$incoming/bingo-backend.service" /etc/systemd/system/bingo-backend.service
+systemctl stop "$service_name" || true
+install -o bingo -g bingo -m 644 "$incoming/backend.jar" "$app_root/backend.jar"
+install -o root -g root -m 600 "$incoming/backend.env" "$app_root/.env"
+sed "s|/opt/bingo|$app_root|g; s|bingo-backend|$service_name|g" \
+  "$incoming/bingo-backend.service" > "$incoming/$service_name.service"
+install -o root -g root -m 644 "$incoming/$service_name.service" "$service_unit"
 systemctl daemon-reload
-systemctl enable bingo-backend
-systemctl restart bingo-backend
+systemctl enable "$service_name"
+systemctl restart "$service_name"
 for attempt in $(seq 1 60); do
   if curl -fsS --max-time 3 "http://127.0.0.1:$server_port/actuator/health" 2>/dev/null | grep -q '"status":"UP"'; then
-    if [[ -f /opt/bingo/.env ]]; then
-      python3 "$incoming/flyway-deployment-checks.py" post-v59 /opt/bingo/.env
+    if [[ -f "$app_root/.env" ]]; then
+      python3 "$incoming/flyway-deployment-checks.py" post-v59 "$app_root/.env"
     fi
     echo 'Bingo backend healthy'
     exit 0
   fi
-  service_state="$(systemctl show bingo-backend --property=ActiveState --value)"
+  service_state="$(systemctl show "$service_name" --property=ActiveState --value)"
   if [[ "$service_state" == "failed" || "$service_state" == "inactive" ]]; then
     echo 'Bingo backend exited during startup' >&2
     break
@@ -412,11 +408,12 @@ for attempt in $(seq 1 60); do
   sleep 2
 done
 echo 'Bingo backend failed health check; startup diagnostics follow' >&2
-python3 - <<'DIAGNOSTICS'
+python3 - "$app_root/.env" "$service_name" <<'DIAGNOSTICS'
 import re, shlex, subprocess
 from pathlib import Path
+import sys
 secrets = []
-for line in Path('/opt/bingo/.env').read_text().splitlines():
+for line in Path(sys.argv[1]).read_text().splitlines():
     if '=' not in line or line.lstrip().startswith('#'):
         continue
     key, value = line.split('=', 1)
@@ -425,8 +422,8 @@ for line in Path('/opt/bingo/.env').read_text().splitlines():
         if parsed and parsed[0]:
             secrets.append(parsed[0])
 for command in [
-    ['systemctl', 'show', 'bingo-backend', '--property=ActiveState,SubState,Result,ExecMainStatus'],
-    ['journalctl', '-u', 'bingo-backend', '-n', '100', '--no-pager', '-o', 'cat'],
+    ['systemctl', 'show', sys.argv[2], '--property=ActiveState,SubState,Result,ExecMainStatus'],
+    ['journalctl', '-u', sys.argv[2], '-n', '100', '--no-pager', '-o', 'cat'],
 ]:
     result = subprocess.run(command, capture_output=True, text=True)
     output = result.stdout + result.stderr
