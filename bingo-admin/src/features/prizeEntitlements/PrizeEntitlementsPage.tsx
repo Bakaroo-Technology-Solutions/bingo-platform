@@ -33,7 +33,7 @@ import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
@@ -127,19 +127,6 @@ export function PrizeEntitlementsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Prize entitlements")}
-          description={t(
-            "Review approved claims and their prize entitlement details.",
-          )}
-          refresh={{
-            isFetching: entitlementsQuery.isFetching,
-            failed: entitlementsQuery.isRefetchError,
-            error: entitlementsQuery.error,
-            onRefresh: () => entitlementsQuery.refetch(),
-          }}
-        />
-
         <Alert severity="warning">
           {t(
             "Claim approval creates an entitlement only; it does not credit the player's wallet. Wallet credit is a separate authorized settlement and remains blocked while payouts are disabled.",
@@ -152,8 +139,9 @@ export function PrizeEntitlementsPage() {
 
         <Paper variant="outlined" sx={{ borderRadius: 2, overflow: "hidden" }}>
           <Stack
-            direction={{ xs: "column", md: "row" }}
-            spacing={2}
+            direction={{ xs: "column", xl: "row" }}
+            spacing={1.5}
+            alignItems={{ xs: "stretch", xl: "center" }}
             sx={{ p: 2, borderBottom: 1, borderColor: "divider" }}
           >
             <TextField
@@ -165,7 +153,7 @@ export function PrizeEntitlementsPage() {
               }}
               placeholder={t("IDs, player, prize, operation, or reference")}
               size="small"
-              fullWidth
+              sx={{ flex: 2, minWidth: { xl: 260 } }}
             />
             <TextField
               select
@@ -176,14 +164,28 @@ export function PrizeEntitlementsPage() {
                 setPage(0);
               }}
               size="small"
-              sx={{ minWidth: { xs: "100%", md: 200 } }}
+              sx={{ flex: 1, minWidth: { xl: 180 } }}
             >
               <MenuItem value="">{t("All statuses")}</MenuItem>
               <MenuItem value="PENDING">{t("Pending")}</MenuItem>
               <MenuItem value="SETTLED">{t("Settled")}</MenuItem>
               <MenuItem value="VOID">{t("Void")}</MenuItem>
             </TextField>
+            <ListRefreshButton
+              refreshing={entitlementsQuery.isFetching}
+              onRefresh={() => entitlementsQuery.refetch()}
+            />
           </Stack>
+
+          {entitlementsQuery.isRefetchError ? (
+            <Stack sx={{ px: 2, pt: 1.5 }}>
+              <ListRefreshError
+                retrying={entitlementsQuery.isFetching}
+                error={entitlementsQuery.error}
+                onRetry={() => entitlementsQuery.refetch()}
+              />
+            </Stack>
+          ) : null}
 
           <TableContainer>
             <Table

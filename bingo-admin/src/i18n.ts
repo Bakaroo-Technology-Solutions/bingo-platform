@@ -481,6 +481,7 @@ const displayValueLabels: Record<string, string> = {
   TECHNICAL: "Technical",
   T_SHAPE: "T shape",
   TICKET_PURCHASE_DEBIT: "Ticket purchase debit",
+  TICKET_REFUND_CREDIT: "Ticket refund",
   TICKET_SALE_DEBIT: "Ticket sale debit",
   TOP_UP: "Top up",
   TWO_LINES: "Two lines",

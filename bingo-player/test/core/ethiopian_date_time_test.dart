@@ -152,4 +152,20 @@ void main() {
       );
     });
   });
+
+  group('Device-local clock', () {
+    test('formats API instants in the device timezone and labels that zone', () {
+      final instant = DateTime.utc(2026, 12, 8, 1, 52);
+      final local = instant.toLocal();
+      final day = DateTime.utc(local.year, local.month, local.day, 12);
+      final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+      final period = local.hour < 12 ? 'AM' : 'PM';
+      final expected =
+          '${EthiopianDateTime.date(day)} · '
+          '$hour:${local.minute.toString().padLeft(2, '0')} $period '
+          '${local.timeZoneName}';
+
+      expect(EthiopianDateTime.deviceDateTime(instant), expected);
+    });
+  });
 }

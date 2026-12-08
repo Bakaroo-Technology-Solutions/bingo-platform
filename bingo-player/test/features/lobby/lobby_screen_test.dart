@@ -9,6 +9,7 @@ import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/game/data/game_api.dart';
@@ -78,7 +79,7 @@ void main() {
     await _openUpcomingGames(tester);
     expect(find.text('Game 3'), findsOneWidget);
     expect(find.text('Game 6'), findsOneWidget);
-    expect(find.textContaining('Ticket sales close:'), findsWidgets);
+    expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats: 29'), findsWidgets);
   });
 
@@ -212,9 +213,7 @@ void main() {
       [item],
       [item],
     ])..repeatPages = true;
-    await tester.pumpWidget(
-      _app(_LobbyRepository(), history: history),
-    );
+    await tester.pumpWidget(_app(_LobbyRepository(), history: history));
     await tester.pumpAndSettle();
 
     expect(history.pagesRequested, [0, 1]);
@@ -274,7 +273,7 @@ void main() {
     expect(find.text('Room'), findsNothing);
     expect(find.byKey(const ValueKey('session-details-12')), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
-    expect(find.textContaining('Ticket sales close:'), findsOneWidget);
+    expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats: 30'), findsOneWidget);
     expect(find.text('Game patterns: LINE'), findsOneWidget);
     expect(find.text('Prize: LINE 100 ETB'), findsOneWidget);
@@ -354,25 +353,28 @@ void main() {
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsNothing);
   });
 
-  testWidgets('live sessions are visible without tickets and offer no purchase', (
-    tester,
-  ) async {
-    final repository = _LobbyRepository(
-      sessions: [_session(44, 'STARTED', 1), _session(45, 'DRAWING', 2)],
-    );
-    final history = _PlayerContentApi([[_historyEntry(45)]]);
-    await tester.pumpWidget(
-      _app(repository, history: history, enableTicketPurchases: true),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'live sessions are visible without tickets and offer no purchase',
+    (tester) async {
+      final repository = _LobbyRepository(
+        sessions: [_session(44, 'STARTED', 1), _session(45, 'DRAWING', 2)],
+      );
+      final history = _PlayerContentApi([
+        [_historyEntry(45)],
+      ]);
+      await tester.pumpWidget(
+        _app(repository, history: history, enableTicketPurchases: true),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Game 45'), findsOneWidget);
-    await _openLiveGames(tester);
-    expect(find.text('Game 44'), findsOneWidget);
-    expect(find.text('Game 45'), findsOneWidget);
-    expect(find.byKey(const ValueKey('live-game-44')), findsOneWidget);
-    expect(find.byKey(const ValueKey('buy-tickets-44')), findsNothing);
-  });
+      expect(find.text('Game 45'), findsOneWidget);
+      await _openLiveGames(tester);
+      expect(find.text('Game 44'), findsOneWidget);
+      expect(find.text('Game 45'), findsOneWidget);
+      expect(find.byKey(const ValueKey('live-game-44')), findsOneWidget);
+      expect(find.byKey(const ValueKey('buy-tickets-44')), findsNothing);
+    },
+  );
 
   testWidgets('private-room visibility follows the player-visible API result', (
     tester,
@@ -410,6 +412,20 @@ void main() {
     expect(find.text('QA Scheduled Session'), findsOneWidget);
     expect(find.text('Upcoming games'), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
+    final localizations = AppLocalizations.of(
+      tester.element(find.text('QA Scheduled Session')),
+    )!;
+    expect(
+      find.text(
+        '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(DateTime.utc(2030), languageCode: 'en')}',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(localizations.ticketSalesClose), findsNothing);
+    expect(
+      find.text('${localizations.sessionStatusLabel}: OPEN'),
+      findsNothing,
+    );
     expect(transport.isConnected, isTrue);
 
     repository.sessionState = 'STARTED';

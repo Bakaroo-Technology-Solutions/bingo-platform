@@ -25,7 +25,6 @@ import { walletTransferDetail, walletTransfers } from "../../api/admin";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
 import {
   ListRefreshButton,
   ListRefreshError,
@@ -126,22 +125,6 @@ export function WalletTransfersPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Transfer history")}
-          description={t(
-            "Search player-to-player wallet transfers by sender, recipient, or note.",
-          )}
-          refresh={{
-            isFetching:
-              transfersQuery.isFetching || transferDetailQuery.isFetching,
-            failed:
-              transfersQuery.isRefetchError ||
-              transferDetailQuery.isRefetchError,
-            error: transfersQuery.error ?? transferDetailQuery.error,
-            onRefresh: refreshTransfers,
-          }}
-        />
-
         <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
           <CardContent>
             <Stack spacing={2}>
@@ -159,7 +142,7 @@ export function WalletTransfersPage() {
                 </Box>
               </Stack>
               <Grid container spacing={2}>
-                <Grid item xs={12} md={6} lg={5}>
+                <Grid item xs={12} md={6} lg={4}>
                   <TextField
                     label={t("Search sender, recipient, note, or operation")}
                     value={query}
@@ -200,7 +183,7 @@ export function WalletTransfersPage() {
                     fullWidth
                   />
                 </Grid>
-                <Grid item xs={12} sm={6} md={3} lg={3}>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
                   <TextField
                     label={t("Recipient phone")}
                     value={recipientPhone}
@@ -212,10 +195,24 @@ export function WalletTransfersPage() {
                     fullWidth
                   />
                 </Grid>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
+                  <ListRefreshButton
+                    refreshing={transfersQuery.isFetching || transferDetailQuery.isFetching}
+                    onRefresh={refreshTransfers}
+                  />
+                </Grid>
               </Grid>
             </Stack>
           </CardContent>
         </Card>
+
+        {transfersQuery.isRefetchError || transferDetailQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={transfersQuery.isFetching || transferDetailQuery.isFetching}
+            error={transfersQuery.error ?? transferDetailQuery.error}
+            onRetry={refreshTransfers}
+          />
+        ) : null}
 
         {transfersQuery.isFetching && !transfersQuery.isLoading ? (
           <Alert severity="info">{t("Updating transfer results...")}</Alert>

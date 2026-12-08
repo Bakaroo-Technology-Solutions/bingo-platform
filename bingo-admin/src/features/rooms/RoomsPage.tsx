@@ -43,7 +43,7 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -499,29 +499,6 @@ export function RoomsPage() {
     <AdminTablePage enabled={!isEditorPage}>
       <Stack spacing={3}>
         {!isEditorPage ? (
-          <AdminPageHeader
-            title={t("Rooms")}
-            description={t(
-              "Create and edit bingo room configuration and activation.",
-            )}
-            refresh={{
-              isFetching: roomsQuery.isFetching,
-              failed: roomsQuery.isRefetchError,
-              error: roomsQuery.error,
-              onRefresh: () => roomsQuery.refetch(),
-            }}
-            actions={
-              <Button
-                variant="contained"
-                onClick={() => navigate(`/rooms/new${location.search}`)}
-              >
-                {t("Create room")}
-              </Button>
-            }
-          />
-        ) : null}
-
-        {!isEditorPage ? (
           <Paper
             variant="outlined"
             sx={{ borderRadius: 3, overflow: "hidden" }}
@@ -531,7 +508,7 @@ export function RoomsPage() {
                 display: "flex",
                 gap: 2,
                 alignItems: { xs: "stretch", md: "center" },
-                justifyContent: "space-between",
+                justifyContent: "flex-start",
                 flexWrap: "wrap",
                 p: 2,
                 borderBottom: "1px solid",
@@ -548,7 +525,7 @@ export function RoomsPage() {
                 }}
                 placeholder={t("Name, description, schedule, or pattern")}
                 size="small"
-                sx={{ minWidth: { xs: "100%", md: 360 }, flex: 1 }}
+                sx={{ minWidth: { xs: "100%", md: 260 }, flex: 2 }}
               />
               <TextField
                 select
@@ -558,13 +535,35 @@ export function RoomsPage() {
                   updateListState({ status: event.target.value, page: "" });
                 }}
                 size="small"
-                sx={{ minWidth: 180 }}
+                sx={{ minWidth: { xs: "100%", md: 160 }, flex: 1 }}
               >
                 <MenuItem value="all">{t("All rooms")}</MenuItem>
                 <MenuItem value="active">{t("Active only")}</MenuItem>
                 <MenuItem value="inactive">{t("Inactive only")}</MenuItem>
               </TextField>
+              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                <Button
+                  variant="contained"
+                  onClick={() => navigate(`/rooms/new${location.search}`)}
+                >
+                  {t("Create room")}
+                </Button>
+                <ListRefreshButton
+                  refreshing={roomsQuery.isFetching}
+                  onRefresh={() => roomsQuery.refetch()}
+                />
+              </Stack>
             </Box>
+
+            {roomsQuery.isRefetchError ? (
+              <Box sx={{ px: 2, pt: 1.5 }}>
+                <ListRefreshError
+                  retrying={roomsQuery.isFetching}
+                  error={roomsQuery.error}
+                  onRetry={() => roomsQuery.refetch()}
+                />
+              </Box>
+            ) : null}
 
             <TableContainer>
               <Table size="small" aria-label={t("rooms table")}>

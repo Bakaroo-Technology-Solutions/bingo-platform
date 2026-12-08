@@ -214,6 +214,56 @@ export function formatEthiopianTime(
   return `${twelveHour}:${String(wall.getUTCMinutes()).padStart(2, "0")} ${period}`;
 }
 
+export function getDeviceTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+export function formatDateTimeInTimeZone(
+  value: string | number | Date,
+  timeZone: string,
+  fallback = "—",
+): string {
+  const instant = asDate(value);
+  if (!instant) return fallback;
+
+  try {
+    const locale = isAmharic() ? "am-ET" : "en-US";
+    const localDateParts = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone,
+    }).formatToParts(instant);
+    const part = (type: string) =>
+      localDateParts.find((item) => item.type === type)?.value ?? "";
+    const localDate = `${part("year")}-${part("month")}-${part("day")}`;
+    const date = currentCalendarPreference() === "ETHIOPIAN"
+      ? formatEthiopianDate(`${localDate}T12:00:00Z`, fallback)
+      : new Intl.DateTimeFormat(locale, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          timeZone,
+        }).format(instant);
+    const time = new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+      timeZoneName: "short",
+    }).format(instant);
+    return `${date} · ${time}`;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatDeviceDateTime(
+  value: string | number | Date,
+  fallback = "—",
+): string {
+  return formatDateTimeInTimeZone(value, getDeviceTimeZone(), fallback);
+}
+
 export function ethiopianTimeParts(value: string): EthiopianTime | null {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
   if (!match) return null;

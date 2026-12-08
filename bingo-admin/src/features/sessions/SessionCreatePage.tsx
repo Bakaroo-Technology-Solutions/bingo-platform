@@ -22,15 +22,14 @@ import { StatusState } from "../../components/StatusState";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import {
-  ethiopianTimeParts,
-  ethiopianTimeToLocal,
   ethiopianDateInputToGregorianDate,
   formatEthiopianDateInput,
   currentCalendarPreference,
-  type EthiopianTimePeriod,
+  formatDateTimeInTimeZone,
+  getDeviceTimeZone,
 } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { getDefaultEthiopianRoomScheduleTime, resolveEthiopianRoomScheduleTime } from "./sessionScheduleTime";
+import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from "./sessionScheduleTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const prizePatterns = [
@@ -93,23 +92,25 @@ export function SessionCreatePage() {
   const roomsQuery = useQuery({ queryKey: ["rooms"], queryFn: listRooms });
   const rooms = (roomsQuery.data ?? []).filter((room) => room.active);
   const calendarPreference = currentCalendarPreference();
+  const deviceTimeZone = getDeviceTimeZone();
   const [draft, setDraft] = useState<SessionDraft>(createInitialDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const selectedRoom = rooms.find((room) => room.id === Number(draft.roomId));
   const scheduleTime = selectedRoom
-    ? resolveEthiopianRoomScheduleTime(draft.scheduledDate, draft.scheduledTime, selectedRoom.timezone)
+    ? resolveEthiopianScheduleTime(draft.scheduledDate, draft.scheduledTime, deviceTimeZone)
     : { instant: null, error: null };
-  const ethiopianTime = ethiopianTimeParts(draft.scheduledTime) ?? {
-    hour: 12,
-    minute: 0,
-    period: "daytime" as EthiopianTimePeriod,
-  };
+  const roomScheduleTime = selectedRoom && scheduleTime.instant
+    ? formatDateTimeInTimeZone(scheduleTime.instant, selectedRoom.timezone)
+    : selectedRoom?.timezone;
+  const scheduleTimeContext = selectedRoom
+    ? `${t("Device local time")} (${deviceTimeZone}) · ${t("Room local time")}: ${roomScheduleTime}`
+    : t("Choose a room to set its local time zone.");
 
   const createMutation = useMutation({
     mutationFn: (body: SessionDraft) => {
       const room = rooms.find((candidate) => candidate.id === Number(body.roomId));
       if (!room) throw new Error("Choose an active room before creating a session.");
-      const resolvedStart = resolveEthiopianRoomScheduleTime(body.scheduledDate, body.scheduledTime, room.timezone);
+      const resolvedStart = resolveEthiopianScheduleTime(body.scheduledDate, body.scheduledTime, deviceTimeZone);
       if (!resolvedStart.instant) throw new Error(resolvedStart.error);
       const payload = {
         sessionName: body.sessionName,
@@ -171,15 +172,6 @@ export function SessionCreatePage() {
   function updateDraft(next: Partial<SessionDraft>) {
     setDraft((current) => ({ ...current, ...next }));
     if (createMutation.error) createMutation.reset();
-  }
-
-  function updateEthiopianTime(next: Partial<typeof ethiopianTime>) {
-    const localTime = ethiopianTimeToLocal(
-      next.hour ?? ethiopianTime.hour,
-      next.minute ?? ethiopianTime.minute,
-      next.period ?? ethiopianTime.period,
-    );
-    if (localTime) updateDraft({ scheduledTime: localTime });
   }
 
   function updatePrize(index: number, next: Partial<PrizeDraft>) {
@@ -275,7 +267,7 @@ export function SessionCreatePage() {
                     const roomId = event.target.value;
                     const room = rooms.find((candidate) => candidate.id === Number(roomId));
                     const defaults = room
-                      ? getDefaultEthiopianRoomScheduleTime(room.timezone)
+                      ? getDefaultEthiopianScheduleTime(deviceTimeZone)
                       : { scheduledDate: "", scheduledTime: "" };
                     updateDraft({
                       roomId,
@@ -343,8 +335,8 @@ export function SessionCreatePage() {
                     helperText={selectedRoom
                       ? scheduleTime.error
                         ? t(scheduleTime.error)
-                        : `${t("Room local time")} (${selectedRoom.timezone})`
-                      : t("Choose a room to set its local time zone.")}
+                        : scheduleTimeContext
+                      : scheduleTimeContext}
                   />
                 ) : (
                   <TextField
@@ -358,52 +350,24 @@ export function SessionCreatePage() {
                     helperText={selectedRoom
                       ? scheduleTime.error
                         ? t(scheduleTime.error)
-                        : `${t("Room local time")} (${selectedRoom.timezone})`
-                      : t("Choose a room to set its local time zone.")}
+                        : scheduleTimeContext
+                      : scheduleTimeContext}
                     slotProps={{ inputLabel: { shrink: true } }}
                   />
                 )}
               </Grid>
               <Grid item xs={12} md={6}>
-                <Stack spacing={1}>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Scheduled time")} *
-                  </Typography>
-                  <Stack direction="row" spacing={1}>
-                    <TextField
-                      select
-                      label={t("Hour")}
-                      value={ethiopianTime.hour}
-                      onChange={(event) => updateEthiopianTime({ hour: Number(event.target.value) })}
-                      fullWidth
-                    >
-                      {Array.from({ length: 12 }, (_, index) => index + 1).map((hour) => (
-                        <MenuItem key={hour} value={hour}>{hour}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      select
-                      label={t("Minute")}
-                      value={ethiopianTime.minute}
-                      onChange={(event) => updateEthiopianTime({ minute: Number(event.target.value) })}
-                      fullWidth
-                    >
-                      {Array.from({ length: 60 }, (_, minute) => minute).map((minute) => (
-                        <MenuItem key={minute} value={minute}>{String(minute).padStart(2, "0")}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      select
-                      label={t("Period")}
-                      value={ethiopianTime.period}
-                      onChange={(event) => updateEthiopianTime({ period: event.target.value as EthiopianTimePeriod })}
-                      fullWidth
-                    >
-                      <MenuItem value="daytime">{t("Daytime")}</MenuItem>
-                      <MenuItem value="nighttime">{t("Nighttime")}</MenuItem>
-                    </TextField>
-                  </Stack>
-                </Stack>
+                <TextField
+                  label={t("Scheduled time")}
+                  type="time"
+                  value={draft.scheduledTime}
+                  onChange={(event) => updateDraft({ scheduledTime: event.target.value })}
+                  fullWidth
+                  required
+                  error={Boolean(selectedRoom && draft.scheduledTime && scheduleTime.error)}
+                  helperText={scheduleTimeContext}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
               </Grid>
               <Grid item xs={12} md={6}>
                 <TextField

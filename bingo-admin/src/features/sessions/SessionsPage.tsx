@@ -1,4 +1,7 @@
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import {
+  formatDateTimeInTimeZone,
+  formatDeviceDateTime,
+} from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import {
   keepPreviousData,
@@ -9,6 +12,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogContent,
@@ -27,7 +31,9 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import {
   Link as RouterLink,
@@ -42,7 +48,7 @@ import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
@@ -72,6 +78,7 @@ function availableTransitions(session: { state: string; ticketCount: number; dra
 
 export function SessionsPage() {
   const { t } = useTranslation();
+  const isWideScreen = useMediaQuery("(min-width:1536px)");
   const queryClient = useQueryClient();
   const stateKey = useIdempotencyKey("admin-session-state-transition");
   const navigate = useNavigate();
@@ -170,6 +177,122 @@ export function SessionsPage() {
   const rooms = roomsQuery.data ?? [];
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId);
   const sessions = sessionsQuery.data?.content ?? [];
+  const pendingSession = sessions.find(
+    (session) => session.id === pendingTransition?.sessionId,
+  );
+  const renderScheduleTime = (value: string, roomId: number) => {
+    const timeZone = rooms.find((room) => room.id === roomId)?.timezone;
+    return (
+      <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          {formatDeviceDateTime(value)}
+        </Typography>
+        {timeZone ? (
+          <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+            {t("Room local time")}: {formatDateTimeInTimeZone(value, timeZone)}
+          </Typography>
+        ) : null}
+      </Stack>
+    );
+  };
+  const renderPrizes = (session: (typeof sessions)[number]) =>
+    (session.configuredPrizes ?? []).length > 0 ? (
+      (session.configuredPrizes ?? []).map((prize) => (
+        <Typography
+          key={prize.prizeType}
+          variant="body2"
+          sx={{ overflowWrap: "anywhere" }}
+        >
+          {translateAdminValue(prize.prizeType, t)}: {prize.amount} {session.currency}
+        </Typography>
+      ))
+    ) : (
+      <Typography variant="body2" color="text.secondary">
+        {t("—")}
+      </Typography>
+    );
+  const renderStateActions = (session: (typeof sessions)[number]) => (
+    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
+      {availableTransitions(session).map((nextState) => (
+        <Tooltip
+          key={nextState}
+          describeChild
+          title={
+            nextState === "CANCELLED" && session.ticketCount > 0
+              ? t("Cancellation is available until the first draw, even when tickets have been sold.")
+              : ""
+          }
+        >
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => {
+              setTransitionError(null);
+              setPendingTransition({
+                sessionId: session.id,
+                nextState,
+                version: session.version,
+              });
+              setConfirmOpen(true);
+            }}
+            sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+          >
+            {translateAdminStatus(nextState, t)}
+          </Button>
+        </Tooltip>
+      ))}
+      {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
+        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
+        </Typography>
+      ) : availableTransitions(session).length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          {t("—")}
+        </Typography>
+      ) : null}
+    </Stack>
+  );
+  const renderSessionActions = (session: (typeof sessions)[number]) => (
+    <Stack
+      direction="row"
+      spacing={0.5}
+      flexWrap="wrap"
+      useFlexGap
+      justifyContent="flex-end"
+      sx={{ minWidth: 0 }}
+    >
+      {session.state === "DRAFT" || session.state === "OPEN" ? (
+        <Button
+          component={RouterLink}
+          to={`/sessions/${session.id}/edit${location.search}`}
+          size="small"
+          variant="outlined"
+          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+        >
+          {t("Edit")}
+        </Button>
+      ) : null}
+      <Button
+        component={RouterLink}
+        to={`/session-tickets?sessionId=${session.id}`}
+        size="small"
+        variant="outlined"
+        sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+      >
+        {t("View tickets")}
+      </Button>
+      {!["DRAFT", "OPEN", "CANCELLED"].includes(session.state) ? (
+        <Button
+          size="small"
+          variant="text"
+          onClick={() => navigate(`/sessions/${session.id}${location.search}`)}
+          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+        >
+          {t("Open live view")}
+        </Button>
+      ) : null}
+    </Stack>
+  );
 
   if (sessionsQuery.isLoading) {
     return (
@@ -198,28 +321,8 @@ export function SessionsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Sessions")}
-          description={t("Create, activate, and open live draw views.")}
-          refresh={{
-            isFetching: sessionsQuery.isFetching,
-            failed: sessionsQuery.isRefetchError,
-            error: sessionsQuery.error,
-            onRefresh: () => sessionsQuery.refetch(),
-          }}
-          actions={
-            <Button
-              component={RouterLink}
-              to={`/sessions/new${location.search}`}
-              variant="contained"
-            >
-              {t("Create session")}
-            </Button>
-          }
-        />
-
         <Stack spacing={1.5}>
-          <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+          <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5}>
             <TextField
               label={t("Search sessions")}
               placeholder={t("Name, room, or ID")}
@@ -229,7 +332,7 @@ export function SessionsPage() {
                 updateListState({ page: "" });
               }}
               size="small"
-              sx={{ flex: 2, minWidth: { md: 260 } }}
+              sx={{ flex: 2, minWidth: { xl: 260 } }}
             />
             <TextField
               select
@@ -243,7 +346,7 @@ export function SessionsPage() {
                 });
               }}
               size="small"
-              sx={{ flex: 1, minWidth: 150 }}
+              sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
               <MenuItem value="ALL">{t("All statuses")}</MenuItem>
               {sessionStates.map((state) => (
@@ -263,7 +366,7 @@ export function SessionsPage() {
                 });
               }}
               size="small"
-              sx={{ flex: 1, minWidth: 150 }}
+              sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
               <MenuItem value="ALL">{t("All rooms")}</MenuItem>
               {rooms.map((room) => (
@@ -283,13 +386,33 @@ export function SessionsPage() {
                 });
               }}
               size="small"
-              sx={{ flex: 1, minWidth: 150 }}
+              sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
               <MenuItem value="ALL">{t("Any time")}</MenuItem>
               <MenuItem value="UPCOMING">{t("Upcoming")}</MenuItem>
               <MenuItem value="PAST">{t("Past")}</MenuItem>
             </TextField>
+            <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+              <Button
+                component={RouterLink}
+                to={`/sessions/new${location.search}`}
+                variant="contained"
+              >
+                {t("Create session")}
+              </Button>
+              <ListRefreshButton
+                refreshing={sessionsQuery.isFetching}
+                onRefresh={() => sessionsQuery.refetch()}
+              />
+            </Stack>
           </Stack>
+          {sessionsQuery.isRefetchError ? (
+            <ListRefreshError
+              retrying={sessionsQuery.isFetching}
+              error={sessionsQuery.error}
+              onRetry={() => sessionsQuery.refetch()}
+            />
+          ) : null}
           <Typography variant="body2" color="text.secondary">
             {t("Showing")} {sessions.length} {t("of")}{" "}
             {sessionsQuery.data?.totalElements ?? 0} {t("sessions")}
@@ -297,10 +420,132 @@ export function SessionsPage() {
           {sessionsQuery.isFetching && !sessionsQuery.isLoading ? (
             <Alert severity="info">{t("Updating session results...")}</Alert>
           ) : null}
-          <TableContainer component={Paper} variant="outlined">
+          {!isWideScreen ? (
+            <Box sx={{ display: "grid", gap: 1.5, minWidth: 0 }}>
+            {sessions.map((session) => (
+              <Paper
+                key={session.id}
+                component="article"
+                aria-label={session.sessionName}
+                variant="outlined"
+                sx={{ p: 1.5, minWidth: 0 }}
+              >
+                <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+                  <Stack
+                    direction="row"
+                    alignItems="flex-start"
+                    justifyContent="space-between"
+                    gap={1}
+                    sx={{ minWidth: 0 }}
+                  >
+                    <Link
+                      component={RouterLink}
+                      to={`/sessions/${session.id}${location.search}`}
+                      fontWeight={600}
+                      sx={{ minWidth: 0, overflowWrap: "anywhere" }}
+                    >
+                      {session.sessionName}
+                    </Link>
+                    <AdminStatusChip
+                      status={session.state}
+                      label={translateAdminStatus(session.state, t)}
+                      size="small"
+                    />
+                  </Stack>
+                  <Stack direction="row" gap={0.75} flexWrap="wrap" useFlexGap>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("Room")}
+                    </Typography>
+                    <Link
+                      component="button"
+                      type="button"
+                      underline="hover"
+                      onClick={() => setSelectedRoomId(session.roomId)}
+                      sx={{ overflowWrap: "anywhere" }}
+                    >
+                      {session.roomName}
+                    </Link>
+                  </Stack>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                      gap: 1.5,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Ticket price")}
+                      </Typography>
+                      <Typography sx={{ overflowWrap: "anywhere" }}>
+                        {session.currency} {session.ticketPrice}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Prize")}
+                      </Typography>
+                      {renderPrizes(session)}
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Tickets")}
+                      </Typography>
+                      <Typography>{session.ticketCount}</Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Capacity")}
+                      </Typography>
+                      <Typography>{session.sessionCapacity}</Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Draws")}
+                      </Typography>
+                      <Typography>{session.drawCount}</Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0, gridColumn: "1 / -1" }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Scheduled start")}
+                      </Typography>
+                      {renderScheduleTime(session.scheduledStartAt, session.roomId)}
+                    </Box>
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("State actions")}
+                    </Typography>
+                    {renderStateActions(session)}
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("Actions")}
+                    </Typography>
+                    {renderSessionActions(session)}
+                  </Box>
+                </Stack>
+              </Paper>
+            ))}
+            {sessionsQuery.data && sessions.length === 0 ? (
+              <Paper variant="outlined" sx={{ p: 3, textAlign: "center" }}>
+                {t("No sessions match your search and filters.")}
+              </Paper>
+            ) : null}
+            </Box>
+          ) : null}
+          {isWideScreen ? (
+            <TableContainer component={Paper} variant="outlined">
             <Table
               size="small"
-              sx={{ minWidth: 1500 }}
+              sx={{
+                width: "100%",
+                minWidth: 0,
+                tableLayout: "fixed",
+                "& .MuiTableCell-root": { px: 0.75, py: 1 },
+                "& .MuiTableCell-head": { whiteSpace: "normal" },
+              }}
               aria-label={t("Sessions")}
             >
               <TableHead>
@@ -321,7 +566,7 @@ export function SessionsPage() {
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id} hover>
-                    <TableCell component="th" scope="row" sx={{ whiteSpace: "nowrap" }}>
+                    <TableCell component="th" scope="row">
                       <Link
                         component={RouterLink}
                         to={`/sessions/${session.id}${location.search}`}
@@ -330,7 +575,7 @@ export function SessionsPage() {
                         {session.sessionName}
                       </Link>
                     </TableCell>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>
+                    <TableCell>
                       <Link
                         component="button"
                         type="button"
@@ -340,28 +585,11 @@ export function SessionsPage() {
                         {session.roomName}
                       </Link>
                     </TableCell>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>
+                    <TableCell>
                       {session.currency} {session.ticketPrice}
                     </TableCell>
                     <TableCell>
-                      <Stack spacing={0.25}>
-                        {(session.configuredPrizes ?? []).length > 0 ? (
-                          (session.configuredPrizes ?? []).map((prize) => (
-                            <Typography
-                              key={prize.prizeType}
-                              variant="body2"
-                              sx={{ whiteSpace: "nowrap" }}
-                            >
-                              {translateAdminValue(prize.prizeType, t)}: {" "}
-                              {prize.amount} {session.currency}
-                            </Typography>
-                          ))
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            {t("—")}
-                          </Typography>
-                        )}
-                      </Stack>
+                      <Stack spacing={0.25}>{renderPrizes(session)}</Stack>
                     </TableCell>
                     <TableCell>
                       <AdminStatusChip
@@ -373,85 +601,14 @@ export function SessionsPage() {
                     <TableCell align="right">{session.ticketCount}</TableCell>
                     <TableCell align="right">{session.sessionCapacity}</TableCell>
                     <TableCell align="right">{session.drawCount}</TableCell>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>
-                      {formatEthiopianDateTime(session.scheduledStartAt)}
-                      {session.ticketSalesCutoffAt ? ` · ${t("Sales close")}: ${formatEthiopianDateTime(session.ticketSalesCutoffAt)}` : ""}
+                    <TableCell>
+                      {renderScheduleTime(session.scheduledStartAt, session.roomId)}
                     </TableCell>
                     <TableCell>
-                      <Stack direction="row" spacing={0.75}>
-                        {availableTransitions(session).map((nextState) => (
-                          <Button
-                            key={nextState}
-                            size="small"
-                            variant="outlined"
-                            onClick={() => {
-                              setTransitionError(null);
-                              setPendingTransition({
-                                sessionId: session.id,
-                                nextState,
-                                version: session.version,
-                              });
-                              setConfirmOpen(true);
-                            }}
-                          >
-                            {translateAdminStatus(nextState, t)}
-                          </Button>
-                        ))}
-                        {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
-                          <Typography variant="body2" color="text.secondary">
-                            {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
-                          </Typography>
-                        ) : availableTransitions(session).length === 0 ? <Typography variant="body2" color="text.secondary">{t("—")}</Typography> : null}
-                        {session.ticketCount > 0 &&
-                        (allowedStates[session.state] ?? []).includes(
-                          "CANCELLED",
-                        ) ? (
-                          <Typography variant="caption" color="text.secondary">
-                            {t(
-                              "Cancellation is available until the first draw, even when tickets have been sold.",
-                            )}
-                          </Typography>
-                        ) : null}
-                      </Stack>
+                      {renderStateActions(session)}
                     </TableCell>
                     <TableCell align="right">
-                      <Stack
-                        direction="row"
-                        spacing={0.5}
-                        justifyContent="flex-end"
-                      >
-                        <Button
-                          component={RouterLink}
-                          to={`/sessions/${session.id}/edit${location.search}`}
-                          size="small"
-                          variant="outlined"
-                          disabled={session.state !== "DRAFT" && session.state !== "OPEN"}
-                        >
-                          {t("Edit")}
-                        </Button>
-                        <Button
-                          component={RouterLink}
-                          to={`/session-tickets?sessionId=${session.id}`}
-                          size="small"
-                          variant="outlined"
-                        >
-                          {t("View tickets")}
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="text"
-                          disabled={["DRAFT", "OPEN", "CANCELLED"].includes(
-                            session.state,
-                          )}
-                          onClick={() =>
-                            navigate(
-                              `/sessions/${session.id}${location.search}`,
-                            )
-                          }
-                        >
-                          {t("Open live view")}
-                        </Button>
-                      </Stack>
+                      {renderSessionActions(session)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -464,7 +621,8 @@ export function SessionsPage() {
                 ) : null}
               </TableBody>
             </Table>
-          </TableContainer>
+            </TableContainer>
+          ) : null}
           <AdminTablePagination
             component="div"
             dataLoaded={!!sessionsQuery.data}
@@ -573,9 +731,19 @@ export function SessionsPage() {
         <ConfirmDialog
           open={confirmOpen}
           title={t("Change session state")}
-          description={t("Transition the session to {{status}}?", {
-            status: translateAdminStatus(pendingTransition?.nextState ?? "", t),
-          })}
+          description={
+            pendingTransition?.nextState === "CANCELLED" &&
+            (pendingSession?.ticketCount ?? 0) > 0
+              ? t(
+                  "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
+                )
+              : t("Transition the session to {{status}}?", {
+                  status: translateAdminStatus(
+                    pendingTransition?.nextState ?? "",
+                    t,
+                  ),
+                })
+          }
           confirmLabel={t("Confirm")}
           cancelLabel={t("Back")}
           destructive={pendingTransition?.nextState === "CANCELLED"}

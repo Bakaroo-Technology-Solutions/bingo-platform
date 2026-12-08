@@ -43,6 +43,7 @@ import {
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
@@ -309,35 +310,6 @@ export function WalletPoliciesPage() {
         title={isCreatePage
           ? isTransferPolicy ? t("Add transfer policy") : t("Add promotional campaign")
           : isTransferPolicy ? t("Transfer policy") : t("Promotional rewards")}
-        refresh={!isCreatePage ? (
-          isTransferPolicy
-            ? {
-                isFetching:
-                  transferHistoryQuery.isFetching || transferQuery.isFetching,
-                failed:
-                  transferHistoryQuery.isRefetchError ||
-                  transferQuery.isRefetchError,
-                error: transferHistoryQuery.error ?? transferQuery.error,
-                onRefresh: () =>
-                  Promise.all([
-                    transferHistoryQuery.refetch(),
-                    transferQuery.refetch(),
-                  ]),
-              }
-            : {
-                isFetching:
-                  rewardHistoryQuery.isFetching || rewardQuery.isFetching,
-                failed:
-                  rewardHistoryQuery.isRefetchError ||
-                  rewardQuery.isRefetchError,
-                error: rewardHistoryQuery.error ?? rewardQuery.error,
-                onRefresh: () =>
-                  Promise.all([
-                    rewardHistoryQuery.refetch(),
-                    rewardQuery.refetch(),
-                  ]),
-              }
-        ) : undefined}
         description={
           isCreatePage ? undefined : isTransferPolicy
             ? t(
@@ -347,20 +319,6 @@ export function WalletPoliciesPage() {
                 "Configure signup, referral, and verified wallet credit bonus campaigns.",
               )
         }
-        actions={!isCreatePage ? (
-          <Button
-            variant="contained"
-            onClick={() => {
-              if (isTransferPolicy) saveTransferMutation.reset();
-              else saveRewardMutation.reset();
-              navigate(`${listPath}/new`);
-            }}
-          >
-            {isTransferPolicy
-              ? t("Add transfer policy")
-              : t("Add promotional campaign")}
-          </Button>
-        ) : undefined}
       />
 
       <Grid container spacing={2}>
@@ -671,8 +629,9 @@ export function WalletPoliciesPage() {
                   {t("Transfer policy history")}
                 </Typography>
                 <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
+                  direction={{ xs: "column", xl: "row" }}
+                  spacing={1.5}
+                  alignItems={{ xs: "stretch", xl: "center" }}
                   sx={{ mb: 2 }}
                 >
                   <TextField
@@ -682,7 +641,7 @@ export function WalletPoliciesPage() {
                       setTransferQueryText(event.target.value);
                       setHistoryPage(0);
                     }}
-                    fullWidth
+                    sx={{ flex: 2, minWidth: { xl: 260 } }}
                   />
                   <TextField
                     select
@@ -692,13 +651,35 @@ export function WalletPoliciesPage() {
                       setTransferStatus(event.target.value);
                       setHistoryPage(0);
                     }}
-                    sx={{ minWidth: { xs: "100%", sm: 180 } }}
+                    sx={{ flex: 1, minWidth: { xl: 180 } }}
                   >
                     <MenuItem value="">{t("All statuses")}</MenuItem>
                     <MenuItem value="active">{t("Active")}</MenuItem>
                     <MenuItem value="inactive">{t("Inactive")}</MenuItem>
                   </TextField>
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      saveTransferMutation.reset();
+                      navigate(`${listPath}/new`);
+                    }}
+                  >
+                    {t("Add transfer policy")}
+                  </Button>
+                  <ListRefreshButton
+                    refreshing={transferHistoryQuery.isFetching || transferQuery.isFetching}
+                    onRefresh={() => Promise.all([transferHistoryQuery.refetch(), transferQuery.refetch()])}
+                  />
                 </Stack>
+                {transferHistoryQuery.isRefetchError || transferQuery.isRefetchError ? (
+                  <Box sx={{ mb: 2 }}>
+                    <ListRefreshError
+                      retrying={transferHistoryQuery.isFetching || transferQuery.isFetching}
+                      error={transferHistoryQuery.error ?? transferQuery.error}
+                      onRetry={() => Promise.all([transferHistoryQuery.refetch(), transferQuery.refetch()])}
+                    />
+                  </Box>
+                ) : null}
                 {transferHistoryQuery.error && !transferHistoryQuery.data ? (
                   <Alert severity="error">
                     {t(
@@ -798,8 +779,9 @@ export function WalletPoliciesPage() {
                   {t("Promotional campaigns")}
                 </Typography>
                 <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
+                  direction={{ xs: "column", xl: "row" }}
+                  spacing={1.5}
+                  alignItems={{ xs: "stretch", xl: "center" }}
                   sx={{ mb: 2 }}
                 >
                   <TextField
@@ -809,7 +791,7 @@ export function WalletPoliciesPage() {
                       setRewardSearch(event.target.value);
                       setHistoryPage(0);
                     }}
-                    fullWidth
+                    sx={{ flex: 2, minWidth: { xl: 260 } }}
                   />
                   <TextField
                     select
@@ -819,13 +801,35 @@ export function WalletPoliciesPage() {
                       setRewardStatus(event.target.value);
                       setHistoryPage(0);
                     }}
-                    sx={{ minWidth: { xs: "100%", sm: 180 } }}
+                    sx={{ flex: 1, minWidth: { xl: 180 } }}
                   >
                     <MenuItem value="">{t("All statuses")}</MenuItem>
                     <MenuItem value="active">{t("Active")}</MenuItem>
                     <MenuItem value="inactive">{t("Inactive")}</MenuItem>
                   </TextField>
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      saveRewardMutation.reset();
+                      navigate(`${listPath}/new`);
+                    }}
+                  >
+                    {t("Add promotional campaign")}
+                  </Button>
+                  <ListRefreshButton
+                    refreshing={rewardHistoryQuery.isFetching || rewardQuery.isFetching}
+                    onRefresh={() => Promise.all([rewardHistoryQuery.refetch(), rewardQuery.refetch()])}
+                  />
                 </Stack>
+                {rewardHistoryQuery.isRefetchError || rewardQuery.isRefetchError ? (
+                  <Box sx={{ mb: 2 }}>
+                    <ListRefreshError
+                      retrying={rewardHistoryQuery.isFetching || rewardQuery.isFetching}
+                      error={rewardHistoryQuery.error ?? rewardQuery.error}
+                      onRetry={() => Promise.all([rewardHistoryQuery.refetch(), rewardQuery.refetch()])}
+                    />
+                  </Box>
+                ) : null}
                 {rewardHistoryQuery.error && !rewardHistoryQuery.data ? (
                   <Alert severity="error">
                     {t(

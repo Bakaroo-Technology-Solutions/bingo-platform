@@ -64,7 +64,9 @@ public class GameRefundService {
             wallets.save(wallet);
             transactions.save(WalletTransaction.create(wallet, UUID.randomUUID().toString(), WalletTransactionType.TICKET_REFUND_CREDIT,
                     cash.add(promotional), beforeCash, wallet.getAvailableBalance(), beforePromo, wallet.getPromotionalBalance(),
-                    wallet.getCurrency(), "CANCELLED_TICKET", ticket.getId(), "Cancelled game ticket refund", null, Instant.now()));
+                    wallet.getCurrency(), "CANCELLED_TICKET", ticket.getId(),
+                    "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",
+                    null, Instant.now()));
         }
     }
 }

@@ -1,5 +1,5 @@
-/// Presentation of API instants using Ethiopia's calendar and clock.
-/// Keep DateTime/ISO-8601 for transport, comparisons and durations.
+/// Presentation helpers for API instants. Keep DateTime/ISO-8601 for transport,
+/// comparisons and durations.
 abstract final class EthiopianDateTime {
   static String preferredCalendar = 'AUTO';
 
@@ -156,4 +156,18 @@ abstract final class EthiopianDateTime {
   static String dateTime(DateTime instant, {String languageCode = 'en'}) =>
       '${date(instant, languageCode: languageCode)} · '
       '${time(instant, languageCode: languageCode)}';
+
+  static String deviceDateTime(
+    DateTime instant, {
+    String languageCode = 'en',
+  }) {
+    final local = instant.toLocal();
+    final localCalendarDay = DateTime.utc(local.year, local.month, local.day, 12);
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final period = local.hour < 12 ? 'AM' : 'PM';
+    final zone = local.timeZoneName;
+    return '${date(localCalendarDay, languageCode: languageCode)} · '
+        '$hour:${local.minute.toString().padLeft(2, '0')} $period'
+        '${zone.isEmpty ? '' : ' $zone'}';
+  }
 }

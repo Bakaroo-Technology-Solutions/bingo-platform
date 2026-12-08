@@ -38,7 +38,7 @@ import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { useSession } from "../../api/session";
@@ -192,18 +192,7 @@ export function DepositsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Deposits")}
-          description={t("Review player deposit requests.")}
-          refresh={{
-            isFetching: depositsQuery.isFetching,
-            failed: depositsQuery.isRefetchError,
-            error: depositsQuery.error,
-            onRefresh: () => depositsQuery.refetch(),
-          }}
-        />
-
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ xs: "stretch", md: "center" }}>
           <TextField
             label={t("Search deposit, player, payment reference, or operation")}
             value={query}
@@ -212,6 +201,7 @@ export function DepositsPage() {
               setPage(0);
             }}
             fullWidth
+            sx={{ flex: 1, minWidth: { md: 260 } }}
           />
           <TextField
             select
@@ -221,7 +211,7 @@ export function DepositsPage() {
               setStatus(event.target.value);
               setPage(0);
             }}
-            sx={{ minWidth: { xs: "100%", md: 220 } }}
+            sx={{ minWidth: { xs: "100%", md: 200 } }}
           >
             <MenuItem value="">{t("All statuses")}</MenuItem>
             {statusOptions.map((option) => (
@@ -230,7 +220,19 @@ export function DepositsPage() {
               </MenuItem>
             ))}
           </TextField>
+          <ListRefreshButton
+            refreshing={depositsQuery.isFetching}
+            onRefresh={() => depositsQuery.refetch()}
+          />
         </Stack>
+
+        {depositsQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={depositsQuery.isFetching}
+            error={depositsQuery.error}
+            onRetry={() => depositsQuery.refetch()}
+          />
+        ) : null}
 
         {depositsQuery.isFetching && !depositsQuery.isLoading ? (
           <Alert severity="info">{t("Updating deposit results...")}</Alert>

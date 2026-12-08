@@ -476,15 +476,26 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test void cancellationRefundsOriginalBucketsAndCannotBeRepeated() {
         Wallet w = wallets.findByOwnerId(one.getId()).orElseThrow(); w.setPromotionalBalance(new BigDecimal("25.00")); wallets.save(w);
-        Long ticket = buy(one); state(GameSessionState.CANCELLED);
+        Long ticket = buy(one);
+        Long secondPlayerTicket = buy(two);
+        state(GameSessionState.CANCELLED);
         Wallet after = wallets.findByOwnerId(one.getId()).orElseThrow();
         assertEquals(new BigDecimal("1000.00"), after.getAvailableBalance()); assertEquals(new BigDecimal("25.00"), after.getPromotionalBalance());
+        assertEquals(new BigDecimal("1000.00"),
+                wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
         var refundLedger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "CANCELLED_TICKET", ticket);
         assertEquals(1, refundLedger.size());
         assertEquals(new BigDecimal("100.00"), refundLedger.getFirst().getAmount());
+        assertEquals(WalletTransactionType.TICKET_REFUND_CREDIT, refundLedger.getFirst().getTransactionType());
+        assertEquals("CANCELLED_TICKET", refundLedger.getFirst().getReferenceType());
+        assertTrue(refundLedger.getFirst().getNote().contains("Cancelled session #" + session));
         assertEquals(refundLedger.getFirst().getAmount(), refundLedger.getFirst().getBalanceAfter()
                 .subtract(refundLedger.getFirst().getBalanceBefore()));
+        var secondPlayerRefund = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
+                "CANCELLED_TICKET", secondPlayerTicket);
+        assertEquals(1, secondPlayerRefund.size());
+        assertEquals(new BigDecimal("100.00"), secondPlayerRefund.getFirst().getAmount());
         assertThrows(ConflictException.class, () -> state(GameSessionState.CANCELLED));
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "CANCELLED_TICKET", ticket).size());

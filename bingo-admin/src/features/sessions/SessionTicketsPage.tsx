@@ -1,4 +1,4 @@
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -230,7 +230,7 @@ export function SessionTicketsPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    {formatEthiopianDateTime(item.scheduledStartAt)}
+                    {formatDeviceDateTime(item.scheduledStartAt)}
                   </TableCell>
                   <TableCell align="right">{item.ticketCount}</TableCell>
                   <TableCell align="right">
@@ -369,7 +369,7 @@ export function SessionTicketsPage() {
                   </Typography>
                   <Typography variant="body2" fontWeight={600}>
                     {selectedSession
-                      ? formatEthiopianDateTime(selectedSession.scheduledStartAt)
+                      ? formatDeviceDateTime(selectedSession.scheduledStartAt)
                       : "—"}
                   </Typography>
                 </Box>
@@ -451,7 +451,7 @@ export function SessionTicketsPage() {
                       {ticket.playerPhone ?? t("Not available")}
                     </TableCell>
                     <TableCell>
-                      {formatEthiopianDateTime(ticket.purchasedAt)}
+                      {formatDeviceDateTime(ticket.purchasedAt)}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -193,6 +193,7 @@ describe("Admin translations", () => {
     expect(translateAdminStatus("SETTLED", amharic)).toBe("ክፍያ ተፈጽሟል");
     expect(translateAdminStatus("VOID", amharic)).toBe("ተሽሯል");
     expect(translateAdminValue("UPDATE_SESSION_STATE", amharic)).toBe("የክፍለ ጊዜ ሁኔታን ያዘምኑ");
+    expect(translateAdminValue("TICKET_REFUND_CREDIT", amharic)).toBe("የቲኬት ተመላሽ");
     expect(translateAdminStatus("FUTURE_VENDOR_STATE", amharic)).toBe("FUTURE VENDOR STATE");
     expect(translateAdminStatus("FUTURE_VENDOR_STATE", english)).toBe("FUTURE VENDOR STATE");
   });
