@@ -41,6 +41,7 @@ import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
 import { useSession } from "../../api/session";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -341,24 +342,6 @@ export function AdminUsersPage() {
       <Stack spacing={3}>
         {!isEditorPage ? (
           <>
-            <AdminPageHeader
-              title={t("Admin users")}
-              description={t(
-                "Create and maintain admin and support accounts for the console.",
-              )}
-              refresh={{
-                isFetching: usersQuery.isFetching,
-                failed: usersQuery.isRefetchError,
-                error: usersQuery.error,
-                onRefresh: () => usersQuery.refetch(),
-              }}
-              actions={
-                <Button variant="contained" onClick={openCreate}>
-                  {t("Create admin user")}
-                </Button>
-              }
-            />
-
             <Alert severity="info">
               {t("This page manages ADMIN and SUPPORT accounts only.")}
             </Alert>
@@ -373,7 +356,7 @@ export function AdminUsersPage() {
               </Alert>
             ) : null}
 
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+            <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
               <TextField
                 label={t("Search by name, email, or phone")}
                 value={search}
@@ -381,7 +364,7 @@ export function AdminUsersPage() {
                   setSearch(event.target.value);
                   setPage(0);
                 }}
-                fullWidth
+                sx={{ flex: 1, minWidth: { xl: 260 } }}
               />
               <TextField
                 select
@@ -391,7 +374,7 @@ export function AdminUsersPage() {
                   setStatusFilter(event.target.value);
                   setPage(0);
                 }}
-                sx={{ minWidth: 220 }}
+                sx={{ flex: 1, minWidth: { xl: 200 } }}
               >
                 <MenuItem value="">{t("All statuses")}</MenuItem>
                 {statusOptions.map((option) => (
@@ -400,7 +383,21 @@ export function AdminUsersPage() {
                   </MenuItem>
                 ))}
               </TextField>
+              <Button variant="contained" onClick={openCreate}>
+                {t("Create admin user")}
+              </Button>
+              <ListRefreshButton
+                refreshing={usersQuery.isFetching}
+                onRefresh={() => usersQuery.refetch()}
+              />
             </Stack>
+            {usersQuery.isRefetchError ? (
+              <ListRefreshError
+                retrying={usersQuery.isFetching}
+                error={usersQuery.error}
+                onRetry={() => usersQuery.refetch()}
+              />
+            ) : null}
 
             {users.length === 0 ? (
               <Alert severity="info">

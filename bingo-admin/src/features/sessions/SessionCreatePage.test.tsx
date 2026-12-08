@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSession, listRooms } from "../../api/admin";
 import i18n from "../../i18n";
-import { resolveEthiopianRoomScheduleTime } from "./sessionScheduleTime";
+import { resolveEthiopianScheduleTime } from "./sessionScheduleTime";
 import { SessionCreatePage } from "./SessionCreatePage";
 import { currentCalendarPreference } from "../../utils/ethiopianDateTime";
 
@@ -154,7 +154,7 @@ describe("SessionCreatePage", () => {
 
   it("rejects invalid Ethiopian calendar dates and translates the guidance to Amharic", async () => {
     await i18n.changeLanguage("am");
-    const result = resolveEthiopianRoomScheduleTime(
+    const result = resolveEthiopianScheduleTime(
       "2018-13-30",
       "12:00",
       "Africa/Addis_Ababa",

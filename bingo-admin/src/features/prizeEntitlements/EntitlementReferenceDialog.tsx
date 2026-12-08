@@ -33,7 +33,10 @@ import {
   translateAdminStatus,
   translateAdminValue,
 } from "../../i18n";
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import {
+  formatDeviceDateTime,
+  formatEthiopianDateTime,
+} from "../../utils/ethiopianDateTime";
 import { WinningTicketCard } from "../../components/WinningTicketCard";
 
 export type EntitlementReference = {
@@ -187,7 +190,7 @@ function detailFields(
       { label: t("State"), value: translateAdminStatus(session.state, t) },
       {
         label: t("Scheduled start"),
-        value: formatDate(session.scheduledStartAt, t),
+        value: formatDeviceDateTime(session.scheduledStartAt, t("Not available")),
       },
       { label: t("Started"), value: formatDate(session.startedAt, t) },
       { label: t("Ended"), value: formatDate(session.endedAt, t) },

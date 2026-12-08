@@ -26,7 +26,7 @@ import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 
@@ -137,20 +137,7 @@ export function SupportTicketsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Support tickets")}
-          description={t(
-            "Queue, filter, and review call-center tickets with public and internal notes kept separate.",
-          )}
-          refresh={{
-            isFetching: ticketsQuery.isFetching,
-            failed: ticketsQuery.isRefetchError,
-            error: ticketsQuery.error,
-            onRefresh: () => ticketsQuery.refetch(),
-          }}
-        />
-
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+        <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
           <TextField
             label={t("Search tickets, subjects, players, or phone")}
             value={query}
@@ -158,7 +145,7 @@ export function SupportTicketsPage() {
               setQuery(event.target.value);
               updateListState({ page: "" });
             }}
-            fullWidth
+            sx={{ flex: 2, minWidth: { xl: 220 } }}
           />
           <TextField
             select
@@ -167,7 +154,7 @@ export function SupportTicketsPage() {
             onChange={(event) => {
               updateListState({ status: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 200 } }}
+            sx={{ flex: 1, minWidth: { xl: 150 } }}
           >
             <MenuItem value="">{t("All statuses")}</MenuItem>
             {statusOptions.filter(Boolean).map((option) => (
@@ -183,7 +170,7 @@ export function SupportTicketsPage() {
             onChange={(event) => {
               updateListState({ category: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 180 } }}
+            sx={{ flex: 1, minWidth: { xl: 150 } }}
           >
             <MenuItem value="">{t("All categories")}</MenuItem>
             {categoryOptions.filter(Boolean).map((option) => (
@@ -199,7 +186,7 @@ export function SupportTicketsPage() {
             onChange={(event) => {
               updateListState({ priority: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 150 } }}
+            sx={{ flex: 1, minWidth: { xl: 130 } }}
           >
             <MenuItem value="">{t("All priorities")}</MenuItem>
             {priorityOptions.map((option) => (
@@ -215,7 +202,7 @@ export function SupportTicketsPage() {
             onChange={(event) => {
               updateListState({ assignee: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 180 } }}
+            sx={{ flex: 1, minWidth: { xl: 150 } }}
           >
             <MenuItem value="">{t("All assignees")}</MenuItem>
             {(usersQuery.data ?? []).map((user) => (
@@ -224,7 +211,19 @@ export function SupportTicketsPage() {
               </MenuItem>
             ))}
           </TextField>
+          <ListRefreshButton
+            refreshing={ticketsQuery.isFetching}
+            onRefresh={() => ticketsQuery.refetch()}
+          />
         </Stack>
+
+        {ticketsQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={ticketsQuery.isFetching}
+            error={ticketsQuery.error}
+            onRetry={() => ticketsQuery.refetch()}
+          />
+        ) : null}
 
         {ticketsQuery.isFetching && !ticketsQuery.isLoading ? (
           <Alert severity="info">{t("Updating ticket results...")}</Alert>

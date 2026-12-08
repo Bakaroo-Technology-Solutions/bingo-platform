@@ -31,7 +31,7 @@ import {
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -287,19 +287,19 @@ export function SessionDetailPage() {
                 <Typography variant="h6">{t("Session details")}</Typography>
                 <Typography>
                   {t("Scheduled start:")}{" "}
-                  {formatEthiopianDateTime(session.scheduledStartAt)}
+                  {formatDeviceDateTime(session.scheduledStartAt)}
                 </Typography>
-                {session.ticketSalesCutoffAt ? <Typography>{t("Sales close:")} {formatEthiopianDateTime(session.ticketSalesCutoffAt)}</Typography> : null}
+                {session.ticketSalesCutoffAt ? <Typography>{t("Sales close:")} {formatDeviceDateTime(session.ticketSalesCutoffAt)}</Typography> : null}
                 <Typography>
                   {t("Started:")}{" "}
                   {session.startedAt
-                    ? formatEthiopianDateTime(session.startedAt)
+                    ? formatDeviceDateTime(session.startedAt)
                     : "n/a"}
                 </Typography>
                 <Typography>
                   {t("Ended:")}{" "}
                   {session.endedAt
-                    ? formatEthiopianDateTime(session.endedAt)
+                    ? formatDeviceDateTime(session.endedAt)
                     : "n/a"}
                 </Typography>
                 <Typography>
@@ -368,7 +368,7 @@ export function SessionDetailPage() {
                 {session.endedAt && session.claimWindowSeconds ? (
                   <Typography>
                     {t("Claims close:")}{" "}
-                    {formatEthiopianDateTime(
+                    {formatDeviceDateTime(
                       new Date(session.endedAt).getTime() +
                         session.claimWindowSeconds * 1000,
                     )}
@@ -532,7 +532,7 @@ export function SessionDetailPage() {
                             </Typography>
                           </Box>
                         }
-                        title={formatEthiopianDateTime(draw.drawnAt)}
+                        title={formatDeviceDateTime(draw.drawnAt)}
                       />
                     ))}
                   </Box>

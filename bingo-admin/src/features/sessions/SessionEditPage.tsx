@@ -11,8 +11,8 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatEthiopianDateInput } from "../../utils/ethiopianDateTime";
-import { formatDateTimeLocal, resolveRoomScheduleTime } from "./sessionScheduleTime";
+import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatDateTimeInTimeZone, formatEthiopianDateInput, getDeviceTimeZone } from "../../utils/ethiopianDateTime";
+import { formatDateTimeLocal, resolveScheduleTime } from "./sessionScheduleTime";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
@@ -31,6 +31,7 @@ export function SessionEditPage() {
   const queryClient = useQueryClient();
   const saveKey = useIdempotencyKey(`admin-session-edit:${id}`);
   const cancelKey = useIdempotencyKey(`admin-session-cancel:${id}`);
+  const deviceTimeZone = getDeviceTimeZone();
   const sessionQuery = useQuery({ queryKey: ["session", id], queryFn: () => sessionDetail(id), enabled: Number.isFinite(id) });
   const roomsQuery = useQuery({ queryKey: ["rooms"], queryFn: listRooms });
   const session = sessionQuery.data;
@@ -51,7 +52,7 @@ export function SessionEditPage() {
 
   useEffect(() => {
     if (!session || !room) return;
-    const local = formatDateTimeLocal(new Date(session.scheduledStartAt), room.timezone);
+    const local = formatDateTimeLocal(new Date(session.scheduledStartAt), deviceTimeZone);
     setName(session.sessionName);
     setDate(currentCalendarPreference() === "ETHIOPIAN"
       ? formatEthiopianDateInput(`${local.slice(0, 10)}T12:00:00Z`)
@@ -68,13 +69,19 @@ export function SessionEditPage() {
       amount: String(prize.amount),
       settlementPath: "PLAYER_WALLET",
     })));
-  }, [session, room]);
+  }, [session, room, deviceTimeZone]);
 
   const start = useMemo(() => {
     if (!room || !date || !time) return null;
     const gregorian = currentCalendarPreference() === "ETHIOPIAN" ? ethiopianDateInputToGregorianDate(date) : date;
-    return gregorian ? resolveRoomScheduleTime(`${gregorian}T${time}`, room.timezone) : null;
-  }, [room, date, time]);
+    return gregorian ? resolveScheduleTime(`${gregorian}T${time}`, deviceTimeZone) : null;
+  }, [room, date, time, deviceTimeZone]);
+  const roomScheduleTime = start?.instant && room
+    ? formatDateTimeInTimeZone(start.instant, room.timezone)
+    : room?.timezone;
+  const scheduleTimeContext = room
+    ? `${t("Device local time")} (${deviceTimeZone}) · ${t("Room local time")}: ${roomScheduleTime ?? room.timezone}`
+    : t("Choose a room to set its local time zone.");
   const valid = Boolean(session && room && name.trim() && name.trim().length <= 120 && start?.instant
     && /^\d+(\.\d{1,2})?$/.test(ticketPrice) && Number(ticketPrice) >= 0.01
     && /^[A-Z]{3}$/.test(currency.trim())
@@ -155,9 +162,9 @@ export function SessionEditPage() {
               {(session.state === "DRAFT" ? ["DRAFT", "OPEN"] : ["OPEN"]).map((value) => <MenuItem key={value} value={value}>{translateAdminStatus(value, t)}</MenuItem>)}
             </TextField></Grid>
             <Grid item xs={12} md={6}>{currentCalendarPreference() === "ETHIOPIAN"
-              ? <EthiopianDatePicker label={t("Ethiopian calendar date")} value={date} onChange={setDate} required helperText={`${t("Room local time")} (${room.timezone})`} />
-              : <TextField label={t("Gregorian calendar date")} type="date" value={date} onChange={(event) => setDate(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} />}</Grid>
-            <Grid item xs={12} md={6}><TextField label={t("Scheduled time")} type="time" value={time} onChange={(event) => setTime(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} helperText={`${t("Room local time")} (${room.timezone})`} /></Grid>
+              ? <EthiopianDatePicker label={t("Ethiopian calendar date")} value={date} onChange={setDate} required helperText={scheduleTimeContext} />
+              : <TextField label={t("Gregorian calendar date")} type="date" value={date} onChange={(event) => setDate(event.target.value)} fullWidth required helperText={scheduleTimeContext} slotProps={{ inputLabel: { shrink: true } }} />}</Grid>
+            <Grid item xs={12} md={6}><TextField label={t("Scheduled time")} type="time" value={time} onChange={(event) => setTime(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} helperText={scheduleTimeContext} /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Ticket price")} type="number" value={ticketPrice} onChange={(event) => setTicketPrice(event.target.value)} inputProps={{ min: 0.01, step: 0.01 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Session capacity")} type="number" value={sessionCapacity} onChange={(event) => setSessionCapacity(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>

@@ -13,10 +13,10 @@ import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.batch.core.listener.JobExecutionListener;
-import org.springframework.batch.core.launch.support.JobOperatorFactoryBean;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -105,11 +105,4 @@ public class BatchJobConfiguration {
         return executor;
     }
 
-    @Bean
-    JobOperatorFactoryBean jobOperator(JobRepository jobRepository, TaskExecutor batchJobTaskExecutor) {
-        JobOperatorFactoryBean jobOperator = new JobOperatorFactoryBean();
-        jobOperator.setJobRepository(jobRepository);
-        jobOperator.setTaskExecutor(batchJobTaskExecutor);
-        return jobOperator;
-    }
 }

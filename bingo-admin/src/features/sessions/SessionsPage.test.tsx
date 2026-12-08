@@ -67,6 +67,7 @@ describe("SessionsPage", () => {
           sessionName: "Friday Draw",
           state: "OPEN",
           scheduledStartAt: "2026-10-21T15:00:00Z",
+          ticketSalesCutoffAt: "2026-10-21T14:00:00Z",
           startedAt: null,
           endedAt: null,
           ticketPrice: "10.00",
@@ -93,7 +94,10 @@ describe("SessionsPage", () => {
     render(<SessionsPage />, { wrapper: createWrapper });
 
     expect(await screen.findByRole("link", { name: "Friday Draw" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Friday Draw" })).toBeInTheDocument();
+    expect(screen.queryByText("Sales close")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create session" })).toHaveAttribute("href", "/sessions/new");
+    expect(screen.queryByRole("button", { name: "Open live view" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View tickets" })).toHaveAttribute(
       "href",
       "/session-tickets?sessionId=15",
@@ -175,11 +179,18 @@ describe("SessionsPage", () => {
     );
   });
 
-  it("shows the cancellation rule and Cancel control for an undrawn session with sold tickets", async () => {
+  it("shows the cancellation rule in a tooltip for an undrawn session with sold tickets", async () => {
+    const user = userEvent.setup();
     render(<SessionsPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("Cancellation is available until the first draw, even when tickets have been sold.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Cancelled" }));
+    const cancellationRule = "Cancellation is available until the first draw, even when tickets have been sold.";
+    const cancelButton = await screen.findByRole("button", { name: "Cancelled" });
+
+    expect(screen.queryByText(cancellationRule)).not.toBeInTheDocument();
+    await user.hover(cancelButton);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(cancellationRule);
+
+    await user.click(cancelButton);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import {
   formatEthiopianNumericDate,
   formatEthiopianTime,
   formatDualCalendarDateTime,
+  formatDateTimeInTimeZone,
   resolveEffectiveCalendar,
 } from "./ethiopianDateTime";
 
@@ -60,10 +61,22 @@ describe("Ethiopian date-time formatting", () => {
     );
   });
 
+  it("formats schedule instants in the selected device timezone", async () => {
+    window.sessionStorage.setItem("bingo-admin-session", JSON.stringify({ user: { preferredLanguage: "en", preferredCalendar: "GREGORIAN" } }));
+    await i18n.changeLanguage("en");
+
+    expect(
+      formatDateTimeInTimeZone("2026-12-07T01:30:00.000Z", "America/New_York"),
+    ).toBe("Dec 6, 2026 · 8:30 PM EST");
+  });
+
   it("uses the supplied fallback for invalid timestamps", () => {
     expect(formatEthiopianDateTime("not-a-date", "Not available")).toBe(
       "Not available",
     );
+    expect(
+      formatDateTimeInTimeZone("not-a-date", "America/New_York", "Not available"),
+    ).toBe("Not available");
   });
 
   it("round-trips an Ethiopian calendar date for scheduling", () => {
