@@ -9,10 +9,10 @@ on:
         required: false
         default: TestFlight release
       mobile_api_base_url:
-        description: Internal test API URL; HTTP is allowed only for api.test.bakaroo.com
+        description: Internal test API URL; HTTP is allowed only for api.test.bingo.bakaroo.com
         type: string
         required: true
-        default: http://api.test.bakaroo.com
+        default: http://api.test.bingo.bakaroo.com
 
 permissions:
   contents: read

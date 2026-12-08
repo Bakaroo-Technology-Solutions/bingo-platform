@@ -54,13 +54,13 @@ though DNS points both sets to the same server:
 
 | Environment | Public website | Admin | Backend API |
 |---|---|---|---|
-| Test (`develop`, GitHub Environment `test`) | `http://test.bakaroo.com` | `http://admin.test.bakaroo.com` | `http://api.test.bakaroo.com` |
+| Test (`develop`, GitHub Environment `test`) | `http://test.bingo.bakaroo.com` | `http://admin.test.bingo.bakaroo.com` | `http://api.test.bingo.bakaroo.com` |
 | Production (`release`, GitHub Environment `prod`) | `https://bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
 
 Nginx uses separate site files: `/etc/nginx/sites-enabled/bingo-test.conf`
 and `/etc/nginx/sites-enabled/bingo.conf`. The test file listens on HTTP
 port 80, serves `/var/www/bingotest/website` and
-`/var/www/bingotest/admin`, and proxies `api.test.bakaroo.com` to
+`/var/www/bingotest/admin`, and proxies `api.test.bingo.bakaroo.com` to
 `127.0.0.1:8091`. The production file redirects HTTP to HTTPS, serves
 `/var/www/bingo/website` and `/var/www/bingo/admin` over TLS on port 443,
 and proxies `api.bingo.bakaroo.com` to `127.0.0.1:8081`.
@@ -117,8 +117,9 @@ These prerequisites support the test web/backend deployment and internal
 Android and TestFlight workflows.
 
 1. The shared host must have Java 25, Nginx, and network access to the shared
-   MySQL server. DNS for `test.bakaroo.com`, `admin.test.bakaroo.com`, and
-   `api.test.bakaroo.com` must resolve to that host. Install the test HTTP
+   MySQL server. DNS for `test.bingo.bakaroo.com`,
+   `admin.test.bingo.bakaroo.com`, and `api.test.bingo.bakaroo.com` must
+   resolve to that host. Install the test HTTP
    virtual hosts once as root with
    `sudo bash deployment/aws/setup-test-web-host.sh`. This uses a separate
    Nginx file and does not replace the production HTTPS configuration. The
@@ -180,12 +181,12 @@ access before the first `develop` deployment. Set the `test` environment
 variables to:
 
 ```text
-VITE_API_BASE_URL=http://api.test.bakaroo.com
-ADMIN_PUBLIC_URL=http://admin.test.bakaroo.com
-PUBLIC_SITE_URL=http://test.bakaroo.com
-ADMIN_ACCOUNT_ACTIVATION_URL=http://admin.test.bakaroo.com/activate-account
-CORS_ALLOWED_ORIGINS=http://admin.test.bakaroo.com,http://test.bakaroo.com
-WEBSOCKET_ALLOWED_ORIGINS=http://admin.test.bakaroo.com,http://test.bakaroo.com
+VITE_API_BASE_URL=http://api.test.bingo.bakaroo.com
+ADMIN_PUBLIC_URL=http://admin.test.bingo.bakaroo.com
+PUBLIC_SITE_URL=http://test.bingo.bakaroo.com
+ADMIN_ACCOUNT_ACTIVATION_URL=http://admin.test.bingo.bakaroo.com/activate-account
+CORS_ALLOWED_ORIGINS=http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com
+WEBSOCKET_ALLOWED_ORIGINS=http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com
 ```
 
 Set the `prod` environment variables to the production HTTPS URLs shown in
@@ -231,9 +232,9 @@ migration, and rollback plan are verified. The application workflow does not
 migrate data or create a production application DB user.
 
 Internal Android testing and TestFlight workflows default to
-`http://api.test.bakaroo.com`; the test API host and DNS are managed separately
-from application deployment. The internal mobile release workflows allow HTTP
-only for that test API hostname; production keeps HTTPS.
+`http://api.test.bingo.bakaroo.com`; the test API host and DNS are managed
+separately from application deployment. The internal mobile release workflows
+allow HTTP only for that test API hostname; production keeps HTTPS.
 
 Repository **secrets** used by the application deployment:
 

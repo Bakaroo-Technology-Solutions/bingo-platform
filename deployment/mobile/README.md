@@ -276,7 +276,7 @@ workflows use only `GOOGLE_PLAY_JSON` containing raw JSON. The
 `mobile_api_base_url` and rollout values are workflow-dispatch inputs on the
 internal testing and TestFlight workflows, not repository variables. Their
 default is the HTTP test API; only those upload lanes explicitly allow HTTP,
-and only for `api.test.bakaroo.com`.
+and only for `api.test.bingo.bakaroo.com`.
 
 Production promotion/submission use the `bingo-app-android-production` and
 `bingo-app-ios-production` GitHub Environments. These environments are not

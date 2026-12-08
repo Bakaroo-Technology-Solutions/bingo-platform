@@ -108,7 +108,7 @@ void main() {
 
   test('allows release HTTP only for the explicitly enabled test API', () {
     const config = AppConfig(
-      apiBaseUrl: 'http://api.test.bakaroo.com',
+      apiBaseUrl: 'http://api.test.bingo.bakaroo.com',
       apiBaseUrlLabel: 'API_BASE_URL',
       isProduction: true,
       allowInsecureTestApi: true,
@@ -117,7 +117,7 @@ void main() {
     expect(config.isValid, isTrue);
     expect(
       config.liveGameWebSocketUri,
-      Uri.parse('ws://api.test.bakaroo.com/ws'),
+      Uri.parse('ws://api.test.bingo.bakaroo.com/ws'),
     );
   });
 

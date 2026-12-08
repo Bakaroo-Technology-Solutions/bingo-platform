@@ -6,7 +6,7 @@ map $http_upgrade $bingo_test_connection_upgrade {
 server {
     listen 80;
     listen [::]:80;
-    server_name test.bakaroo.com;
+    server_name test.bingo.bakaroo.com;
 
     root /var/www/bingotest/website;
     index index.html;
@@ -27,14 +27,14 @@ server {
 server {
     listen 80;
     listen [::]:80;
-    server_name admin.test.bakaroo.com;
+    server_name admin.test.bingo.bakaroo.com;
 
     root /var/www/bingotest/admin;
     index index.html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://api.test.bakaroo.com; font-src 'self' data:; connect-src 'self' http://api.test.bakaroo.com ws://api.test.bakaroo.com" always;
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://api.test.bingo.bakaroo.com; font-src 'self' data:; connect-src 'self' http://api.test.bingo.bakaroo.com ws://api.test.bingo.bakaroo.com" always;
 
     location = /healthz {
         access_log off;
@@ -59,7 +59,7 @@ server {
 server {
     listen 80;
     listen [::]:80;
-    server_name api.test.bakaroo.com;
+    server_name api.test.bingo.bakaroo.com;
 
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;

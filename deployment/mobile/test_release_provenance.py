@@ -26,14 +26,15 @@ class ReleaseProvenanceTest(unittest.TestCase):
 
     def test_http_is_limited_to_test_api_origin(self):
         self.assertEqual(
-            normalize_api_base_url("http://api.test.bakaroo.com/"),
-            "http://api.test.bakaroo.com",
+            normalize_api_base_url("http://api.test.bingo.bakaroo.com/"),
+            "http://api.test.bingo.bakaroo.com",
         )
         for value in (
             "http://api.bingo.bakaroo.com",
-            "http://api.test.bakaroo.com:8080",
-            "http://api.test.bakaroo.com/v1",
-            "https://api.test.bakaroo.com?debug=true",
+            "http://api.test.bingo.bakaroo.com:8080",
+            "http://api.test.bingo.bakaroo.com/v1",
+            "https://api.test.bingo.bakaroo.com?debug=true",
+            "http://api.test.bakaroo.com",
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_api_base_url(value)
@@ -111,7 +112,7 @@ class ReleaseProvenanceTest(unittest.TestCase):
             ):
                 verify_manifest(args)
 
-            manifest["api_base_url"] = "http://api.test.bakaroo.com"
+            manifest["api_base_url"] = "http://api.test.bingo.bakaroo.com"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "production API"):
                 with mock.patch(

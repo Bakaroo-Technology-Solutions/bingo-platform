@@ -254,12 +254,12 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             self.assertIn('valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', invalid_deposit_limit.stderr)
 
         test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test',
-                    'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-                    'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-                    'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
-                    'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-                    'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+                    'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
                     'APP_GAME_PAYOUTS_ENABLED': 'false'}
         test_result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
                                      env={**os.environ, **test_env}, capture_output=True, text=True)
@@ -290,13 +290,13 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
-            'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-            'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
+            'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
             'PUBLIC_SITE_INDEXABLE': 'false',
-            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
         }
@@ -313,12 +313,12 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                 os.environ,
                 **{
                     **base_env,
-                    'VITE_API_BASE_URL': 'https://api.test.bakaroo.com',
-                    'ADMIN_PUBLIC_URL': 'https://admin.test.bakaroo.com',
-                    'PUBLIC_SITE_URL': 'https://test.bakaroo.com',
-                    'CORS_ALLOWED_ORIGINS': 'https://admin.test.bakaroo.com,https://test.bakaroo.com',
-                    'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bakaroo.com,https://test.bakaroo.com',
-                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bakaroo.com/activate-account',
+                    'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
                 },
                 DEPLOY_ENVIRONMENT='test',
             ),
@@ -357,13 +357,13 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'DEPLOY_ENVIRONMENT': 'test',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
-            'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-            'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
+            'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
             'PUBLIC_SITE_INDEXABLE': 'false',
-            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
         }
         missing_provider = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -564,13 +564,13 @@ class PinnedSshHostKeyTest(unittest.TestCase):
     def test_mobile_release_url_allows_http_only_for_test_api_host(self):
         validator = ROOT / 'bingo-player/tooling/validate_release_api_base_url.sh'
         accepted = subprocess.run(
-            [BASH, str(validator), 'http://api.test.bakaroo.com', '--allow-test-http'],
+            [BASH, str(validator), 'http://api.test.bingo.bakaroo.com', '--allow-test-http'],
             capture_output=True, text=True,
         )
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
 
         blocked_without_opt_in = subprocess.run(
-            [BASH, str(validator), 'http://api.test.bakaroo.com'],
+            [BASH, str(validator), 'http://api.test.bingo.bakaroo.com'],
             capture_output=True, text=True,
         )
         self.assertNotEqual(blocked_without_opt_in.returncode, 0)
@@ -612,7 +612,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertEqual(test_nginx.count('http://127.0.0.1:${API_PORT}'), 3)
         self.assertIn('/var/www/bingotest/admin', test_nginx)
         self.assertIn('/var/www/bingotest/website', test_nginx)
-        for test_domain in ('test.bakaroo.com', 'admin.test.bakaroo.com', 'api.test.bakaroo.com'):
+        for test_domain in ('test.bingo.bakaroo.com', 'admin.test.bingo.bakaroo.com', 'api.test.bingo.bakaroo.com'):
             self.assertIn(f'server_name {test_domain};', test_nginx)
         self.assertIn('/var/www/bingo/admin', nginx)
         self.assertIn('/var/www/bingo/website', nginx)

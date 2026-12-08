@@ -34,11 +34,11 @@ promotion/submission separately uses `bingo-app-android-production` and
 | `MICROSOFT_GRAPH_TENANT_ID`, `MICROSOFT_GRAPH_CLIENT_ID`, `MICROSOFT_GRAPH_CLIENT_SECRET` | Secrets required only for Graph | Entra tenant ID, app registration ID, and client secret | Production Entra app credentials with Mail.Send application permission and mailbox access |
 | `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | Secrets required only for authenticated SMTP | SMTP login and provider-supported password | Production SMTP login and provider-supported password |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | Optional variables for SMTP | SMTP provider settings; example uses `smtp.office365.com:587` | Production SMTP provider settings |
-| `VITE_API_BASE_URL` | Required public origin | `http://api.test.bakaroo.com` | `https://api.bingo.bakaroo.com` |
-| `ADMIN_PUBLIC_URL` | Required public origin | `http://admin.test.bakaroo.com` | `https://admin.bingo.bakaroo.com` |
-| `PUBLIC_SITE_URL` | Required public origin | `http://test.bakaroo.com` | `https://bingo.bakaroo.com` |
+| `VITE_API_BASE_URL` | Required public origin | `http://api.test.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
+| `ADMIN_PUBLIC_URL` | Required public origin | `http://admin.test.bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` |
+| `PUBLIC_SITE_URL` | Required public origin | `http://test.bingo.bakaroo.com` | `https://bingo.bakaroo.com` |
 | `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Required comma-separated origins | Admin and site HTTP origins; no paths or trailing slash | Admin and site HTTPS origins; no paths or trailing slash |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | Required URL on the Admin origin | `http://admin.test.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
+| `ADMIN_ACCOUNT_ACTIVATION_URL` | Required URL on the Admin origin | `http://admin.test.bingo.bakaroo.com/activate-account` | `https://admin.bingo.bakaroo.com/activate-account` |
 | `PUBLIC_SITE_INDEXABLE` | Required boolean | `false` | Keep `false` unless indexing is intentionally approved |
 | `APP_GAME_PAYOUTS_ENABLED` | Required repository variable for payouts | — | Must be `true` to permit prize settlement; database Admin policy must also be enabled |
 | `APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT` | Repository variable | `10000.00` ETB | Production fallback deposit maximum; an ADMIN-saved policy overrides it |
