@@ -307,14 +307,34 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         )
         self.assertEqual(test_result.returncode, 0, test_result.stderr)
 
+        https_test_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(
+                os.environ,
+                **{
+                    **base_env,
+                    'VITE_API_BASE_URL': 'https://api.test.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'https://admin.test.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'https://test.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'https://admin.test.bakaroo.com,https://test.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bakaroo.com,https://test.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bakaroo.com/activate-account',
+                },
+                DEPLOY_ENVIRONMENT='test',
+            ),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(https_test_result.returncode, 0)
+        self.assertIn('must be a public HTTP origin', https_test_result.stderr)
+
         wrong_environment = {
             **base_env,
-            'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'https://admin.bingo.bakaroo.com',
-            'PUBLIC_SITE_URL': 'https://bingo.bakaroo.com',
-            'CORS_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
+            'VITE_API_BASE_URL': 'http://api.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://bingo.bakaroo.com',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.bingo.bakaroo.com,http://bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.bingo.bakaroo.com,http://bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.bingo.bakaroo.com/activate-account',
         }
         wrong_environment_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -592,8 +612,18 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertEqual(test_nginx.count('http://127.0.0.1:${API_PORT}'), 3)
         self.assertIn('/var/www/bingotest/admin', test_nginx)
         self.assertIn('/var/www/bingotest/website', test_nginx)
+        for test_domain in ('test.bakaroo.com', 'admin.test.bakaroo.com', 'api.test.bakaroo.com'):
+            self.assertIn(f'server_name {test_domain};', test_nginx)
         self.assertIn('/var/www/bingo/admin', nginx)
         self.assertIn('/var/www/bingo/website', nginx)
+        production_setup = (AWS / 'setup-web-host.sh').read_text()
+        for production_domain in ('bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'api.bingo.bakaroo.com'):
+            self.assertIn(production_domain, production_setup)
+        self.assertIn('API_PORT="${API_PORT:-8081}"', production_setup)
+        test_setup = (AWS / 'setup-test-web-host.sh').read_text()
+        self.assertIn('API_PORT=8091', test_setup)
+        self.assertIn('bingo-test.conf', test_setup)
+        self.assertIn('bingo.conf', production_setup)
         frontend_deployment = (AWS / 'deploy-frontend.sh').read_text()
         self.assertIn('site_root=/var/www/bingotest', frontend_deployment)
         self.assertIn('site_root=/var/www/bingo', frontend_deployment)

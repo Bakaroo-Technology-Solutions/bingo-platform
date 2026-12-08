@@ -47,6 +47,31 @@ The frontend deployer keeps the previous Nginx document-root paths as symlinks
 to the new per-environment directories, preserving the existing production
 virtual host until its configuration is refreshed.
 
+## Expected URLs and deployed result
+
+The test and production environments have separate public hostnames, even
+though DNS points both sets to the same server:
+
+| Environment | Public website | Admin | Backend API |
+|---|---|---|---|
+| Test (`develop`, GitHub Environment `test`) | `http://test.bakaroo.com` | `http://admin.test.bakaroo.com` | `http://api.test.bakaroo.com` |
+| Production (`release`, GitHub Environment `prod`) | `https://bingo.bakaroo.com` | `https://admin.bingo.bakaroo.com` | `https://api.bingo.bakaroo.com` |
+
+Nginx uses separate site files: `/etc/nginx/sites-enabled/bingo-test.conf`
+and `/etc/nginx/sites-enabled/bingo.conf`. The test file listens on HTTP
+port 80, serves `/var/www/bingotest/website` and
+`/var/www/bingotest/admin`, and proxies `api.test.bakaroo.com` to
+`127.0.0.1:8091`. The production file redirects HTTP to HTTPS, serves
+`/var/www/bingo/website` and `/var/www/bingo/admin` over TLS on port 443,
+and proxies `api.bingo.bakaroo.com` to `127.0.0.1:8081`.
+
+Install both Nginx configurations on the shared host before the first
+deployment. Run `setup-test-web-host.sh` as root to install the test vhosts;
+run `setup-web-host.sh` as root to install the production vhosts and TLS
+certificate. They use separate Nginx files, so installing one does not replace
+the other. The GitHub deployment workflow updates application artifacts and
+does not install or reload Nginx configurations.
+
 The workflow builds selected applications only: the Java 25 backend with Maven,
 and the Admin/Astro frontends with Node.js 22.22.0 from the repository
 `.node-version`, then deploys them over SSH. PR validation is the test gate:
@@ -96,7 +121,8 @@ Android and TestFlight workflows.
    `api.test.bakaroo.com` must resolve to that host. Install the test HTTP
    virtual hosts once as root with
    `sudo bash deployment/aws/setup-test-web-host.sh`. This uses a separate
-   Nginx file and does not replace the production HTTPS configuration.
+   Nginx file and does not replace the production HTTPS configuration. The
+   test public site, Admin, and API URLs must use HTTP and these test hostnames.
 2. Pre-provision the `bingotest` schema on the shared MySQL server and grant
    the configured application account access to that schema. The deployment
    verifies access using the same MySQL host and application credentials as
@@ -150,9 +176,24 @@ secrets, and variables. Replace any placeholder secret values before
 deployment; the literal `temp` is not a valid credential. Keep the shared
 `MYSQL_HOST`, `MYSQL_USER`, and `MYSQL_PASSWORD` values consistent between
 environments. Provision `bingotest` and grant the shared application account
-access before the first `develop` deployment. Test URLs, origins, and CORS
-settings must use the `*.test.bakaroo.com` hosts. Production uses the existing
-`bingo` schema and `*.bingo.bakaroo.com` HTTPS origins.
+access before the first `develop` deployment. Set the `test` environment
+variables to:
+
+```text
+VITE_API_BASE_URL=http://api.test.bakaroo.com
+ADMIN_PUBLIC_URL=http://admin.test.bakaroo.com
+PUBLIC_SITE_URL=http://test.bakaroo.com
+ADMIN_ACCOUNT_ACTIVATION_URL=http://admin.test.bakaroo.com/activate-account
+CORS_ALLOWED_ORIGINS=http://admin.test.bakaroo.com,http://test.bakaroo.com
+WEBSOCKET_ALLOWED_ORIGINS=http://admin.test.bakaroo.com,http://test.bakaroo.com
+```
+
+Set the `prod` environment variables to the production HTTPS URLs shown in
+the table above, with matching production CORS/WebSocket origins and
+`ADMIN_ACCOUNT_ACTIVATION_URL=https://admin.bingo.bakaroo.com/activate-account`.
+The deployment validator rejects production hostnames in the test URL fields
+and test hostnames in production URL fields. Test URLs use HTTP because the
+test Nginx vhosts do not terminate TLS.
 
 The `develop` deployment uses `DEPLOY_ENVIRONMENT=test`, schema `bingotest`,
 backend port `8091`, separate test frontend roots, verified database TLS, and
