@@ -43,7 +43,7 @@ jobs:
   submit:
     name: Submit the processed iOS build for App Store review
     if: github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release' && inputs.confirm_production == true
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     environment: prod
     defaults:
