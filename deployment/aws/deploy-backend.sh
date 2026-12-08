@@ -94,7 +94,7 @@ server_port="$2"
 deployment_environment="$3"
 [[ "$server_port" =~ ^[0-9]{4,5}$ ]] || { echo 'Invalid backend health-check port' >&2; exit 1; }
 case "$deployment_environment" in
-  test) app_root=/opt/bingo-test; service_name=bingo-backend-test ;;
+  test) app_root=/opt/bingotest; service_name=bingo-backend-test ;;
   prod) app_root=/opt/bingo; service_name=bingo-backend ;;
   *) echo 'Invalid deployment environment' >&2; exit 1 ;;
 esac

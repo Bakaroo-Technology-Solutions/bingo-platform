@@ -8,7 +8,7 @@ server {
     listen [::]:80;
     server_name test.bakaroo.com;
 
-    root /var/www/bingo-test-website;
+    root /var/www/bingotest/website;
     index index.html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
@@ -29,7 +29,7 @@ server {
     listen [::]:80;
     server_name admin.test.bakaroo.com;
 
-    root /var/www/bingo-test-admin;
+    root /var/www/bingotest/admin;
     index index.html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;

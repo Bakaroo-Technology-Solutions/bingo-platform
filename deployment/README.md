@@ -33,16 +33,19 @@ deploying. No Terraform command or output is used by the application workflow.
 
 | Component | Test (`develop`) | Production (`release`) |
 |---|---|---|
-| Backend JAR | `/opt/bingo-test/backend.jar`, service `bingo-backend-test` | `/opt/bingo/backend.jar`, service `bingo-backend` |
-| Backend environment | `/opt/bingo-test/.env`, root-owned mode 600 | `/opt/bingo/.env`, root-owned mode 600 |
-| Admin SPA | `/var/www/bingo-test-admin` | `/var/www/bingo-admin` |
-| Public website | `/var/www/bingo-test-website` | `/var/www/bingo-website` |
+| Backend JAR | `/opt/bingotest/backend.jar`, service `bingo-backend-test` | `/opt/bingo/backend.jar`, service `bingo-backend` |
+| Backend environment | `/opt/bingotest/.env`, root-owned mode 600 | `/opt/bingo/.env`, root-owned mode 600 |
+| Admin SPA | `/var/www/bingotest/admin` | `/var/www/bingo/admin` |
+| Public website | `/var/www/bingotest/website` | `/var/www/bingo/website` |
 | MySQL schema | Shared MySQL host, isolated schema `bingotest` | Shared MySQL host, existing schema `bingo` |
 | API listener | `127.0.0.1:8091` | `127.0.0.1:8081` |
 
 Both deployments are serialized because they share host-level resources. The
 test backend uses its own systemd service, application root, port, and Flyway
 schema history; test static files never replace production assets.
+The frontend deployer keeps the previous Nginx document-root paths as symlinks
+to the new per-environment directories, preserving the existing production
+virtual host until its configuration is refreshed.
 
 The workflow builds selected applications only: the Java 25 backend with Maven,
 and the Admin/Astro frontends with Node.js 22.22.0 from the repository

@@ -78,12 +78,12 @@ shift
 deployment_environment="$1"
 shift
 case "$deployment_environment" in
-  test) site_prefix=/var/www/bingo-test ;;
-  prod) site_prefix=/var/www/bingo ;;
+  test) site_root=/var/www/bingotest; legacy_prefix=/var/www/bingo-test ;;
+  prod) site_root=/var/www/bingo; legacy_prefix=/var/www/bingo ;;
   *) echo 'Invalid deployment environment' >&2; exit 1 ;;
 esac
 for app in "$@"; do
-  target="$site_prefix-$app"
+  target="$site_root/$app"
   if [[ -d "$target" ]]; then
     rm -rf "$target.backup"
     cp -a "$target" "$target.backup"
@@ -96,6 +96,14 @@ for app in "$@"; do
   chown -R www-data:www-data "$target"
   find "$target" -type d -exec chmod 755 {} +
   find "$target" -type f -exec chmod 644 {} +
+
+  legacy_target="$legacy_prefix-$app"
+  if [[ -e "$legacy_target" && ! -L "$legacy_target" ]]; then
+    mv "$legacy_target" "$legacy_target.legacy.$(date -u +%Y%m%dT%H%M%SZ).$$"
+  fi
+  temporary_link="$legacy_target.new.$$"
+  ln -s "$target" "$temporary_link"
+  mv -Tf "$temporary_link" "$legacy_target"
 done
 REMOTE
 for url in "${urls[@]}"; do
