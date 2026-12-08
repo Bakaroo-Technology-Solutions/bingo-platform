@@ -18,6 +18,7 @@ public record GameSessionResponse(
         Instant startedAt,
         Instant endedAt,
         BigDecimal ticketPrice,
+        BigDecimal prizePercentage,
         String currency,
         int sessionCapacity,
         int maxTicketsPerPlayer,

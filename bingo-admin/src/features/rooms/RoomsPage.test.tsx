@@ -53,6 +53,7 @@ describe("RoomsPage", () => {
       name: "Evening Room",
       description: "Daily bingo",
       ticketPrice: "10.00",
+      prizePercentage: "12.5",
       currency: "ETB",
       timezone: "Africa/Addis_Ababa",
       scheduleRule: "DAILY",
@@ -73,6 +74,7 @@ describe("RoomsPage", () => {
           name: "Evening Room",
           description: "Daily bingo",
           ticketPrice: "10.00",
+          prizePercentage: "12.5",
           currency: "ETB",
           timezone: "Africa/Addis_Ababa",
           scheduleRule: "DAILY",
@@ -151,6 +153,8 @@ describe("RoomsPage", () => {
     render(<RoomsPage />, { wrapper: createWrapper });
 
     expect(await screen.findByText("Evening Room")).toBeInTheDocument();
+    expect(screen.getByText("Prize (%)")).toBeInTheDocument();
+    expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(listAdminRoomsMock).toHaveBeenCalledWith(0, 20, undefined, undefined);
 
     await user.type(screen.getByRole("textbox", { name: "Search rooms" }), "Evening");

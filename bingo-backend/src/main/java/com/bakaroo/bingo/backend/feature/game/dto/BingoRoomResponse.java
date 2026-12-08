@@ -11,6 +11,7 @@ public record BingoRoomResponse(
         String name,
         String description,
         BigDecimal ticketPrice,
+        BigDecimal prizePercentage,
         String currency,
         String timezone,
         String scheduleRule,

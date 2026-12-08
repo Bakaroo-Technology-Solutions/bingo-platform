@@ -321,7 +321,8 @@ public class AdminReadService {
                                                                 ? session.getStartedAt() : session.getScheduledStartAt()
                                                 : null,
                                 session.getStartedAt(),
-                                session.getEndedAt(), session.getTicketPriceSnapshot(), session.getCurrencySnapshot(),
+                                session.getEndedAt(), session.getTicketPriceSnapshot(), session.getPrizePercentageSnapshot(),
+                                session.getCurrencySnapshot(),
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),

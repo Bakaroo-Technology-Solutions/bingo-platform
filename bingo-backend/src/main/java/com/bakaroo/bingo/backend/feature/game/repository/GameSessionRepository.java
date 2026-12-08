@@ -40,7 +40,7 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         @Query(value = """
                         select new com.bakaroo.bingo.backend.feature.admin.dto.AdminSessionSummaryResponse(
                                 s.id, s.room.id, s.room.name, s.sessionName, s.state, s.scheduledStartAt,
-                                s.startedAt, s.endedAt, s.ticketPriceSnapshot, s.currencySnapshot,
+                                s.startedAt, s.endedAt, s.ticketPriceSnapshot, s.prizePercentageSnapshot, s.currencySnapshot,
                                 s.sessionCapacitySnapshot,
                                 (select count(t) from Ticket t where t.session.id = s.id),
                                 (select count(d) from DrawEvent d where d.session.id = s.id),

@@ -43,6 +43,7 @@ describe("SessionsPage", () => {
         name: "Evening Room",
         description: null,
         ticketPrice: "10.00",
+        prizePercentage: "12.5",
         currency: "ETB",
         timezone: "Africa/Addis_Ababa",
         scheduleRule: "DAILY",
@@ -71,6 +72,7 @@ describe("SessionsPage", () => {
           startedAt: null,
           endedAt: null,
           ticketPrice: "10.00",
+          prizePercentage: "12.5",
           currency: "ETB",
           sessionCapacity: 100,
           ticketCount: 18,
@@ -95,6 +97,7 @@ describe("SessionsPage", () => {
 
     expect(await screen.findByRole("link", { name: "Friday Draw" })).toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Friday Draw" })).toBeInTheDocument();
+    expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(screen.queryByText("Sales close")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create session" })).toHaveAttribute("href", "/sessions/new");
     expect(screen.queryByRole("button", { name: "Open live view" })).not.toBeInTheDocument();

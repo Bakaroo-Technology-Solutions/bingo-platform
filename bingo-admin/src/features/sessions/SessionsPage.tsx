@@ -490,6 +490,12 @@ export function SessionsPage() {
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary">
+                        {t("Prize (%)")}
+                      </Typography>
+                      <Typography>{session.prizePercentage}%</Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">
                         {t("Tickets")}
                       </Typography>
                       <Typography>{session.ticketCount}</Typography>
@@ -553,6 +559,7 @@ export function SessionsPage() {
                   <TableCell>{t("Session")}</TableCell>
                   <TableCell>{t("Room")}</TableCell>
                   <TableCell>{t("Ticket price")}</TableCell>
+                  <TableCell>{t("Prize (%)")}</TableCell>
                   <TableCell>{t("Prize")}</TableCell>
                   <TableCell>{t("Status")}</TableCell>
                   <TableCell align="right">{t("Tickets")}</TableCell>
@@ -588,6 +595,7 @@ export function SessionsPage() {
                     <TableCell>
                       {session.currency} {session.ticketPrice}
                     </TableCell>
+                    <TableCell>{session.prizePercentage}%</TableCell>
                     <TableCell>
                       <Stack spacing={0.25}>{renderPrizes(session)}</Stack>
                     </TableCell>
@@ -614,7 +622,7 @@ export function SessionsPage() {
                 ))}
                 {sessionsQuery.data && sessions.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={12} align="center" sx={{ py: 4 }}>
                       {t("No sessions match your search and filters.")}
                     </TableCell>
                   </TableRow>

@@ -308,6 +308,8 @@
       "currency": {}
     }
   },
+  "insufficientBalanceDepositPrompt": "Add funds with Telebirr. Submit your payment reference, then return once your deposit is approved.",
+  "depositWithTelebirrButton": "Deposit with Telebirr",
   "lobbyLoadError": "Couldn't load rooms. Check your connection and retry.",
   "roomDetailsLoadError": "Couldn't load room details. Check your connection and retry.",
   "sessionsLoadError": "Couldn't load sessions. Check your connection and retry.",
@@ -338,7 +340,7 @@
   "confirm": "Confirm",
   "cancel": "Cancel",
   "purchaseSuccess": "Ticket purchase completed.",
-  "balanceTitle": "Balance",
+  "balanceTitle": "Insufficient balance",
   "balanceDisclaimer": "Pending deposits are not spendable until approved.",
   "currentBalance": "Total balance (includes restricted funds)",
   "availableBalanceLabel": "Available cash",

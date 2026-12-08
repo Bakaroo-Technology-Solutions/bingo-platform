@@ -43,6 +43,7 @@ describe("SessionDetailPage automatic draws", () => {
       startedAt: "2026-10-25T10:00:00Z",
       endedAt: null,
       ticketPrice: "4.00",
+      prizePercentage: "10.00",
       currency: "ETB",
       sessionCapacity: 50,
       maxTicketsPerPlayer: 10,

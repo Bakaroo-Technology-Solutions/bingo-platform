@@ -279,6 +279,8 @@
   "buyTicketsButton": "ቲኬታት ግዛእ",
   "buyMoreTicketsButton": "ተወሳኺ ቲኬታት ግዛእ",
   "insufficientTicketBalance": "ነዞም ቲኬታት ንምግዛእ {amount} {currency} ክህልወካ ኣለዎ።",
+  "insufficientBalanceDepositPrompt": "ብTelebirr ገንዘብ ኣእቱ። መወከሲ ክፍሊትካ ኣቕርብ፣ ተቐማጢ ገንዘብካ ምስ ጸደቐ ንቲኬታት ክትገዝእ ተመለስ።",
+  "depositWithTelebirrButton": "ብTelebirr ገንዘብ ኣእቱ",
   "@insufficientTicketBalance": {
     "placeholders": {
       "amount": {},
@@ -315,7 +317,7 @@
   "confirm": "ኣረጋግጽ",
   "cancel": "ሰርዝ",
   "purchaseSuccess": "ግዢ ቲኬት ተዛዚሙ።",
-  "balanceTitle": "ቀሪ ሒሳብ",
+  "balanceTitle": "እኹል ቀሪ ሒሳብ የለን",
   "balanceDisclaimer": "ዘይጸደቑ ተቐማጢ ገንዘባት ክሳብ ዝጸድቑ ክትጥቀመሎም ኣይትኽእልን።",
   "currentBalance": "ጠቕላላ ቀሪ ሒሳብ (ዝተገደበ ገንዘብ ይርከቦ)",
   "availableBalanceLabel": "ዝርከብ ጥረ ገንዘብ",

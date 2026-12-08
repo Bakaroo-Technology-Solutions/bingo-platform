@@ -41,6 +41,7 @@ export function SessionEditPage() {
   const [time, setTime] = useState("");
   const [state, setState] = useState("DRAFT");
   const [ticketPrice, setTicketPrice] = useState("");
+  const [prizePercentage, setPrizePercentage] = useState("");
   const [currency, setCurrency] = useState("");
   const [sessionCapacity, setSessionCapacity] = useState("");
   const [maxTicketsPerPlayer, setMaxTicketsPerPlayer] = useState("");
@@ -60,6 +61,7 @@ export function SessionEditPage() {
     setTime(local.slice(11, 16));
     setState(session.state);
     setTicketPrice(String(session.ticketPrice));
+    setPrizePercentage(String(session.prizePercentage));
     setCurrency(session.currency);
     setSessionCapacity(String(session.sessionCapacity));
     setMaxTicketsPerPlayer(String(session.maxTicketsPerPlayer));
@@ -84,6 +86,7 @@ export function SessionEditPage() {
     : t("Choose a room to set its local time zone.");
   const valid = Boolean(session && room && name.trim() && name.trim().length <= 120 && start?.instant
     && /^\d+(\.\d{1,2})?$/.test(ticketPrice) && Number(ticketPrice) >= 0.01
+    && /^\d+(\.\d{1,2})?$/.test(prizePercentage) && Number(prizePercentage) >= 0 && Number(prizePercentage) <= 100
     && /^[A-Z]{3}$/.test(currency.trim())
     && /^\d+$/.test(sessionCapacity) && Number(sessionCapacity) > 0
     && /^\d+$/.test(maxTicketsPerPlayer) && Number(maxTicketsPerPlayer) > 0
@@ -100,6 +103,7 @@ export function SessionEditPage() {
       configuredPatterns: prizes.map((prize) => prize.prizeType),
       configuredPrizes: prizes.map((prize) => ({ ...prize, amount: Number(prize.amount) })),
       ticketPrice: Number(ticketPrice),
+      prizePercentage: Number(prizePercentage),
       currency: currency.trim().toUpperCase(),
       sessionCapacity: Number(sessionCapacity),
       maxTicketsPerPlayer: Number(maxTicketsPerPlayer),
@@ -166,6 +170,7 @@ export function SessionEditPage() {
               : <TextField label={t("Gregorian calendar date")} type="date" value={date} onChange={(event) => setDate(event.target.value)} fullWidth required helperText={scheduleTimeContext} slotProps={{ inputLabel: { shrink: true } }} />}</Grid>
             <Grid item xs={12} md={6}><TextField label={t("Scheduled time")} type="time" value={time} onChange={(event) => setTime(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} helperText={scheduleTimeContext} /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Ticket price")} type="number" value={ticketPrice} onChange={(event) => setTicketPrice(event.target.value)} inputProps={{ min: 0.01, step: 0.01 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Prize percentage (%)")} type="number" value={prizePercentage} onChange={(event) => setPrizePercentage(event.target.value)} inputProps={{ min: 0, max: 100, step: 0.01 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Session capacity")} type="number" value={sessionCapacity} onChange={(event) => setSessionCapacity(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player")} type="number" value={maxTicketsPerPlayer} onChange={(event) => setMaxTicketsPerPlayer(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>

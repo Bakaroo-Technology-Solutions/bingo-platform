@@ -59,6 +59,7 @@ public class RoomSessionCadenceService {
         session.setScheduledStartAt(scheduled);
         session.setAutoScheduled(true);
         session.setTicketPriceSnapshot(room.getTicketPrice());
+        session.setPrizePercentageSnapshot(room.getPrizePercentage());
         session.setCurrencySnapshot(room.getCurrency());
         session.setSessionCapacitySnapshot(room.getSessionCapacity());
         session.setMaxTicketsPerPlayerSnapshot(room.getMaxTicketsPerPlayer());

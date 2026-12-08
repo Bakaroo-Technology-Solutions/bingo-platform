@@ -242,6 +242,7 @@ describe("PrizeEntitlementsPage", () => {
       startedAt: "2026-10-20T10:05:00Z",
       endedAt: "2026-10-20T10:30:00Z",
       ticketPrice: "25.00",
+      prizePercentage: "10.00",
       currency: "ETB",
       sessionCapacity: 100,
       maxTicketsPerPlayer: 5,

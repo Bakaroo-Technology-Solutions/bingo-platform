@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -27,5 +28,15 @@ public record GameSessionUpdateRequest(
         @Min(1) Integer maxTicketsPerPlayer,
         Boolean ticketSalesCloseOnSessionStart,
         Boolean allowMultipleWinnersPerPrize,
+        @DecimalMin(value = "0.00") @DecimalMax(value = "100.00") @Digits(integer = 3, fraction = 2) BigDecimal prizePercentage,
         @NotNull Long version) {
+
+    public GameSessionUpdateRequest(String sessionName, Instant scheduledStartAt, GameSessionState state,
+            List<BingoPatternType> configuredPatterns, List<BingoPrizeConfigRequest> configuredPrizes,
+            BigDecimal ticketPrice, String currency, Integer sessionCapacity, Integer maxTicketsPerPlayer,
+            Boolean ticketSalesCloseOnSessionStart, Boolean allowMultipleWinnersPerPrize, Long version) {
+        this(sessionName, scheduledStartAt, state, configuredPatterns, configuredPrizes, ticketPrice, currency,
+                sessionCapacity, maxTicketsPerPlayer, ticketSalesCloseOnSessionStart, allowMultipleWinnersPerPrize,
+                null, version);
+    }
 }

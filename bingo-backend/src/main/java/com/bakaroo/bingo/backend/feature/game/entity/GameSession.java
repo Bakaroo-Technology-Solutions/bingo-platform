@@ -53,6 +53,9 @@ public class GameSession {
     @Column(name = "ticket_price_snapshot", nullable = false, precision = 19, scale = 2)
     private BigDecimal ticketPriceSnapshot;
 
+    @Column(name = "prize_percentage_snapshot", nullable = false, precision = 5, scale = 2)
+    private BigDecimal prizePercentageSnapshot = BigDecimal.ZERO;
+
     @Column(name = "currency_snapshot", nullable = false, length = 3)
     private String currencySnapshot;
 
@@ -183,6 +186,14 @@ public class GameSession {
 
     public void setTicketPriceSnapshot(BigDecimal ticketPriceSnapshot) {
         this.ticketPriceSnapshot = ticketPriceSnapshot;
+    }
+
+    public BigDecimal getPrizePercentageSnapshot() {
+        return prizePercentageSnapshot;
+    }
+
+    public void setPrizePercentageSnapshot(BigDecimal prizePercentageSnapshot) {
+        this.prizePercentageSnapshot = prizePercentageSnapshot;
     }
 
     public String getCurrencySnapshot() {

@@ -376,6 +376,7 @@ public class BingoGameService {
         room.setName(request.name().trim());
         room.setDescription(request.description());
         room.setTicketPrice(MoneyValues.money(request.ticketPrice()));
+        room.setPrizePercentage(request.prizePercentage() == null ? BigDecimal.ZERO : request.prizePercentage());
         room.setCurrency(request.currency().trim().toUpperCase());
         room.setTimezone(request.timezone().trim());
         room.setScheduleRule(request.scheduleRule().trim());
@@ -420,6 +421,7 @@ public class BingoGameService {
         room.setName(request.name().trim());
         room.setDescription(request.description());
         room.setTicketPrice(MoneyValues.money(request.ticketPrice()));
+        room.setPrizePercentage(request.prizePercentage() == null ? BigDecimal.ZERO : request.prizePercentage());
         room.setCurrency(request.currency().trim().toUpperCase());
         room.setTimezone(request.timezone().trim());
         room.setScheduleRule(request.scheduleRule().trim());
@@ -481,6 +483,8 @@ public class BingoGameService {
         session.setAutoScheduled(false);
         session.setTicketPriceSnapshot(
                 MoneyValues.money(request.ticketPrice() != null ? request.ticketPrice() : room.getTicketPrice()));
+        session.setPrizePercentageSnapshot(request.prizePercentage() != null
+                ? request.prizePercentage() : room.getPrizePercentage());
         session.setCurrencySnapshot(
                 request.currency() != null ? request.currency().trim().toUpperCase() : room.getCurrency());
         int requestedCapacity = request.sessionCapacity() == null
@@ -685,6 +689,9 @@ public class BingoGameService {
         session.setScheduledStartAt(request.scheduledStartAt());
         session.setState(request.state());
         if (request.ticketPrice() != null) session.setTicketPriceSnapshot(MoneyValues.money(request.ticketPrice()));
+        if (request.prizePercentage() != null) {
+            session.setPrizePercentageSnapshot(request.prizePercentage());
+        }
         if (request.currency() != null) session.setCurrencySnapshot(request.currency().trim().toUpperCase(Locale.ROOT));
         if (request.sessionCapacity() != null) {
             validateRequestedSessionCapacity(session.getRoom(), request.sessionCapacity());
@@ -1646,6 +1653,7 @@ public class BingoGameService {
                 room.getName(),
                 room.getDescription(),
                 room.getTicketPrice(),
+                room.getPrizePercentage(),
                 room.getCurrency(),
                 room.getTimezone(),
                 room.getScheduleRule(),
@@ -1700,6 +1708,7 @@ public class BingoGameService {
                 session.getStartedAt(),
                 session.getEndedAt(),
                 session.getTicketPriceSnapshot(),
+                session.getPrizePercentageSnapshot(),
                 session.getCurrencySnapshot(),
                 session.getSessionCapacitySnapshot(),
                 session.getMaxTicketsPerPlayerSnapshot(),

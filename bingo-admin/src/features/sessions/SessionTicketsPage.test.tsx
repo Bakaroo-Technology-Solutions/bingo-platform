@@ -42,6 +42,7 @@ describe("SessionTicketsPage", () => {
           startedAt: null,
           endedAt: null,
           ticketPrice: "10.00",
+          prizePercentage: "10.00",
           currency: "ETB",
           sessionCapacity: 100,
           ticketCount: 18,
