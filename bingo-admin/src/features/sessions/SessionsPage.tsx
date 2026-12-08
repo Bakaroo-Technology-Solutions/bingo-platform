@@ -177,6 +177,9 @@ export function SessionsPage() {
   const rooms = roomsQuery.data ?? [];
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId);
   const sessions = sessionsQuery.data?.content ?? [];
+  const pendingSession = sessions.find(
+    (session) => session.id === pendingTransition?.sessionId,
+  );
   const renderScheduleTime = (value: string, roomId: number) => {
     const timeZone = rooms.find((room) => room.id === roomId)?.timezone;
     return (
@@ -728,9 +731,19 @@ export function SessionsPage() {
         <ConfirmDialog
           open={confirmOpen}
           title={t("Change session state")}
-          description={t("Transition the session to {{status}}?", {
-            status: translateAdminStatus(pendingTransition?.nextState ?? "", t),
-          })}
+          description={
+            pendingTransition?.nextState === "CANCELLED" &&
+            (pendingSession?.ticketCount ?? 0) > 0
+              ? t(
+                  "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
+                )
+              : t("Transition the session to {{status}}?", {
+                  status: translateAdminStatus(
+                    pendingTransition?.nextState ?? "",
+                    t,
+                  ),
+                })
+          }
           confirmLabel={t("Confirm")}
           cancelLabel={t("Back")}
           destructive={pendingTransition?.nextState === "CANCELLED"}

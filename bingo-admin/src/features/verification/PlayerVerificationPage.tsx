@@ -39,6 +39,7 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
 import {
   ListRefreshButton,
   ListRefreshError,
@@ -220,6 +221,7 @@ export function PlayerVerificationPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
+        <AdminPageHeader title={t("Player verification")} />
         <Alert severity="info">
           {t(
             "Track checks performed using your approved process. This screen stores review outcomes only; do not enter or upload identity documents. Verification status does not automatically restrict play or withdrawals.",

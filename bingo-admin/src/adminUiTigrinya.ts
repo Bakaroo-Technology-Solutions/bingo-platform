@@ -110,6 +110,7 @@ export const adminUiTigrinya = {
   "Only create entries from the synthetic QA statement fixture. This does not confirm real settlement.": "መዝገባት ካብ ናይ ሰብ ሰራሕ QA ናይ ባንክ መግለጺ ጥራይ ፍጠር። እዚ ናይ ሓቂ ክፍሊት ኣየረጋግጽን።",
   "Prize settlement is blocked until payout evidence, accounting treatment, and reconciliation controls are approved.": "ክፍሊት ሽልማት ክሳብ ማስረጃ ክፍሊት፡ ኣተሓሕዛ ሒሳብን መቆጻጸሪ ምስምማዕን ዝጸድቑ ተኣጊዱ ይጸንሕ።",
   "Prize credit": "ገንዘብ ሽልማት ኣብ ቦርሳ ምእታው",
+  "Ticket refund": "ምምላስ ገንዘብ ቲኬት",
   "This game needs more cash-backed ticket sales to cover its prize pools, costs, and house margin.": "እዚ ጸወታ ገንዘብ ሽልማት፡ ወጻኢታትን ናይ ቤት ትርፍን ንምሽፋን ተወሳኺ ብጥረ ገንዘብ ዝተደገፈ ሽያጥ ቲኬት የድልዮ።",
   "Record evidence that you verified the external transfer before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ፡ ወጻኢ ምትሕልላፍ ከም ዝረጋገጽካዮ ማስረጃ መዝግብ።",
   "Enter the external transfer reference before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ መወከሲ ወጻኢ ምትሕልላፍ ኣእቱ።",

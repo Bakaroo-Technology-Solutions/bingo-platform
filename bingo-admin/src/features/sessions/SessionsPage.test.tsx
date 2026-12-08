@@ -192,5 +192,8 @@ describe("SessionsPage", () => {
 
     await user.click(cancelButton);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
+    );
   });
 });

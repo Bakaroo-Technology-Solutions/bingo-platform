@@ -306,39 +306,10 @@ export function WalletPoliciesPage() {
 
   return (
     <Stack spacing={3}>
-      {isCreatePage ? <AdminPageHeader
+      <AdminPageHeader
         title={isCreatePage
           ? isTransferPolicy ? t("Add transfer policy") : t("Add promotional campaign")
           : isTransferPolicy ? t("Transfer policy") : t("Promotional rewards")}
-        refresh={!isCreatePage ? (
-          isTransferPolicy
-            ? {
-                isFetching:
-                  transferHistoryQuery.isFetching || transferQuery.isFetching,
-                failed:
-                  transferHistoryQuery.isRefetchError ||
-                  transferQuery.isRefetchError,
-                error: transferHistoryQuery.error ?? transferQuery.error,
-                onRefresh: () =>
-                  Promise.all([
-                    transferHistoryQuery.refetch(),
-                    transferQuery.refetch(),
-                  ]),
-              }
-            : {
-                isFetching:
-                  rewardHistoryQuery.isFetching || rewardQuery.isFetching,
-                failed:
-                  rewardHistoryQuery.isRefetchError ||
-                  rewardQuery.isRefetchError,
-                error: rewardHistoryQuery.error ?? rewardQuery.error,
-                onRefresh: () =>
-                  Promise.all([
-                    rewardHistoryQuery.refetch(),
-                    rewardQuery.refetch(),
-                  ]),
-              }
-        ) : undefined}
         description={
           isCreatePage ? undefined : isTransferPolicy
             ? t(
@@ -348,21 +319,7 @@ export function WalletPoliciesPage() {
                 "Configure signup, referral, and verified wallet credit bonus campaigns.",
               )
         }
-        actions={!isCreatePage ? (
-          <Button
-            variant="contained"
-            onClick={() => {
-              if (isTransferPolicy) saveTransferMutation.reset();
-              else saveRewardMutation.reset();
-              navigate(`${listPath}/new`);
-            }}
-          >
-            {isTransferPolicy
-              ? t("Add transfer policy")
-              : t("Add promotional campaign")}
-          </Button>
-        ) : undefined}
-      /> : null}
+      />
 
       <Grid container spacing={2}>
         {!isTransferPolicy && isCreatePage ? (

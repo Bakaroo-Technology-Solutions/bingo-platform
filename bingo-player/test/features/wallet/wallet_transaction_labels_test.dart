@@ -45,6 +45,25 @@ void main() {
     );
   });
 
+  test('cancelled ticket refunds are labeled as refunds in player history', () async {
+    final localizations = await AppLocalizations.delegate.load(
+      const Locale('en'),
+    );
+
+    expect(
+      walletTransactionDisplayLabel(
+        localizations,
+        WalletTransaction.fromJson({
+          'transactionType': 'TICKET_REFUND_CREDIT',
+          'amount': 100,
+          'currency': 'ETB',
+          'createdAt': '2026-12-07T21:00:00Z',
+        }),
+      ),
+      'Ticket refund',
+    );
+  });
+
   test('campaign credit transaction labels are localized in Amharic', () async {
     final localizations = await AppLocalizations.delegate.load(
       const Locale('am'),

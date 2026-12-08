@@ -31,6 +31,7 @@ import {
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { AdminTablePage } from "../../components/AdminTablePage";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { useListSessionState } from "../../components/useListSessionState";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
@@ -99,6 +100,7 @@ export function SignupRewardGrantsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
+        <AdminPageHeader title={t("Promotional reward grants")} />
         <Card
           elevation={0}
           sx={{ border: "1px solid", borderColor: "divider" }}

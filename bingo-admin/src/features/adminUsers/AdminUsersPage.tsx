@@ -342,6 +342,7 @@ export function AdminUsersPage() {
       <Stack spacing={3}>
         {!isEditorPage ? (
           <>
+            <AdminPageHeader title={t("Admin users")} />
             <Alert severity="info">
               {t("This page manages ADMIN and SUPPORT accounts only.")}
             </Alert>

@@ -1227,6 +1227,7 @@ export const adminUiTranslations = {
   "Signup reward credit": "ከምዝገባ ሽልማት የተገኘ ገቢ",
   "Wallet adjustment": "የኪስ ቦርሳ ማስተካከያ",
   "Ticket purchase debit": "ለቲኬት ግዢ የወጣ",
+  "Ticket refund": "የቲኬት ተመላሽ",
   "Prize credit": "ከሽልማት የተገኘ ገቢ",
   "Wallet transfer debit": "ለኪስ ቦርሳ ዝውውር የወጣ",
   "Wallet transfer credit": "ከኪስ ቦርሳ ዝውውር የተገኘ ገቢ",

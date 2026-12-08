@@ -716,27 +716,18 @@ class _SessionList extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         Text(
-                          '${localizations.gameStarts}: ${EthiopianDateTime.dateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                          '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),
                         if (ownedTicketCount != null)
                           Text(
                             '${localizations.ticketCountLabel}: $ownedTicketCount',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                        if (onBuy != null &&
-                            session.ticketSalesCutoffAt != null)
-                          Text(
-                            '${localizations.ticketSalesClose}: ${EthiopianDateTime.dateTime(session.ticketSalesCutoffAt!, languageCode: Localizations.localeOf(context).languageCode)}',
-                          ),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 12,
                           runSpacing: 4,
                           children: [
-                            Text(
-                              '${localizations.sessionStatusLabel}: ${session.state}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
                             Text(
                               '${localizations.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
                               style: Theme.of(context).textTheme.bodySmall,
@@ -1232,7 +1223,7 @@ class _SessionCard extends StatelessWidget {
           ),
           _DetailLine(
             localizations.sessionSchedule,
-            EthiopianDateTime.dateTime(
+            EthiopianDateTime.deviceDateTime(
               session.scheduledStartAt,
               languageCode: Localizations.localeOf(context).languageCode,
             ),
