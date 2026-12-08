@@ -33,7 +33,7 @@ jobs:
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-14
+    runs-on: macos-15
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     timeout-minutes: 90
     defaults:

@@ -114,6 +114,14 @@ def main():
         require(job["env"].get("MOBILE_API_BASE_URL") == "https://api.bingo.bakaroo.com",
                 f"{name}: production actions must use the production API")
 
+    for name in (
+        "bingo-player-ios-testflight.yml",
+        "bingo-player-ios-app-store.yml",
+    ):
+        job = next(iter(workflows[name]["jobs"].values()))
+        require(job.get("runs-on") == "macos-15",
+                f"{name}: iOS uploads must use the supported macOS 15 runner")
+
     publishing_workflows = {
         "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
         "bingo-player-ios-testflight.yml": "IOS_BUNDLE_ID",
