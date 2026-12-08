@@ -140,6 +140,12 @@ jobs:
               ;;
             *) echo 'Refusing deployment: only develop test and release production deployments are supported.' >&2; exit 1 ;;
           esac
+      - name: Detect affected applications
+        id: changes
+        env:
+          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
+        run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Require payouts enabled before production promotion
         if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'
         env:
@@ -150,12 +156,6 @@ jobs:
             echo 'Production deployment blocked: configure prod environment variable APP_GAME_PAYOUTS_ENABLED=true.' >&2
             exit 1
           fi
-      - name: Detect affected applications
-        id: changes
-        env:
-          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
-          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Set up Java
         if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.batch == 'true'
         uses: actions/setup-java@v5
