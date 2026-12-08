@@ -50,6 +50,7 @@ describe("SessionCreatePage", () => {
         name: "Evening Room",
         description: null,
         ticketPrice: "10.00",
+        prizePercentage: "12.5",
         currency: "ETB",
         timezone: "Africa/Addis_Ababa",
         scheduleRule: "DAILY",
@@ -77,6 +78,7 @@ describe("SessionCreatePage", () => {
       startedAt: null,
       endedAt: null,
       ticketPrice: "10.00",
+      prizePercentage: "20.25",
       currency: "ETB",
       sessionCapacity: 100,
       maxTicketsPerPlayer: 5,
@@ -98,6 +100,10 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
+    const prizePercentage = screen.getByRole("spinbutton", { name: "Prize percentage (%)" });
+    expect(prizePercentage).toHaveValue(12.5);
+    await user.clear(prizePercentage);
+    await user.type(prizePercentage, "20.25");
     await user.type(screen.getByRole("spinbutton", { name: "Ticket price (ETB)" }), "12.50");
     await user.type(screen.getByRole("textbox", { name: "Currency override" }), "USD");
     await user.type(screen.getByRole("spinbutton", { name: "Session capacity override" }), "90");
@@ -112,6 +118,7 @@ describe("SessionCreatePage", () => {
           state: "OPEN",
           scheduledStartAt: expect.any(String),
           ticketPrice: 12.5,
+          prizePercentage: 20.25,
           currency: "USD",
           sessionCapacity: 90,
           maxTicketsPerPlayer: 8,

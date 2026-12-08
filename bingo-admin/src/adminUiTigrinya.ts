@@ -1,5 +1,10 @@
 export const adminUiTigrinya = {
   "Signup rewards are credited once after player registration on a new app installation.": "ኣብ ሓድሽ ናይ መተግበሪ ቅጥዒ ድሕሪ ምዝገባ ተጫዋቲ ሓደ ግዜ ይወሃብ።",
+  "Prize (%)": "መቶኛ ሽልማት (%)",
+  "Prize percentage (%)": "መቶኛ ሽልማት (%)",
+  "Percentage of ticket sales allocated to prizes.": "ካብ ሽያጥ ቲኬት ንሽልማት ዝምደብ መቶኛ።",
+  "Inherited from the room and editable for this session.": "ካብ ክፍሊ ዝወረሰ ኮይኑ ንዚ ጸወታ ክቕየር ይኽእል።",
+  "Prize percentage must be between 0 and 100.": "መቶኛ ሽልማት ካብ 0 ክሳብ 100 ክኸውን ኣለዎ።",
   "Player app sections": "ናይ ተጫዋቲ መተግበሪ ክፍልታት",
   "App information": "ሓበሬታ መተግበሪ",
   "Carousel slides": "ስላይድታት ካሮሰል",

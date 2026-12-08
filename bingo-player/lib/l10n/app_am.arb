@@ -308,6 +308,8 @@
   "buyTicketsButton": "ቲኬቶችን ይግዙ",
   "buyMoreTicketsButton": "ተጨማሪ ቲኬቶችን ይግዙ",
   "insufficientTicketBalance": "እነዚህን ቲኬቶች ለመግዛት {amount} {currency} ያህል የሚገኝ ቀሪ ሂሳብ ያስፈልጋል።",
+  "insufficientBalanceDepositPrompt": "በቴሌብር ገንዘብ ያስገቡ። የክፍያዎን ማጣቀሻ ያስገቡ፣ ተቀማጭዎ ከጸደቀ በኋላ ወደዚህ ተመልሰው ቲኬቶቹን ይግዙ።",
+  "depositWithTelebirrButton": "በቴሌብር ገንዘብ ያስገቡ",
   "@insufficientTicketBalance": {
     "placeholders": {
       "amount": {},
@@ -344,7 +346,7 @@
   "confirm": "አረጋግጥ",
   "cancel": "ሰርዝ",
   "purchaseSuccess": "የቲኬት ግዢ ተጠናቀቀ።",
-  "balanceTitle": "ቀሪ መጠን",
+  "balanceTitle": "በቂ ቀሪ ሂሳብ የለም",
   "balanceDisclaimer": "በመጠባበቅ ላይ ያሉ ተቀማጮች ሊያወጡ አይችሉም።",
   "currentBalance": "ጠቅላላ ቀሪ ሂሳብ (የተገደበውንም ያካትታል)",
   "availableBalanceLabel": "የሚገኝ ጥሬ ቀሪ ሂሳብ",

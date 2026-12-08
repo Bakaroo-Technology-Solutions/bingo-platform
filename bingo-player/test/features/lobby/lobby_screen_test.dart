@@ -18,6 +18,9 @@ import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
+import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
 import 'package:flutter/material.dart';
@@ -337,6 +340,46 @@ void main() {
           )
           .onPressed,
       isNotNull,
+    );
+  });
+
+  testWidgets('insufficient balance offers a direct Telebirr deposit action', (
+    tester,
+  ) async {
+    final walletRepository = _InsufficientBalanceWalletRepository();
+    await tester.pumpWidget(
+      _app(
+        _LobbyRepository(sessions: [_session(12, 'OPEN', 1)]),
+        enableTicketPurchases: true,
+        walletRepository: walletRepository,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    await tester.tap(find.byKey(const ValueKey('buy-tickets-12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-ticket-purchase')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Insufficient balance'), findsOneWidget);
+    expect(
+      find.text('You need 1.00 ETB available to buy these tickets.'),
+      findsOneWidget,
+    );
+    expect(find.text('Deposit with Telebirr'), findsOneWidget);
+    expect(
+      find.text(
+        'Add funds with Telebirr. Submit your payment reference, then return once your deposit is approved.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Deposit with Telebirr'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+      findsOneWidget,
     );
   });
 
@@ -690,6 +733,7 @@ Widget _app(
   bool enableTicketPurchases = false,
   LobbySessionUpdatesTransport? sessionUpdatesTransport,
   GameRepository? gameRepository,
+  WalletRepository? walletRepository,
   _PlayerContentApi? history,
 }) => ProviderScope(
   overrides: [
@@ -698,6 +742,8 @@ Widget _app(
     gameRepositoryProvider.overrideWithValue(
       gameRepository ?? _FakeGameRepository(ownedTicketCount: 0),
     ),
+    if (walletRepository != null)
+      walletRepositoryProvider.overrideWithValue(walletRepository),
     playerContentApiProvider.overrideWithValue(
       history ??
           _PlayerContentApi([
@@ -890,6 +936,29 @@ class _FakeGameRepository extends GameRepository {
     first: page == 0,
     last: true,
   );
+}
+
+class _InsufficientBalanceWalletRepository extends WalletRepository {
+  _InsufficientBalanceWalletRepository() : super(WalletApi(Dio()));
+
+  @override
+  Future<WalletBalance> getBalance() async => WalletBalance(
+    walletId: 1,
+    currency: 'ETB',
+    availableBalance: 0,
+    promotionalBalance: 0,
+    totalBalance: 0,
+    updatedAt: DateTime.utc(2026),
+  );
+
+  @override
+  Future<PaymentInstructions> getDepositPaymentInstructions() async =>
+      const PaymentInstructions(
+        providerName: 'Telebirr',
+        businessAccount: 'Bingo account',
+        paymentInstructions: 'Pay by Telebirr.',
+        currency: 'ETB',
+      );
 }
 
 WinClaimRecord _winClaim({

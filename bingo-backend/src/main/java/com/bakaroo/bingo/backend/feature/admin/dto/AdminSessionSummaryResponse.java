@@ -17,6 +17,7 @@ public record AdminSessionSummaryResponse(
         Instant startedAt,
         Instant endedAt,
         BigDecimal ticketPrice,
+        BigDecimal prizePercentage,
         String currency,
         int sessionCapacity,
         long ticketCount,
@@ -32,7 +33,8 @@ public record AdminSessionSummaryResponse(
             BigDecimal ticketPrice, String currency, int sessionCapacity, long ticketCount, long drawCount,
             long winClaimCount, long supportTicketCount) {
         this(id, roomId, roomName, sessionName, state, scheduledStartAt, null, startedAt, endedAt, ticketPrice,
-                currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount, supportTicketCount, List.of(), 0);
+                BigDecimal.ZERO, currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount,
+                supportTicketCount, List.of(), 0);
     }
 
     public AdminSessionSummaryResponse(Long id, Long roomId, String roomName, String sessionName,
@@ -40,6 +42,16 @@ public record AdminSessionSummaryResponse(
             BigDecimal ticketPrice, String currency, int sessionCapacity, long ticketCount, long drawCount,
             long winClaimCount, long supportTicketCount, long version) {
         this(id, roomId, roomName, sessionName, state, scheduledStartAt, null, startedAt, endedAt, ticketPrice,
-                currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount, supportTicketCount, List.of(), version);
+                BigDecimal.ZERO, currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount,
+                supportTicketCount, List.of(), version);
+    }
+
+    public AdminSessionSummaryResponse(Long id, Long roomId, String roomName, String sessionName,
+            GameSessionState state, Instant scheduledStartAt, Instant startedAt, Instant endedAt,
+            BigDecimal ticketPrice, BigDecimal prizePercentage, String currency, int sessionCapacity,
+            long ticketCount, long drawCount, long winClaimCount, long supportTicketCount, long version) {
+        this(id, roomId, roomName, sessionName, state, scheduledStartAt, null, startedAt, endedAt, ticketPrice,
+                prizePercentage, currency, sessionCapacity, ticketCount, drawCount, false, winClaimCount,
+                supportTicketCount, List.of(), version);
     }
 }

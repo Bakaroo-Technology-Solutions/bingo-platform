@@ -57,6 +57,7 @@ interface SessionDraft {
   state: string;
   configuredPrizes: PrizeDraft[];
   ticketPrice: string;
+  prizePercentage: string;
   currency: string;
   sessionCapacity: string;
   maxTicketsPerPlayer: string;
@@ -73,6 +74,7 @@ function createInitialDraft(): SessionDraft {
     state: "OPEN",
     configuredPrizes: [],
     ticketPrice: "",
+    prizePercentage: "",
     currency: "",
     sessionCapacity: "",
     maxTicketsPerPlayer: "",
@@ -117,6 +119,7 @@ export function SessionCreatePage() {
         scheduledStartAt: resolvedStart.instant.toISOString(),
         state: body.state,
         ticketPrice: body.ticketPrice ? Number(body.ticketPrice) : undefined,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency.trim() || undefined,
         sessionCapacity: body.sessionCapacity ? Number(body.sessionCapacity) : undefined,
         maxTicketsPerPlayer: body.maxTicketsPerPlayer ? Number(body.maxTicketsPerPlayer) : undefined,
@@ -147,6 +150,9 @@ export function SessionCreatePage() {
     && draft.scheduledDate
     && draft.scheduledTime
     && (!draft.ticketPrice || (/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice) && Number(draft.ticketPrice) >= 0.01))
+    && /^\d+(\.\d{1,2})?$/.test(draft.prizePercentage)
+    && Number(draft.prizePercentage) >= 0
+    && Number(draft.prizePercentage) <= 100
     && (!draft.currency.trim() || /^[A-Z]{3}$/.test(draft.currency.trim()))
     && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0 && Number(draft.sessionCapacity) <= selectedRoom.sessionCapacity))
     && (!draft.maxTicketsPerPlayer || (/^\d+$/.test(draft.maxTicketsPerPlayer) && Number(draft.maxTicketsPerPlayer) > 0))
@@ -272,6 +278,7 @@ export function SessionCreatePage() {
                     updateDraft({
                       roomId,
                       ticketPrice: "",
+                      prizePercentage: room ? String(room.prizePercentage) : "",
                       currency: "",
                       sessionCapacity: "",
                       maxTicketsPerPlayer: "",
@@ -310,6 +317,7 @@ export function SessionCreatePage() {
                 <Grid item xs={12} md={3}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
+                <Grid item xs={12} md={3}><TextField label={t("Prize percentage (%)")} type="number" value={draft.prizePercentage} onChange={(event) => updateDraft({ prizePercentage: event.target.value })} inputProps={{ min: 0, max: 100, step: 0.01 }} fullWidth helperText={t("Inherited from the room and editable for this session.")} /></Grid>
                 <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.allowMultipleWinnersPerPrize} onChange={(event) => updateDraft({ allowMultipleWinnersPerPrize: event.target.checked })} />} label={t("Allow multiple winners per prize")} /></Grid>
               </> : null}
               <Grid item xs={12} md={6}>

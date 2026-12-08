@@ -43,6 +43,7 @@ describe("SessionDetailPage automatic draws", () => {
       startedAt: "2026-10-25T10:00:00Z",
       endedAt: null,
       ticketPrice: "4.00",
+      prizePercentage: "10.00",
       currency: "ETB",
       sessionCapacity: 50,
       maxTicketsPerPlayer: 10,
@@ -90,7 +91,7 @@ describe("SessionDetailPage automatic draws", () => {
     fireEvent.click(screen.getByRole("button", { name: "Draw next number" }));
     await waitFor(() => expect(postDraw).toHaveBeenCalledTimes(2));
     expect(vi.mocked(postDraw).mock.calls[1][1]).toBe(firstKey);
-    expect(await screen.findByTestId("automatic-draw-result")).toHaveTextContent("Server drew 57 at sequence 1.");
+    expect(await screen.findByTestId("automatic-draw-result")).toHaveTextContent("Server drew 57 at sequence 1");
   });
 
   it("prevents a second request while the automatic draw is pending", async () => {

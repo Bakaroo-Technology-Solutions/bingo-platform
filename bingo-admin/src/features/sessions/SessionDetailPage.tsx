@@ -75,6 +75,7 @@ export function SessionDetailPage() {
   const [draws, setDraws] = useState<DrawEventResponse[]>([]);
   const [lastTriggeredDraw, setLastTriggeredDraw] =
     useState<DrawEventResponse | null>(null);
+  const latestDraw = draws[draws.length - 1] ?? lastTriggeredDraw;
   const [drawError, setDrawError] = useState<string | null>(null);
   const [pendingState, setPendingState] = useState<string | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
@@ -229,7 +230,8 @@ export function SessionDetailPage() {
   }
 
   return (
-    <Stack spacing={3}>
+    <Box sx={{ height: { xs: "auto", lg: "calc(100dvh - 92px)" }, minHeight: 0 }}>
+      <Stack spacing={2} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0 }}>
       <Box
         display="flex"
         justifyContent="space-between"
@@ -279,10 +281,10 @@ export function SessionDetailPage() {
         </Alert>
       ) : null}
 
-      <Grid container spacing={2}>
-        <Grid item xs={12} lg={5}>
-          <Card sx={{ border: "1px solid", borderColor: "divider" }}>
-            <CardContent>
+      <Grid container spacing={2} sx={{ flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+        <Grid item xs={12} lg={5} sx={{ order: { xs: 2, lg: 1 }, minHeight: { lg: 0 } }}>
+          <Card sx={{ border: "1px solid", borderColor: "divider", height: { lg: "100%" } }}>
+            <CardContent sx={{ height: { lg: "100%" }, overflowY: { lg: "auto" } }}>
               <Stack spacing={1.5}>
                 <Typography variant="h6">{t("Session details")}</Typography>
                 <Typography>
@@ -405,10 +407,10 @@ export function SessionDetailPage() {
             </CardContent>
           </Card>
         </Grid>
-        <Grid item xs={12} lg={7}>
-          <Card sx={{ border: "1px solid", borderColor: "divider" }}>
-            <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-              <Stack spacing={1}>
+        <Grid item xs={12} lg={7} sx={{ order: { xs: 1, lg: 2 }, minHeight: { lg: 0 } }}>
+          <Card sx={{ border: "1px solid", borderColor: "divider", height: { lg: "100%" }, minHeight: { xs: 280, lg: 0 }, display: "flex", flexDirection: "column" }}>
+            <CardContent sx={{ p: 2, "&:last-child": { pb: 2 }, height: { lg: "100%" }, minHeight: 0, display: "flex", flexDirection: "column" }}>
+              <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
@@ -453,16 +455,29 @@ export function SessionDetailPage() {
                     )}
                   </Typography>
                 ) : null}
-                {lastTriggeredDraw ? (
+                {latestDraw ? (
                   <Alert
                     severity="success"
                     variant="outlined"
                     data-testid="automatic-draw-result"
-                    sx={{ py: 0, "& .MuiAlert-message": { py: 0.25 } }}
+                    sx={{ py: 0.5, flexShrink: 0, "& .MuiAlert-message": { py: 0.25 } }}
                   >
-                    {t("Server drew")} {lastTriggeredDraw.numberDrawn}{" "}
-                    {t("at sequence")} {lastTriggeredDraw.sequenceNo}
-                    {t(".")}
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <Typography component="span" variant="body2">
+                        {t("Server drew")} {" "}
+                      </Typography>
+                      <Typography
+                        component="span"
+                        data-testid="latest-draw-number"
+                        sx={{ color: "success.dark", fontSize: "2.25rem", lineHeight: 1, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}
+                      >
+                        {latestDraw.numberDrawn}
+                      </Typography>
+                      {" "}
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        {t("at sequence")} {latestDraw.sequenceNo}
+                      </Typography>
+                    </Stack>
                   </Alert>
                 ) : null}
                 <Typography variant="caption" color="text.secondary">
@@ -481,8 +496,12 @@ export function SessionDetailPage() {
                     sx={{
                       display: "flex",
                       flexWrap: "wrap",
+                      alignContent: "flex-start",
+                      alignItems: "flex-start",
                       gap: 0.75,
-                      maxHeight: 112,
+                      flex: "1 1 auto",
+                      minHeight: 64,
+                      maxHeight: { xs: 112, lg: "none" },
                       overflowY: "auto",
                       pr: 0.5,
                     }}
@@ -565,6 +584,7 @@ export function SessionDetailPage() {
         }}
         onConfirm={() => pendingState && stateMutation.mutate(pendingState)}
       />
-    </Stack>
+      </Stack>
+    </Box>
   );
 }

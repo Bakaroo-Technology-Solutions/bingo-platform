@@ -434,6 +434,7 @@ export interface AdminSessionSummaryResponse {
   startedAt: string | null;
   endedAt: string | null;
   ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
   sessionCapacity: number;
   ticketCount: number;
@@ -621,6 +622,7 @@ export interface BingoRoomResponse {
   name: string;
   description: string | null;
   ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
   timezone: string;
   scheduleRule: string;
@@ -662,6 +664,7 @@ export interface GameSessionResponse {
   startedAt: string | null;
   endedAt: string | null;
   ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
   sessionCapacity: number;
   maxTicketsPerPlayer: number;

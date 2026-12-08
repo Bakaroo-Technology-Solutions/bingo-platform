@@ -1,5 +1,10 @@
 export const adminUiTranslations = {
   "Player app sections": "የተጫዋች መተግበሪያ ክፍሎች",
+  "Prize (%)": "የሽልማት መቶኛ (%)",
+  "Prize percentage (%)": "የሽልማት መቶኛ (%)",
+  "Percentage of ticket sales allocated to prizes.": "ለሽልማቶች ከቲኬት ሽያጭ የሚመደበው መቶኛ።",
+  "Inherited from the room and editable for this session.": "ከክፍሉ ተወስዶ ለዚህ ጨዋታ ሊቀየር ይችላል።",
+  "Prize percentage must be between 0 and 100.": "የሽልማት መቶኛ ከ0 እስከ 100 መሆን አለበት።",
   "App information": "የመተግበሪያ መረጃ",
   "Carousel slides": "የካሮሰል ስላይዶች",
   "Messages and announcements": "መልዕክቶች እና ማስታወቂያዎች",

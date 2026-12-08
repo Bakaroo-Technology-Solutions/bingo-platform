@@ -995,25 +995,86 @@ Future<void> _buyTickets(
       final total = session.ticketPrice * selected;
       await showDialog<void>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: Icon(
-            Icons.account_balance_wallet_outlined,
-            color: Theme.of(dialogContext).colorScheme.error,
-          ),
-          title: Text(localizations.balanceTitle),
-          content: Text(
-            localizations.insufficientTicketBalance(
-              total.toStringAsFixed(2),
-              session.currency,
+        builder: (dialogContext) {
+          final colors = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            icon: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.account_balance_wallet_outlined,
+                color: colors.onErrorContainer,
+              ),
             ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(localizations.confirm),
+            title: Text(
+              localizations.balanceTitle,
+              textAlign: TextAlign.center,
             ),
-          ],
-        ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    localizations.insufficientTicketBalance(
+                      total.toStringAsFixed(2),
+                      session.currency,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.phone_android_rounded,
+                          color: colors.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            localizations.insufficientBalanceDepositPrompt,
+                            style: TextStyle(color: colors.onPrimaryContainer),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(localizations.cancel),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.add_card_rounded),
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  if (!context.mounted) return;
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DepositSubmissionScreen(),
+                    ),
+                  );
+                },
+                label: Text(localizations.depositWithTelebirrButton),
+              ),
+            ],
+          );
+        },
       );
       return;
     }

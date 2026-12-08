@@ -104,6 +104,7 @@ interface RoomDraft {
   name: string;
   description: string;
   ticketPrice: string;
+  prizePercentage: string;
   currency: string;
   timezone: string;
   scheduleRule: string;
@@ -119,6 +120,7 @@ const emptyDraft: RoomDraft = {
   name: "",
   description: "",
   ticketPrice: "0.01",
+  prizePercentage: "0",
   currency: "ETB",
   timezone: "Africa/Addis_Ababa",
   scheduleRule: "WEEKLY",
@@ -147,6 +149,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     name: room.name,
     description: room.description ?? "",
     ticketPrice: String(room.ticketPrice),
+    prizePercentage: String(room.prizePercentage),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
@@ -172,6 +175,7 @@ function roomDraftsEqual(left: RoomDraft, right: RoomDraft) {
     left.name === right.name &&
     left.description === right.description &&
     left.ticketPrice === right.ticketPrice &&
+    left.prizePercentage === right.prizePercentage &&
     left.currency === right.currency &&
     left.timezone === right.timezone &&
     left.scheduleRule === right.scheduleRule &&
@@ -194,6 +198,14 @@ function validateRoomDraft(draft: RoomDraft): string | null {
     !/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice)
   ) {
     return "Ticket price must be at least 0.01 and have no more than two decimal places.";
+  }
+  if (
+    !/^\d+(\.\d{1,2})?$/.test(draft.prizePercentage) ||
+    !Number.isFinite(Number(draft.prizePercentage)) ||
+    Number(draft.prizePercentage) < 0 ||
+    Number(draft.prizePercentage) > 100
+  ) {
+    return "Prize percentage must be between 0 and 100.";
   }
   if (draft.configuredPrizes.length === 0) {
     return "Add at least one prize pattern.";
@@ -335,6 +347,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -375,6 +388,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -572,6 +586,7 @@ export function RoomsPage() {
                     <TableCell>{t("Room")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
                     <TableCell>{t("Price")}</TableCell>
+                    <TableCell>{t("Prize (%)")}</TableCell>
                     <TableCell>{t("Capacity")}</TableCell>
                     <TableCell>{t("Suggested cadence")}</TableCell>
                     <TableCell>{t("Patterns")}</TableCell>
@@ -602,6 +617,7 @@ export function RoomsPage() {
                       <TableCell>
                         {room.ticketPrice} {room.currency}
                       </TableCell>
+                      <TableCell>{room.prizePercentage}%</TableCell>
                       <TableCell>
                         {room.sessionCapacity} {t("/")}{" "}
                         {room.maxTicketsPerPlayer}
@@ -642,7 +658,7 @@ export function RoomsPage() {
                   ))}
                   {roomsQuery.data && rooms.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8}>
+                      <TableCell colSpan={9}>
                         <Alert severity="info" sx={{ my: 1 }}>
                           {t("No rooms match the current filters.")}
                         </Alert>
@@ -761,6 +777,23 @@ export function RoomsPage() {
                                 ticketPrice: e.target.value,
                               })
                             }
+                            fullWidth
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={4}>
+                          <TextField
+                            label={t("Prize percentage (%)")}
+                            type="number"
+                            value={draft?.prizePercentage ?? ""}
+                            onChange={(e) =>
+                              draft &&
+                              setDraft({
+                                ...draft,
+                                prizePercentage: e.target.value,
+                              })
+                            }
+                            inputProps={{ min: 0, max: 100, step: 0.01 }}
+                            helperText={t("Percentage of ticket sales allocated to prizes.")}
                             fullWidth
                           />
                         </Grid>

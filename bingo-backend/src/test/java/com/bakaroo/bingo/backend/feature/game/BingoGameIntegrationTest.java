@@ -923,6 +923,55 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void sessionPrizePercentageIsInheritedAndCanBeOverriddenIndependently() {
+                var roomRequest = roomRequest("Prize percentage room", 2, 2, true);
+                var configuredRoom = new BingoRoomRequest(roomRequest.name(), roomRequest.description(),
+                                roomRequest.ticketPrice(), roomRequest.currency(), roomRequest.timezone(),
+                                roomRequest.scheduleRule(), roomRequest.sessionCapacity(),
+                                roomRequest.maxTicketsPerPlayer(), roomRequest.ticketSalesCloseOnSessionStart(),
+                                roomRequest.allowMultipleWinnersPerPrize(), roomRequest.active(),
+                                roomRequest.configuredPatterns(), roomRequest.configuredPrizes(),
+                                new BigDecimal("12.50"), null);
+                var room = bingoGameService.createRoom(configuredRoom);
+
+                var inherited = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
+                assertEquals(new BigDecimal("12.50"), inherited.prizePercentage());
+
+                var overrideRequest = sessionRequest(GameSessionState.DRAFT);
+                var overridden = bingoGameService.createSession(room.id(), new GameSessionRequest(
+                                overrideRequest.sessionName(), overrideRequest.scheduledStartAt(),
+                                overrideRequest.state(), overrideRequest.ticketPrice(), overrideRequest.currency(),
+                                overrideRequest.sessionCapacity(), overrideRequest.maxTicketsPerPlayer(),
+                                overrideRequest.ticketSalesCloseOnSessionStart(),
+                                overrideRequest.allowMultipleWinnersPerPrize(), overrideRequest.configuredPatterns(),
+                                overrideRequest.configuredPrizes(), new BigDecimal("35.25")));
+                assertEquals(new BigDecimal("35.25"), overridden.prizePercentage());
+
+                var changedRoom = new BingoRoomRequest(room.name(), room.description(), room.ticketPrice(),
+                                room.currency(), room.timezone(), room.scheduleRule(), room.sessionCapacity(),
+                                room.maxTicketsPerPlayer(), room.ticketSalesCloseOnSessionStart(),
+                                room.allowMultipleWinnersPerPrize(), room.active(), room.configuredPatterns(),
+                                room.configuredPrizes().stream().map(prize -> new BingoPrizeConfigRequest(
+                                                prize.prizeType(), prize.amount(), prize.settlementPath())).toList(),
+                                new BigDecimal("45.00"), room.version());
+                bingoGameService.updateRoom(room.id(), changedRoom);
+                assertEquals(new BigDecimal("12.50"), gameSessionRepository.findById(inherited.id()).orElseThrow()
+                                .getPrizePercentageSnapshot());
+                assertEquals(new BigDecimal("35.25"), gameSessionRepository.findById(overridden.id()).orElseThrow()
+                                .getPrizePercentageSnapshot());
+
+                var sessionUpdate = new GameSessionUpdateRequest(inherited.sessionName(),
+                                inherited.scheduledStartAt(), GameSessionState.DRAFT, inherited.configuredPatterns(),
+                                inherited.configuredPrizes().stream().map(prize -> new BingoPrizeConfigRequest(
+                                                prize.prizeType(), prize.amount(), prize.settlementPath())).toList(),
+                                inherited.ticketPrice(), inherited.currency(), inherited.sessionCapacity(),
+                                inherited.maxTicketsPerPlayer(), true, inherited.allowMultipleWinnersPerPrize(),
+                                new BigDecimal("22.00"), inherited.version());
+                var updatedSession = bingoGameService.updateSession(inherited.id(), sessionUpdate);
+                assertEquals(new BigDecimal("22.00"), updatedSession.prizePercentage());
+        }
+
+        @Test
         void roomConfigurationRejectsStaleVersionsWithoutOverwritingTheLatestValues() {
                 var room = bingoGameService.createRoom(roomRequest("Versioned room configuration", 2, 2, true));
                 var firstUpdate = new BingoRoomRequest(room.name(), room.description(), new BigDecimal("5.00"),
