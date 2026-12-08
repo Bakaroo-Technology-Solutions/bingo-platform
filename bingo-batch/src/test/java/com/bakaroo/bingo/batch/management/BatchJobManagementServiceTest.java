@@ -35,9 +35,9 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.JobInstance;
-import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,9 +48,9 @@ import org.springframework.http.HttpStatus;
 class BatchJobManagementServiceTest {
 
     @Mock
-    private JobExplorer jobExplorer;
+    private JobRepository jobRepository;
     @Mock
-    private JobLauncher jobLauncher;
+    private JobOperator jobOperator;
     @Mock
     private BatchScheduleRepository schedules;
     @Mock
@@ -68,8 +68,8 @@ class BatchJobManagementServiceTest {
                 Map.of(
                         BatchJobDefinition.LIVE_DRAW_SWEEP, job,
                         BatchJobDefinition.UNCLAIMED_WIN_REPORT, job),
-                jobExplorer,
-                jobLauncher,
+                jobRepository,
+                jobOperator,
                 schedules,
                 actionRequests,
                 jdbcTemplate,
@@ -152,8 +152,8 @@ class BatchJobManagementServiceTest {
 
         var unregistered = new BatchJobManagementService(
                 Map.of(),
-                jobExplorer,
-                jobLauncher,
+                jobRepository,
+                jobOperator,
                 schedules,
                 actionRequests,
                 jdbcTemplate,
@@ -236,7 +236,7 @@ class BatchJobManagementServiceTest {
         when(laterStep.getExecutionContext()).thenReturn(new ExecutionContext());
         when(execution.getStepExecutions()).thenReturn(Set.of(laterStep, step));
         when(execution.getAllFailureExceptions()).thenReturn(List.of(new IllegalArgumentException()));
-        when(jobExplorer.getJobExecution(101L)).thenReturn(execution);
+        when(jobRepository.getJobExecution(101L)).thenReturn(execution);
 
         var detail = service.execution(BatchJobDefinition.UNCLAIMED_WIN_REPORT, 101L);
 
@@ -249,7 +249,7 @@ class BatchJobManagementServiceTest {
 
     @Test
     void executionDetailReturnsNotFoundForMissingOrMismatchedJob() {
-        when(jobExplorer.getJobExecution(5L)).thenReturn(null);
+        when(jobRepository.getJobExecution(5L)).thenReturn(null);
         var missing = assertThrows(
                 BatchManagementException.class,
                 () -> service.execution(BatchJobDefinition.UNCLAIMED_WIN_REPORT, 5L));
@@ -259,7 +259,7 @@ class BatchJobManagementServiceTest {
         var otherJobInstance = mock(JobInstance.class);
         when(otherJobInstance.getJobName()).thenReturn(BatchJobDefinition.LIVE_DRAW_SWEEP);
         when(otherJobExecution.getJobInstance()).thenReturn(otherJobInstance);
-        when(jobExplorer.getJobExecution(6L)).thenReturn(otherJobExecution);
+        when(jobRepository.getJobExecution(6L)).thenReturn(otherJobExecution);
         assertThrows(
                 BatchManagementException.class,
                 () -> service.execution(BatchJobDefinition.UNCLAIMED_WIN_REPORT, 6L));
@@ -359,10 +359,10 @@ class BatchJobManagementServiceTest {
                 eq(requestId), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), eq("RUN"),
                 isNull(), any(Instant.class), anyString()))
                 .thenReturn(action(requestId, "RUN", "REQUESTED", null, null));
-        when(jobExplorer.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any()))
+        when(jobRepository.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any()))
                 .thenReturn(null);
-        when(jobExplorer.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT)).thenReturn(Set.of());
-        when(jobLauncher.run(eq(job), any())).thenReturn(execution);
+        when(jobRepository.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT)).thenReturn(Set.of());
+        when(jobOperator.run(eq(job), any())).thenReturn(execution);
         when(actionRequests.find(requestId)).thenReturn(Optional.of(
                 action(requestId, "RUN", "STARTING", 123L, null)));
 
@@ -389,9 +389,9 @@ class BatchJobManagementServiceTest {
                 eq(blockedId), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), eq("RUN"),
                 isNull(), any(Instant.class), anyString()))
                 .thenReturn(action(blockedId, "RUN", "REQUESTED", null, null));
-        when(jobExplorer.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any()))
+        when(jobRepository.getLastJobExecution(eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any()))
                 .thenReturn(null);
-        when(jobExplorer.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT))
+        when(jobRepository.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT))
                 .thenReturn(Set.of(mock(JobExecution.class)));
 
         assertEquals(
@@ -434,7 +434,7 @@ class BatchJobManagementServiceTest {
                 eq(requestId), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), eq("RUN"),
                 isNull(), any(Instant.class), anyString()))
                 .thenReturn(action(requestId, "RUN", "REQUESTED", null, null));
-        when(jobExplorer.getLastJobExecution(
+        when(jobRepository.getLastJobExecution(
                 eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), any()))
                 .thenReturn(existing);
         when(actionRequests.find(requestId)).thenReturn(Optional.of(
@@ -444,7 +444,7 @@ class BatchJobManagementServiceTest {
 
         assertEquals(88L, result.executionId());
         assertEquals("COMPLETED", result.status());
-        verify(jobLauncher, never()).run(any(), any());
+        verify(jobOperator, never()).run(any(), any());
     }
 
     @Test
@@ -459,9 +459,9 @@ class BatchJobManagementServiceTest {
                 .addLong("executionAt", 1234L, false)
                 .toJobParameters();
         when(failed.getJobParameters()).thenReturn(parameters);
-        when(jobExplorer.getJobExecution(executionId)).thenReturn(failed);
-        when(jobExplorer.getLastJobExecution(instance)).thenReturn(null);
-        when(jobExplorer.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT))
+        when(jobRepository.getJobExecution(executionId)).thenReturn(failed);
+        when(jobRepository.getLastJobExecution(instance)).thenReturn(null);
+        when(jobRepository.findRunningJobExecutions(BatchJobDefinition.UNCLAIMED_WIN_REPORT))
                 .thenReturn(Set.of());
         when(actionRequests.getOrCreate(
                 eq(requestId),
@@ -472,7 +472,7 @@ class BatchJobManagementServiceTest {
                 anyString()))
                 .thenReturn(action(requestId, "RESTART", "REQUESTED", null, executionId));
         var restarted = execution(52L, BatchStatus.STARTING);
-        when(jobLauncher.run(eq(job), eq(parameters))).thenReturn(restarted);
+        when(jobOperator.run(eq(job), eq(parameters))).thenReturn(restarted);
         when(actionRequests.find(requestId)).thenReturn(Optional.of(
                 action(requestId, "RESTART", "STARTING", 52L, executionId)));
 
@@ -492,9 +492,9 @@ class BatchJobManagementServiceTest {
         JobExecution failed = executionWithStatus(BatchStatus.STOPPED);
         when(failed.getJobInstance()).thenReturn(instance);
         when(failed.getJobParameters()).thenReturn(new JobParametersBuilder().toJobParameters());
-        when(jobExplorer.getJobExecution(executionId)).thenReturn(failed);
+        when(jobRepository.getJobExecution(executionId)).thenReturn(failed);
         var running = execution(62L, BatchStatus.STARTED);
-        when(jobExplorer.getLastJobExecution(instance)).thenReturn(running);
+        when(jobRepository.getLastJobExecution(instance)).thenReturn(running);
         when(actionRequests.getOrCreate(
                 eq(requestId), eq(BatchJobDefinition.UNCLAIMED_WIN_REPORT), eq("RESTART"),
                 eq(executionId), any(Instant.class), anyString()))
@@ -506,10 +506,10 @@ class BatchJobManagementServiceTest {
 
         assertEquals(62L, result.executionId());
         verify(actionRequests).updateExecution(requestId, 62L, "STARTED");
-        verify(jobLauncher, never()).run(any(), any());
+        verify(jobOperator, never()).run(any(), any());
 
         var completed = executionWithStatus(BatchStatus.COMPLETED);
-        when(jobExplorer.getLastJobExecution(instance)).thenReturn(completed);
+        when(jobRepository.getLastJobExecution(instance)).thenReturn(completed);
         var conflict = assertThrows(
                 BatchManagementException.class,
                 () -> service.restartExecution(executionId, requestId));

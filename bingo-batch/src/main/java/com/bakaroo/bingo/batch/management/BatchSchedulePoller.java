@@ -10,9 +10,9 @@ import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobExecutionAlreadyRunningException;
 import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
-import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.launch.JobRestartException;
-import org.springframework.batch.core.repository.explore.JobExplorer;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.job.parameters.InvalidJobParametersException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,20 +25,20 @@ public class BatchSchedulePoller {
     private static final Logger log = LoggerFactory.getLogger(BatchSchedulePoller.class);
 
     private final BatchScheduleRepository schedules;
-    private final JobExplorer jobExplorer;
-    private final JobLauncher jobLauncher;
+    private final JobRepository jobRepository;
+    private final JobOperator jobOperator;
     private final java.util.Map<String, Job> jobs;
     private final Clock clock;
 
     public BatchSchedulePoller(
             BatchScheduleRepository schedules,
-            JobExplorer jobExplorer,
-            JobLauncher jobLauncher,
+            JobRepository jobRepository,
+            JobOperator jobOperator,
             java.util.Map<String, Job> jobs,
             Clock clock) {
         this.schedules = schedules;
-        this.jobExplorer = jobExplorer;
-        this.jobLauncher = jobLauncher;
+        this.jobRepository = jobRepository;
+        this.jobOperator = jobOperator;
         this.jobs = jobs;
         this.clock = clock;
     }
@@ -70,8 +70,8 @@ public class BatchSchedulePoller {
         }
         JobParameters parameters = scheduledParameters(schedule);
         JobExecution previous = schedule.activeExecutionId() == null
-                ? jobExplorer.getLastJobExecution(definition.name(), parameters)
-                : jobExplorer.getJobExecution(schedule.activeExecutionId());
+                ? jobRepository.getLastJobExecution(definition.name(), parameters)
+                : jobRepository.getJobExecution(schedule.activeExecutionId());
         if (previous != null) {
             if (previous.getStatus().isRunning()) {
                 schedules.recordExecution(definition.name(), scheduledAt, previous.getId());
@@ -99,7 +99,7 @@ public class BatchSchedulePoller {
             JobParameters parameters,
             BatchJobSchedule schedule) {
         try {
-            JobExecution execution = jobLauncher.run(job, parameters);
+            JobExecution execution = jobOperator.run(job, parameters);
             schedules.recordExecution(definition.name(), schedule.activeScheduledAt(), execution.getId());
             log.atInfo()
                     .addKeyValue("jobName", definition.name())
@@ -107,7 +107,7 @@ public class BatchSchedulePoller {
                     .addKeyValue("scheduledAt", schedule.activeScheduledAt())
                     .log("Scheduled Spring Batch execution accepted");
         } catch (JobExecutionAlreadyRunningException exception) {
-            JobExecution running = jobExplorer.getLastJobExecution(definition.name(), parameters);
+            JobExecution running = jobRepository.getLastJobExecution(definition.name(), parameters);
             if (running == null) {
                 throw new IllegalStateException("JobRepository reported a running execution without metadata", exception);
             }

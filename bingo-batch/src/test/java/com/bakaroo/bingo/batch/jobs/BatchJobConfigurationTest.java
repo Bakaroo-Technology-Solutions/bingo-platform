@@ -12,8 +12,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
-import org.springframework.batch.core.launch.JobLauncher;
-import org.springframework.batch.core.launch.support.TaskExecutorJobLauncher;
+import org.springframework.batch.core.launch.support.JobOperatorFactoryBean;
 import org.springframework.batch.core.listener.JobExecutionListener;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
@@ -85,15 +84,15 @@ class BatchJobConfigurationTest {
     }
 
     @Test
-    void configuresBoundedTaskExecutorAndJobLauncher() throws Exception {
+    void configuresBoundedTaskExecutorAndJobOperator() {
         JobRepository repository = mock(JobRepository.class);
         TaskExecutor executor = configuration.batchJobTaskExecutor();
         assertInstanceOf(ThreadPoolTaskExecutor.class, executor);
         assertEquals(2, ((ThreadPoolTaskExecutor) executor).getCorePoolSize());
         assertEquals(4, ((ThreadPoolTaskExecutor) executor).getMaxPoolSize());
 
-        JobLauncher launcher = configuration.jobLauncher(repository, executor);
-        assertInstanceOf(TaskExecutorJobLauncher.class, launcher);
+        JobOperatorFactoryBean jobOperator = configuration.jobOperator(repository, executor);
+        assertInstanceOf(JobOperatorFactoryBean.class, jobOperator);
         ((ThreadPoolTaskExecutor) executor).shutdown();
     }
 

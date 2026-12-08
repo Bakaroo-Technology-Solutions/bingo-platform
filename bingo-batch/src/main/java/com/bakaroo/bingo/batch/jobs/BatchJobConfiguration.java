@@ -13,8 +13,7 @@ import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.batch.core.listener.JobExecutionListener;
-import org.springframework.batch.core.launch.JobLauncher;
-import org.springframework.batch.core.launch.support.TaskExecutorJobLauncher;
+import org.springframework.batch.core.launch.support.JobOperatorFactoryBean;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -107,11 +106,10 @@ public class BatchJobConfiguration {
     }
 
     @Bean
-    JobLauncher jobLauncher(JobRepository jobRepository, TaskExecutor batchJobTaskExecutor) throws Exception {
-        TaskExecutorJobLauncher launcher = new TaskExecutorJobLauncher();
-        launcher.setJobRepository(jobRepository);
-        launcher.setTaskExecutor(batchJobTaskExecutor);
-        launcher.afterPropertiesSet();
-        return launcher;
+    JobOperatorFactoryBean jobOperator(JobRepository jobRepository, TaskExecutor batchJobTaskExecutor) {
+        JobOperatorFactoryBean jobOperator = new JobOperatorFactoryBean();
+        jobOperator.setJobRepository(jobRepository);
+        jobOperator.setTaskExecutor(batchJobTaskExecutor);
+        return jobOperator;
     }
 }
