@@ -14,6 +14,7 @@ def project_content(bundle_id):
         [
             f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
             f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
+            f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
             f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
             f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
             f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}.RunnerTests;",
@@ -30,7 +31,25 @@ class ConfigureIosBundleIdTest(unittest.TestCase):
             configure_bundle_id(project, TEST_BUNDLE_ID)
 
             content = project.read_text(encoding="utf-8")
-            self.assertEqual(content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID};"), 2)
+            self.assertEqual(content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID};"), 3)
+            self.assertEqual(
+                content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID}.RunnerTests;"),
+                3,
+            )
+
+    def test_configures_all_checked_in_runner_build_configurations(self):
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "bingo-player/ios/Runner.xcodeproj/project.pbxproj"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            project.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+            configure_bundle_id(project, TEST_BUNDLE_ID)
+
+            content = project.read_text(encoding="utf-8")
+            self.assertEqual(content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID};"), 3)
             self.assertEqual(
                 content.count(f"PRODUCT_BUNDLE_IDENTIFIER = {TEST_BUNDLE_ID}.RunnerTests;"),
                 3,
