@@ -2,9 +2,10 @@
 
 ## Deployment configuration
 
-The web/backend workflow always uses production configuration from repository
-variables and secrets and does not select a GitHub Environment. Do not place
-deployment settings in a test Environment; the workflow will not read them.
+The web/backend workflow selects `test` for `develop` and `prod` for `release`.
+Put deployment settings and secrets in their matching GitHub Environments.
+The `test` Environment must never contain a production bootstrap password or
+identity.
 
 The deployment uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
 `LIGHTSAIL_SSH_KEY_B64` settings. It populates runner-local `known_hosts`
@@ -13,11 +14,11 @@ for deployment connections. No additional GitHub setting is required.
 
 ## Admin bootstrap policy
 
-Production email bootstrap and legacy one-account bootstrap are both disabled by default. No production Admin email addresses are embedded in the workflow. The email bootstrap recipient list is sourced only from the repository variable `ADMIN_BOOTSTRAP_EMAILS`; legacy account fields are likewise repository variables. Existing account identities are never upgraded, disabled, deleted, or have their password changed by either bootstrap service. Existing Admins therefore remain able to log in when bootstrap is disabled or skipped.
+Production email bootstrap and legacy one-account bootstrap are both disabled by default. No production Admin email addresses are embedded in the workflow. The email bootstrap recipient list is sourced only from the `prod` Environment variable `ADMIN_BOOTSTRAP_EMAILS`; legacy account fields are likewise `prod` Environment variables. Existing account identities are never upgraded, disabled, deleted, or have their password changed by either bootstrap service. Existing Admins therefore remain able to log in when bootstrap is disabled or skipped.
 
-If initial provisioning is needed, use the `Build and Deploy Bingo` workflow on `main`, select production confirmation, and set `approve_initial_admin_bootstrap=true`. Supply `admin_bootstrap_approval_expires_at` as a UTC timestamp ending in `Z`, no more than 60 minutes in the future. The workflow run records the actor and inputs. Bootstrap is enabled only when the corresponding repository variable (`ADMIN_EMAIL_BOOTSTRAP_ENABLED=true` or `ADMIN_BOOTSTRAP_ENABLED=true`) is also set. Enable only one mode at a time; the deployment validator checks the complete configuration before SSH starts. Email mode also requires a deliberate `ADMIN_BOOTSTRAP_EMAILS` list. Legacy mode requires a one-time phone, name, email, and `ADMIN_BOOTSTRAP_PASSWORD` secret.
+If initial provisioning is needed, use the `Build and Deploy Bingo` workflow on `release`, select production confirmation, and set `approve_initial_admin_bootstrap=true`. Supply `admin_bootstrap_approval_expires_at` as a UTC timestamp ending in `Z`, no more than 60 minutes in the future. The workflow run records the actor and inputs. Bootstrap is enabled only when the corresponding `prod` Environment variable (`ADMIN_EMAIL_BOOTSTRAP_ENABLED=true` or `ADMIN_BOOTSTRAP_ENABLED=true`) is also set. Enable only one mode at a time; the deployment validator checks the complete configuration before SSH starts. Email mode also requires a deliberate `ADMIN_BOOTSTRAP_EMAILS` list. Legacy mode requires a one-time phone, name, email, and `ADMIN_BOOTSTRAP_PASSWORD` secret.
 
-At application startup, the bootstrap runners require the recorded GitHub Actions run ID and recheck the approval expiry. They log the run ID and expiry when bootstrap is authorized, linking provisioning logs to the reviewed workflow run. If deployment is delayed past expiry, provisioning is skipped and the application starts normally. After provisioning, remove/disable the relevant bootstrap repository variables and legacy password secret. The next deployment runs with both bootstrap modes disabled. Do not delete or recreate existing Admin accounts as a bootstrap workaround; use the normal Admin account recovery process.
+At application startup, the bootstrap runners require the recorded GitHub Actions run ID and recheck the approval expiry. They log the run ID and expiry when bootstrap is authorized, linking provisioning logs to the reviewed workflow run. If deployment is delayed past expiry, provisioning is skipped and the application starts normally. After provisioning, disable the relevant `prod` Environment variables and remove the one-time password secret. The next deployment runs with both bootstrap modes disabled. Do not delete or recreate existing Admin accounts as a bootstrap workaround; use the normal Admin account recovery process.
 
 ## Required secret rotation
 

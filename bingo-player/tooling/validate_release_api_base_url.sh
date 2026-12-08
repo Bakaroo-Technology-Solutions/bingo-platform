@@ -39,7 +39,7 @@ except ValueError:
 if parsed.scheme != 'https' and not (
     allow_test_http
     and parsed.scheme == 'http'
-    and hostname == 'api.test.bakaroo.com'
+    and hostname == 'api.test.bingo.bakaroo.com'
     and port in (None, 80)
 ):
     raise SystemExit('ERROR: API base URL must use HTTPS; HTTP is allowed only for the test API in test upload lanes.')

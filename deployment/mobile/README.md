@@ -1,9 +1,9 @@
 # Direct-share mobile packages
 
-The Player app builds against `https://api.bingo.bakaroo.com` using the checked-in
-`production.json`. The URL is an origin: existing REST endpoints include
-`/api/v1`, and player WebSockets use `/ws` with WSS. No HTTP exceptions are
-needed on Android or iOS.
+Direct-share Player builds use the checked-in `production.json` production
+configuration. The canonical [deployment guide](../../deployment-guide.md)
+defines the production API URL, REST/WebSocket paths, and the branch-specific
+test/production URLs used by publishing workflows.
 
 ## Android
 
@@ -20,8 +20,8 @@ Recipients permit installation from the app they use to open the APK.
 The helper creates or reuses the Player release keystore if no
 `android/key.properties` exists. Back up `signing/` securely and keep the same
 key for future updates. Signing files and build outputs are ignored by Git.
-The Player Android application ID is `com.bakaroo.bingo_app`. Previously
-installed debug/demo builds may need uninstalling if signing differs.
+The production Player Android application ID is `com.bakaroo.bingo_app`.
+Previously installed debug/demo builds may need uninstalling if signing differs.
 
 The Play Store helper (`playstoreBuild.sh`) never generates a signing key. For
 the Player, it restores the ignored `bingo-player/android/key.properties` from
@@ -54,16 +54,17 @@ Unsigned archives are not substitutes for installable packages.
 ## CORS
 
 Native Android/iOS networking is not subject to browser CORS. Do not add `*`,
-Telegram URLs, `file://`, or arbitrary `null` origins. Browser REST/WebSocket
-allowlists use exact HTTPS origins such as `https://admin.bingo.bakaroo.com`
-and `https://bingo.bakaroo.com`; they never contain API paths. JWT and role
-checks apply to native requests as well as browser requests.
+Telegram URLs, `file://`, or arbitrary `null` origins. Use the exact
+environment-specific browser origins in the canonical
+[deployment guide](../../deployment-guide.md); allowlists never contain API
+paths. JWT and role checks apply to native requests as well as browser
+requests.
 
 Production device validation remains separate from local analysis/widget tests.
 Do not run financial integration scenarios against the production database
 merely to test a package build.
 
-The checked-in Player iOS bundle ID is `com.bakaroo.bingo.bingoApp`. Keep its
+The production Player iOS bundle ID is `com.bakaroo.bingo.bingoApp`. Keep its
 Apple profile and Xcode bundle ID aligned.
 The local Xcode installation currently requires its licence to be reviewed
 and accepted before iOS compilation and native macOS-hosted widget tests work.
@@ -136,10 +137,10 @@ launch/login, Amharic text, slow networks, and low-memory behavior on a physical
 if available. No physical phones were connected during this review, so the
 reported failures cannot yet be attributed to a particular cause.
 
-The iOS projects currently target iOS 13+, but installable IPA distribution still
-requires valid Apple signing and device provisioning. A Telegram IPA is not
-universally installable on iPhones. Apple signing and actual iPhone compatibility
-remain unverified until that configuration is supplied.
+The Player iOS app targets iOS 15+. Installable IPA distribution still requires
+valid Apple signing and a matching App Store profile. A Telegram IPA is not
+universally installable on iPhones. Apple signing and actual iPhone
+compatibility remain unverified until that configuration is supplied.
 
 References: [Flutter Android releases](https://docs.flutter.dev/deployment/android),
 [Android page-size compatibility](https://developer.android.com/guide/practices/page-sizes),
@@ -148,37 +149,70 @@ References: [Flutter Android releases](https://docs.flutter.dev/deployment/andro
 ## Google Play and Apple store releases
 
 The store workflows publish separately from the direct-share APK/Ad Hoc
-workflow above. All store workflows are manually dispatched. Repository files
-do not verify store credentials, app records, signing profiles, environment
-approvals, or a successful upload. Complete store listings with final metadata
-and approved privacy/support URLs, and resolve Product/Legal review of payment,
-wallet, prize, and bingo policies before public release.
+workflow above. Mobile app or publishing-tool changes merged to `develop`
+upload test-backend builds automatically; changes merged to `release` upload
+production-backend candidates after configured `prod` Environment approval. Production
+promotion and App Store review submission remain manual. Repository files
+cannot verify store account setup, listing metadata, signing profiles,
+Environment settings, or legal approval.
 
-### One-time store setup
+The [deployment guide](../../deployment-guide.md) is the source of truth for
+GitHub Environment names, required values, generation guidance, and the
+configuration snapshot. Configure production Environment reviewers before
+relying on a release workflow to pause for approval.
+
+### One-time store and GitHub setup
+
+The publishing workflows use the repository's existing `test` and `prod`
+GitHub Environments. Set branch restrictions, store app IDs, build-number
+base, and `prod` reviewer protection as documented in the canonical
+[deployment guide](../../deployment-guide.md). Do not rely on an example build
+number; check both stores before selecting the shared base.
 
 **Google Play**
 
-1. Create the Play Console app with the package name configured by the
-   `ANDROID_PACKAGE_NAME` repository variable. It must match Android's
-   `applicationId`.
-2. Enable Play App Signing and configure the corresponding upload keystore.
+1. Keep the existing production Play app with package ID
+   `com.bakaroo.bingo_app`; create a separate test Play app with package ID
+   `test.com.bakaroo.bingo_app`. Each must match its Environment's
+   `ANDROID_PACKAGE_NAME`. Package IDs cannot be changed after app creation.
+2. Enroll both apps in Play App Signing and register the upload certificate
+   for each listing. The existing upload keystore can sign both; do not
+   generate a replacement for the production app. Google signs APKs delivered
+   to users with each app's app-signing key.
 3. Create a service account with the required Play Console permissions.
-4. Save the downloaded service-account JSON as the `GOOGLE_PLAY_JSON`
-   repository secret:
+   Enable the Google Play Android Developer API in its Cloud project, then
+   invite the service account email under Play Console **Users and
+   permissions**. Grant only the app-level permissions needed to manage
+   internal testing releases; the production account also needs release
+   management permission.
+4. Save service-account JSON as `GOOGLE_PLAY_JSON` in each Environment. Give
+   each account access to its app listing; use separately scoped test and
+   production accounts where possible:
 
    ```bash
-   gh secret set GOOGLE_PLAY_JSON < /path/to/google-play-service-account.json
+   gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/google-play-test-service-account.json
+   gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/google-play-prod-service-account.json
    ```
 
-5. Confirm the internal testing track, release notes, and testers.
+5. In Play Console, create an **Internal testing** track for each app and add
+   tester email addresses or configure opt-in links. Complete each app listing, privacy
+   policy, Data safety, app access, ads, target audience, content rating, and
+   any permission declarations before submitting releases. The app currently
+   targets API 36 and supports Android 7.0/API 24 and newer; verify Play's
+   target API requirement again before each release.
 
 **Apple**
 
-1. Create the App Store Connect app using the `IOS_BUNDLE_ID` repository
-   variable.
-2. Create an App Store Connect API key. Store one JSON credential bundle as
-   `APPSTORE_DEPLOYER_KEY` with `key_id`, `issuer_id`, and `private_key` fields;
-   the private key is the downloaded `.p8` contents:
+1. Keep the existing production App ID and App Store Connect app
+   `com.bakaroo.bingo.bingoApp`. Register the separate test App ID
+   `test.com.bakaroo.bingo.bingoApp` and create a second App Store Connect app
+   with that bundle ID. Each must match its Environment's `IOS_BUNDLE_ID`.
+2. In App Store Connect **Users and Access → Integrations**, create an API key
+   with the App Manager role (or the narrowest role that can upload TestFlight
+   builds and submit releases). Download the `.p8` private key once. Store a
+   JSON credential bundle as `APPSTORE_DEPLOYER_KEY` in each Environment.
+   The test key must access the test app record; the production key must
+   access the production record. Use separate API keys where practical:
 
    ```json
    {
@@ -191,11 +225,23 @@ wallet, prize, and bingo policies before public release.
    Save it as a local, ignored file and upload it without printing it:
 
    ```bash
-   gh secret set APPSTORE_DEPLOYER_KEY < /path/to/appstore-deployer-key.json
+   gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/appstore-test-key.json
+   gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/appstore-prod-key.json
    ```
-3. Create the distribution certificate and provisioning profile for the
-   configured bundle ID/team.
-4. Configure TestFlight access and App Review notes.
+3. Use an Apple Distribution certificate for both apps, and create a separate
+   App Store provisioning profile for each bundle ID. Export the certificate
+   and private key together as a password-protected `.p12`; configure the
+   matching profile secret in each Environment. TestFlight does not need
+   tester device UDIDs. Verify the Xcode `DEVELOPMENT_TEAM` setting belongs to
+   your enrolled Apple Developer team. The project currently sets
+   `DEVELOPMENT_TEAM=5YW3888543`; replace it in the Xcode project if that is
+   not the team that owns the app record and signing assets.
+4. In App Store Connect, create an internal TestFlight group and add users who
+   have App Store Connect access. External TestFlight groups require Beta App
+   Review before distribution. Complete the App Store listing, privacy
+   disclosures, age rating, pricing/availability, support/privacy URLs, review
+   contact, demo account, and reviewer instructions before production
+   submission.
 
 ### Upload signing credentials
 
@@ -203,13 +249,18 @@ Run these commands from the repository root. They pipe file contents directly
 to `gh` instead of displaying Base64 credentials. The Android values come from
 the existing, ignored `deployment/mobile/signing/bingo-app.jks` and
 `bingo-app.json`; do not regenerate or replace the registered Play upload key.
+Set signing secrets in both Environments; use separately scoped Play and
+App Store Connect API credentials for `test` and `prod` when possible.
 
 ```bash
-base64 -i deployment/mobile/signing/bingo-app.jks | tr -d '\n' | gh secret set BINGO_ANDROID_KEYSTORE_BASE64 --repo equar/bingo-platform
-python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json storePassword | gh secret set BINGO_ANDROID_KEYSTORE_PASSWORD --repo equar/bingo-platform
-python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json keyAlias | gh secret set BINGO_ANDROID_KEY_ALIAS --repo equar/bingo-platform
-python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json keyPassword | gh secret set BINGO_ANDROID_KEY_PASSWORD --repo equar/bingo-platform
-gh secret set GOOGLE_PLAY_JSON --repo equar/bingo-platform < /path/to/google-play-service-account.json
+for environment in test prod; do
+  base64 -i deployment/mobile/signing/bingo-app.jks | tr -d '\n' | gh secret set BINGO_ANDROID_KEYSTORE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json storePassword | gh secret set BINGO_ANDROID_KEYSTORE_PASSWORD --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json keyAlias | gh secret set BINGO_ANDROID_KEY_ALIAS --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]], end="")' deployment/mobile/signing/bingo-app.json keyPassword | gh secret set BINGO_ANDROID_KEY_PASSWORD --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+done
+gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/google-play-test-service-account.json
+gh secret set GOOGLE_PLAY_JSON --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/google-play-prod-service-account.json
 ```
 
 Upload the iOS signing assets created from Apple Developer/App Store Connect.
@@ -217,25 +268,31 @@ The profile must match `IOS_BUNDLE_ID`. Enter the `.p12` password without
 echoing it; set the CI keychain password to a random value:
 
 ```bash
-base64 -i /path/to/bingo-distribution-certificate.p12 | tr -d '\n' | gh secret set BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64 --repo equar/bingo-platform
-base64 -i /path/to/bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo equar/bingo-platform
+for environment in test prod; do
+  base64 -i /path/to/bingo-distribution-certificate.p12 | tr -d '\n' | gh secret set BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+done
+base64 -i /path/to/test-bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env test
+base64 -i /path/to/prod-bingo-app-store.mobileprovision | tr -d '\n' | gh secret set BINGO_IOS_PROVISIONING_PROFILE_BASE64 --repo Bakaroo-Technology-Solutions/bingo-platform --env prod
 printf 'Distribution certificate password: '
 IFS= read -r -s IOS_CERT_P12_PASSWORD
 printf '\n'
-printf '%s' "$IOS_CERT_P12_PASSWORD" | gh secret set BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD --repo equar/bingo-platform
+for environment in test prod; do
+  printf '%s' "$IOS_CERT_P12_PASSWORD" | gh secret set BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD --repo Bakaroo-Technology-Solutions/bingo-platform --env "$environment"
+done
 unset IOS_CERT_P12_PASSWORD
-openssl rand -hex 32 | tr -d '\n' | gh secret set BINGO_IOS_KEYCHAIN_PASSWORD --repo equar/bingo-platform
+openssl rand -hex 32 | tr -d '\n' | gh secret set BINGO_IOS_KEYCHAIN_PASSWORD --repo Bakaroo-Technology-Solutions/bingo-platform --env test
+openssl rand -hex 32 | tr -d '\n' | gh secret set BINGO_IOS_KEYCHAIN_PASSWORD --repo Bakaroo-Technology-Solutions/bingo-platform --env prod
 ```
 
 `GOOGLE_PLAY_JSON` and `APPSTORE_DEPLOYER_KEY` are raw JSON values, not
-Base64. The production Android and iOS workflows use the
-`bingo-app-android-production` and `bingo-app-ios-production` Environments;
-create those environments first and optionally set environment-scoped store
-credentials to override repository values:
+Base64. `APPSTORE_DEPLOYER_KEY` must have `key_id`, `issuer_id`, and
+`private_key` fields; keep its local file ignored and pipe it directly to `gh`.
+The workflows use the selected `test` or `prod` Environment, so store
+credentials are not made available to pull-request jobs:
 
 ```bash
-gh secret set GOOGLE_PLAY_JSON --repo equar/bingo-platform --env bingo-app-android-production < /path/to/google-play-service-account.json
-gh secret set APPSTORE_DEPLOYER_KEY --repo equar/bingo-platform --env bingo-app-ios-production < /path/to/appstore-deployer-key.json
+gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env test < /path/to/appstore-test-key.json
+gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-platform --env prod < /path/to/appstore-prod-key.json
 ```
 
 ### Store workflow map
@@ -243,56 +300,38 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo equar/bingo-platform --env bingo-app-
 - `bingo-player-mobile-ci.yml` validates Flutter, runs tests, and builds a release
   bundle without publishing.
 - `bingo-player-android-internal-testing.yml` builds/signs an Android App Bundle
-  and uploads it to the Play internal-testing track.
+  on `develop`/`release` pushes and uploads it to Play internal testing with
+  the backend URL selected from the branch.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.
-- `bingo-player-ios-testflight.yml` builds/signs an IPA and uploads it to
-  TestFlight.
+- `bingo-player-ios-testflight.yml` builds/signs an IPA on `develop`/`release`
+  pushes and uploads it to TestFlight with the backend URL selected from the
+  branch.
 - `bingo-player-ios-app-store.yml` submits a processed build for App Review after
   manual approval.
 
-Repository variables:
+The canonical [deployment guide](../../deployment-guide.md) lists all mobile
+Environment variables/secrets and defines the backend URL selected for each
+branch. `APPSTORE_DEPLOYER_KEY` and `GOOGLE_PLAY_JSON` are read from the
+selected Environment; GitHub does not expose their contents. There is no API
+URL workflow input to override the branch mapping, and the test HTTP exception
+is enabled only for test builds.
 
-- `ANDROID_PACKAGE_NAME`
-- `IOS_BUNDLE_ID`
-
-Repository secrets:
-
-- `BINGO_ANDROID_KEYSTORE_BASE64`
-- `BINGO_ANDROID_KEYSTORE_PASSWORD`
-- `BINGO_ANDROID_KEY_ALIAS`
-- `BINGO_ANDROID_KEY_PASSWORD`
-- `GOOGLE_PLAY_JSON`
-- `APPSTORE_DEPLOYER_KEY`
-- `BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64`
-- `BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`
-- `BINGO_IOS_PROVISIONING_PROFILE_BASE64`
-- `BINGO_IOS_KEYCHAIN_PASSWORD`
-
-`APPSTORE_DEPLOYER_KEY` is configured as a repository secret, but GitHub does
-not expose its contents. Confirm it is valid JSON with `key_id`, `issuer_id`,
-and `private_key` before running an iOS store workflow. The Android store
-workflows use only `GOOGLE_PLAY_JSON` containing raw JSON. The
-`mobile_api_base_url` and rollout values are workflow-dispatch inputs on the
-internal testing and TestFlight workflows, not repository variables. Their
-default is the HTTP test API; only those upload lanes explicitly allow HTTP,
-and only for `api.test.bakaroo.com`.
-
-Production promotion/submission use the `bingo-app-android-production` and
-`bingo-app-ios-production` GitHub Environments. These environments are not
-currently present in the repository; create them and require reviewers before
-running either production workflow. Add production-scoped store secrets there
-to override repository secrets. Internal testing and TestFlight use
-repository-level credentials and do not use those production environments.
+The `release` upload waits for `prod` Environment approval once a reviewer is
+configured, and uploads production-backend candidates to the production Play
+listing and TestFlight app record. `develop` uploads to separate test listings.
+Both environments use distinct app IDs, so test and production apps can remain
+installed on a tester's device together.
 
 ### Production build provenance
 
-1. For a test build, dispatch the internal-testing or TestFlight workflow from
-   `develop` and keep its default test API URL.
-2. To create a production candidate, dispatch the same workflow from `release`
-   and set `mobile_api_base_url` to `https://api.bingo.bakaroo.com`. The
-   workflow records the backend URL, application ID, build number, commit, and
-   run ID in a provenance artifact after the store upload succeeds.
+1. Merge Player or publishing-tool changes to `develop`. Android internal
+   testing and TestFlight uploads start automatically using the test backend
+   and `test` Environment.
+2. Merge the approved release to `release`. After configured `prod` approval, the same
+   workflows upload candidates using the production backend. The workflow
+   records the backend URL, application ID, build number, commit, and run ID
+   in a provenance artifact after the store upload succeeds.
 3. In the corresponding production promotion/submission workflow, provide the
    exact Android version code or iOS app version and build number, plus the
    source workflow run ID (the numeric ID in the source run's URL). The
@@ -306,20 +345,34 @@ number is explicitly passed to Fastlane App Store submission.
 
 ### Release flow and recovery
 
-1. Run Android internal testing from `release` with the production API URL and
-   verify the uploaded candidate in Play Console.
-2. Promote that exact Android version code and source workflow run ID.
-   Configure a staged rollout fraction only when intended.
-3. Run iOS TestFlight from `release` with the production API URL; confirm the
-   processed build in App Store Connect.
-4. Submit that exact iOS app version, build number, and source workflow run ID
-   for review through the manually approved production workflow.
+1. From the successful `release` Android upload, note the version code and
+   source workflow run ID. Manually dispatch
+   `bingo-player-android-production.yml` from `release`, confirm production,
+   and promote that exact candidate. The default rollout is 10%; change it
+   only when you intend a different staged rollout.
+2. From the successful `release` TestFlight upload, note the app version,
+   build number, and source workflow run ID. Manually dispatch
+   `bingo-player-ios-app-store.yml` from `release`, confirm production, and
+   submit that exact build for App Review. Automatic release after review is
+   disabled by default.
 5. If an upload failed before store acceptance, fix the workflow and rerun with
    the same release inputs. If a wrong build reached a store, verify store
    state first; do not rebuild blindly. Rotate signing material in the store
    console before changing GitHub secrets.
 
-Recheck current Google Play billing and Apple review requirements before
-enabling payment-adjacent or prize mechanics. Confirm licensing,
-geo-restrictions, age gating, and disclosures with Product/Legal owners. Store
-workflow files alone do not establish compliance or release readiness.
+Before submission, assess whether the app's bingo, wallet, deposits, prizes,
+or payouts fall under real-money gaming rules. Apple and Google have strict country-specific licensing, age, geographic
+availability, payment, and disclosure requirements. Obtain legal/Product
+approval for the target markets; the automation does not establish
+store-policy or legal compliance.
+
+Official references: [Apple App Store Connect](https://developer.apple.com/help/app-store-connect/),
+[TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview),
+[App Store provisioning profiles](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile),
+[App Store Connect API](https://developer.apple.com/documentation/appstoreconnectapi/),
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/),
+[Google Play Developer API setup](https://developers.google.com/android-publisher/getting_started),
+[Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en),
+[Real-Money Gambling, Games, and Contests policy](https://support.google.com/googleplay/android-developer/answer/9877032?hl=en),
+[Google Play target API requirements](https://developer.android.com/google/play/requirements/target-sdk),
+and [GitHub Environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).

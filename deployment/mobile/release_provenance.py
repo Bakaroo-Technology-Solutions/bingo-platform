@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 
 
 PRODUCTION_API_URL = "https://api.bingo.bakaroo.com"
-TEST_API_HOST = "api.test.bakaroo.com"
+TEST_API_HOST = "api.test.bingo.bakaroo.com"
+MAX_BUILD_NUMBER = 2_100_000_000
 
 
 def normalize_api_base_url(value):
@@ -33,7 +34,7 @@ def normalize_api_base_url(value):
     if scheme not in ("https", "http"):
         raise ValueError("API base URL must use HTTPS, or HTTP for the exact test API host.")
     if scheme == "http" and hostname != TEST_API_HOST:
-        raise ValueError("HTTP is allowed only for api.test.bakaroo.com.")
+        raise ValueError("HTTP is allowed only for api.test.bingo.bakaroo.com.")
     if scheme == "http" and port not in (None, 80):
         raise ValueError("The HTTP test API must use its default port.")
 
@@ -48,6 +49,22 @@ def read_build_number(pubspec_path):
         if match:
             return match.group(1)
     raise ValueError("pubspec.yaml must define version with a numeric +build-number suffix.")
+
+
+def next_build_number(pubspec_path, base_number, run_number):
+    current_build_number = int(read_build_number(pubspec_path))
+    if not str(base_number).isdecimal() or int(base_number) < current_build_number:
+        raise ValueError(
+            "MOBILE_BUILD_NUMBER_BASE must be numeric and at least the pubspec build number."
+        )
+    if not str(run_number).isdecimal() or int(run_number) < 1:
+        raise ValueError("GitHub run number must be a positive integer.")
+    build_number = int(base_number) + int(run_number)
+    if build_number > MAX_BUILD_NUMBER:
+        raise ValueError(
+            f"Computed build number exceeds the supported maximum ({MAX_BUILD_NUMBER})."
+        )
+    return str(build_number)
 
 
 def read_app_version(pubspec_path):
@@ -100,8 +117,8 @@ def validate_source_run(run, run_id, workflow_path, branch):
         raise ValueError("GitHub Actions source run ID does not match the requested run.")
     if str(run.get("path", "")).lstrip("/") != workflow_path:
         raise ValueError(f"Source run must use {workflow_path}.")
-    if run.get("event") != "workflow_dispatch":
-        raise ValueError("Source run must be a manually dispatched workflow.")
+    if run.get("event") not in ("push", "workflow_dispatch"):
+        raise ValueError("Source run must be a branch push or manually dispatched workflow.")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise ValueError("Source upload workflow must have completed successfully.")
     if run.get("head_branch") != branch:
@@ -174,6 +191,8 @@ def main():
 
     build_number = commands.add_parser("build-number")
     build_number.add_argument("--pubspec", required=True)
+    build_number.add_argument("--base-number")
+    build_number.add_argument("--run-number")
 
     app_version = commands.add_parser("app-version")
     app_version.add_argument("--pubspec", required=True)
@@ -199,7 +218,12 @@ def main():
 
     try:
         if args.command == "build-number":
-            print(read_build_number(args.pubspec))
+            if (args.base_number is None) != (args.run_number is None):
+                raise ValueError("Build-number base and run number must be supplied together.")
+            if args.base_number is None:
+                print(read_build_number(args.pubspec))
+            else:
+                print(next_build_number(args.pubspec, args.base_number, args.run_number))
         elif args.command == "app-version":
             print(read_app_version(args.pubspec))
         elif args.command == "write":

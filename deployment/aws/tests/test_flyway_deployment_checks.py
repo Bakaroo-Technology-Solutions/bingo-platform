@@ -53,7 +53,7 @@ class FlywayDeploymentChecksTest(unittest.TestCase):
         deploy = (Path(__file__).resolve().parents[1] / "deploy-backend.sh").read_text()
         preflight = deploy.index(" pre-v59 \"$incoming/backend.env\"")
         replace_service = deploy.index("previous_backend_healthy=false")
-        postflight = deploy.index(" post-v59 /opt/bingo/.env")
+        postflight = deploy.index(' post-v59 "$app_root/.env"')
         health = deploy.index("if curl -fsS --max-time 3")
         self.assertLess(preflight, replace_service)
         self.assertLess(health, postflight)

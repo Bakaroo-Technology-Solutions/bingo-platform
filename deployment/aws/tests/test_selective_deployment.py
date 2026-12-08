@@ -15,7 +15,7 @@ BACKEND_DEPLOY = AWS / 'deploy-backend.sh'
 spec = importlib.util.spec_from_file_location('changes', AWS / 'detect-deployment-changes.py')
 changes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(changes)
-db_spec = importlib.util.spec_from_file_location('test_database', AWS / 'ensure-test-database.py')
+db_spec = importlib.util.spec_from_file_location('test_database', AWS / 'verify-test-database.py')
 test_database = importlib.util.module_from_spec(db_spec)
 db_spec.loader.exec_module(test_database)
 BASH = str(Path('C:/Program Files/Git/bin/bash.exe')) if Path('C:/Program Files/Git/bin/bash.exe').exists() else 'bash'
@@ -161,7 +161,12 @@ esac
                     self.assertEqual(len(uploaded), len(apps))
                     for app in apps:
                         self.assertTrue(any(f'bingo-{app}/dist' in line for line in uploaded))
-                    self.assertIn("sudo -n bash -s -- '/home/deploy/.cache/bingo-deploy/frontend.ABCDEFGH' " + ' '.join(apps), log.read_text())
+                    environment = 'test' if protocol == 'http' else 'prod'
+                    self.assertIn(
+                        f"sudo -n bash -s -- '/home/deploy/.cache/bingo-deploy/frontend.ABCDEFGH' '{environment}' "
+                        + ' '.join(apps),
+                        log.read_text(),
+                    )
 
     def test_http_is_rejected_without_test_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -248,14 +253,13 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             self.assertNotEqual(invalid_deposit_limit.returncode, 0)
             self.assertIn('valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', invalid_deposit_limit.stderr)
 
-        test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test', 'MYSQL_SSL_MODE': 'DISABLED',
-                    'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
-                    'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-                    'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-                    'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
-                    'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-                    'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+        test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test',
+                    'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
                     'APP_GAME_PAYOUTS_ENABLED': 'false'}
         test_result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
                                      env={**os.environ, **test_env}, capture_output=True, text=True)
@@ -264,14 +268,14 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_database_tls_settings_must_be_explicit_and_environment_appropriate(self):
         base = {
             'DEPLOY_ENVIRONMENT': 'test',
-            'MYSQL_SSL_MODE': 'DISABLED',
-            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
         }
         for changes, expected_error in [
             ({'MYSQL_SSL_MODE': ''}, 'MYSQL_SSL_MODE must be explicitly set'),
-            ({'MYSQL_SSL_MODE': 'PREFERRED'}, 'MYSQL_SSL_MODE must be explicitly set'),
+            ({'MYSQL_SSL_MODE': 'DISABLED'}, 'MYSQL_SSL_MODE must be explicitly set'),
             ({'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': ''}, 'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL must be explicitly set'),
-            ({'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false'}, 'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL must be explicitly set'),
+            ({'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true'}, 'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL must be explicitly set'),
         ]:
             with self.subTest(changes=changes):
                 result = subprocess.run(
@@ -284,15 +288,15 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_http_origins_are_allowed_only_for_test(self):
         base_env = {
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
-            'MYSQL_SSL_MODE': 'DISABLED',
-            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
-            'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-            'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
+            'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
             'PUBLIC_SITE_INDEXABLE': 'false',
-            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
         }
@@ -303,14 +307,34 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         )
         self.assertEqual(test_result.returncode, 0, test_result.stderr)
 
+        https_test_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(
+                os.environ,
+                **{
+                    **base_env,
+                    'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
+                    'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
+                    'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
+                    'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                    'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
+                },
+                DEPLOY_ENVIRONMENT='test',
+            ),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(https_test_result.returncode, 0)
+        self.assertIn('must be a public HTTP origin', https_test_result.stderr)
+
         wrong_environment = {
             **base_env,
-            'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'https://admin.bingo.bakaroo.com',
-            'PUBLIC_SITE_URL': 'https://bingo.bakaroo.com',
-            'CORS_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.bingo.bakaroo.com,https://bingo.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
+            'VITE_API_BASE_URL': 'http://api.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://bingo.bakaroo.com',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.bingo.bakaroo.com,http://bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.bingo.bakaroo.com,http://bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.bingo.bakaroo.com/activate-account',
         }
         wrong_environment_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -331,15 +355,15 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         base_env = {
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
             'DEPLOY_ENVIRONMENT': 'test',
-            'MYSQL_SSL_MODE': 'DISABLED',
-            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true',
-            'VITE_API_BASE_URL': 'http://api.test.bakaroo.com',
-            'ADMIN_PUBLIC_URL': 'http://admin.test.bakaroo.com',
-            'PUBLIC_SITE_URL': 'http://test.bakaroo.com',
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
+            'VITE_API_BASE_URL': 'http://api.test.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'http://admin.test.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'http://test.bingo.bakaroo.com',
             'PUBLIC_SITE_INDEXABLE': 'false',
-            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bakaroo.com,http://test.bakaroo.com',
-            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bakaroo.com/activate-account',
+            'CORS_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'http://admin.test.bingo.bakaroo.com,http://test.bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'http://admin.test.bingo.bakaroo.com/activate-account',
         }
         missing_provider = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -443,7 +467,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}', production_yaml)
         self.assertNotIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}', production_yaml)
 
-    def test_production_workflow_uses_existing_lightsail_settings(self):
+    def test_develop_and_release_use_separate_deployment_environments(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
         self.assertIn('LIGHTSAIL_HOST', workflow)
         self.assertIn('LIGHTSAIL_USER', workflow)
@@ -452,7 +476,22 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotIn('LIGHTSAIL_KNOWN_HOSTS', workflow)
         self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
         self.assertIn('vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', workflow)
+        self.assertIn("branches:\n      - develop\n      - release", workflow)
+        self.assertIn("environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'prod' || 'test'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'bingo' || 'bingotest'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && '8081' || '8091'", workflow)
+        self.assertIn('MYSQL_SSL_MODE: VERIFY_IDENTITY', workflow)
+        self.assertIn("MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'", workflow)
+        self.assertIn('group: bingo-deploy-shared-host', workflow)
+        self.assertIn("if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'", workflow)
+        change_detection_step = workflow.index('- name: Detect affected applications')
+        payout_gate_step = workflow.index('- name: Require payouts enabled before production promotion')
+        self.assertLess(change_detection_step, payout_gate_step)
+        self.assertNotIn("refs/heads/main", workflow)
         backend_deployment = (AWS / 'deploy-backend.sh').read_text()
+        self.assertIn('test) expected_database=bingotest; expected_port=8091;', backend_deployment)
+        self.assertIn('prod) expected_database=bingo; expected_port=8081;', backend_deployment)
         self.assertIn(
             "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00'",
             backend_deployment,
@@ -528,13 +567,13 @@ class PinnedSshHostKeyTest(unittest.TestCase):
     def test_mobile_release_url_allows_http_only_for_test_api_host(self):
         validator = ROOT / 'bingo-player/tooling/validate_release_api_base_url.sh'
         accepted = subprocess.run(
-            [BASH, str(validator), 'http://api.test.bakaroo.com', '--allow-test-http'],
+            [BASH, str(validator), 'http://api.test.bingo.bakaroo.com', '--allow-test-http'],
             capture_output=True, text=True,
         )
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
 
         blocked_without_opt_in = subprocess.run(
-            [BASH, str(validator), 'http://api.test.bakaroo.com'],
+            [BASH, str(validator), 'http://api.test.bingo.bakaroo.com'],
             capture_output=True, text=True,
         )
         self.assertNotEqual(blocked_without_opt_in.returncode, 0)
@@ -549,7 +588,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
     def test_test_and_production_deployments_use_isolated_schema_and_ports(self):
         source = BACKEND_DEPLOY.read_text()
         self.assertIn(
-            'test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=DISABLED; allow_public_key_retrieval=true ;;',
+            'test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;',
             source,
         )
         self.assertIn(
@@ -566,11 +605,33 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertNotIn('Environment=SERVER_PORT=8081', service)
         self.assertNotIn('-Xmx1g', service)
         self.assertIn('EnvironmentFile=/opt/bingo/.env', service)
+        deployment = BACKEND_DEPLOY.read_text()
+        self.assertIn('/opt/bingotest', deployment)
+        self.assertIn('service_name=bingo-backend-test', deployment)
 
         nginx = (AWS / 'nginx-bingo.conf.template').read_text()
         self.assertEqual(nginx.count('http://127.0.0.1:${API_PORT}'), 3)
-        deployment = BACKEND_DEPLOY.read_text()
-        self.assertIn("MYSQL_HOST:-}", deployment)
+        test_nginx = (AWS / 'nginx-bingo-test.conf.template').read_text()
+        self.assertEqual(test_nginx.count('http://127.0.0.1:${API_PORT}'), 3)
+        self.assertIn('/var/www/bingotest/admin', test_nginx)
+        self.assertIn('/var/www/bingotest/website', test_nginx)
+        for test_domain in ('test.bingo.bakaroo.com', 'admin.test.bingo.bakaroo.com', 'api.test.bingo.bakaroo.com'):
+            self.assertIn(f'server_name {test_domain};', test_nginx)
+        self.assertIn('/var/www/bingo/admin', nginx)
+        self.assertIn('/var/www/bingo/website', nginx)
+        production_setup = (AWS / 'setup-web-host.sh').read_text()
+        for production_domain in ('bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'api.bingo.bakaroo.com'):
+            self.assertIn(production_domain, production_setup)
+        self.assertIn('API_PORT="${API_PORT:-8081}"', production_setup)
+        test_setup = (AWS / 'setup-test-web-host.sh').read_text()
+        self.assertIn('API_PORT=8091', test_setup)
+        self.assertIn('bingo-test.conf', test_setup)
+        self.assertIn('bingo.conf', production_setup)
+        frontend_deployment = (AWS / 'deploy-frontend.sh').read_text()
+        self.assertIn('site_root=/var/www/bingotest', frontend_deployment)
+        self.assertIn('site_root=/var/www/bingo', frontend_deployment)
+        self.assertIn('mv -Tf "$temporary_link" "$legacy_target"', frontend_deployment)
+        self.assertIn("required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD'", deployment)
         self.assertIn("MYSQL_SSL_MODE", deployment)
         self.assertIn('work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"', deployment)
         self.assertIn('work="$(mktemp -d "$work_root/bingo-backend.XXXXXXXX")"', deployment)
@@ -599,7 +660,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
             '\n}\n\nschema_version_before_deploy=', 1
         )[0]
         validation = repair.index("if failed_rows != [['41', removed_migration]]:")
-        stop = repair.index("subprocess.run(['systemctl', 'stop', 'bingo-backend'], check=True)")
+        stop = repair.index("subprocess.run(['systemctl', 'stop', service_name], check=True)")
         recheck = repair.index("failed = subprocess.run(base + ['--execute', failed_query]", stop)
         deletion = repair.index("DELETE FROM flyway_schema_history", recheck)
         self.assertLess(validation, stop)
@@ -608,33 +669,40 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertEqual(repair.count("failed = subprocess.run(base + ['--execute', failed_query]"), 2)
 
 
-class TestDatabaseBootstrapTest(unittest.TestCase):
-    def test_creates_only_local_test_schema_and_scoped_user(self):
-        sql = test_database.build_sql({
-            'MYSQL_HOST': '127.0.0.1',
+class TestDatabaseIsolationTest(unittest.TestCase):
+    def test_test_schema_connection_uses_identity_verified_tls(self):
+        defaults = test_database.mysql_defaults({
+            'MYSQL_HOST': 'database.example.invalid',
             'MYSQL_DATABASE': 'bingotest',
             'MYSQL_USER': 'bingo_test',
             'MYSQL_PASSWORD': "secret'\\value",
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
         })
-        self.assertIn('CREATE DATABASE IF NOT EXISTS `bingotest`', sql)
-        self.assertIn("CREATE USER IF NOT EXISTS 'bingo_test'@'127.0.0.1'", sql)
-        self.assertIn("IDENTIFIED BY 'secret\\'\\\\value'", sql)
-        self.assertIn('GRANT ALL PRIVILEGES ON `bingotest`.*', sql)
-        self.assertNotIn('`bingo`', sql)
+        self.assertIn('host="database.example.invalid"', defaults)
+        self.assertIn('database=bingotest', defaults)
+        self.assertIn('ssl-mode=VERIFY_IDENTITY', defaults)
+        self.assertIn('ssl-ca=/etc/bingo/database-ca-bundle.pem', defaults)
+        self.assertNotIn('create database', defaults.lower())
 
-    def test_rejects_nonlocal_database_and_unsafe_usernames(self):
+    def test_rejects_wrong_schema_tls_settings_and_invalid_credentials(self):
         settings = {
             'MYSQL_HOST': 'database.example.invalid',
             'MYSQL_DATABASE': 'bingotest',
             'MYSQL_USER': 'bingo_test',
             'MYSQL_PASSWORD': 'secret',
+            'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
+            'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
         }
-        with self.assertRaises(ValueError):
-            test_database.build_sql(settings)
-        settings['MYSQL_HOST'] = '127.0.0.1'
-        settings['MYSQL_USER'] = "bingo'@'localhost"
-        with self.assertRaises(ValueError):
-            test_database.build_sql(settings)
+        invalid_settings = [
+            {**settings, 'MYSQL_DATABASE': 'bingo'},
+            {**settings, 'MYSQL_SSL_MODE': 'DISABLED'},
+            {**settings, 'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'true'},
+            {**settings, 'MYSQL_PASSWORD': 'bad\npassword'},
+        ]
+        for invalid in invalid_settings:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                test_database.mysql_defaults(invalid)
 
 
 if __name__ == '__main__':

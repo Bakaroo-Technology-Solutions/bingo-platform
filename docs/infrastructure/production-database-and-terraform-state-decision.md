@@ -28,7 +28,7 @@ For **RDS**, retain the recorded production runtime endpoint only after the
 owner verifies it, and reconcile the Lightsail database declaration in
 `deployment/terraform/main.tf`, its `database_endpoint` output, database
 inputs in `deployment/terraform/variables.tf`, and production outputs and
-commands in `deployment/terraform/README.md` and `deploymentVariables.txt`.
+commands in `deployment/terraform/README.md` and `deployment-guide.md`.
 Decide whether Terraform should manage the existing RDS instance or treat it
 as external before changing resource ownership. Keep and validate the RDS TLS
 setup in `deployment/aws/deploy-backend.sh` and
@@ -42,14 +42,14 @@ the RDS-specific trust setup and preflight in
 database in `deployment/terraform/main.tf` only if its state ownership and
 intended endpoint are confirmed; update its output, input descriptions, and
 operator instructions in `deployment/terraform/variables.tf`,
-`deployment/terraform/README.md`, and `deploymentVariables.txt` to match the
+`deployment/terraform/README.md`, and `deployment-guide.md` to match the
 approved cutover. These file lists identify likely implementation points;
 they do not authorize data migration, environment changes, imports, applies,
 or state edits.
 
 ## What the checkout establishes
 
-- `deploymentVariables.txt` records `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` as the existing production `MYSQL_HOST` value and says to move it to the `production` GitHub Environment. The workflow reads `MYSQL_HOST` from that protected environment, whose current value is write-only/unavailable from this checkout; the recorded value, actual configured value, and running connection were not independently verified against GitHub or AWS.
+- An earlier version of `deploymentVariables.txt` recorded `ls-41ea007ed29139da07498f907108ea79cf96270d.ctik86ceiuss.us-east-2.rds.amazonaws.com` as the production `MYSQL_HOST` value. The canonical `deployment-guide.md` intentionally omits that unverified endpoint. The workflow reads `MYSQL_HOST` from the selected GitHub Environment, whose current value is write-only/unavailable from this checkout; the historically recorded value, actual configured value, and running connection were not independently verified against GitHub or AWS.
 - `deployment/terraform/main.tf` independently declares a production Lightsail MySQL 8 database (`bingo-prod-mysql`), with bundle `medium_2_0` in the example, `publicly_accessible = false`, and Lightsail automatic backup retention enabled. Its `database_endpoint` output points at that Lightsail database.
 - The production backend deployment requires `MYSQL_HOST` and uses `VERIFY_IDENTITY`. `setup-rds-truststore.sh` downloads and installs the AWS RDS CA bundle. This supports the repository's RDS runtime intent, but is not evidence that the live endpoint is RDS or that a successful TLS connection currently occurs.
 - The production Lightsail DB declaration is not connected to the deployment workflow's runtime endpoint. Applying the current production Terraform configuration could therefore create or manage a second database. Do not apply it until the resource ownership and selected architecture are reconciled.

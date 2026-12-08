@@ -72,7 +72,7 @@ jobs:
             };
           }
 
-          const repository = 'equar/bingo-platform';
+          const repository = 'Bakaroo-Technology-Solutions/bingo-platform';
           const fork = 'example-fork/bingo-platform';
           const cases = [
             ['feature/example -> develop', 'develop', 'feature/example', repository, true],

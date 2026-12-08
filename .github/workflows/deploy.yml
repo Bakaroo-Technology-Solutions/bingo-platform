@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - develop
+      - release
   workflow_dispatch:
     inputs:
       target:
@@ -12,7 +13,7 @@ on:
         default: all
         options: [all, backend, batch, frontend, admin, website]
       confirm_production:
-        description: Required for any manual production deployment
+        description: Required for manual production deployment from release
         type: boolean
         required: true
         default: false
@@ -30,26 +31,28 @@ permissions:
   contents: read
 
 concurrency:
-  group: bingo-deploy-production
+  group: bingo-deploy-shared-host
   cancel-in-progress: false
 
 jobs:
   build-and-deploy:
     if: >-
-      github.repository == 'equar/bingo-platform' &&
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       github.ref_type == 'branch' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+      ((github.event_name == 'push' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
       (github.event_name == 'workflow_dispatch' &&
-      inputs.confirm_production == true &&
-      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')))
+      (github.ref == 'refs/heads/develop' ||
+      (github.ref == 'refs/heads/release' && inputs.confirm_production == true))))
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     env:
-      DEPLOY_ENVIRONMENT: prod
-      ALLOW_INSECURE_HTTP: 'false'
+      DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
+      ALLOW_INSECURE_HTTP: ${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}
       SPRING_PROFILES_ACTIVE: prod
-      MYSQL_DATABASE: bingo
-      SERVER_PORT: '8081'
+      MYSQL_DATABASE: ${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}
+      SERVER_PORT: ${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}
       MYSQL_SSL_MODE: VERIFY_IDENTITY
       MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'
       JAVA_TOOL_OPTIONS: -Xms512m -Xmx1g
@@ -68,21 +71,21 @@ jobs:
       APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER }}
       APP_EMAIL_FROM: ${{ vars.APP_EMAIL_FROM }}
       BINGO_DEPOSIT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_DEPOSIT_BANK_ENCRYPTION_KEY || secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
-      ADMIN_BOOTSTRAP_PASSWORD: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && secrets.ADMIN_BOOTSTRAP_PASSWORD || '' }}
+      ADMIN_BOOTSTRAP_PASSWORD: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && secrets.ADMIN_BOOTSTRAP_PASSWORD || '' }}
       MYSQL_HOST: ${{ vars.MYSQL_HOST }}
       MYSQL_USER: ${{ vars.MYSQL_USER }}
       CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
       WEBSOCKET_ALLOWED_ORIGINS: ${{ vars.WEBSOCKET_ALLOWED_ORIGINS }}
       ADMIN_ACCOUNT_ACTIVATION_URL: ${{ vars.ADMIN_ACCOUNT_ACTIVATION_URL }}
-      ADMIN_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
-      ADMIN_EMAIL_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_EMAIL_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
+      ADMIN_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
+      ADMIN_EMAIL_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_EMAIL_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
       ADMIN_BOOTSTRAP_EMAILS: ${{ vars.ADMIN_BOOTSTRAP_EMAILS }}
       ADMIN_BOOTSTRAP_PHONE: ${{ vars.ADMIN_BOOTSTRAP_PHONE }}
       ADMIN_BOOTSTRAP_NAME: ${{ vars.ADMIN_BOOTSTRAP_NAME }}
       ADMIN_BOOTSTRAP_EMAIL: ${{ vars.ADMIN_BOOTSTRAP_EMAIL }}
-      ADMIN_BOOTSTRAP_APPROVED: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && 'true' || 'false' }}
-      ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && inputs.admin_bootstrap_approval_expires_at || '' }}
-      ADMIN_BOOTSTRAP_APPROVAL_RUN_ID: ${{ github.ref == 'refs/heads/main' && inputs.approve_initial_admin_bootstrap == true && github.run_id || '' }}
+      ADMIN_BOOTSTRAP_APPROVED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && 'true' || 'false' }}
+      ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && inputs.admin_bootstrap_approval_expires_at || '' }}
+      ADMIN_BOOTSTRAP_APPROVAL_RUN_ID: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && github.run_id || '' }}
       SPRING_MAIL_HOST: ${{ vars.SPRING_MAIL_HOST }}
       SPRING_MAIL_PORT: ${{ vars.SPRING_MAIL_PORT }}
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -117,41 +120,42 @@ jobs:
           CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == 'equar/bingo-platform' ]]
+          [[ "$GITHUB_REPOSITORY" == 'Bakaroo-Technology-Solutions/bingo-platform' ]]
           [[ "$GITHUB_REF_TYPE" == 'branch' ]]
           case "$DEPLOY_REF" in
             refs/heads/develop)
-              if [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
-                :
-              elif [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' && "$CONFIRM_PRODUCTION" == true ]]; then
-                :
-              else
-                echo 'Refusing unconfirmed production deployment from develop.' >&2
+              if [[ "$GITHUB_EVENT_NAME" != 'push' && "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]]; then
+                echo 'Refusing unsupported test deployment event from develop.' >&2
                 exit 1
               fi
               ;;
-            refs/heads/main)
-              [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
-              [[ "$CONFIRM_PRODUCTION" == true ]]
-              git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+            refs/heads/release)
+              if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+                [[ "$CONFIRM_PRODUCTION" == true ]]
+              elif [[ "$GITHUB_EVENT_NAME" != 'push' ]]; then
+                echo 'Refusing unsupported production deployment event from release.' >&2
+                exit 1
+              fi
+              git merge-base --is-ancestor "$DEPLOY_SHA" origin/release
               ;;
-            *) echo 'Refusing deployment: only develop and confirmed main production deployments are supported.' >&2; exit 1 ;;
+            *) echo 'Refusing deployment: only develop test and release production deployments are supported.' >&2; exit 1 ;;
           esac
-      - name: Require payouts enabled before production promotion
-        env:
-          APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED }}
-        run: |
-          set -euo pipefail
-          if [[ "${APP_GAME_PAYOUTS_ENABLED,,}" != 'true' ]]; then
-            echo 'Production deployment blocked: configure repository variable APP_GAME_PAYOUTS_ENABLED=true.' >&2
-            exit 1
-          fi
       - name: Detect affected applications
         id: changes
         env:
           DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
         run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
+      - name: Require payouts enabled before production promotion
+        if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'
+        env:
+          APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [[ "${APP_GAME_PAYOUTS_ENABLED,,}" != 'true' ]]; then
+            echo 'Production deployment blocked: configure prod environment variable APP_GAME_PAYOUTS_ENABLED=true.' >&2
+            exit 1
+          fi
       - name: Set up Java
         if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.batch == 'true'
         uses: actions/setup-java@v5
@@ -225,9 +229,9 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          : "${DEPLOY_HOST:?Configure repository secret LIGHTSAIL_HOST}"
-          : "${DEPLOY_USER:?Configure repository secret LIGHTSAIL_USER}"
-          : "${DEPLOY_SSH_KEY_B64:?Configure repository secret LIGHTSAIL_SSH_KEY_B64}"
+          : "${DEPLOY_HOST:?Configure LIGHTSAIL_HOST in the selected GitHub environment}"
+          : "${DEPLOY_USER:?Configure LIGHTSAIL_USER in the selected GitHub environment}"
+          : "${DEPLOY_SSH_KEY_B64:?Configure LIGHTSAIL_SSH_KEY_B64 in the selected GitHub environment}"
           [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
           [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           mkdir -p "$HOME/.ssh"

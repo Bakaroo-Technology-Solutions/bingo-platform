@@ -1,6 +1,16 @@
 name: Bingo Player iOS TestFlight
 
 on:
+  push:
+    branches:
+      - develop
+      - release
+    paths:
+      - bingo-player/**
+      - deployment/mobile/prepare-store-credentials.py
+      - deployment/mobile/configure_ios_bundle_id.py
+      - deployment/mobile/release_provenance.py
+      - .github/workflows/bingo-player-ios-testflight.yml
   workflow_dispatch:
     inputs:
       release_notes:
@@ -8,11 +18,6 @@ on:
         type: string
         required: false
         default: TestFlight release
-      mobile_api_base_url:
-        description: Internal test API URL; HTTP is allowed only for api.test.bakaroo.com
-        type: string
-        required: true
-        default: http://api.test.bakaroo.com
 
 permissions:
   contents: read
@@ -24,16 +29,21 @@ concurrency:
 jobs:
   upload:
     name: Build, sign, and upload to TestFlight
-    if: github.repository == 'equar/bingo-platform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release') &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: macos-14
-    environment: bingo-app-ios-testflight
+    environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
         working-directory: bingo-player
     env:
-      MOBILE_API_BASE_URL: ${{ inputs.mobile_api_base_url }}
+      MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'http://api.test.bingo.bakaroo.com' }}
+      BINGO_TEST_ALLOW_INSECURE_HTTP: ${{ github.ref == 'refs/heads/develop' && 'true' || 'false' }}
+      MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
       APPSTORE_DEPLOYER_KEY: ${{ secrets.APPSTORE_DEPLOYER_KEY }}
@@ -53,6 +63,33 @@ jobs:
 
       - name: Validate release backend URL
         run: ./tooling/validate_release_api_base_url.sh "$MOBILE_API_BASE_URL" --allow-test-http
+
+      - name: Validate store release configuration
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            develop)
+              expected_api='http://api.test.bingo.bakaroo.com'
+              expected_app_id='test.com.bakaroo.bingo.bingoApp'
+              ;;
+            release)
+              expected_api='https://api.bingo.bakaroo.com'
+              expected_app_id='com.bakaroo.bingo.bingoApp'
+              ;;
+            *) echo "Unsupported publishing branch: $GITHUB_REF_NAME" >&2; exit 1 ;;
+          esac
+          [[ "$MOBILE_API_BASE_URL" == "$expected_api" ]] || {
+            echo 'ERROR: Mobile API URL does not match the publishing branch.' >&2
+            exit 1
+          }
+          [[ "$IOS_BUNDLE_ID" == "$expected_app_id" ]] || {
+            echo 'ERROR: IOS_BUNDLE_ID does not match the app registered for this branch.' >&2
+            exit 1
+          }
+          [[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || {
+            echo 'ERROR: MOBILE_BUILD_NUMBER_BASE must be set to the current maximum store build number.' >&2
+            exit 1
+          }
 
       - name: Fail fast when the iOS project is missing
         run: |
@@ -98,11 +135,12 @@ jobs:
       - name: Build the iOS IPA
         run: |
           set -euo pipefail
-          RELEASE_BUILD_NUMBER="$(python3 ../deployment/mobile/release_provenance.py build-number --pubspec pubspec.yaml)"
+          RELEASE_BUILD_NUMBER="$(python3 ../deployment/mobile/release_provenance.py build-number --pubspec pubspec.yaml --base-number "$MOBILE_BUILD_NUMBER_BASE" --run-number "$GITHUB_RUN_NUMBER")"
           RELEASE_APP_VERSION="$(python3 ../deployment/mobile/release_provenance.py app-version --pubspec pubspec.yaml)"
           echo "RELEASE_BUILD_NUMBER=$RELEASE_BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "RELEASE_APP_VERSION=$RELEASE_APP_VERSION" >> "$GITHUB_ENV"
-          flutter build ipa --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP=true
+          python3 ../deployment/mobile/configure_ios_bundle_id.py "$IOS_BUNDLE_ID"
+          flutter build ipa --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}"
 
       - name: Capture the built IPA path
         run: |

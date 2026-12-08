@@ -11,7 +11,7 @@ def validate_release_base_url!(value, allow_test_http: false)
   host = parsed.host.downcase
   allowed_test_http = allow_test_http &&
     parsed.scheme == 'http' &&
-    host == 'api.test.bakaroo.com' &&
+    host == 'api.test.bingo.bakaroo.com' &&
     [nil, 80].include?(parsed.port)
   UI.user_error!('API base URL must use HTTPS; HTTP is allowed only for the test API in test upload lanes.') unless
     parsed.scheme == 'https' || allowed_test_http

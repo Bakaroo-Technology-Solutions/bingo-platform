@@ -38,13 +38,9 @@ class Database:
         if missing:
             raise RuntimeError("Database environment is missing: " + ", ".join(missing))
         ssl_mode = settings.get("MYSQL_SSL_MODE", "VERIFY_IDENTITY")
-        if ssl_mode not in ("DISABLED", "VERIFY_IDENTITY"):
-            raise RuntimeError("Unsupported MYSQL_SSL_MODE.")
-        ssl = ["--ssl-mode=" + ssl_mode]
-        if ssl_mode == "VERIFY_IDENTITY":
-            ssl.append("--ssl-ca=/etc/bingo/database-ca-bundle.pem")
-        else:
-            ssl.append("--get-server-public-key")
+        if ssl_mode != "VERIFY_IDENTITY":
+            raise RuntimeError("MYSQL_SSL_MODE must be VERIFY_IDENTITY.")
+        ssl = ["--ssl-mode=VERIFY_IDENTITY", "--ssl-ca=/etc/bingo/database-ca-bundle.pem"]
         self.command = ["mysql", "--batch", "--skip-column-names", "--protocol=TCP", *ssl,
                         "--host", settings["MYSQL_HOST"], "--port", settings["MYSQL_PORT"],
                         "--user", settings["MYSQL_USER"], "--database", settings["MYSQL_DATABASE"]]
