@@ -955,8 +955,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                                 prize.prizeType(), prize.amount(), prize.settlementPath())).toList(),
                                 new BigDecimal("45.00"), room.version());
                 bingoGameService.updateRoom(room.id(), changedRoom);
-                assertEquals(new BigDecimal("12.50"), bingoGameService.getSession(inherited.id()).prizePercentage());
-                assertEquals(new BigDecimal("35.25"), bingoGameService.getSession(overridden.id()).prizePercentage());
+                assertEquals(new BigDecimal("12.50"), gameSessionRepository.findById(inherited.id()).orElseThrow()
+                                .getPrizePercentageSnapshot());
+                assertEquals(new BigDecimal("35.25"), gameSessionRepository.findById(overridden.id()).orElseThrow()
+                                .getPrizePercentageSnapshot());
 
                 var sessionUpdate = new GameSessionUpdateRequest(inherited.sessionName(),
                                 inherited.scheduledStartAt(), GameSessionState.DRAFT, inherited.configuredPatterns(),
