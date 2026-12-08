@@ -443,7 +443,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}', production_yaml)
         self.assertNotIn('bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}', production_yaml)
 
-    def test_production_workflow_uses_existing_lightsail_settings(self):
+    def test_develop_and_release_use_separate_deployment_environments(self):
         workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
         self.assertIn('LIGHTSAIL_HOST', workflow)
         self.assertIn('LIGHTSAIL_USER', workflow)
@@ -452,7 +452,18 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotIn('LIGHTSAIL_KNOWN_HOSTS', workflow)
         self.assertIn('secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY', workflow)
         self.assertIn('vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', workflow)
+        self.assertIn("branches:\n      - develop\n      - release", workflow)
+        self.assertIn("environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'prod' || 'test'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'bingo' || 'bingotest'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && '8081' || '8091'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'VERIFY_IDENTITY' || 'DISABLED'", workflow)
+        self.assertIn("github.ref == 'refs/heads/release' && 'false' || 'true'", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'", workflow)
+        self.assertNotIn("refs/heads/main", workflow)
         backend_deployment = (AWS / 'deploy-backend.sh').read_text()
+        self.assertIn('test) expected_database=bingotest; expected_port=8091;', backend_deployment)
+        self.assertIn('prod) expected_database=bingo; expected_port=8081;', backend_deployment)
         self.assertIn(
             "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00'",
             backend_deployment,

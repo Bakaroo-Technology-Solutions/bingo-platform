@@ -32,24 +32,28 @@ def require(condition, message):
 def main():
     workflows = {path.name: load(path) for path in sorted(WORKFLOWS.glob("*.yml"))}
     deploy = workflows["deploy.yml"]
-    require(set(deploy["on"]) == {"push", "workflow_dispatch"}, "web/backend deployment must support develop pushes and manual dispatch")
-    require(deploy["on"]["push"].get("branches") == ["develop"], "automatic web/backend deployment must be limited to develop")
+    require(set(deploy["on"]) == {"push", "workflow_dispatch"}, "web/backend deployment must support branch pushes and manual dispatch")
+    require(deploy["on"]["push"].get("branches") == ["develop", "release"],
+            "automatic test and production deployments must be limited to develop and release")
     deploy_job = deploy["jobs"]["build-and-deploy"]
     deploy_gate = deploy_job["if"]
     for required in ("equar/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
-                     "refs/heads/develop", "refs/heads/main", "confirm_production"):
+                     "refs/heads/develop", "refs/heads/release", "confirm_production"):
         require(required in deploy_gate, f"deploy job gate is missing {required}")
-    require("environment" not in deploy_job,
-            "application deployment must use repository-level production settings without environment scoping")
+    require("refs/heads/main" not in deploy_gate,
+            "application deployment must promote production from release, not main")
+    environment_expression = "${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}"
+    require(deploy_job.get("environment") == environment_expression,
+            "develop must use the test environment and release must use prod")
     for key, value in {
-        "DEPLOY_ENVIRONMENT": "prod",
-        "ALLOW_INSECURE_HTTP": "false",
-        "MYSQL_DATABASE": "bingo",
-        "SERVER_PORT": "8081",
-        "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
-        "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "false",
+        "DEPLOY_ENVIRONMENT": environment_expression,
+        "ALLOW_INSECURE_HTTP": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
+        "MYSQL_DATABASE": "${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}",
+        "SERVER_PORT": "${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}",
+        "MYSQL_SSL_MODE": "${{ github.ref == 'refs/heads/release' && 'VERIFY_IDENTITY' || 'DISABLED' }}",
+        "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "${{ github.ref == 'refs/heads/release' && 'false' || 'true' }}",
     }.items():
-        require(deploy_job["env"].get(key) == value, f"all application deployments must use production setting {key}={value}")
+        require(deploy_job["env"].get(key) == value, f"deployment environment mapping is incorrect for {key}")
     require("LIGHTSAIL_HOST" in deploy_job["env"]["DEPLOY_HOST"]
             and "LIGHTSAIL_USER" in deploy_job["env"]["DEPLOY_USER"]
             and "LIGHTSAIL_SSH_KEY_B64" in deploy_job["env"]["DEPLOY_SSH_KEY_B64"]
@@ -60,7 +64,10 @@ def main():
             "deployment must obtain the SSH host key for the existing Lightsail host")
     changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
     require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
-            "automatic deployment must detect the complete push range")
+            "automatic deployments must detect the complete push range")
+    payout_step = next(step for step in deploy_job["steps"] if step.get("name") == "Require payouts enabled before production promotion")
+    require("refs/heads/release" in payout_step.get("if", "") and "steps.changes.outputs.any" in payout_step.get("if", ""),
+            "production payout gate must apply only to changed applications deployed from release")
 
     ci = workflows["pr-validation-pipeline.yml"]
     require(set(ci["on"]["pull_request"]["branches"]) >= {"develop", "release", "main"}, "CI must validate PRs to all promotion branches")

@@ -1,12 +1,13 @@
 # Production Application Deployment
 
 Application deployments use `.github/workflows/deploy.yml` to build selected
-components and upload them over SSH to the already-provisioned production
-host. Every push to `develop` automatically deploys the applications changed
-in that push using production settings. Manual dispatch from `develop` or
-`main` is available for targeted redeployments and requires explicit
-production confirmation. The workflow uses repository-level application
-settings without GitHub Environment scoping. There is no OIDC deployment role.
+components and upload them over SSH to the already-provisioned environment
+host. Every push to `develop` deploys changed applications to the test
+environment using its GitHub Environment settings and the `bingotest` schema.
+Every push to `release` deploys changed applications to production using its
+GitHub Environment settings and the existing `bingo` schema. Manual dispatch
+from `develop` supports test redeployments; dispatch from `release` requires
+explicit production confirmation. There is no OIDC deployment role.
 
 Application deployment does not provision hosts, databases, DNS, or firewall
 rules and has no Terraform dependency. Infrastructure is managed separately
@@ -29,14 +30,14 @@ Terraform command or output is used by the application workflow.
 
 ## Runtime layout and deployment behavior
 
-| Component | Production |
-|---|---|
-| Backend JAR | `/opt/bingo/backend.jar`, service `bingo-backend` |
-| Backend environment | `/opt/bingo/.env`, root-owned mode 600 |
-| Admin SPA | `/var/www/bingo-admin` |
-| Public website | `/var/www/bingo-website` |
-| MySQL schema | Managed MySQL `bingo` |
-| API listener | `127.0.0.1:8081` |
+| Component | Test (`develop`) | Production (`release`) |
+|---|---|---|
+| Backend JAR | `/opt/bingo/backend.jar`, service `bingo-backend` | `/opt/bingo/backend.jar`, service `bingo-backend` |
+| Backend environment | `/opt/bingo/.env`, root-owned mode 600 | `/opt/bingo/.env`, root-owned mode 600 |
+| Admin SPA | `/var/www/bingo-admin` on the test host | `/var/www/bingo-admin` on the production host |
+| Public website | `/var/www/bingo-website` on the test host | `/var/www/bingo-website` on the production host |
+| MySQL schema | Local MySQL `bingotest` | Managed MySQL `bingo` |
+| API listener | `127.0.0.1:8091` | `127.0.0.1:8081` |
 
 The workflow builds selected applications only: the Java 25 backend with Maven,
 and the Admin/Astro frontends with Node.js 22.22.0 from the repository
@@ -79,8 +80,8 @@ ownership, and incident procedures before production use.
 
 ## Test mobile API prerequisites
 
-These prerequisites support internal Android and TestFlight workflows only;
-the web/backend deployment workflow does not deploy to the test host.
+These prerequisites support the test web/backend deployment and internal
+Android and TestFlight workflows.
 
 1. The test host must already have Java 25, Nginx, and local MySQL installed,
    with HTTP virtual hosts for `test.bakaroo.com`,
@@ -132,15 +133,26 @@ deployment account.
 
 ## GitHub Actions configuration
 
-The web/backend workflow always uses production configuration:
-`DEPLOY_ENVIRONMENT=prod`, schema `bingo`, port `8081`, production URLs, and
-repository-level settings. Configure `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`,
-and `LIGHTSAIL_SSH_KEY_B64` for the production host. No separate host-key
-setting is required.
+The workflow selects the `test` GitHub Environment for `develop` and the
+`prod` GitHub Environment for `release`. Configure each environment's own
+`LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`, application
+secrets, and variables. Replace any placeholder secret values before
+deployment; the literal `temp` is not a valid credential. The test host must
+be separate from production, and its `MYSQL_HOST` variable must be
+`127.0.0.1`; test database creation is restricted to that host. Test URLs,
+origins, and CORS settings must use the `*.test.bakaroo.com` hosts. Production
+uses its existing database host and `*.bingo.bakaroo.com` HTTPS origins.
 
-The workflow requires production database credentials, JWT/email
-configuration, public HTTPS URLs and matching CORS origins, and
-`APP_GAME_PAYOUTS_ENABLED=true`. Existing repository variables
+The `develop` deployment uses `DEPLOY_ENVIRONMENT=test`, schema `bingotest`,
+port `8091`, disabled database TLS, and enabled public-key retrieval only for
+the host-local MySQL connection. The `release` deployment uses
+`DEPLOY_ENVIRONMENT=prod`, schema `bingo`, port `8081`, verified database TLS,
+and disabled public-key retrieval. Both hosts must already be provisioned and
+configured as described above; no separate SSH host-key setting is required.
+
+Production deployment requires database credentials, JWT/email configuration,
+public HTTPS URLs and matching CORS origins, and
+`APP_GAME_PAYOUTS_ENABLED=true` in the `prod` environment. Existing environment variables
 `APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT` and
 `APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT` are passed through and validated.
 Their configured defaults are 500 ETB minimum and 100000 ETB maximum. An
@@ -213,10 +225,10 @@ The full source/generation instructions for all variables, including optional
 public-site and SMTP settings, are in
 [`deploymentVariables.txt`](../deploymentVariables.txt).
 
-The production deployment uses schema `bingo` and port 8081, the hardened
-`prod` Spring profile, loopback binding, Hibernate validation, and disabled
-development seeding. The backend remains private behind Nginx. The workflow
-requires pre-provisioned infrastructure and does not run Terraform.
+Both deployments use the hardened `prod` Spring profile, loopback binding,
+Hibernate validation, and disabled development seeding. The backend remains
+private behind Nginx. The workflow requires pre-provisioned infrastructure and
+does not run Terraform.
 
 ## Release and verification
 
@@ -227,9 +239,11 @@ requires pre-provisioned infrastructure and does not run Terraform.
    uses `/opt/bingo`, not the old `/opt/bingo/backend/current` layout. Plan the
    JAR/service and static-root cutover together with Nginx; back up existing
    files first.
-3. Each push to `develop` starts a production deployment of the changed
-   applications. Review the Actions run and smoke-test production. A manual
-   dispatch from `develop` or `main` requires explicit production confirmation.
+3. Each push to `develop` deploys changed applications to the test host and
+   `bingotest`; verify the test site, Admin, API, and data before promoting.
+   Merge `develop` into `release` to deploy the same promoted code to production
+   and the existing `bingo` schema. Manual production dispatch from `release`
+   requires explicit confirmation.
 4. Verify website, Admin login, `/actuator/health`, CORS, authenticated
    WebSockets, email activation, encrypted receiving bank accounts, and
    persistence. Confirm Flyway and application health from sanitized logs.
@@ -253,8 +267,9 @@ and SMTP settings. Both providers support deployment admin bootstrap.
 
 ## Selective deployments
 
-For pushes to `develop`, the production workflow compares the pushed commit
-range with the previous branch tip:
+For pushes to `develop` and `release`, the workflow compares the pushed commit
+range with the previous branch tip and deploys changes to the corresponding
+environment:
 
 | Changed files | Applications deployed |
 |---|---|
@@ -270,17 +285,18 @@ Changes spanning multiple applications select all affected applications. Removed
 and renamed files count as changes. Frontend uploads replace only selected static
 roots and preserve their individual backups. Production frontends require working HTTPS and a healthy API for verification.
 
-To deploy after changing repository settings, target a specific component, or
+To deploy after changing environment settings, target a specific component, or
 redeploy without a source change, use **Actions → Build and Deploy Bingo → Run
-workflow**, select **develop** or **main**, confirm production when prompted,
-and choose `all`,
+workflow**. Select **develop** for test or **release** for production; confirm
+production when prompted for `release`, then choose `all`,
 `backend`, `frontend`, `admin`, or `website`. `frontend` selects both frontends.
-Existing concurrency protection serializes all production deployments.
+Existing concurrency protection serializes deployments within each branch's
+environment without blocking the other environment.
 
 The diff selects changes from the current merge, not from the last successful
 deployment. Resolve and rerun failed deployments before subsequent releases;
 if deployments were skipped or a previous deployment partly failed, manually deploy
-`all` from the latest `develop` or `main` to reconcile all application artifacts.
+`all` from the latest `develop` or `release` to reconcile all application artifacts.
 Manually redeploying an older workflow run can deploy older code, so use the latest
 branch for recovery. Nginx and certificate setup remain separate one-time host
 operations.
