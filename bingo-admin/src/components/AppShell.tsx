@@ -65,8 +65,8 @@ const navGroups = [
     items: [
       { to: "/deposits", label: "nav.deposits", icon: "deposits" },
       { to: "/claims", label: "nav.claims", icon: "claims" },
-      { to: "/support/tickets", label: "nav.support", icon: "support" },
       { to: "/prize-entitlements", label: "nav.entitlements", icon: "entitlements" },
+      { to: "/support/tickets", label: "nav.support", icon: "support" },
     ],
   },
   {

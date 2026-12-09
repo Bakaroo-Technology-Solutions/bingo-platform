@@ -9,12 +9,6 @@ deployment_environment = os.environ.get('DEPLOY_ENVIRONMENT', 'prod')
 if deployment_environment not in ('test', 'prod'):
     raise SystemExit('DEPLOY_ENVIRONMENT must be test or prod')
 if deployment_environment == 'prod':
-    payouts_enabled = os.environ.get('APP_GAME_PAYOUTS_ENABLED', '').strip().lower()
-    if payouts_enabled != 'true':
-        state = 'omitted' if not payouts_enabled else repr(payouts_enabled)
-        raise SystemExit('Production promotion blocked: APP_GAME_PAYOUTS_ENABLED is ' + state
-                         + '; set the production environment variable to true for real payouts')
-if deployment_environment == 'prod':
     try:
         deposit_maximum = Decimal(os.environ['APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT'])
         if (deposit_maximum <= 0 or deposit_maximum > Decimal('99999999999999999.99')

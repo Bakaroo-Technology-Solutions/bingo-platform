@@ -70,9 +70,28 @@ const sessionStates = [
   "SETTLED",
   "CANCELLED",
 ];
+const transitionActionLabels: Record<string, string> = {
+  OPEN: "Open",
+  STARTED: "Start",
+  DRAWING: "Start drawing",
+  CLOSED: "Close",
+  SETTLED: "Settle",
+  CANCELLED: "Cancel",
+};
 
-function availableTransitions(session: { state: string; ticketCount: number; drawCount: number }) {
-  const transitions = allowedStates[session.state] ?? [];
+function availableTransitions(session: {
+  state: string;
+  scheduledStartAt: string;
+  ticketCount: number;
+  drawCount: number;
+}) {
+  let transitions = allowedStates[session.state] ?? [];
+  if (
+    session.state === "OPEN" &&
+    !(Date.parse(session.scheduledStartAt) > Date.now())
+  ) {
+    transitions = transitions.filter((state) => state !== "STARTED");
+  }
   return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 
@@ -213,34 +232,37 @@ export function SessionsPage() {
     );
   const renderStateActions = (session: (typeof sessions)[number]) => (
     <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
-      {availableTransitions(session).map((nextState) => (
-        <Tooltip
-          key={nextState}
-          describeChild
-          title={
-            nextState === "CANCELLED" && session.ticketCount > 0
-              ? t("Cancellation is available until the first draw, even when tickets have been sold.")
-              : ""
-          }
-        >
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => {
-              setTransitionError(null);
-              setPendingTransition({
-                sessionId: session.id,
-                nextState,
-                version: session.version,
-              });
-              setConfirmOpen(true);
-            }}
-            sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+      {availableTransitions(session).map((nextState) => {
+        const actionLabel = transitionActionLabels[nextState];
+        return (
+          <Tooltip
+            key={nextState}
+            describeChild
+            title={
+              nextState === "CANCELLED" && session.ticketCount > 0
+                ? t("Cancellation is available until the first draw, even when tickets have been sold.")
+                : ""
+            }
           >
-            {translateAdminStatus(nextState, t)}
-          </Button>
-        </Tooltip>
-      ))}
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setTransitionError(null);
+                setPendingTransition({
+                  sessionId: session.id,
+                  nextState,
+                  version: session.version,
+                });
+                setConfirmOpen(true);
+              }}
+              sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+            >
+              {actionLabel ? t(actionLabel) : translateAdminStatus(nextState, t)}
+            </Button>
+          </Tooltip>
+        );
+      })}
       {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
         <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
@@ -272,15 +294,17 @@ export function SessionsPage() {
           {t("Edit")}
         </Button>
       ) : null}
-      <Button
-        component={RouterLink}
-        to={`/session-tickets?sessionId=${session.id}`}
-        size="small"
-        variant="outlined"
-        sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
-      >
-        {t("View tickets")}
-      </Button>
+      {session.ticketCount > 0 ? (
+        <Button
+          component={RouterLink}
+          to={`/session-tickets?sessionId=${session.id}`}
+          size="small"
+          variant="outlined"
+          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
+        >
+          {t("View tickets")}
+        </Button>
+      ) : null}
       {!["DRAFT", "OPEN", "CANCELLED"].includes(session.state) ? (
         <Button
           size="small"
@@ -741,7 +765,9 @@ export function SessionsPage() {
 
         <ConfirmDialog
           open={confirmOpen}
-          title={t("Change session state")}
+          title={t("Change session state: {{sessionName}}", {
+            sessionName: pendingSession?.sessionName ?? "",
+          })}
           description={
             pendingTransition?.nextState === "CANCELLED" &&
             (pendingSession?.ticketCount ?? 0) > 0

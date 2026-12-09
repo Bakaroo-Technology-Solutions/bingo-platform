@@ -1292,7 +1292,7 @@ public class BingoGameService {
 
     public void requirePayoutsEnabled() {
         if (!prizeSettlementPolicy.settlementEnabledForUpdate()) {
-            throw new ConflictException("PRIZE_SETTLEMENT_BLOCKED", "Prize settlement is paused by the operating policy or environment gate");
+            throw new ConflictException("PRIZE_SETTLEMENT_BLOCKED", "Prize settlement is paused by Admin policy");
         }
     }
 

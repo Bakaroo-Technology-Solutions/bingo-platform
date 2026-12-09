@@ -563,7 +563,9 @@ export function SessionDetailPage() {
       </Grid>
       <ConfirmDialog
         open={Boolean(pendingState)}
-        title={t("Change session state")}
+        title={t("Change session state: {{sessionName}}", {
+          sessionName: session.sessionName,
+        })}
         description={
           pendingState === "CANCELLED" && session.ticketCount > 0
             ? t(

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adminSessionDetail,
@@ -51,7 +52,11 @@ const entitlement = {
 
 function createWrapper({ children }: PropsWithChildren) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  );
 }
 
 describe("PrizeEntitlementsPage", () => {
@@ -100,6 +105,10 @@ describe("PrizeEntitlementsPage", () => {
     await screen.findByTestId("entitlement-row-24");
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Claim approval creates an entitlement only",
+    );
+    expect(screen.getByRole("link", { name: "Manage prize settlement" })).toHaveAttribute(
+      "href",
+      "/wallet/prize-settlement",
     );
     expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
     expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();

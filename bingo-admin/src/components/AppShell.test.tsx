@@ -123,6 +123,11 @@ describe("AppShell", () => {
       "href",
       "/prize-entitlements",
     );
+    expect(
+      screen.getAllByRole("link", { name: "Prize entitlements" })[0]
+        .compareDocumentPosition(screen.getAllByRole("link", { name: "Support tickets" })[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Players" })[0]).toHaveAttribute("href", "/players");
     expect(screen.getAllByRole("link", { name: "Player verification" })[0]).toHaveAttribute(
       "href",

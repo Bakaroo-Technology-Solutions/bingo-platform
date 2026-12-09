@@ -34,10 +34,9 @@ export function PrizeSettlementPolicyPage() {
     {status.error && <Alert severity="error">{t(getUserFacingErrorMessage(status.error) ?? "Unable to load prize settlement policy.")} <Button size="small" onClick={() => void status.refetch()} disabled={status.isFetching}>{status.isFetching ? t("Retrying") : t("Retry")}</Button></Alert>}
     {policy && <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}><CardContent><Stack spacing={2}>
       <Typography variant="h6">{policy.settlementEnabled ? t("Prize settlement enabled") : t("Prize settlement paused")}</Typography>
-      {!policy.environmentEnabled && <Alert severity="warning">{t("The environment gate blocks prize settlement. An Admin resume cannot override it.")}</Alert>}
-      {policy.environmentEnabled && !policy.adminEnabled && <Alert severity="warning">{t("Paused by Admin policy: {{reason}}", { reason: policy.reason })}</Alert>}
+      {!policy.adminEnabled && <Alert severity="warning">{t("Paused by Admin policy: {{reason}}", { reason: policy.reason })}</Alert>}
       {policy.resumePending && <Alert severity="info">{t("Resume approval pending from Admin {{userId}}. Reason: {{reason}}", { userId: policy.resumeRequestedByUserId, reason: policy.resumeReason })}</Alert>}
-      <Typography variant="body2">{t("Environment gate: {{environmentStatus}} · Admin policy: {{adminStatus}}", { environmentStatus: policy.environmentEnabled ? t("enabled") : t("disabled"), adminStatus: policy.adminEnabled ? t("enabled") : t("paused") })}</Typography>
+      <Typography variant="body2">{t("Admin policy: {{adminStatus}}", { adminStatus: policy.adminEnabled ? t("enabled") : t("paused") })}</Typography>
       <Typography variant="caption">{t("Last policy change: {{reason}} · {{changedAt}}", { reason: policy.reason, changedAt: new Date(policy.changedAt).toLocaleString() })}</Typography>
       {(update.error || approve.error) && <Alert severity="error">{t(getUserFacingErrorMessage(update.error ?? approve.error) ?? "Unable to update prize settlement policy.")}</Alert>}
       {policy.canPause && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>

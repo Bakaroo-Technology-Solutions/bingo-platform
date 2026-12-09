@@ -93,8 +93,8 @@ public class AdminGameController {
     @GetMapping("/game-policy/payouts")
     @PreAuthorize("hasRole('ADMIN')")
     public PayoutConfigurationResponse payoutConfiguration() {
-        return new PayoutConfigurationResponse(prizeSettlementPolicy == null ? policy.payoutsEnabled()
-                : prizeSettlementPolicy.isSettlementEnabled());
+        return new PayoutConfigurationResponse(prizeSettlementPolicy != null
+                && prizeSettlementPolicy.isSettlementEnabled());
     }
 
     @GetMapping("/game-policy/scheduled-start")

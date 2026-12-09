@@ -23,7 +23,6 @@ export interface AdminUserProfile {
 }
 
 export interface PrizeSettlementPolicyResponse {
-  environmentEnabled: boolean;
   adminEnabled: boolean;
   settlementEnabled: boolean;
   productionApprovalRequired: boolean;

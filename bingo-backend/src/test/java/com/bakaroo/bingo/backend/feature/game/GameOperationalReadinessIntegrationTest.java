@@ -28,7 +28,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"app.game.policy.payouts-enabled=true", "DEPLOY_ENVIRONMENT=prod"})
+@SpringBootTest(properties = {"DEPLOY_ENVIRONMENT=prod"})
 @ActiveProfiles("test")
 @Transactional
 class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {

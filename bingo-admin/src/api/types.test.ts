@@ -42,7 +42,6 @@ describe('api types helpers', () => {
     const cases = [
       ['DEPOSIT_SELF_VERIFICATION_DENIED', 'different eligible staff member'],
       ['SESSION_HAS_UNCLAIMED_WINS', 'expired-win disposition'],
-      ['PRIZE_SETTLEMENT_ENVIRONMENT_BLOCKED', 'environment setting'],
       ['PRIZE_SETTLEMENT_SELF_APPROVAL', 'different Admin'],
       ['PRIZE_SETTLEMENT_RESUME_STALE', 'Refresh the policy'],
       ['PRIZE_SETTLEMENT_ALREADY_ENABLED', 'already enabled'],

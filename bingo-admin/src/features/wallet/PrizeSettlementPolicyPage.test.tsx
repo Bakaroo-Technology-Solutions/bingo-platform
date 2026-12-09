@@ -14,7 +14,7 @@ const policyMock = vi.mocked(prizeSettlementPolicy);
 const changeMock = vi.mocked(changePrizeSettlementPolicy);
 const approveMock = vi.mocked(approvePrizeSettlementResume);
 const policy = {
-  environmentEnabled: true, adminEnabled: false, settlementEnabled: false, productionApprovalRequired: true,
+  adminEnabled: false, settlementEnabled: false, productionApprovalRequired: true,
   resumePending: true, reason: "Pause requested", changedByUserId: 10, changedAt: "2026-12-01T00:00:00Z",
   resumeRequestId: "request-1", resumeRequestedByUserId: 10, resumeReason: "Ready after review",
   resumeRequestedAt: "2026-12-02T00:00:00Z", canPause: true, canResume: false, canRequestResume: false,
@@ -45,11 +45,14 @@ describe("PrizeSettlementPolicyPage", () => {
     await waitFor(() => expect(approveMock).toHaveBeenCalledWith("request-1", "Independent check", expect.any(String)));
   });
 
-  it("explains that the environment gate takes precedence", async () => {
-    policyMock.mockResolvedValue({ ...policy, environmentEnabled: false, canApproveResume: false });
+  it("allows Admin resume through the persisted policy without a deployment gate", async () => {
+    policyMock.mockResolvedValue({ ...policy, productionApprovalRequired: false, resumePending: false,
+      canApproveResume: false, canResume: true, canRequestResume: false });
     renderPage();
-    expect(await screen.findByText(/environment gate blocks prize settlement/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve resume" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Paused by Admin policy: Pause requested")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Resume reason \(required\)/), { target: { value: "Approved by Admin" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resume settlement" }));
+    await waitFor(() => expect(changeMock).toHaveBeenCalledWith("resume", "Approved by Admin", expect.any(String)));
   });
 
   it("localizes policy status, alerts, fields, and actions in Amharic", async () => {
