@@ -304,9 +304,9 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
   the backend URL selected from the branch.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.
-- `bingo-player-ios-testflight.yml` builds/signs an IPA on `develop`/`release`
-  pushes and uploads it to TestFlight with the backend URL selected from the
-  branch.
+- `bingo-player-ios-testflight.yml` builds/signs an IPA with the iOS 26 SDK or
+  later on `develop`/`release` pushes and uploads it to TestFlight with the
+  backend URL selected from the branch.
 - `bingo-player-ios-app-store.yml` submits a processed build for App Review after
   manual approval.
 

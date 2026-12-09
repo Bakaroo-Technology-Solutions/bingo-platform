@@ -34,7 +34,7 @@ jobs:
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    runs-on: macos-26
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     timeout-minutes: 90
     defaults:
@@ -61,6 +61,18 @@ jobs:
         with:
           flutter-version: 3.47.7
           channel: stable
+
+      - name: Validate App Store Connect iOS SDK requirement
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          SDK_MAJOR="${SDK_VERSION%%.*}"
+          if [[ ! "$SDK_MAJOR" =~ ^[0-9]+$ ]] || (( SDK_MAJOR < 26 )); then
+            echo "ERROR: App Store Connect requires the iOS 26 SDK or later; selected SDK is ${SDK_VERSION:-unknown}." >&2
+            exit 1
+          fi
+          echo "Validated App Store Connect iOS SDK: $SDK_VERSION"
 
       - name: Validate release backend URL
         run: ./tooling/validate_release_api_base_url.sh "$MOBILE_API_BASE_URL"
