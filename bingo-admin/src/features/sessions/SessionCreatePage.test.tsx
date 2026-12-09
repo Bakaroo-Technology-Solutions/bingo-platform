@@ -101,13 +101,24 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
     const prizePercentage = screen.getByRole("spinbutton", { name: "Prize percentage (%)" });
+    const ticketPrice = screen.getByRole("spinbutton", { name: "Ticket price (ETB)" });
+    const sessionCapacity = screen.getByRole("spinbutton", { name: "Session capacity override" });
+    const maxTicketsPerPlayer = screen.getByRole("spinbutton", {
+      name: "Maximum tickets per player override",
+    });
     expect(prizePercentage).toHaveValue(12.5);
+    expect(ticketPrice).toHaveValue(10);
+    expect(sessionCapacity).toHaveValue(100);
+    expect(maxTicketsPerPlayer).toHaveValue(5);
     await user.clear(prizePercentage);
     await user.type(prizePercentage, "20.25");
-    await user.type(screen.getByRole("spinbutton", { name: "Ticket price (ETB)" }), "12.50");
+    await user.clear(ticketPrice);
+    await user.type(ticketPrice, "12.50");
     await user.type(screen.getByRole("textbox", { name: "Currency override" }), "USD");
-    await user.type(screen.getByRole("spinbutton", { name: "Session capacity override" }), "90");
-    await user.type(screen.getByRole("spinbutton", { name: "Maximum tickets per player override" }), "8");
+    await user.clear(sessionCapacity);
+    await user.type(sessionCapacity, "90");
+    await user.clear(maxTicketsPerPlayer);
+    await user.type(maxTicketsPerPlayer, "8");
     await user.click(screen.getByRole("button", { name: "Create session" }));
 
     await waitFor(() =>

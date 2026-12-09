@@ -277,11 +277,13 @@ export function SessionCreatePage() {
                       : { scheduledDate: "", scheduledTime: "" };
                     updateDraft({
                       roomId,
-                      ticketPrice: "",
+                      ticketPrice: room ? String(room.ticketPrice) : "",
                       prizePercentage: room ? String(room.prizePercentage) : "",
                       currency: "",
-                      sessionCapacity: "",
-                      maxTicketsPerPlayer: "",
+                      sessionCapacity: room ? String(room.sessionCapacity) : "",
+                      maxTicketsPerPlayer: room
+                        ? String(room.maxTicketsPerPlayer)
+                        : "",
                       ticketSalesCloseOnSessionStart: true,
                       configuredPrizes: room
                         ? room.configuredPrizes
@@ -313,7 +315,7 @@ export function SessionCreatePage() {
                 </TextField>
               </Grid>
               {selectedRoom ? <>
-                <Grid item xs={12} md={3}><TextField label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`} type="number" value={draft.ticketPrice} placeholder={String(selectedRoom.ticketPrice)} onChange={(event) => updateDraft({ ticketPrice: event.target.value })} inputProps={{ min: 0.01, step: 0.01 }} fullWidth helperText={t("Leave blank to use the room value: {{value}}", { value: selectedRoom.ticketPrice })} /></Grid>
+                <Grid item xs={12} md={3}><TextField label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`} type="number" value={draft.ticketPrice} onChange={(event) => updateDraft({ ticketPrice: event.target.value })} inputProps={{ min: 0.01, step: 0.01 }} fullWidth helperText={t("Inherited from the room and editable for this session.")} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
                 <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>

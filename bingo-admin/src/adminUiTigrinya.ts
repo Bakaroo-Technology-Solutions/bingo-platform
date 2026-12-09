@@ -116,7 +116,7 @@ export const adminUiTigrinya = {
   "Prize settlement is blocked until payout evidence, accounting treatment, and reconciliation controls are approved.": "ክፍሊት ሽልማት ክሳብ ማስረጃ ክፍሊት፡ ኣተሓሕዛ ሒሳብን መቆጻጸሪ ምስምማዕን ዝጸድቑ ተኣጊዱ ይጸንሕ።",
   "Prize credit": "ገንዘብ ሽልማት ኣብ ቦርሳ ምእታው",
   "Ticket refund": "ምምላስ ገንዘብ ቲኬት",
-  "This game needs more cash-backed ticket sales to cover its prize pools, costs, and house margin.": "እዚ ጸወታ ገንዘብ ሽልማት፡ ወጻኢታትን ናይ ቤት ትርፍን ንምሽፋን ተወሳኺ ብጥረ ገንዘብ ዝተደገፈ ሽያጥ ቲኬት የድልዮ።",
+  "Cannot start this session yet. Cash-backed ticket sales do not cover the configured prize pool, cost reserve, and required house margin. Tickets paid with promotional balance do not count as cash-backed sales. Increase cash-backed sales or review the prize pool, cost reserve, and margin settings, then try again.": "እዚ ክፍለ ግዜ ገና ክጅምር ኣይክእልን። ብጥረ ገንዘብ ዝተደገፈ ሽያጥ ቲኬት ነቲ ዝተወሰነ ገንዘብ ሽልማት፡ ተቐማጢ ወጻኢታት ክፍለ ግዜን ኣድላዪ ትርፊ ቤትን ኣይኣክልን። ብሚዛን ምልላይ ዝተገዝኡ ቲኬታት ከም ብጥረ ገንዘብ ዝተደገፉ ሽያጣት ኣይቁጸሩን። ብጥረ ገንዘብ ዝተደገፈ ሽያጥ ወስኽ ወይ ቅንብራት ገንዘብ ሽልማት፡ ተቐማጢ ወጻኢታትን ትርፊን ክለሳ።",
   "Record evidence that you verified the external transfer before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ፡ ወጻኢ ምትሕልላፍ ከም ዝረጋገጽካዮ ማስረጃ መዝግብ።",
   "Enter the external transfer reference before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ መወከሲ ወጻኢ ምትሕልላፍ ኣእቱ።",
   "This external transfer reference is already recorded for this payout provider. Check the reference and request.": "እዚ መወከሲ ኣብዚ ኣቕራቢ ክፍሊት ተመዝጊቡ ኣሎ። ነቲ መወከሲን ሕቶን ኣረጋግጽ።",

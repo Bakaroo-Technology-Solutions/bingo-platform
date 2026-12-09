@@ -43,7 +43,9 @@ public class GameFundingService {
         FundingSummary summary = summarize(session);
         if (!summary.funded()) {
             throw new ConflictException("SESSION_UNDERFUNDED",
-                    "Player ticket sales must cover the prize pools, cost reserve, and configured house margin");
+                    "Cash-backed ticket sales do not cover the configured prize pool, cost reserve, and required house margin. "
+                            + "Tickets paid with promotional balance do not count as cash-backed sales. "
+                            + "Increase cash-backed sales or review the prize pool, cost reserve, and margin settings, then try again.");
         }
     }
 
