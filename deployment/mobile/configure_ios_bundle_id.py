@@ -17,9 +17,60 @@ BUNDLE_IDENTIFIER_PATTERN = re.compile(
     r"(?P<bundle_id>test\.com\.bakaroo\.bingo\.bingoApp|com\.bakaroo\.bingo\.bingoApp)"
     r"(?P<test_suffix>\.RunnerTests)?;$"
 )
+BUILD_SETTINGS_PATTERN = re.compile(r"(?m)^(?P<indent>[ \t]*)buildSettings = \{\n")
 
 
-def configure_bundle_id(project_path: Path, bundle_id: str) -> None:
+def _set_build_setting(settings: str, setting_name: str, value: str, indent: str) -> str:
+    pattern = re.compile(
+        rf"(?m)^(?P<indent>[ \t]*){re.escape(setting_name)} = [^\n]*$"
+    )
+    matches = list(pattern.finditer(settings))
+    if len(matches) > 1:
+        raise ValueError(f"Runner build configuration has duplicate {setting_name} settings.")
+    if matches:
+        match = matches[0]
+        replacement = f"{match.group('indent')}{setting_name} = {value};"
+        return settings[:match.start()] + replacement + settings[match.end():]
+    return f"{indent}{setting_name} = {value};\n{settings}"
+
+
+def _configure_manual_signing(content: str, profile_uuid: str) -> str:
+    if not re.fullmatch(r"[A-Fa-f0-9-]{36}", profile_uuid):
+        raise ValueError("Provisioning profile UUID is invalid.")
+
+    app_settings = [
+        match for match in BUNDLE_IDENTIFIER_PATTERN.finditer(content)
+        if match.group("test_suffix") is None
+    ]
+    for bundle_match in reversed(app_settings):
+        preceding_settings = list(BUILD_SETTINGS_PATTERN.finditer(content, 0, bundle_match.start()))
+        if not preceding_settings:
+            raise ValueError("Runner build settings could not be located.")
+        settings_match = preceding_settings[-1]
+        closing = content.find(
+            f"\n{settings_match.group('indent')}}};",
+            bundle_match.end(),
+        )
+        if closing < 0:
+            raise ValueError("Runner build settings block is incomplete.")
+
+        property_indent = f"{settings_match.group('indent')}\t"
+        settings = content[settings_match.end():closing]
+        for setting_name, value in (
+            ("CODE_SIGN_STYLE", "Manual"),
+            ('"CODE_SIGN_IDENTITY[sdk=iphoneos*]"', '"Apple Distribution"'),
+            ("PROVISIONING_PROFILE_SPECIFIER", profile_uuid),
+        ):
+            settings = _set_build_setting(settings, setting_name, value, property_indent)
+        content = content[:settings_match.end()] + settings + content[closing:]
+    return content
+
+
+def configure_bundle_id(
+    project_path: Path,
+    bundle_id: str,
+    provisioning_profile_uuid: str | None = None,
+) -> None:
     if bundle_id not in SUPPORTED_BUNDLE_IDS:
         raise ValueError("Bundle ID must be the configured test or production Player ID.")
 
@@ -48,6 +99,8 @@ def configure_bundle_id(project_path: Path, bundle_id: str) -> None:
         ),
         content,
     )
+    if provisioning_profile_uuid is not None:
+        updated = _configure_manual_signing(updated, provisioning_profile_uuid)
     if updated != content:
         project_path.write_text(updated, encoding="utf-8")
 
@@ -55,13 +108,18 @@ def configure_bundle_id(project_path: Path, bundle_id: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle_id")
+    parser.add_argument("--provisioning-profile-uuid")
     args = parser.parse_args()
     project_path = (
         Path(__file__).resolve().parents[2]
         / "bingo-player/ios/Runner.xcodeproj/project.pbxproj"
     )
     try:
-        configure_bundle_id(project_path, args.bundle_id)
+        configure_bundle_id(
+            project_path,
+            args.bundle_id,
+            args.provisioning_profile_uuid,
+        )
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

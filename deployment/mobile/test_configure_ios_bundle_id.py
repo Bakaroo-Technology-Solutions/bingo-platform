@@ -55,6 +55,31 @@ class ConfigureIosBundleIdTest(unittest.TestCase):
                 3,
             )
 
+    def test_configures_manual_distribution_signing_for_all_runner_configs(self):
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "bingo-player/ios/Runner.xcodeproj/project.pbxproj"
+        )
+        profile_uuid = "123e4567-e89b-12d3-a456-426614174000"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project.pbxproj"
+            project.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+            configure_bundle_id(project, TEST_BUNDLE_ID, profile_uuid)
+
+            content = project.read_text(encoding="utf-8")
+            self.assertEqual(content.count("CODE_SIGN_STYLE = Manual;"), 3)
+            self.assertEqual(
+                content.count(
+                    '"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";'
+                ),
+                3,
+            )
+            self.assertEqual(
+                content.count(f"PROVISIONING_PROFILE_SPECIFIER = {profile_uuid};"),
+                3,
+            )
+
     def test_switches_back_to_production_id(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory) / "project.pbxproj"
