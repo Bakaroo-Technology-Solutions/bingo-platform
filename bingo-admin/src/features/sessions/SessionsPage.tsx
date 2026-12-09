@@ -345,6 +345,7 @@ export function SessionsPage() {
                   page: "",
                 });
               }}
+              InputLabelProps={{ shrink: true, sx: { fontSize: "1rem" } }}
               size="small"
               sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
@@ -365,6 +366,7 @@ export function SessionsPage() {
                   page: "",
                 });
               }}
+              InputLabelProps={{ shrink: true, sx: { fontSize: "1rem" } }}
               size="small"
               sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
@@ -385,6 +387,7 @@ export function SessionsPage() {
                   page: "",
                 });
               }}
+              InputLabelProps={{ shrink: true, sx: { fontSize: "1rem" } }}
               size="small"
               sx={{ flex: 1, minWidth: { xl: 150 } }}
             >
