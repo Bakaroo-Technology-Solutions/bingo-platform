@@ -433,6 +433,8 @@
   "profileLanguagePreferenceDescription": "እንግሊዝኛ፣ አማርኛ ወይም ትግርኛ ይምረጡ። ምርጫዎ በመለያዎ ላይ ይቀመጣል።",
   "profileRefresh": "መገለጫን አድስ",
   "profileLoadError": "መገለጫዎን ማደስ አልተቻለም። የበይነመረብ ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
+  "accountDeletionRequest": "የመለያ መሰረዝ ጥያቄ",
+  "accountDeletionRequestDescription": "መለያዎን እና ተያያዥ ውሂብዎን ለመሰረዝ ጥያቄ ለማቅረብ መመሪያውን ይክፈቱ።",
   "logout": "ውጣ",
   "profileMemberSince": "ከዚህ ጀምሮ",
   "profileRoles": "ሚናዎች",

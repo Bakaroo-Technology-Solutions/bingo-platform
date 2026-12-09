@@ -433,6 +433,8 @@
   "profileLanguagePreferenceDescription": "Choose English, Amharic, or Tigrinya. Your choice is saved to your account.",
   "profileRefresh": "Refresh profile",
   "profileLoadError": "Couldn't refresh your profile. Check your connection and try again.",
+  "accountDeletionRequest": "Request account deletion",
+  "accountDeletionRequestDescription": "Open the steps to request deletion of your account and associated data.",
   "logout": "Logout",
   "profileMemberSince": "Member since",
   "profileRoles": "Roles",
