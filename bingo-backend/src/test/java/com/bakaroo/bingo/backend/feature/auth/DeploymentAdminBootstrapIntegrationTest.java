@@ -47,7 +47,9 @@ class DeploymentAdminBootstrapIntegrationTest extends MySqlIntegrationTest {
             assertNotNull(admin.getAccountActivationTokenHash());
             assertFalse(service.bootstrap(email));
             verify(notifications, times(1))
-                    .sendActivationLinkSynchronously(eq(admin), contains("#token="));
+                    .sendActivationLinkSynchronously(
+                            argThat(notifiedAdmin -> email.equals(notifiedAdmin.getEmail())),
+                            contains("#token="));
         } finally {
             transactions.executeWithoutResult(status -> users.findByEmailIgnoreCase(email).ifPresent(users::delete));
         }
