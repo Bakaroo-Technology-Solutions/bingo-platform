@@ -15,6 +15,7 @@ import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,44 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() async => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('opens the account deletion request page from profile', (
+    tester,
+  ) async {
+    final openedUrls = <String>[];
+    const channel = MethodChannel('bingo_player/external_links');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          openedUrls.add(call.arguments as String);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    final container = await _mount(tester, _ProfileApi(), _ProfileContentApi());
+    addTearDown(container.dispose);
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(ProfileScreen)),
+    )!;
+    final deletionRequest = find.byKey(
+      const ValueKey('profile-account-deletion'),
+    );
+
+    await tester.scrollUntilVisible(
+      deletionRequest,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(deletionRequest);
+    await tester.pumpAndSettle();
+    expect(find.text(localizations.accountDeletionRequest), findsOneWidget);
+    await tester.tap(deletionRequest);
+    await tester.pumpAndSettle();
+
+    expect(openedUrls, ['https://bingo.bakaroo.com/account-deletion/']);
+  });
 
   testWidgets('loads profile, wallet, banners and contact content', (
     tester,

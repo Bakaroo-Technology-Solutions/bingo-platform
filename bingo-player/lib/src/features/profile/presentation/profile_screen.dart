@@ -767,6 +767,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              SectionCard(
+                child: ListTile(
+                  key: const ValueKey('profile-account-deletion'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: Text(localizations.accountDeletionRequest),
+                  subtitle: Text(
+                    localizations.accountDeletionRequestDescription,
+                  ),
+                  trailing: const Icon(Icons.open_in_new_rounded),
+                  onTap: () => ExternalLink.open(
+                    'https://bingo.bakaroo.com/account-deletion/',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               OutlinedButton.icon(
                 icon: const Icon(Icons.logout_rounded),
                 onPressed: _logout,
