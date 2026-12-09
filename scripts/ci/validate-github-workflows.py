@@ -115,7 +115,7 @@ def main():
                 f"{name}: production actions must use the production API")
 
     for name, expected_runner in (
-        ("bingo-player-ios-testflight.yml", "macos-26"),
+        ("bingo-player-ios-testflight.yml", "xcode-27"),
         ("bingo-player-ios-app-store.yml", "macos-15"),
     ):
         job = next(iter(workflows[name]["jobs"].values()))
@@ -125,8 +125,8 @@ def main():
     testflight_workflow = str(workflows["bingo-player-ios-testflight.yml"])
     require("xcrun --sdk iphoneos --show-sdk-version" in testflight_workflow,
             "iOS TestFlight workflow must inspect the selected iOS SDK")
-    require("SDK_MAJOR < 26" in testflight_workflow,
-            "iOS TestFlight uploads must fail if the selected SDK is below iOS 26")
+    require("SDK_MAJOR < 27" in testflight_workflow,
+            "iOS TestFlight uploads must fail if the selected SDK is below iOS 27")
 
     publishing_workflows = {
         "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
