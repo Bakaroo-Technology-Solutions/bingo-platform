@@ -34,7 +34,7 @@ jobs:
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     timeout-minutes: 90
     defaults:
@@ -68,8 +68,8 @@ jobs:
           xcodebuild -version
           SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
           SDK_MAJOR="${SDK_VERSION%%.*}"
-          if [[ ! "$SDK_MAJOR" =~ ^[0-9]+$ ]] || (( SDK_MAJOR < 26 )); then
-            echo "ERROR: App Store Connect requires the iOS 26 SDK or later; selected SDK is ${SDK_VERSION:-unknown}." >&2
+          if [[ ! "$SDK_MAJOR" =~ ^[0-9]+$ ]] || (( SDK_MAJOR < 27 )); then
+            echo "ERROR: App Store Connect requires the iOS 27 SDK or later beginning April 2027; selected SDK is ${SDK_VERSION:-unknown}." >&2
             exit 1
           fi
           echo "Validated App Store Connect iOS SDK: $SDK_VERSION"
