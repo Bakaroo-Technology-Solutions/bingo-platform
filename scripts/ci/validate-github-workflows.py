@@ -114,13 +114,19 @@ def main():
         require(job["env"].get("MOBILE_API_BASE_URL") == "https://api.bingo.bakaroo.com",
                 f"{name}: production actions must use the production API")
 
-    for name in (
-        "bingo-player-ios-testflight.yml",
-        "bingo-player-ios-app-store.yml",
+    for name, expected_runner in (
+        ("bingo-player-ios-testflight.yml", "macos-26"),
+        ("bingo-player-ios-app-store.yml", "macos-15"),
     ):
         job = next(iter(workflows[name]["jobs"].values()))
-        require(job.get("runs-on") == "macos-15",
-                f"{name}: iOS uploads must use the supported macOS 15 runner")
+        require(job.get("runs-on") == expected_runner,
+                f"{name}: runner must be {expected_runner}")
+
+    testflight_workflow = str(workflows["bingo-player-ios-testflight.yml"])
+    require("xcrun --sdk iphoneos --show-sdk-version" in testflight_workflow,
+            "iOS TestFlight workflow must inspect the selected iOS SDK")
+    require("SDK_MAJOR < 26" in testflight_workflow,
+            "iOS TestFlight uploads must fail if the selected SDK is below iOS 26")
 
     publishing_workflows = {
         "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
