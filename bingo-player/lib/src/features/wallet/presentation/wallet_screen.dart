@@ -961,7 +961,7 @@ class _WithdrawalSubmissionScreenState
       child: Scaffold(
         key: const ValueKey('wallet-withdrawal-submission-screen'),
         appBar: AppBar(
-          title: const Text('Submit withdrawal request'),
+          title: const Text('Withdraw funds'),
           leading: IconButton(
             onPressed: _busy || _restoringPending || _withdrawalOutcomeUnknown
                 ? null
@@ -981,18 +981,41 @@ class _WithdrawalSubmissionScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Request a withdrawal',
+                        'Withdrawal details',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Requests reserve available cash. Support records the payout, then a different staff member approves it.',
-                      ),
+                      const SizedBox(height: 12),
                       if (_withdrawalLimits case final limits?)
                         Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            'Limits (${limits['timeZone']}): ${limits['minimumAmount']}–${limits['maximumAmount']} ${limits['currency']} per request; ${limits['dailyAmountLimit']} ${limits['currency']} and ${limits['dailyRequestLimit']} requests per day.',
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Withdrawal limits',
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${limits['minimumAmount']}–${limits['maximumAmount']} ${limits['currency']} per request',
+                                ),
+                                Text(
+                                  'Up to ${limits['dailyAmountLimit']} ${limits['currency']} and ${limits['dailyRequestLimit']} requests per day',
+                                ),
+                                Text(
+                                  'Daily limits use ${limits['timeZone']} time',
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       if (_withdrawalOutcomeUnknown)
@@ -1025,6 +1048,7 @@ class _WithdrawalSubmissionScreenState
                                 _populateTelebirrDetails(user);
                               }),
                       ),
+                      const SizedBox(height: 8),
                       TextFormField(
                         controller: _amount,
                         key: const ValueKey('wallet-withdrawal-amount-field'),
@@ -1045,6 +1069,7 @@ class _WithdrawalSubmissionScreenState
                               : null;
                         },
                       ),
+                      const SizedBox(height: 8),
                       TextFormField(
                         controller: _name,
                         key: const ValueKey(
@@ -1059,6 +1084,7 @@ class _WithdrawalSubmissionScreenState
                         validator: (v) =>
                             (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
+                      if (_type == 'TELEBIRR') const SizedBox(height: 8),
                       if (_type == 'TELEBIRR')
                         TextFormField(
                           controller: _phone,
@@ -1071,6 +1097,7 @@ class _WithdrawalSubmissionScreenState
                               : null,
                         ),
                       if (_type == 'BANK') ...[
+                        const SizedBox(height: 8),
                         TextFormField(
                           controller: _bank,
                           enabled:
@@ -1084,6 +1111,7 @@ class _WithdrawalSubmissionScreenState
                               ? 'Required'
                               : null,
                         ),
+                        const SizedBox(height: 8),
                         TextFormField(
                           controller: _account,
                           enabled:
@@ -1121,7 +1149,7 @@ class _WithdrawalSubmissionScreenState
                                 _pendingRequest != null &&
                                         _withdrawalOutcomeUnknown
                                     ? 'Retry pending withdrawal'
-                                    : 'Submit withdrawal request',
+                                    : 'Request withdrawal',
                               ),
                       ),
                       const SizedBox(height: 8),
