@@ -1,7 +1,7 @@
 # Email providers
 
-All backend admin emails (bootstrap passwords, account activation links, and
-password reset links) use `APP_EMAIL_PROVIDER`. Supported values are `smtp` and
+All backend admin emails (bootstrap password-setup links, account activation
+links, and password reset links) use `APP_EMAIL_PROVIDER`. Supported values are `smtp` and
 `graph`; deployed environments must set the provider explicitly. The local
 application default is `smtp`. Unsupported values fail validation and startup.
 The provider is selected on deployment; changing GitHub settings requires
