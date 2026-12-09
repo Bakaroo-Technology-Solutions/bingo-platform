@@ -104,3 +104,4 @@ key.properties
 /deployment/mobile/artifacts/
 /deployment/aws/github-actions.env
 /deployment/aws/github-actions-*.env
+/deployment-secrets-private.csv

@@ -400,6 +400,8 @@
   "profileLanguagePreferenceDescription": "እንግሊዝኛ፣ ኣማርኛ ወይ ትግርኛ ምረጽ። ምርጫኻ ኣብ ሕሳብካ ይዕቀብ።",
   "profileRefresh": "መግለጺ ኣሐድስ",
   "profileLoadError": "መግለጺኻ ክነሐድስ ኣይከኣልናን። ምትእስሳርካ ኣረጋግጽ እሞ እንደገና ፈትን።",
+  "accountDeletionRequest": "ሕሳብ ንምድምሳስ ሕቶ",
+  "accountDeletionRequestDescription": "ሕሳብካን ዝተኣሳሰረ ዳታን ንምድምሳስ ሕቶ ንምቕራብ መምርሒ ክፈት።",
   "logout": "ውጻእ",
   "profileMemberSince": "ኣባል ካብ",
   "profileRoles": "ተራታት",

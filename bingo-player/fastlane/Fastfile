@@ -1,7 +1,9 @@
 require 'ipaddr'
+require 'fileutils'
+require 'tmpdir'
 require 'uri'
 
-def validate_release_base_url!(value, allow_test_http: false)
+def validate_release_base_url!(value)
   parsed = URI.parse(value)
 
   UI.user_error!('API base URL must include a host.') if parsed.host.nil? || parsed.host.empty?
@@ -9,12 +11,7 @@ def validate_release_base_url!(value, allow_test_http: false)
     ['', '/'].include?(parsed.path) && parsed.query.nil? && parsed.fragment.nil?
 
   host = parsed.host.downcase
-  allowed_test_http = allow_test_http &&
-    parsed.scheme == 'http' &&
-    host == 'api.test.bakaroo.com' &&
-    [nil, 80].include?(parsed.port)
-  UI.user_error!('API base URL must use HTTPS; HTTP is allowed only for the test API in test upload lanes.') unless
-    parsed.scheme == 'https' || allowed_test_http
+  UI.user_error!('API base URL must use HTTPS.') unless parsed.scheme == 'https'
 
   blocked_hosts = [
     'localhost',
@@ -58,24 +55,31 @@ default_platform(:android)
 platform :android do
   desc 'Upload a signed Android App Bundle to Google Play internal testing.'
   lane :internal_testing do
-    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'), allow_test_http: true)
+    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
     ensure_file!(ENV.fetch('ANDROID_AAB_PATH'), 'Android App Bundle')
     ensure_file!(ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'), 'Google Play service account key')
 
-    upload_to_play_store(
-      package_name: ENV.fetch('ANDROID_PACKAGE_NAME'),
-      track: 'internal',
-      aab: ENV.fetch('ANDROID_AAB_PATH'),
-      json_key: ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'),
-      release_status: 'completed',
-      skip_upload_metadata: true,
-      skip_upload_images: true,
-      skip_upload_screenshots: true,
-      changes_not_sent_for_review: true,
-      release_notes: {
-        'en-US' => ENV.fetch('RELEASE_NOTES', 'Internal testing release')
-      }
-    )
+    Dir.mktmpdir('bingo-play-store-metadata-') do |metadata_path|
+      changelog_path = File.join(metadata_path, 'en-US', 'changelogs')
+      FileUtils.mkdir_p(changelog_path)
+      File.write(
+        File.join(changelog_path, 'default.txt'),
+        ENV.fetch('RELEASE_NOTES', 'Internal testing release')
+      )
+
+      upload_to_play_store(
+        package_name: ENV.fetch('ANDROID_PACKAGE_NAME'),
+        track: 'internal',
+        aab: ENV.fetch('ANDROID_AAB_PATH'),
+        json_key: ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'),
+        metadata_path: metadata_path,
+        release_status: 'completed',
+        skip_upload_metadata: true,
+        skip_upload_images: true,
+        skip_upload_screenshots: true,
+        changes_not_sent_for_review: true
+      )
+    end
   end
 
   desc 'Promote an already tested Android build to production without rebuilding.'
@@ -101,7 +105,7 @@ end
 platform :ios do
   desc 'Upload a signed iOS IPA to TestFlight.'
   lane :testflight do
-    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'), allow_test_http: true)
+    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
     ensure_file!(ENV.fetch('IOS_IPA_PATH'), 'iOS IPA')
     ensure_file!(ENV.fetch('APP_STORE_CONNECT_PRIVATE_KEY_PATH'), 'App Store Connect API key file')
 

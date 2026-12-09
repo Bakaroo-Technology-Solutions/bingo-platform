@@ -1,7 +1,7 @@
 # Email providers
 
-All backend admin emails (bootstrap passwords, account activation links, and
-password reset links) use `APP_EMAIL_PROVIDER`. Supported values are `smtp` and
+All backend admin emails (bootstrap password-setup links, account activation
+links, and password reset links) use `APP_EMAIL_PROVIDER`. Supported values are `smtp` and
 `graph`; deployed environments must set the provider explicitly. The local
 application default is `smtp`. Unsupported values fail validation and startup.
 The provider is selected on deployment; changing GitHub settings requires
@@ -10,15 +10,14 @@ provider fallback.
 
 ## Microsoft Graph
 
-Set these variables as repository-level GitHub Actions variables for the
-production web/backend workflow:
+Set these variables in both GitHub Actions Environments (`test` and `prod`):
 
 | Variable | Value |
 |---|---|
 | `APP_EMAIL_PROVIDER` | `graph` |
 | `APP_EMAIL_FROM` | The authorized Microsoft 365 sender mailbox, e.g. `noreply@bakaroo.com` |
 
-Set these credentials as repository-level GitHub Actions secrets:
+Set these credentials as Environment-scoped GitHub Actions secrets:
 
 | Secret | Source |
 |---|---|
@@ -47,7 +46,7 @@ account on later deployments; monitor bounces and use password recovery when nee
 
 ## SMTP
 
-Set `APP_EMAIL_PROVIDER=smtp`, and configure:
+Set `APP_EMAIL_PROVIDER=smtp` in the selected Environment, and configure:
 
 | Setting | GitHub type | Example |
 |---|---|---|

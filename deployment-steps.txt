@@ -1,69 +1,101 @@
-# Bingo application deployment runbook
+# Bingo deployment and publishing checklist
 
-This runbook covers application releases through GitHub Actions only. Hosts,
-databases, DNS, firewall rules, Nginx, and TLS must be provisioned and managed
-separately. The workflow does not provision infrastructure and does not depend
-on Terraform.
+Use the [canonical deployment guide](deployment-guide.md) for all URLs, ports,
+schemas, filesystem paths, variable/secret values, and generation guidance.
+Use this file only as the ordered readiness checklist. Never print or commit
+secret values. GitHub secrets are write-only.
 
-## 1. Configure production deployment
+## 1. Configure the repository and protected environments
 
-1. Configure repository-level production settings listed in
-   [deploymentVariables.txt](deploymentVariables.txt). The web/backend
-   workflow always uses production configuration; it does not deploy to the
-   test host.
-2. Use the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
-   `LIGHTSAIL_SSH_KEY_B64` settings. The workflow discovers the host key at
-   runtime and uses strict host checking for deployment connections; no
-   additional GitHub setting is required. The SSH account needs passwordless
-   `sudo`.
-3. Use the existing production database, JWT and email credentials, public
-   HTTPS URLs/origins, payout enablement, and wallet withdrawal limits.
-   Preserve the existing bank encryption key; the workflow has a legacy secret
-   name fallback for `BINGO_FLOAT_BANK_ENCRYPTION_KEY`.
-4. Ensure the database, application user, schema, and network access already
-   exist. Production database provisioning and migration are separate
-   operations.
+- [ ] Confirm workflows target the canonical repository
+      `Bakaroo-Technology-Solutions/bingo-platform`.
+- [ ] Configure the `test` Environment to allow `develop` only. Do not require
+      approval if test deployments and uploads should be automatic.
+- [ ] Configure the `prod` Environment to allow `release` only. Require an
+      independent reviewer, prevent self-review, and disable bypass where
+      available. Merely naming an Environment does not require approval.
+- [ ] Confirm branch rules require reviewed promotion through `develop` and
+      `release`; restrict changes to deployment workflows and scripts.
+- [ ] Keep deployment and store credentials Environment-scoped. Do not use
+      repository-wide secrets as a production fallback.
 
-GitHub secrets are write-only; verify secret names and scopes without trying
-to read their values. Do not copy test settings into production or generate a
-replacement bank encryption key.
+## 2. Provision the shared host and databases
 
-## 2. Deploy on merge to develop
+- [ ] Provision one host with Java 25, Nginx, systemd, MySQL network access,
+      and the deployment SSH account with passwordless `sudo`.
+- [ ] Configure DNS, Nginx, TLS, databases, and per-environment filesystem
+      layout exactly as specified in the canonical guide. The application
+      workflow does not modify host networking or create database resources.
+- [ ] Verify the MySQL server certificate chain supports
+      `VERIFY_IDENTITY`; both lanes disable public-key retrieval.
 
-Pull requests do not deploy. Every push to `develop` automatically deploys the
-applications changed across that push's commit range to production. Review the
-Actions run and smoke-test the API, Admin, and public site over HTTPS.
-Production uses schema `bingo` and API port `8081`.
+## 3. Add deployment variables to both Environments
 
-To redeploy without a source change, or to choose a specific deployment scope,
-open **Actions → Build and Deploy Bingo → Run workflow**, select `develop` or
-`main`, explicitly confirm production, choose `all`, `backend`, `admin`, or
-`website`, and start the run.
+Configure and verify every required GitHub Environment variable using the
+canonical guide. This includes database, URL/origin, email, wallet/payout,
+public-site, and bootstrap settings. Confirm current Environment values in
+GitHub Settings; a variable name existing does not prove its value is correct.
 
-Deploy the backend before its dependent frontend if deploying components
-separately. Use `all` to reconcile all application components after a partial
-failure.
+## 4. Add deployment secrets to both Environments
 
-## 3. Production prerequisites
+- [ ] `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`: use the
+      provisioned host, SSH account, and the private key whose public half is
+      authorized on that account. The key must be unencrypted for unattended
+      Actions use. Preserve existing valid credentials.
+- [ ] `MYSQL_PASSWORD`: password for the application DB account; update MySQL
+      and the matching Environment together.
+- [ ] `JWT_SECRET`: at least 32 characters; generate an independent value per
+      Environment with `openssl rand -hex 32`, then preserve it across deploys.
+- [ ] `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN`: generate
+      independent 32+ character values per Environment. Each corresponding
+      backend/batch pair must share its token. These remain required while the
+      batch scheduler is disabled.
+- [ ] Preserve the existing bank encryption key. The workflow accepts
+      `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and currently falls back to the
+      existing `BINGO_FLOAT_BANK_ENCRYPTION_KEY`; never replace it without an
+      approved ciphertext migration.
+- [ ] For Graph email, supply `MICROSOFT_GRAPH_TENANT_ID`,
+      `MICROSOFT_GRAPH_CLIENT_ID`, and `MICROSOFT_GRAPH_CLIENT_SECRET` from an
+      Entra app with approved `Mail.Send` application access. For SMTP, supply
+      the provider's `SPRING_MAIL_USERNAME` and `SPRING_MAIL_PASSWORD`.
+- [ ] Store `ADMIN_BOOTSTRAP_PASSWORD` only for an explicitly approved,
+      one-time production bootstrap; remove it afterward.
 
-The workflow does not migrate production data, create production database
-accounts, provision hosts, update DNS, or configure Nginx/TLS. Complete and
-verify those operations separately before deployment. Review applicable
-database migrations before merging; take a database snapshot before a risky
-Flyway release.
+See the inventory and [email setup](deployment/aws/EMAIL_PROVIDERS.md) for
+generation details and the [Admin bootstrap procedure](deployment/aws/ADMIN_BOOTSTRAP.md)
+for approval/expiry requirements.
 
-## 4. Recovery
+## 5. Configure mobile publishing
 
-If a deployment partially fails, inspect the failed Actions step and host
-service logs. Fix the underlying cause, then manually dispatch `all` from the
-same branch to reconcile application artifacts. For an application regression,
-roll back through a reviewed code change and redeploy; do not restore or alter
-database state as an application rollback.
+- [ ] Configure mobile app IDs, store variables, and build-number base in
+      both Environments as specified in the canonical guide.
+- [ ] Set the Android signing secrets, `GOOGLE_PLAY_JSON`, Apple distribution
+      certificate/profile/keychain secrets, and `APPSTORE_DEPLOYER_KEY` as
+      detailed in [mobile store setup](deployment/mobile/README.md).
+- [ ] Preserve the registered Android upload key and Apple signing identity.
+      Keep signing credentials Environment-scoped; use separately scoped
+      store API/service accounts for test/prod where practical.
+- [ ] Verify mobile backend URLs are selected from branch as specified in the
+      guide; there is no manual URL override.
+- [ ] Confirm `prod` reviewer protection is active before relying on approval
+      for release candidates. Android production promotion and iOS App Store
+      review submission are separate manual workflows.
 
-The backend deploy stages files under `/opt/bingo-deploy` and removes the
-run-specific staging directory when deployment exits. Frontend deployment
-uses the deployment user's private cache directory.
+## 6. Deploy and verify
 
-Mobile build, promotion, and store submission use their separate workflows;
-see [deployment/mobile/README.md](deployment/mobile/README.md). Their internal
-testing flows may continue to use the test API.
+- [ ] Merge reviewed application changes to `develop`; check the GitHub Actions
+      run and validate the test API, Admin, website, email, schema, and logs.
+- [ ] Resolve failures and verify test behavior before promotion.
+- [ ] Merge the approved release into `release`; approve the `prod` Environment
+      deployment and verify production health, CORS/WebSockets, email, wallet
+      policies, payment instructions, and persistence.
+- [ ] For mobile production release, use the successful `release` candidate's
+      exact version and provenance run in the manual production workflows.
+- [ ] For partial deployment failures, inspect the failed step, fix the cause,
+      then dispatch a full redeployment from the latest corresponding branch.
+      Do not restore or alter database state as an application rollback.
+
+The backend and mobile publish workflows are guarded for the canonical
+`Bakaroo-Technology-Solutions/bingo-platform` repository. The optional
+Admin-browser E2E workflow is separate and needs its own non-production
+`admin-e2e` Environment.

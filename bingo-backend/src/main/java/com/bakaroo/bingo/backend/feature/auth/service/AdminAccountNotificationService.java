@@ -39,12 +39,7 @@ public class AdminAccountNotificationService {
     @Async
     public void sendActivationLink(User user, String activationLink) {
         try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromAddress);
-            message.setTo(user.getEmail());
-            message.setSubject("Complete your Bingo Admin account setup");
-            message.setText(buildMessage(user, activationLink));
-            mailSender.send(message);
+            mailSender.send(buildActivationMessage(user, activationLink));
         } catch (RuntimeException exception) {
             log.atError()
                     .addKeyValue("operation", "admin_activation_email")
@@ -62,6 +57,19 @@ public class AdminAccountNotificationService {
                 .addKeyValue("userId", user.getId())
                 .log("Admin activation email sent");
         persistActivationStatus(user, ActivationEmailStatus.SENT);
+    }
+
+    public void sendActivationLinkSynchronously(User user, String activationLink) {
+        mailSender.send(buildActivationMessage(user, activationLink));
+    }
+
+    private SimpleMailMessage buildActivationMessage(User user, String activationLink) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(fromAddress);
+        message.setTo(user.getEmail());
+        message.setSubject("Complete your Bingo Admin account setup");
+        message.setText(buildMessage(user, activationLink));
+        return message;
     }
 
     private void persistActivationStatus(User user, ActivationEmailStatus status) {

@@ -33,24 +33,23 @@ if deployment_environment == 'prod':
     except (KeyError, InvalidOperation, ValueError):
         raise SystemExit('Production deployment requires valid APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and '
                          'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values (positive ETB amounts, at most 2 decimals, max >= min)')
-expected_ssl = 'DISABLED' if deployment_environment == 'test' else 'VERIFY_IDENTITY'
-expected_public_key_retrieval = 'true' if deployment_environment == 'test' else 'false'
+expected_ssl = 'VERIFY_IDENTITY'
+expected_public_key_retrieval = 'false'
 if os.environ.get('MYSQL_SSL_MODE', '').strip() != expected_ssl:
     raise SystemExit('MYSQL_SSL_MODE must be explicitly set to ' + expected_ssl + ' for ' + deployment_environment)
 if os.environ.get('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL', '').strip().lower() != expected_public_key_retrieval:
     raise SystemExit('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL must be explicitly set to ' + expected_public_key_retrieval + ' for ' + deployment_environment)
-allowed_schemes = {'http', 'https'} if deployment_environment == 'test' else {'https'}
+allowed_schemes = {'https'}
 for key in ('VITE_API_BASE_URL', 'ADMIN_PUBLIC_URL', 'PUBLIC_SITE_URL'):
     value = os.environ.get(key, '')
     url = urlsplit(value)
     if (url.scheme not in allowed_schemes or not url.hostname or url.username or url.password
             or url.path or url.query or url.fragment
             or url.hostname in ('localhost', '127.0.0.1', '::1')):
-        schemes = 'HTTP or HTTPS' if deployment_environment == 'test' else 'HTTPS'
-        raise SystemExit(key + ' must be a public ' + schemes + ' origin without a trailing slash or path')
+        raise SystemExit(key + ' must be a public HTTPS origin without a trailing slash or path')
     origins[key] = value
 expected_hosts = (
-    {'api.test.bakaroo.com', 'admin.test.bakaroo.com', 'test.bakaroo.com'}
+    {'api.test.bingo.bakaroo.com', 'admin.test.bingo.bakaroo.com', 'test.bingo.bakaroo.com'}
     if deployment_environment == 'test'
     else {'api.bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'bingo.bakaroo.com'}
 )

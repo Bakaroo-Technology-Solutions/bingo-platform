@@ -23,7 +23,7 @@ flowchart TD
         aTestHost["Ubuntu host and Nginx"]
         aTestDb[("MySQL bingotest")]
         aTestDns["Test DNS records"]
-        aTestUrls["HTTP site admin and API"]
+        aTestUrls["HTTPS site admin and API"]
     end
     subgraph aProd["Pre-provisioned production environment"]
         aProdHost["Ubuntu host and Nginx"]
@@ -79,11 +79,11 @@ flowchart TD
 
 | Lane | Flow |
 |---|---|
-| Test mobile API | Maintain the test host, local MySQL, Nginx, DNS, and firewall out of band. Internal Android and TestFlight workflows may use `http://api.test.bakaroo.com`; the web/backend workflow does not deploy to this host. |
-| Production prerequisites | Maintain the production host, database, DNS, firewall, Nginx, and TLS out of band. Configure production settings as repository-level variables and secrets. |
-| Production application | Every push to `develop` deploys changed components to production over SSH. Manual dispatch from `develop` or `main` requires explicit confirmation. Production uses schema `bingo`, API port `8081`, HTTPS, and verified database TLS. |
-| Mobile testing | Manually dispatch Android internal testing or iOS TestFlight from `main`; the default backend is `http://api.test.bakaroo.com`. |
-| Mobile production | Dispatch mobile uploads from `main` with `https://api.bingo.bakaroo.com`. Android promotion and iOS App Store submission verify provenance and require their production Environment approvals. |
+| Test environment | `develop` deploys to the shared host using schema `bingotest`, backend port `8091`, and separate test Nginx vhosts for `test.bingo.bakaroo.com`, `admin.test.bingo.bakaroo.com`, and `api.test.bingo.bakaroo.com`. |
+| Production prerequisites | Maintain the shared production host, database, DNS, firewall, Nginx, and TLS out of band. Configure production settings in the GitHub `prod` Environment. |
+| Production application | Merges to `release` deploy changed components to production over SSH. Production uses schema `bingo`, API port `8081`, HTTPS, and verified database TLS. |
+| Mobile testing | Player or publishing-tool changes merged to `develop` automatically upload Android to Play internal testing and iOS to TestFlight using `https://api.test.bingo.bakaroo.com` and the `test` Environment. |
+| Mobile production candidates | Player or publishing-tool changes merged to `release` upload production-API candidates to Play internal testing and TestFlight after `prod` Environment approval. Android production promotion and iOS App Store submission remain manual and verify release-branch provenance. |
 
 The application workflows do not create or modify infrastructure, migrate
 production data, create production database accounts, or update DNS. Keep the
@@ -95,7 +95,7 @@ credentials, migration, and rollback plan are explicitly verified.
 | Layer | Technology | Version | Purpose |
 |---|---|---|---|
 | CI and deployment | GitHub Actions | Workflow managed | PR checks, builds, SSH deployments, and manual store workflows |
-| Test host | Ubuntu, Nginx, MySQL | Ubuntu 24.04, MySQL 8 | HTTP test site and backend with local database |
+| Test host | Ubuntu, Nginx, MySQL | Ubuntu 24.04, MySQL 8 | HTTPS test site and backend with local database |
 | Production host | Ubuntu, Nginx, MySQL | Ubuntu 24.04, MySQL 8 | HTTPS production services and selected production database |
 | Backend | Java, Spring Boot, Maven | Java 25, Spring Boot 4.1.1 | REST and WebSocket API |
 | Admin | React, TypeScript, Vite | React 18, TypeScript 5, Node 22.22.0 | Admin single-page application |

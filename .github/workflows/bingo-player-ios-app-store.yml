@@ -17,7 +17,7 @@ on:
         required: false
         default: App Store submission release
       source_workflow_run_id:
-        description: Successful main-branch TestFlight run that uploaded this build
+        description: Successful release-branch TestFlight run that uploaded this build
         type: string
         required: true
       ios_automatic_release:
@@ -26,7 +26,7 @@ on:
         required: false
         default: false
       confirm_production:
-        description: Required to request an App Store production submission from main
+        description: Required to request an App Store production submission from release
         type: boolean
         required: true
         default: false
@@ -42,10 +42,10 @@ concurrency:
 jobs:
   submit:
     name: Submit the processed iOS build for App Store review
-    if: github.repository == 'equar/bingo-platform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production == true
-    runs-on: macos-14
+    if: github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release' && inputs.confirm_production == true
+    runs-on: macos-15
     timeout-minutes: 45
-    environment: bingo-app-ios-production
+    environment: prod
     defaults:
       run:
         shell: bash
@@ -92,7 +92,7 @@ jobs:
             --application-id "$IOS_BUNDLE_ID" \
             --source-run-id "$SOURCE_WORKFLOW_RUN_ID" \
             --source-workflow-path .github/workflows/bingo-player-ios-testflight.yml \
-            --source-branch main
+            --source-branch release
 
       - name: Fail fast when the iOS project is missing
         run: |

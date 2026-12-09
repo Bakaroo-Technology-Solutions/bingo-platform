@@ -30,20 +30,14 @@ else
   raise "#{label} was accepted."
 end
 
-validate_release_base_url!('http://api.test.bakaroo.com', allow_test_http: true)
+validate_release_base_url!('https://api.test.bingo.bakaroo.com')
 validate_production_base_url!('https://api.bingo.bakaroo.com')
 
-expect_rejected('test HTTP without explicit opt-in') do
-  validate_release_base_url!('http://api.test.bakaroo.com')
-end
-expect_rejected('legacy test hostname') do
-  validate_release_base_url!(
-    'http://api.test.bingo.bakaroo.com',
-    allow_test_http: true
-  )
+expect_rejected('test HTTP') do
+  validate_release_base_url!('http://api.test.bingo.bakaroo.com')
 end
 expect_rejected('production build using test API') do
-  validate_production_base_url!('https://api.test.bakaroo.com')
+  validate_production_base_url!('https://api.test.bingo.bakaroo.com')
 end
 expect_rejected('production build using HTTP') do
   validate_production_base_url!('http://api.bingo.bakaroo.com')
