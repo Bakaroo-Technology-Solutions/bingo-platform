@@ -579,6 +579,9 @@ public class BingoGameService {
                         "Record a player claim or an expired-win disposition for every eligible winning ticket before settlement");
             }
         }
+        if (next == GameSessionState.STARTED) {
+            funding.requireFunded(session);
+        }
         session.setState(next);
         if (next == GameSessionState.STARTED) {
             session.setStartedAt(Instant.now());

@@ -241,7 +241,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
     }
 
-    @Test void manuallyStartingAFutureSessionDoesNotRunFundingChecks() {
+    @Test void manuallyStartingAFutureSessionDoesNotWaitForItsScheduledStart() {
+        buy(one);
         state(GameSessionState.STARTED);
         assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
