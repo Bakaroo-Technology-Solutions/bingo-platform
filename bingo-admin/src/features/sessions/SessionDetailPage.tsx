@@ -43,6 +43,10 @@ const allowedStates: Record<string, string[]> = {
   DRAWING: ["CLOSED"],
   CLOSED: ["SETTLED"],
 };
+const transitionActionLabels: Record<string, string> = {
+  STARTED: "Start",
+  CANCELLED: "Cancel",
+};
 
 function availableTransitions(session: GameSessionResponse) {
   const transitions = allowedStates[session.state] ?? [];
@@ -383,17 +387,15 @@ export function SessionDetailPage() {
                       data-testid={`session-transition-${nextState.toLowerCase()}`}
                       size="small"
                       variant="outlined"
-                      disabled={
-                        stateMutation.isPending ||
-                        (nextState === "STARTED" &&
-                          session.funding?.funded === false)
-                      }
+                      disabled={stateMutation.isPending}
                       onClick={() => {
                         setStateError(null);
                         setPendingState(nextState);
                       }}
                     >
-                      {translateAdminStatus(nextState, t)}
+                      {transitionActionLabels[nextState]
+                        ? t(transitionActionLabels[nextState])
+                        : translateAdminStatus(nextState, t)}
                     </Button>
                   ))}
                   {!sessionTransitions.includes("CANCELLED") &&

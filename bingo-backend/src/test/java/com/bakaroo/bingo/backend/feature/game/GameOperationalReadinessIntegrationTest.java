@@ -241,18 +241,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
     }
 
-    @Test void unfundedAndPromotionalOnlyGamesCannotStart() {
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
-        Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
-        wallet.setAvailableBalance(BigDecimal.ZERO);
-        wallet.setPromotionalBalance(new BigDecimal("1000.00"));
-        wallets.save(wallet);
-        Long promotionalTicket = buy(one);
-        assertNotNull(promotionalTicket);
-        Wallet afterPromotionalPurchase = wallets.findByOwnerId(one.getId()).orElseThrow();
-        assertEquals(BigDecimal.ZERO.setScale(2), afterPromotionalPurchase.getAvailableBalance());
-        assertEquals(new BigDecimal("900.00"), afterPromotionalPurchase.getPromotionalBalance());
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
+    @Test void manuallyStartingAFutureSessionDoesNotRunFundingChecks() {
+        state(GameSessionState.STARTED);
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
 
     @Test void tiesSplitFixedPoolAndWalletCreditIsExactlyOnce() throws Exception {

@@ -555,10 +555,6 @@ public class BingoGameService {
                 refunds.refund(session);
             }
         }
-        if (next == GameSessionState.STARTED) {
-            validateSessionPrizeConfiguration(session);
-            funding.requireFunded(session);
-        }
         if (next == GameSessionState.CLOSED) {
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
                 if (winners.winners(sessionId, pattern, session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty()) {
