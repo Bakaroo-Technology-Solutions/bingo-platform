@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Profiler } from "react";
+import { Profiler, act } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -7,19 +7,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminAccountActivationPage } from "./AdminAccountActivationPage";
 
 const activateMock = vi.fn();
+const resetMock = vi.fn();
+const validateResetMock = vi.fn();
 
 vi.mock("../../api/admin", () => ({
   activateAdminAccount: (...args: unknown[]) => activateMock(...args),
+  resetAdminAccountPassword: (...args: unknown[]) => resetMock(...args),
+  validateAdminPasswordResetToken: (...args: unknown[]) => validateResetMock(...args),
 }));
 
 vi.mock("../../api/types", () => ({
-  parseApiError: (error: unknown) => ({ code: "ACTIVATION_FAILED", message: (error as Error).message }),
+  parseApiError: (error: unknown) => ({
+    code: "ACTIVATION_FAILED",
+    message: (error as Error).message,
+    status: (error as { response?: { status?: number } })?.response?.status ?? 0,
+  }),
   getFieldError: () => undefined,
 }));
 
-function renderPage(token: string | null = "single-use-token", onRender?: () => void) {
-  window.history.replaceState(null, "", "/activate-account");
-  window.location.hash = token ? `token=${token}` : "";
+function renderPage(
+  token: string | null = "single-use-token",
+  onRender?: () => void,
+  resetPassword = false,
+) {
+  const path = resetPassword ? "/reset-password" : "/activate-account";
+  window.history.replaceState(
+    null,
+    "",
+    `${path}${token ? `#token=${encodeURIComponent(token)}` : ""}`,
+  );
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
@@ -27,9 +43,10 @@ function renderPage(token: string | null = "single-use-token", onRender?: () => 
   return render(
     <QueryClientProvider client={queryClient}>
       <Profiler id="activation" onRender={onRender ?? (() => {})}>
-        <MemoryRouter initialEntries={["/activate-account"]}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/activate-account" element={<AdminAccountActivationPage />} />
+            <Route path="/reset-password" element={<AdminAccountActivationPage resetPassword />} />
             <Route path="/login" element={<div>Sign in page</div>} />
           </Routes>
         </MemoryRouter>
@@ -44,6 +61,8 @@ describe("AdminAccountActivationPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     activateMock.mockResolvedValue(undefined);
+    resetMock.mockResolvedValue(undefined);
+    validateResetMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -115,5 +134,63 @@ describe("AdminAccountActivationPage", () => {
 
     expect(screen.getByText(/link is missing or has already been used/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activate account" })).toBeDisabled();
+  });
+
+  it("waits for reset-link validation before showing the password form", async () => {
+    let finishValidation: (() => void) | undefined;
+    validateResetMock.mockReturnValue(new Promise<void>(resolve => {
+      finishValidation = resolve;
+    }));
+    renderPage("single-use-token", undefined, true);
+
+    expect(screen.getByText("Checking password reset link...")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+    expect(validateResetMock).toHaveBeenCalledWith("single-use-token");
+
+    await act(async () => finishValidation?.());
+    expect(await screen.findByLabelText(/New password/)).toBeInTheDocument();
+  });
+
+  it("shows an expired-link message without password fields for a used token", async () => {
+    validateResetMock.mockRejectedValue({ response: { status: 401 } });
+    renderPage("single-use-token", undefined, true);
+
+    expect(await screen.findByText(
+      "This password reset link has expired or has already been used. Ask an administrator to send a new one.",
+    )).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+    expect(resetMock).not.toHaveBeenCalled();
+  });
+
+  it("revalidates a reset link when it is opened again in the same page", async () => {
+    validateResetMock
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ response: { status: 401 } });
+    renderPage("single-use-token", undefined, true);
+
+    expect(await screen.findByLabelText(/New password/)).toBeInTheDocument();
+    window.location.hash = "token=single-use-token";
+
+    expect(await screen.findByText(
+      "This password reset link has expired or has already been used. Ask an administrator to send a new one.",
+    )).toBeInTheDocument();
+    expect(validateResetMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+  });
+
+  it("resets the password after validating a live reset link", async () => {
+    const user = userEvent.setup();
+    renderPage("single-use-token", undefined, true);
+
+    await user.type(await screen.findByLabelText(/New password/), "new-password-123");
+    await user.type(screen.getByLabelText(/Confirm new password/), "new-password-123");
+    await user.click(screen.getByRole("button", { name: "Reset password" }));
+
+    await waitFor(() => expect(resetMock).toHaveBeenCalledWith({
+      token: "single-use-token",
+      newPassword: "new-password-123",
+    }));
+    expect(await screen.findByText("Password reset. You can now sign in with your new password."))
+      .toBeInTheDocument();
   });
 });

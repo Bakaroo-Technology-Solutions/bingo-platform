@@ -23,7 +23,13 @@ import {
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
 import { useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import {
+  Link as RouterLink,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { clearSession, useSession } from "../api/session";
 import { useTranslation } from "react-i18next";
 import { translateAdminRole } from "../i18n";
@@ -80,12 +86,11 @@ const navGroups = [
     title: "nav.finance",
     items: [
       { to: "/wallet/promotional-reward", label: "nav.signupReward", icon: "wallet" },
-      { to: "/wallet/promotional-reward-grants", label: "nav.signupRewardGrants", icon: "wallet" },
+      { to: "/wallet/promotional-reward/grants", label: "nav.signupRewardGrants", icon: "wallet" },
       { to: "/wallet/transfer-policy", label: "nav.transferPolicy", icon: "transfers" },
       { to: "/wallet/deposit-policy", label: "nav.depositPolicy", icon: "wallet" },
-      { to: "/wallet/withdrawal-policy", label: "nav.withdrawalPolicy", icon: "wallet" },
       { to: "/wallet/prize-settlement", label: "nav.prizeSettlement", icon: "wallet" },
-      { to: "/wallet/transfers", label: "nav.transfers", icon: "transfers" },
+      { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
     ],
   },
@@ -135,6 +140,12 @@ type NavIconName =
   | "expand"
   | "close";
 
+type NavigationGroup = {
+  title: string;
+  standalone?: boolean;
+  items: readonly { to: string; label: string; icon: NavIconName }[];
+};
+
 const navIconPaths: Record<NavIconName, string[]> = {
   dashboard: ["M3 3h8v8H3z", "M13 3h8v5h-8z", "M13 10h8v11h-8z", "M3 13h8v8H3z"],
   sessions: ["M3 5h18", "M5 3v4", "M19 3v4", "M5 9h14v11H5z", "M8 13h3", "M8 16h6"],
@@ -178,6 +189,16 @@ function isNavItemActive(pathname: string, itemPath: string) {
   if (itemPath === "/sessions" && pathname === "/session-tickets") {
     return true;
   }
+  if (
+    itemPath === "/wallet/transfers" &&
+    (pathname === "/wallet/transfer-policy" ||
+      pathname.startsWith("/wallet/transfer-policy/"))
+  ) {
+    return true;
+  }
+  if (itemPath === "/wallet/withdrawals" && pathname === "/wallet/withdrawal-policy") {
+    return true;
+  }
   return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
 }
 
@@ -204,13 +225,15 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/prize-entitlements$/, title: "nav.entitlements" },
   { match: /^\/player-verifications$/, title: "nav.verification" },
   { match: /^\/wallet\/promotional-reward\/new$/, title: "Add promotional campaign", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },
+  { match: /^\/wallet\/promotional-reward\/grants$/, title: "nav.signupRewardGrants", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },
   { match: /^\/wallet\/promotional-reward$/, title: "nav.signupReward" },
   { match: /^\/wallet\/promotional-reward-grants$/, title: "nav.signupRewardGrants" },
   { match: /^\/wallet\/transfer-policy\/new$/, title: "Add transfer policy", parent: "nav.transferPolicy", parentTo: "/wallet/transfer-policy" },
-  { match: /^\/wallet\/transfer-policy$/, title: "nav.transferPolicy" },
-  { match: /^\/wallet\/withdrawal-policy$/, title: "nav.withdrawalPolicy" },
+  { match: /^\/wallet\/transfer-policy$/, title: "nav.transferPolicy", parent: "nav.walletTransfers", parentTo: "/wallet/transfers" },
+  { match: /^\/wallet\/withdrawal-policy$/, title: "nav.withdrawals" },
   { match: /^\/wallet\/deposit-policy$/, title: "nav.depositPolicy" },
-  { match: /^\/wallet\/transfers$/, title: "nav.transfers" },
+  { match: /^\/wallet\/transfers\/[^/]+$/, title: "Transfer detail", parent: "nav.walletTransfers", parentTo: "/wallet/transfers" },
+  { match: /^\/wallet\/transfers$/, title: "nav.walletTransfers" },
   { match: /^\/wallet\/withdrawals$/, title: "nav.withdrawals" },
   { match: /^\/wallet\/prize-settlement$/, title: "nav.prizeSettlement" },
   { match: /^\/game-policy\/scheduled-start$/, title: "nav.scheduledStartPolicy" },
@@ -252,25 +275,42 @@ export function AppShell() {
     }
   }, [pageTrail, t]);
   const supportOnly = Boolean(session?.user.roles.includes("SUPPORT") && !session.user.roles.includes("ADMIN"));
+  const isAdmin = Boolean(session?.user.roles.includes("ADMIN"));
   const visibleNavGroups = useMemo(
     () => {
-      if (!supportOnly) {
-        return navGroups;
+      let groups: NavigationGroup[] = [...navGroups];
+      if (supportOnly) {
+        groups = groups
+          .map((group) => ({
+            ...group,
+            items: group.items
+              .filter((item) => !supportRestrictedNavPaths.has(item.to))
+              .map((item) =>
+                item.to === "/wallet/transfers"
+                  ? { ...item, label: "nav.transfers" }
+                  : item,
+              ),
+          }))
+          .map((group) => group.title === "nav.reviews"
+            ? {
+                ...group,
+                items: [...group.items, { to: "/session-tickets", label: "nav.sessionTickets", icon: "sessions" as const }],
+              }
+            : group);
       }
-      return navGroups
-        .map((group) => ({
+      if (isAdmin) {
+        groups = groups.map((group) => ({
           ...group,
-          items: group.items.filter((item) => !supportRestrictedNavPaths.has(item.to)),
-        }))
-        .map((group) => group.title === "nav.reviews"
-          ? {
-              ...group,
-              items: [...group.items, { to: "/session-tickets", label: "nav.sessionTickets", icon: "sessions" as const }],
-            }
-          : group)
-        .filter((group) => group.items.length > 0);
+          items: group.items.filter(
+            (item) =>
+              item.to !== "/wallet/promotional-reward/grants" &&
+              item.to !== "/wallet/transfer-policy",
+          ),
+        }));
+      }
+      return groups.filter((group) => group.items.length > 0);
     },
-    [supportOnly],
+    [isAdmin, supportOnly],
   );
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set(
     visibleNavGroups
@@ -515,7 +555,7 @@ export function AppShell() {
                 return (
                   <Tooltip key={group.title} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                     <ListItemButton
-                      component={NavLink}
+                      component={RouterLink}
                       to={item.to}
                       onClick={() => setMobileNavOpen(false)}
                       selected={active}
@@ -638,7 +678,7 @@ export function AppShell() {
                         return (
                           <Tooltip key={item.to} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                             <ListItemButton
-                              component={NavLink}
+                              component={RouterLink}
                               to={item.to}
                               onClick={() => setMobileNavOpen(false)}
                               selected={active}

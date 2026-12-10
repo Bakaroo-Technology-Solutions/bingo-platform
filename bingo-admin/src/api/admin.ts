@@ -1823,6 +1823,10 @@ export async function resetAdminAccountPassword(request: { token: string; newPas
   await http.post<void>("/api/v1/admin/reset-password", request);
 }
 
+export async function validateAdminPasswordResetToken(token: string) {
+  await http.post<void>("/api/v1/admin/reset-password/validate", { token });
+}
+
 export async function updateAdminUser(userId: number, request: AdminUserUpdateRequest) {
   const { data } = await http.put<UserSummaryResponse>(`/api/v1/admin/users/${userId}`, request);
   return data;

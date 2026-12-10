@@ -694,6 +694,8 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                     const SizedBox(height: 8),
                     for (final r in result.content)
                       ListTile(
+                        visualDensity: const VisualDensity(vertical: -2),
+                        minVerticalPadding: 0,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(
                           Icons.north_east_rounded,
@@ -1587,6 +1589,8 @@ class _PlayerTransferHistoryState
                 children: [
                   for (final transfer in result.content)
                     ListTile(
+                      visualDensity: const VisualDensity(vertical: -2),
+                      minVerticalPadding: 0,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
                         Icons.north_east_rounded,

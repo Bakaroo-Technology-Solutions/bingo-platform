@@ -112,6 +112,18 @@ public class AdminAuthService {
         userRepository.save(user);
     }
 
+    @Transactional(readOnly = true)
+    public void validatePasswordResetToken(String token) {
+        String tokenHash = activationTokenGenerator.hashToken(token);
+        Instant now = Instant.now();
+        userRepository.findByAccountActivationTokenHash(tokenHash)
+                .filter(candidate -> !candidate.isAccountActivationExpired(now))
+                .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE
+                        && candidate.isMustChangePassword()
+                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                .orElseThrow(() -> new BadCredentialsException("Password reset link is invalid or expired"));
+    }
+
     @Transactional
     public void changePassword(BingoUserPrincipal principal, ChangePasswordRequest request) {
         User actor = principal.getUser();
