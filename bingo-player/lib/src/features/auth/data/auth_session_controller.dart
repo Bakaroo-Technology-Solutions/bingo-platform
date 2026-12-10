@@ -22,12 +22,12 @@ class AuthSessionState {
 
 final authSessionControllerProvider =
     StateNotifierProvider<AuthSessionController, AuthSessionState>((ref) {
-  return AuthSessionController(ref.read(sessionStorageProvider));
-});
+      return AuthSessionController(ref.read(sessionStorageProvider));
+    });
 
 class AuthSessionController extends StateNotifier<AuthSessionState> {
   AuthSessionController(this._storage, {bool restoreOnInit = true})
-      : super(const AuthSessionState(isLoading: true)) {
+    : super(const AuthSessionState(isLoading: true)) {
     if (restoreOnInit) restore();
   }
 
@@ -55,7 +55,8 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
       }
       if (stored['apiOrigin'] != _storage.apiOrigin) {
         if (!await _clearStoredSession(
-            'clearing a session for another API origin')) {
+          'clearing a session for another API origin',
+        )) {
           return;
         }
         if (mounted) {
@@ -113,8 +114,8 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
 
   Future<void> setSession(AuthResponse response) async {
     final expiresAt = DateTime.now().toUtc().add(
-          Duration(seconds: response.expiresInSeconds),
-        );
+      Duration(seconds: response.expiresInSeconds),
+    );
     final session = AuthSession(
       accessToken: response.accessToken,
       expiresAt: expiresAt,
@@ -158,8 +159,9 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
     required String expectedAccessToken,
   }) async {
     final current = state.session;
-    if (current == null || current.accessToken != expectedAccessToken)
+    if (current == null || current.accessToken != expectedAccessToken) {
       return false;
+    }
     final updated = AuthSession(
       accessToken: current.accessToken,
       expiresAt: current.expiresAt,
@@ -170,8 +172,9 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
       expiresAtIso: updated.expiresAt.toIso8601String(),
       userJson: user.toPersistedJson(),
     );
-    if (!mounted || state.session?.accessToken != current.accessToken)
+    if (!mounted || state.session?.accessToken != current.accessToken) {
       return false;
+    }
     state = AuthSessionState(isLoading: false, session: updated);
     EthiopianDateTime.preferredCalendar = user.preferredCalendar;
     return true;
