@@ -456,7 +456,7 @@ export function ClaimsPage() {
                           setReference({ kind: "session", id: claim.sessionId })
                         }
                       >
-                        {t("Session")} {claim.sessionId}
+                        {claim.sessionName?.trim() || `${t("Session")} ${claim.sessionId}`}
                       </Link>
                     </Stack>
                   </TableCell>

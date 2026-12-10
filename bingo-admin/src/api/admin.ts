@@ -706,6 +706,7 @@ export interface WinClaimResponse {
   id: number;
   ticketId: number;
   sessionId: number;
+  sessionName?: string;
   claimantId: number;
   claimantDisplayName?: string;
   claimantPhoneNumber?: string;

@@ -1578,6 +1578,7 @@ public class BingoGameService {
                 claim.getId(),
                 claim.getTicket().getId(),
                 claim.getSession().getId(),
+                claim.getSession().getSessionName(),
                 claim.getClaimant().getId(),
                 claim.getClaimant().getDisplayName(),
                 claim.getClaimant().getNormalizedPhone(),
