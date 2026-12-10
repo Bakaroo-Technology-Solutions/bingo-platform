@@ -105,3 +105,4 @@ key.properties
 /deployment/aws/github-actions.env
 /deployment/aws/github-actions-*.env
 /deployment-secrets-private.csv
+/ExternalTestingTesters.csv

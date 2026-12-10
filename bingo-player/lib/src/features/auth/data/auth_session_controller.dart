@@ -49,9 +49,25 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
       }
 
       final token = stored['token'];
+      if (token == null) {
+        state = const AuthSessionState(isLoading: false);
+        return;
+      }
+      if (stored['apiOrigin'] != _storage.apiOrigin) {
+        if (!await _clearStoredSession(
+          'clearing a session for another API origin',
+        )) {
+          return;
+        }
+        if (mounted) {
+          state = const AuthSessionState(isLoading: false);
+        }
+        return;
+      }
+
       final expiresAt = stored['expiresAt'];
       final userJson = stored['userJson'];
-      if (token == null || expiresAt == null || userJson == null) {
+      if (expiresAt == null || userJson == null) {
         state = const AuthSessionState(isLoading: false);
         return;
       }
@@ -143,7 +159,9 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
     required String expectedAccessToken,
   }) async {
     final current = state.session;
-    if (current == null || current.accessToken != expectedAccessToken) return false;
+    if (current == null || current.accessToken != expectedAccessToken) {
+      return false;
+    }
     final updated = AuthSession(
       accessToken: current.accessToken,
       expiresAt: current.expiresAt,
@@ -154,7 +172,9 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
       expiresAtIso: updated.expiresAt.toIso8601String(),
       userJson: user.toPersistedJson(),
     );
-    if (!mounted || state.session?.accessToken != current.accessToken) return false;
+    if (!mounted || state.session?.accessToken != current.accessToken) {
+      return false;
+    }
     state = AuthSessionState(isLoading: false, session: updated);
     EthiopianDateTime.preferredCalendar = user.preferredCalendar;
     return true;

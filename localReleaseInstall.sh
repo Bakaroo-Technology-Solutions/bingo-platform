@@ -10,11 +10,16 @@ IOS_DEVICE_APP="$APP_DIR/build/ios/iphoneos/Runner.app"
 ANDROID_PACKAGE="com.bakaroo.bingo_app"
 IOS_BUNDLE_ID="com.bakaroo.bingo.bingoApp"
 TARGET_PLATFORM="${1:-both}"
-API_HOST="api.bingo.bakaroo.com"
+TARGET_ENVIRONMENT="${2:-prod}"
+API_BASE_URL=""
+API_HOST=""
+API_CONFIG_ARGS=()
 ANDROID_EMULATOR_DNS_SERVERS="${ANDROID_EMULATOR_DNS_SERVERS:-8.8.8.8,1.1.1.1}"
 
 usage() {
-  echo "Usage: $(basename "$0") {android|ios|ios-physical|both}" >&2
+  echo "Usage: $(basename "$0") {android|ios|ios-physical|both} [test|prod]" >&2
+  echo "Examples: $(basename "$0") android test | $(basename "$0") android prod | $(basename "$0") ios test | $(basename "$0") ios prod" >&2
+  echo "Platform defaults to both; environment defaults to prod." >&2
   echo "Android emulator DNS fallback: ANDROID_EMULATOR_DNS_SERVERS (default: 8.8.8.8,1.1.1.1)" >&2
 }
 
@@ -90,10 +95,34 @@ refresh_emulator_dns() {
   fi
 }
 
-if (( $# > 1 )); then
+if (( $# > 2 )); then
   usage
   exit 64
 fi
+
+case "$TARGET_ENVIRONMENT" in
+  test)
+    API_BASE_URL="https://api.test.bingo.bakaroo.com"
+    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
+    ;;
+  prod)
+    API_BASE_URL="https://api.bingo.bakaroo.com"
+    API_CONFIG_ARGS=(--dart-define-from-file="$PRODUCTION_CONFIG")
+    if [[ ! -f "$PRODUCTION_CONFIG" ]]; then
+      echo "ERROR: Production mobile configuration is missing: $PRODUCTION_CONFIG" >&2
+      exit 1
+    fi
+    if ! grep -Fq "\"API_BASE_URL\": \"$API_BASE_URL\"" "$PRODUCTION_CONFIG"; then
+      echo "ERROR: Expected the AWS production API URL in $PRODUCTION_CONFIG." >&2
+      exit 1
+    fi
+    ;;
+  *)
+    usage
+    exit 64
+    ;;
+esac
+API_HOST="${API_BASE_URL#https://}"
 
 case "$TARGET_PLATFORM" in
   android)
@@ -129,16 +158,6 @@ fi
 if [[ "$install_ios" == true ]]; then
   require_command xcrun
   require_command python3
-fi
-
-if [[ ! -f "$PRODUCTION_CONFIG" ]]; then
-  echo "ERROR: Production mobile configuration is missing: $PRODUCTION_CONFIG" >&2
-  exit 1
-fi
-
-if ! grep -Fq '"API_BASE_URL": "https://api.bingo.bakaroo.com"' "$PRODUCTION_CONFIG"; then
-  echo "ERROR: Expected the AWS production API URL in $PRODUCTION_CONFIG." >&2
-  exit 1
 fi
 
 android_devices=()
@@ -212,7 +231,7 @@ if [[ "$install_ios" == true && $ios_device_count == 0 && $ios_physical_device_c
   exit 1
 fi
 
-echo "Installing for $TARGET_PLATFORM: discovered $android_emulator_count booted Android emulator(s), $android_physical_device_count attached physical Android device(s), $ios_physical_device_count attached physical iOS device(s), and $ios_device_count booted iOS simulator(s)."
+echo "Installing for $TARGET_PLATFORM ($TARGET_ENVIRONMENT): discovered $android_emulator_count booted Android emulator(s), $android_physical_device_count attached physical Android device(s), $ios_physical_device_count attached physical iOS device(s), and $ios_device_count booted iOS simulator(s)."
 if [[ "$install_android" == true ]]; then
   for index in "${!android_devices[@]}"; do
     echo "  Android ${android_device_types[$index]}: ${android_devices[$index]}"
@@ -244,9 +263,9 @@ installed_android=0
 installed_ios=0
 
 if [[ "$install_android" == true ]]; then
-  echo "Building Android release APK with https://api.bingo.bakaroo.com..."
+  echo "Building Android release APK with $API_BASE_URL..."
   flutter build apk --release \
-    --dart-define-from-file="$PRODUCTION_CONFIG" \
+    "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
   for index in "${!android_devices[@]}"; do
@@ -290,9 +309,9 @@ if [[ "$install_android" == true ]]; then
 fi
 
 if [[ "$install_ios" == true && "$install_ios_simulators" == true && $ios_device_count -gt 0 ]]; then
-  echo "Building iOS simulator app with https://api.bingo.bakaroo.com..."
+  echo "Building iOS simulator app with $API_BASE_URL..."
   flutter build ios --simulator --debug \
-    --dart-define-from-file="$PRODUCTION_CONFIG" \
+    "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
   for identifier in ${ios_devices[@]+"${ios_devices[@]}"}; do
@@ -314,10 +333,10 @@ if [[ "$install_ios" == true && "$install_ios_simulators" == true && $ios_device
 fi
 
 if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
-  echo "Building signed iOS release app for physical devices with https://api.bingo.bakaroo.com..."
+  echo "Building signed iOS release app for physical devices with $API_BASE_URL..."
   echo "Physical iOS installation requires a development team and valid signing configured in Xcode."
   flutter build ios --release \
-    --dart-define-from-file="$PRODUCTION_CONFIG" \
+    "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
   for identifier in "${ios_physical_devices[@]}"; do
@@ -342,7 +361,7 @@ if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
   done
 fi
 
-echo "Installed production-configured player builds on $installed_android Android device(s) and $installed_ios iOS device(s) (simulators and physical devices)."
+echo "Installed $TARGET_ENVIRONMENT-configured player builds on $installed_android Android device(s) and $installed_ios iOS device(s) (simulators and physical devices)."
 if (( ${#failures[@]} > 0 )); then
   printf 'ERROR: Installation failed on %d device(s):\n' "${#failures[@]}" >&2
   printf '  - %s\n' "${failures[@]}" >&2

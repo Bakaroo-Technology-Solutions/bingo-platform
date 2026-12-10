@@ -19,8 +19,8 @@ import 'package:bingo_player/src/features/home/presentation/home_screen.dart';
 import 'package:bingo_player/src/features/home/presentation/home_shell.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
-import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
+import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
@@ -76,8 +76,11 @@ Widget app({
     activeSessionsProvider.overrideWith((ref) async => sessions ?? [session]),
     upcomingSessionsProvider.overrideWith((ref) async => sessions ?? [session]),
     myGameSessionTicketCountsProvider.overrideWith(
-      (ref) async =>
-          (ticketCounts: {session.id: 1}, unclaimedWinSessionIds: <int>{}),
+      (ref) async => (
+        ticketCounts: {session.id: 1},
+        unclaimedWinSessionIds: <int>{},
+        historyEntriesBySession: <int, List<PlayerGameHistoryItem>>{},
+      ),
     ),
     liveGameControllerProvider(
       session.id,
