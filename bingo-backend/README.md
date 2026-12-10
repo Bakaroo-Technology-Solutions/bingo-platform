@@ -93,8 +93,11 @@ the protected runtime environment and secret setup.
 The checked-in [OpenAPI contract](openapi.json) is a documentation and fixture
 snapshot. During local development the live contract is at
 `http://localhost:8080/v3/api-docs`. Backend validation tests required API
-operations and fields directly from that generated contract and compare its
-paths, components, and global security with this snapshot. Refresh
+operations, response definitions, schema references, and authentication directly
+from that generated contract. Adding an endpoint does not require updating the
+snapshot to pass validation. Each contract test exports the current specification
+to `target/surefire-reports/openapi-generated.json`, included in CI test artifacts.
+Failures report concise contract problems instead of dumping the full API JSON. Refresh
 `openapi.json` when publishing an API documentation update by running
 `OpenApiContractIntegrationTest` with `-DupdateOpenApi=true` against the
 isolated Maven MySQL test database.
