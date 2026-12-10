@@ -88,6 +88,12 @@ public class PublicGameController {
         return bingoGameService.getPlayerSession(id);
     }
 
+    @GetMapping("/sessions/{id}/spectator-board")
+    @PreAuthorize("hasRole('PLAYER')")
+    public BingoGameService.SpectatorBoard spectatorBoard(@PathVariable Long id) {
+        return bingoGameService.getSpectatorBoard(id);
+    }
+
     @PostMapping("/sessions/{id}/tickets")
     @PreAuthorize("hasRole('PLAYER')")
     @ApiResponse(responseCode = "201", description = "Ticket purchased", useReturnTypeSchema = true)

@@ -182,6 +182,8 @@ jobs:
       - name: Build admin
         if: steps.changes.outputs.admin == 'true'
         working-directory: bingo-admin
+        env:
+          VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
         run: |
           npm ci
           npm run build

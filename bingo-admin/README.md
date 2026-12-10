@@ -13,6 +13,10 @@ and never a secret. For local development, set it in ignored `.env.local`:
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
+Set `VITE_DEPLOY_ENVIRONMENT=test` in `.env.local` when a local admin build
+should be visibly marked as the test environment (for example, when using a
+local API URL). The deployment workflow sets this automatically for each lane.
+
 Run:
 
 ```bash
@@ -23,6 +27,19 @@ npm run lint
 npm run build
 npm run e2e -- --list
 ```
+
+To build and serve the Admin locally against the test or production API, run
+from the repository root:
+
+```bash
+./frontend-local.sh test
+./frontend-local.sh prod
+```
+
+The script installs dependencies, builds with the selected API URL, and serves
+the bundle locally (Vite prints the URL, normally `http://localhost:4173`).
+The test build displays the **TESTING Environment** banner; the production
+build does not. Production mode connects to the live production API.
 
 `npm run e2e -- --list` discovers browser tests without running them or needing
 QA credentials. Actual browser tests require the isolated QA environment
@@ -97,3 +114,24 @@ Chromium; it does not create data or deploy the app.
 | Language | Add shared labels and page-specific copy to `adminUiTranslations.ts` and `adminUiTigrinya.ts`; preserve equivalent meaning in English, Amharic, and Tigrinya. |
 
 Review and verification dialogs are intentional exceptions to page-based detail/edit flows where the existing workflow must keep queue context visible. Financial actions retain their precise business names and confirmation steps instead of generic save or submit labels. List filters should be represented in URL query parameters when a page already supports deep links; never put credentials, tokens, or other sensitive data in a URL.
+
+## Local previews of deployed APIs
+
+From the repository root, run `bash frontend-local.sh test` or
+`bash frontend-local.sh prod`. Production mode performs real production actions.
+Test preview uses **http://127.0.0.1:4273** and production preview uses
+**http://127.0.0.1:4274**. Ports are fixed with `--strictPort`; an occupied port
+causes startup to fail rather than changing the browser origin. These origins
+are separate from the old shared port 4173, so old preview sessions are not reused.
+
+Each invocation builds into its own temporary directory and deletes that directory
+when it exits. Previewing one environment cannot overwrite another preview or the
+normal deployment build in `dist`.
+
+The browser sends `/api` and `/ws` requests to its own preview origin. The
+loopback-only preview proxy forwards them to the selected HTTPS API, verifies TLS,
+and removes the local Origin header upstream. No deployed CORS allowlist changes
+are needed. The proxy permits only the two fixed Bingo API targets and is enabled
+only by `preview-local.config.ts`; production builds and ordinary Vite previews
+are unaffected. Do not change a running preview's upstream target or reuse its
+port for a different environment. Sign in separately in each environment.

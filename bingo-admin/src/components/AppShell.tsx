@@ -22,6 +22,13 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
+import {
+  isTestEnvironment,
+  testEnvironmentBannerHeight,
+} from "../config/environment";
+import {
+  TestEnvironmentBanner,
+} from "./TestEnvironmentBanner";
 import { useEffect, useMemo, useState } from "react";
 import {
   Link as RouterLink,
@@ -393,6 +400,7 @@ export function AppShell() {
         }}
       >{t("Skip to main content")}</Link>
       <AppBar position="fixed" sx={{ zIndex: (theme: Theme) => theme.zIndex.drawer + 1 }}>
+        <TestEnvironmentBanner />
         <Toolbar sx={{ gap: 1, px: { xs: 1, sm: 2 } }}>
           {isMobile ? (
             <Button
@@ -503,6 +511,7 @@ export function AppShell() {
           },
         }}
       >
+        {isTestEnvironment ? <Box aria-hidden="true" sx={{ height: testEnvironmentBannerHeight, flexShrink: 0 }} /> : null}
         <Toolbar />
         <Box
           component="nav"
@@ -757,6 +766,7 @@ export function AppShell() {
           pb: { xs: 3, md: 4 },
         }}
       >
+        {isTestEnvironment ? <Box aria-hidden="true" sx={{ height: testEnvironmentBannerHeight, flexShrink: 0 }} /> : null}
         <Toolbar />
           <Box className="admin-page-content" sx={{ width: "100%", minWidth: 0, mx: "auto" }}>
           {pageTrail ? (

@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { http } from "./http";
+import { http, isTestApiBaseUrl } from "./http";
 import { clearSession, readSession, writeSession } from "./session";
 const session = {
   accessToken: "disposable-test-token",
@@ -48,6 +48,15 @@ describe("HTTP client session handling", () => {
   beforeEach(() => {
     originalAdapter = http.defaults.adapter;
     clearSession();
+  });
+
+  describe("test API detection", () => {
+    it("matches only the configured test API host", () => {
+      expect(isTestApiBaseUrl("https://api.test.bingo.bakaroo.com")).toBe(true);
+      expect(isTestApiBaseUrl("https://api.bingo.bakaroo.com")).toBe(false);
+      expect(isTestApiBaseUrl("https://api.test.bingo.bakaroo.com.example.invalid")).toBe(false);
+      expect(isTestApiBaseUrl("not a URL")).toBe(false);
+    });
   });
 
   afterEach(() => {

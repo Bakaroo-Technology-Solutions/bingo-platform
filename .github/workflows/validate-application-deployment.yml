@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - deployment/aws/**
+      - deployment/admin/**
+      - frontend-local.sh
+      - scripts/qa/test_frontend_local.py
       - deployment/mobile/prepare-store-credentials.py
       - deployment/mobile/test_prepare_store_credentials.py
       - deployment/mobile/configure_ios_bundle_id.py
