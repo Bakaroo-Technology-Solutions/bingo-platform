@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
@@ -534,6 +535,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                           onAction: () => unawaited(_refreshSessions()),
                         ),
                         data: (liveSessions) => _SessionList(
+                          watchOnly: true,
                           sessions: liveSessions
                             ..sort(
                               (a, b) => a.scheduledStartAt.compareTo(
@@ -956,6 +958,7 @@ class _SessionList extends StatelessWidget {
     required this.onRefresh,
     required this.onBuy,
     required this.purchasesEnabled,
+    this.watchOnly = false,
     this.ownedTicketCounts,
     this.onBuyMore,
   });
@@ -965,6 +968,7 @@ class _SessionList extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final ValueChanged<GameSession>? onBuy;
   final bool purchasesEnabled;
+  final bool watchOnly;
   final Map<int, int>? ownedTicketCounts;
   final ValueChanged<GameSession>? onBuyMore;
 
@@ -1100,15 +1104,18 @@ class _SessionList extends StatelessWidget {
                                   key: ValueKey('live-game-${session.id}'),
                                   onPressed: () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          SessionDetailScreen(session: session),
+                                      builder: (_) => watchOnly
+                                          ? WatchGameScreen(session: session)
+                                          : SessionDetailScreen(session: session),
                                     ),
                                   ),
                                   icon: const Icon(
                                     Icons.sports_esports_outlined,
                                   ),
                                   label: Text(
-                                    isLive
+                                    watchOnly
+                                        ? 'Watch game'
+                                        : isLive
                                         ? localizations.liveGameTitle
                                         : localizations.myTicketsTitle,
                                   ),

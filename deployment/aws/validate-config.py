@@ -2,7 +2,6 @@
 import os
 import base64
 from decimal import Decimal, InvalidOperation
-from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 origins = {}
 deployment_environment = os.environ.get('DEPLOY_ENVIRONMENT', 'prod')
@@ -60,44 +59,10 @@ admin_url = urlsplit(origins['ADMIN_PUBLIC_URL'])
 if (activation.scheme != admin_url.scheme or activation.netloc != admin_url.netloc
         or not activation.path or activation.username or activation.password):
     raise SystemExit('ADMIN_ACCOUNT_ACTIVATION_URL must use the admin origin and activation route')
-bootstrap_enabled = os.environ.get('ADMIN_BOOTSTRAP_ENABLED', 'false').strip().lower()
-if bootstrap_enabled not in ('true', 'false'):
-    raise SystemExit('ADMIN_BOOTSTRAP_ENABLED must be true or false')
-if bootstrap_enabled == 'true':
-    for key in ('ADMIN_BOOTSTRAP_PHONE', 'ADMIN_BOOTSTRAP_NAME', 'ADMIN_BOOTSTRAP_EMAIL',
-                'ADMIN_BOOTSTRAP_PASSWORD'):
-        if not os.environ.get(key, '').strip():
-            raise SystemExit(key + ' is required when ADMIN_BOOTSTRAP_ENABLED=true')
-
-email_bootstrap = os.environ.get('ADMIN_EMAIL_BOOTSTRAP_ENABLED', 'false').strip().lower()
-if email_bootstrap not in ('true', 'false'):
-    raise SystemExit('ADMIN_EMAIL_BOOTSTRAP_ENABLED must be true or false')
-if email_bootstrap == 'true':
-    import re
-    emails = os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').split(',')
-    if not all(len(email.strip()) <= 255 and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email.strip()) for email in emails):
-        raise SystemExit('ADMIN_BOOTSTRAP_EMAILS must contain comma-separated valid email addresses')
-    if bootstrap_enabled == 'true':
-        raise SystemExit('Enable only one admin bootstrap mode at a time')
-
-if bootstrap_enabled == 'true' or email_bootstrap == 'true':
-    if deployment_environment != 'prod':
-        raise SystemExit('Admin bootstrap is permitted only for an explicitly approved production deployment')
-    if os.environ.get('ADMIN_BOOTSTRAP_APPROVED', '').strip().lower() != 'true':
-        raise SystemExit('Admin bootstrap requires approve_initial_admin_bootstrap=true for this workflow run')
-    raw_expiry = os.environ.get('ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT', '').strip()
-    try:
-        if not raw_expiry.endswith('Z'):
-            raise ValueError()
-        expiry = datetime.fromisoformat(raw_expiry.replace('Z', '+00:00'))
-        if expiry.tzinfo is None:
-            raise ValueError()
-        expiry = expiry.astimezone(timezone.utc)
-    except ValueError:
-        raise SystemExit('ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT must be a UTC RFC3339 timestamp')
-    now = datetime.now(timezone.utc)
-    if not now < expiry <= now + timedelta(minutes=60):
-        raise SystemExit('Admin bootstrap approval must be unexpired and expire within 60 minutes')
+import re
+emails = os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').split(',')
+if not all(len(email.strip()) <= 255 and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email.strip()) for email in emails):
+    raise SystemExit('ADMIN_BOOTSTRAP_EMAILS must contain comma-separated valid email addresses for test and production')
 
 
 provider = os.environ.get('APP_EMAIL_PROVIDER', '').strip()
@@ -119,4 +84,4 @@ try:
         raise ValueError()
 except Exception:
     raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of exactly 32 bytes')
-print('Bingo deployment URLs, origins, bootstrap, and email provider configuration validated')
+print('Bingo deployment URLs, origins, Admin bootstrap recipients, and email provider configuration validated')

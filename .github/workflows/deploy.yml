@@ -17,15 +17,6 @@ on:
         type: boolean
         required: true
         default: false
-      approve_initial_admin_bootstrap:
-        description: Explicitly approve one-time production Admin provisioning for this run
-        type: boolean
-        required: true
-        default: false
-      admin_bootstrap_approval_expires_at:
-        description: UTC RFC3339 expiry for the approval (must be within 60 minutes)
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -70,21 +61,12 @@ jobs:
       APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER }}
       APP_EMAIL_FROM: ${{ vars.APP_EMAIL_FROM }}
       BINGO_DEPOSIT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_DEPOSIT_BANK_ENCRYPTION_KEY || secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
-      ADMIN_BOOTSTRAP_PASSWORD: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && secrets.ADMIN_BOOTSTRAP_PASSWORD || '' }}
       MYSQL_HOST: ${{ vars.MYSQL_HOST }}
       MYSQL_USER: ${{ vars.MYSQL_USER }}
       CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
       WEBSOCKET_ALLOWED_ORIGINS: ${{ vars.WEBSOCKET_ALLOWED_ORIGINS }}
       ADMIN_ACCOUNT_ACTIVATION_URL: ${{ vars.ADMIN_ACCOUNT_ACTIVATION_URL }}
-      ADMIN_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
-      ADMIN_EMAIL_BOOTSTRAP_ENABLED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && vars.ADMIN_EMAIL_BOOTSTRAP_ENABLED == 'true' && 'true' || 'false' }}
       ADMIN_BOOTSTRAP_EMAILS: ${{ vars.ADMIN_BOOTSTRAP_EMAILS }}
-      ADMIN_BOOTSTRAP_PHONE: ${{ vars.ADMIN_BOOTSTRAP_PHONE }}
-      ADMIN_BOOTSTRAP_NAME: ${{ vars.ADMIN_BOOTSTRAP_NAME }}
-      ADMIN_BOOTSTRAP_EMAIL: ${{ vars.ADMIN_BOOTSTRAP_EMAIL }}
-      ADMIN_BOOTSTRAP_APPROVED: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && 'true' || 'false' }}
-      ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && inputs.admin_bootstrap_approval_expires_at || '' }}
-      ADMIN_BOOTSTRAP_APPROVAL_RUN_ID: ${{ github.ref == 'refs/heads/release' && inputs.approve_initial_admin_bootstrap == true && github.run_id || '' }}
       SPRING_MAIL_HOST: ${{ vars.SPRING_MAIL_HOST }}
       SPRING_MAIL_PORT: ${{ vars.SPRING_MAIL_PORT }}
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -200,6 +182,8 @@ jobs:
       - name: Build admin
         if: steps.changes.outputs.admin == 'true'
         working-directory: bingo-admin
+        env:
+          VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
         run: |
           npm ci
           npm run build

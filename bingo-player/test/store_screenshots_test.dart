@@ -145,12 +145,11 @@ Widget app() => ProviderScope(
     activeSessionsProvider.overrideWith((ref) async => []),
     upcomingSessionsProvider.overrideWith((ref) async => []),
     myGameSessionTicketCountsProvider.overrideWith(
-      (ref) async =>
-          (
-            ticketCounts: <int, int>{},
-            unclaimedWinSessionIds: <int>{},
-            historyEntriesBySession: <int, List<PlayerGameHistoryItem>>{},
-          ),
+      (ref) async => (
+        ticketCounts: <int, int>{},
+        unclaimedWinSessionIds: <int>{},
+        historyEntriesBySession: <int, List<PlayerGameHistoryItem>>{},
+      ),
     ),
   ],
   child: RepaintBoundary(

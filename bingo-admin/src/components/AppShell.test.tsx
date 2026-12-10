@@ -8,6 +8,12 @@ const useSessionMock = vi.fn();
 const clearSessionMock = vi.fn();
 const navigateMock = vi.fn();
 
+vi.mock("../api/http", () => ({
+  apiBaseUrl: "https://api.test.bingo.bakaroo.com",
+  isTestApiBaseUrl: (baseUrl: string) =>
+    new URL(baseUrl).hostname.toLowerCase() === "api.test.bingo.bakaroo.com",
+}));
+
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
   return {
@@ -96,6 +102,7 @@ describe("AppShell", () => {
     );
 
     expect(screen.getAllByRole("banner")[0].textContent).toContain("Sunset Bingo Admin");
+    expect(screen.getByRole("status", { name: "TESTING Environment" })).toHaveTextContent("TESTING Environment");
     expect(screen.getAllByText("Admin Tester")[0]).toBeInTheDocument();
     expect(screen.queryByText("Overview")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /admin tester/i })[0]).toBeInTheDocument();

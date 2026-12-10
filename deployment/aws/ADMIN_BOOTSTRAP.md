@@ -4,8 +4,8 @@
 
 The web/backend workflow selects `test` for `develop` and `prod` for `release`.
 Put deployment settings and secrets in their matching GitHub Environments.
-The `test` Environment must never contain a production bootstrap password or
-identity.
+Configure `ADMIN_BOOTSTRAP_EMAILS` separately in both Environments. The
+`test` list is used by `develop`; the `prod` list is used by `release`.
 
 The deployment uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
 `LIGHTSAIL_SSH_KEY_B64` settings. It populates runner-local `known_hosts`
@@ -14,11 +14,11 @@ for deployment connections. No additional GitHub setting is required.
 
 ## Admin bootstrap policy
 
-Production email bootstrap and legacy one-account bootstrap are both disabled by default. No production Admin email addresses are embedded in the workflow. The email bootstrap recipient list is sourced only from the `prod` Environment variable `ADMIN_BOOTSTRAP_EMAILS`; legacy account fields are likewise `prod` Environment variables. Email bootstrap creates a missing address as a pending Admin and sends a single-use, 24-hour activation link for password creation; it does not email a temporary password. If activation email delivery fails, the new account is rolled back so a later approved deployment can retry. If the email already belongs to any account, bootstrap skips it without changing or promoting that identity. Existing account identities are never upgraded, disabled, deleted, or have their password changed by either bootstrap service.
+Admin email bootstrap runs automatically on each `develop` and `release` backend deployment; no enable/disable variable or per-run bootstrap approval is needed. The workflow reads `ADMIN_BOOTSTRAP_EMAILS` from the selected Environment. For each address not already associated with an account, bootstrap creates a pending Admin and sends a single-use, 24-hour activation link so the recipient can set their password; it does not email a temporary password. Existing accounts with those emails are skipped without modification or promotion. If activation email delivery fails, that account creation is rolled back and deployment startup fails, so correct email-provider settings are required in both Environments.
 
-If initial provisioning is needed, use the `Build and Deploy Bingo` workflow on `release`, select production confirmation, and set `approve_initial_admin_bootstrap=true`. Supply `admin_bootstrap_approval_expires_at` as a UTC timestamp ending in `Z`, no more than 60 minutes in the future. The workflow run records the actor and inputs. Bootstrap is enabled only when the corresponding `prod` Environment variable (`ADMIN_EMAIL_BOOTSTRAP_ENABLED=true` or `ADMIN_BOOTSTRAP_ENABLED=true`) is also set. Enable only one mode at a time; the deployment validator checks the complete configuration before SSH starts. Email mode also requires a deliberate `ADMIN_BOOTSTRAP_EMAILS` list. Legacy mode requires a one-time phone, name, email, and `ADMIN_BOOTSTRAP_PASSWORD` secret.
+The deployment validator requires a non-empty, valid comma-separated recipient list in both Environments before SSH starts. A manual production dispatch still requires `confirm_production=true`; that is the existing production deployment safeguard, not an Admin bootstrap toggle.
 
-At application startup, the bootstrap runners require the recorded GitHub Actions run ID and recheck the approval expiry. They log the run ID and expiry when bootstrap is authorized, linking provisioning logs to the reviewed workflow run. If deployment is delayed past expiry, provisioning is skipped and the application starts normally. After provisioning, disable the relevant `prod` Environment variables and remove the one-time password secret. The next deployment runs with both bootstrap modes disabled. Do not delete or recreate existing Admin accounts as a bootstrap workaround; use the normal Admin account recovery process.
+The bootstrap runner checks every configured address at application startup on each backend deployment. Keep the recipient list configured; after the account exists, subsequent deployments skip it. Do not delete or recreate existing Admin accounts as a bootstrap workaround; use the normal Admin account recovery process.
 
 ## Required secret rotation
 

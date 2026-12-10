@@ -1,6 +1,5 @@
 import importlib.util
 import base64
-from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import shutil
@@ -210,6 +209,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
         }
         for minimum, maximum in [('', '5000.00'), ('10.001', '5000.00'), ('20.00', '10.00')]:
             invalid_policy = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
@@ -278,6 +278,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
         }
         test_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -340,6 +341,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
             'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
+            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
         }
         missing_provider = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -365,7 +367,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotEqual(graph_result.returncode, 0)
         self.assertIn('MICROSOFT_GRAPH_TENANT_ID is required', graph_result.stderr)
 
-    def test_production_admin_bootstrap_requires_explicit_unexpired_short_approval(self):
+    def test_admin_email_bootstrap_recipients_are_required_for_test_and_production(self):
         base_env = {
             'DEPLOY_ENVIRONMENT': 'prod',
             'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
@@ -383,30 +385,48 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'admin@example.invalid',
-            'ADMIN_EMAIL_BOOTSTRAP_ENABLED': 'true',
             'ADMIN_BOOTSTRAP_EMAILS': 'first@example.invalid',
-            'ADMIN_BOOTSTRAP_ENABLED': 'false',
         }
-        missing = subprocess.run([sys.executable, str(AWS / 'validate-config.py')], env=dict(os.environ, **base_env),
-                                 capture_output=True, text=True)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn('approve_initial_admin_bootstrap=true', missing.stderr)
+        environments = [
+            {
+                **base_env,
+                'DEPLOY_ENVIRONMENT': 'test',
+                'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
+                'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
+                'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
+                'PUBLIC_SITE_INDEXABLE': 'false',
+                'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+                'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
+            },
+            base_env,
+        ]
+        for environment in environments:
+            with self.subTest(environment=environment['DEPLOY_ENVIRONMENT']):
+                success = subprocess.run(
+                    [sys.executable, str(AWS / 'validate-config.py')],
+                    env=dict(os.environ, **environment),
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(success.returncode, 0, success.stderr)
 
-        approved = {
-            **base_env,
-            'ADMIN_BOOTSTRAP_APPROVED': 'true',
-            'ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT': (datetime.now(timezone.utc) + timedelta(minutes=30))
-            .replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
-        }
-        success = subprocess.run([sys.executable, str(AWS / 'validate-config.py')], env=dict(os.environ, **approved),
-                                 capture_output=True, text=True)
-        self.assertEqual(success.returncode, 0, success.stderr)
+                missing_emails = {**environment, 'ADMIN_BOOTSTRAP_EMAILS': ''}
+                missing_result = subprocess.run(
+                    [sys.executable, str(AWS / 'validate-config.py')],
+                    env=dict(os.environ, **missing_emails),
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(missing_result.returncode, 0)
+                self.assertIn('ADMIN_BOOTSTRAP_EMAILS must contain', missing_result.stderr)
 
-        expired = {**approved, 'ADMIN_BOOTSTRAP_APPROVAL_EXPIRES_AT': '2020-01-01T00:00:00Z'}
-        expired_result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')], env=dict(os.environ, **expired),
-                                        capture_output=True, text=True)
-        self.assertNotEqual(expired_result.returncode, 0)
-        self.assertIn('unexpired and expire within 60 minutes', expired_result.stderr)
+                invalid_emails = {**environment, 'ADMIN_BOOTSTRAP_EMAILS': 'valid@example.invalid,bad-address'}
+                invalid_result = subprocess.run(
+                    [sys.executable, str(AWS / 'validate-config.py')],
+                    env=dict(os.environ, **invalid_emails),
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(invalid_result.returncode, 0)
+                self.assertIn('ADMIN_BOOTSTRAP_EMAILS must contain', invalid_result.stderr)
 
     def test_production_configuration_rejects_missing_or_invalid_deposit_encryption_key(self):
         valid = {
@@ -426,6 +446,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'admin@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
         }
         for override in [
             {'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': ''},
@@ -468,10 +489,15 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00'",
             backend_deployment,
         )
-        self.assertIn('approve_initial_admin_bootstrap', workflow)
-        self.assertIn('ADMIN_BOOTSTRAP_APPROVAL_RUN_ID', workflow)
+        self.assertNotIn('approve_initial_admin_bootstrap', workflow)
+        self.assertNotIn('ADMIN_BOOTSTRAP_APPROVAL', workflow)
+        self.assertNotIn('ADMIN_EMAIL_BOOTSTRAP_ENABLED', workflow)
+        self.assertIn('ADMIN_BOOTSTRAP_EMAILS', workflow)
+        self.assertNotIn('ADMIN_BOOTSTRAP_PASSWORD', workflow)
+        self.assertNotIn('ADMIN_BOOTSTRAP_PHONE', workflow)
+        self.assertNotIn('ADMIN_BOOTSTRAP_NAME', workflow)
+        self.assertNotIn('ADMIN_BOOTSTRAP_EMAIL:', workflow)
         self.assertNotIn('apps@bakaroo.com,equarhishe@gmail.com', workflow)
-        self.assertIn("'false' }}", workflow)
         for relative in ('deployment/aws/deploy-backend.sh', 'deployment/aws/deploy-frontend.sh',
                          'deployment/admin/deploy-admin.sh', 'deployment/admin/rollback-admin.sh'):
             script = (ROOT / relative).read_text()
@@ -479,7 +505,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             for line in script.splitlines():
                 if line.lstrip().startswith(('ssh ', 'scp ')):
                     self.assertIn('${SSH_OPTIONS[@]}', line, relative + ': ' + line)
-        self.assertIn("'ADMIN_BOOTSTRAP_APPROVAL_RUN_ID':'", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
+        self.assertIn("'ADMIN_BOOTSTRAP_EMAILS':''", backend_deployment)
+        self.assertNotIn('ADMIN_BOOTSTRAP_APPROVAL', backend_deployment)
         self.assertIn("settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
 
 

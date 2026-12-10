@@ -21,7 +21,9 @@ void main() {
     expect(_phone, isNotEmpty);
     expect(_pin.length, 6);
 
-    final storage = const SessionStorage();
+    final storage = SessionStorage(
+      apiOrigin: AppConfig.fromEnvironment().apiBaseUri!.origin,
+    );
     await storage.clear();
     await tester.pumpWidget(const BingoApp(key: ValueKey('player-initial')));
     await tester.pumpAndSettle();

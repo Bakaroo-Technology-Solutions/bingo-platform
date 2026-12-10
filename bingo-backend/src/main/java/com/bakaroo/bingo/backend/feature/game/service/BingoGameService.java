@@ -272,6 +272,33 @@ public class BingoGameService {
         return toPlayerSessionResponse(session);
     }
 
+    public record SpectatorBoard(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) { }
+
+    @Transactional(readOnly = true)
+    public SpectatorBoard getSpectatorBoard(Long sessionId) {
+        getPlayerSession(sessionId); // Enforce the same room access rules as the lobby.
+        GameSession session = requireSession(sessionId);
+        List<Ticket> sold = ticketRepository.findBySessionIdOrderByIdAsc(sessionId);
+        if (sold.isEmpty()) return new SpectatorBoard(List.of(), List.of());
+        Ticket displayed = sold.get(0);
+        List<BingoPatternType> completed = new java.util.ArrayList<>();
+        if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
+            Long winnerId = null;
+            for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+                var result = winners.winners(sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
+                if (!result.ticketIds().isEmpty()) {
+                    if (winnerId == null) winnerId = result.ticketIds().get(0);
+                    if (result.ticketIds().contains(winnerId)) completed.add(pattern);
+                }
+            }
+            if (winnerId != null) {
+                Long selectedId = winnerId;
+                displayed = sold.stream().filter(ticket -> ticket.getId().equals(selectedId)).findFirst().orElseThrow();
+            }
+        }
+        return new SpectatorBoard(readGrid(displayed.getGridJson()), completed);
+    }
+
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('ADMIN')")
     public GameSessionResponse getSession(Long sessionId) {
