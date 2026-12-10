@@ -5,6 +5,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "../../api/admin";
 import { clearSession, consumeSessionExpired, writeSession } from "../../api/session";
 import { parseApiError } from "../../api/types";
+import {
+  isTestEnvironment,
+  testEnvironmentBannerHeight,
+} from "../../config/environment";
+import { TestEnvironmentBanner } from "../../components/TestEnvironmentBanner";
 import i18n from "../../i18n";
 import bingoHeroImage from "../../assets/bingo-ethiopia-hero.png";
 
@@ -55,6 +60,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const loginPanelMinHeight = `calc(100dvh - ${isTestEnvironment ? testEnvironmentBannerHeight : 0}px)`;
 
   useEffect(() => {
     if (consumeSessionExpired()) setSessionExpired(true);
@@ -119,9 +125,13 @@ export function LoginPage() {
         minHeight: "100dvh",
         display: "grid",
         gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 42fr) minmax(0, 58fr)" },
+        gridTemplateRows: isTestEnvironment
+          ? `${testEnvironmentBannerHeight}px minmax(0, 1fr)`
+          : "minmax(0, 1fr)",
         bgcolor: "background.paper",
       }}
     >
+      <TestEnvironmentBanner />
       <Box
         component="aside"
         data-testid="login-brand-panel"
@@ -130,7 +140,7 @@ export function LoginPage() {
           position: "relative",
           display: { xs: "none", md: "flex" },
           minWidth: 0,
-          minHeight: "100dvh",
+          minHeight: loginPanelMinHeight,
           overflow: "hidden",
           flexDirection: "column",
           justifyContent: "flex-start",
@@ -208,7 +218,7 @@ export function LoginPage() {
         sx={{
           display: "flex",
           minWidth: 0,
-          minHeight: "100dvh",
+          minHeight: loginPanelMinHeight,
           alignItems: { xs: "flex-start", md: "center" },
           justifyContent: "center",
           px: { xs: 3, sm: 5, md: 6, lg: 8 },

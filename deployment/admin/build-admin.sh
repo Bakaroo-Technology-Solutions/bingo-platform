@@ -6,6 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_ROOT/deployment/lib/common.sh"
 
 VITE_API_BASE_URL_VALUE="${VITE_API_BASE_URL:-}"
+VITE_DEPLOY_ENVIRONMENT_VALUE="${VITE_DEPLOY_ENVIRONMENT:-${DEPLOY_ENVIRONMENT:-}}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -13,12 +14,17 @@ while [[ $# -gt 0 ]]; do
       VITE_API_BASE_URL_VALUE="$2"
       shift
       ;;
+    --environment)
+      VITE_DEPLOY_ENVIRONMENT_VALUE="$2"
+      shift
+      ;;
     --help|-h)
       cat <<'EOF'
-Usage: build-admin.sh --api-base-url https://bingo.example.com
+Usage: build-admin.sh --api-base-url https://bingo.example.com [--environment test|prod]
 
 Environment variables:
   VITE_API_BASE_URL  Public origin used by the Vite build.
+  VITE_DEPLOY_ENVIRONMENT  Optional test or prod banner selection.
 EOF
       exit 0
       ;;
@@ -30,6 +36,13 @@ EOF
 done
 
 [[ -n "$VITE_API_BASE_URL_VALUE" ]] || die "VITE_API_BASE_URL is required"
+if [[ -z "$VITE_DEPLOY_ENVIRONMENT_VALUE" && "$VITE_API_BASE_URL_VALUE" == *test.bingo.bakaroo.com* ]]; then
+  VITE_DEPLOY_ENVIRONMENT_VALUE=test
+fi
+case "$VITE_DEPLOY_ENVIRONMENT_VALUE" in
+  ""|test|prod) ;;
+  *) die "VITE_DEPLOY_ENVIRONMENT must be test or prod" ;;
+esac
 
 require_command npm
 
@@ -41,7 +54,9 @@ else
   npm install
 fi
 
-VITE_API_BASE_URL="$VITE_API_BASE_URL_VALUE" npm run build
+VITE_API_BASE_URL="$VITE_API_BASE_URL_VALUE" \
+  VITE_DEPLOY_ENVIRONMENT="$VITE_DEPLOY_ENVIRONMENT_VALUE" \
+  npm run build
 
 [[ -f dist/index.html ]] || die "Admin build did not produce dist/index.html"
 

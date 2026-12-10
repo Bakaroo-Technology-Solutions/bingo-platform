@@ -18,6 +18,12 @@ vi.mock("../../api/admin", () => ({
   login: (...args: unknown[]) => loginMock(...args),
 }));
 
+vi.mock("../../api/http", () => ({
+  apiBaseUrl: "https://api.test.bingo.bakaroo.com",
+  isTestApiBaseUrl: (baseUrl: string) =>
+    new URL(baseUrl).hostname.toLowerCase() === "api.test.bingo.bakaroo.com",
+}));
+
 vi.mock("../../api/session", () => ({
   writeSession: (...args: unknown[]) => writeSessionMock(...args),
   clearSession: () => clearSessionMock(),
@@ -94,6 +100,7 @@ describe("LoginPage", () => {
     render(<LoginPage />, { wrapper: createWrapper() });
 
     expect(screen.getByRole("heading", { name: "Sign in to Sunset Bingo Admin" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "TESTING Environment" })).toHaveTextContent("TESTING Environment");
     expect(screen.getByText("Bingo operations in one place")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();

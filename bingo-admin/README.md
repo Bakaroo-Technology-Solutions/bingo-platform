@@ -13,6 +13,10 @@ and never a secret. For local development, set it in ignored `.env.local`:
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
+Set `VITE_DEPLOY_ENVIRONMENT=test` in `.env.local` when a local admin build
+should be visibly marked as the test environment (for example, when using a
+local API URL). The deployment workflow sets this automatically for each lane.
+
 Run:
 
 ```bash
@@ -23,6 +27,19 @@ npm run lint
 npm run build
 npm run e2e -- --list
 ```
+
+To build and serve the Admin locally against the test or production API, run
+from the repository root:
+
+```bash
+./frontend-local.sh test
+./frontend-local.sh prod
+```
+
+The script installs dependencies, builds with the selected API URL, and serves
+the bundle locally (Vite prints the URL, normally `http://localhost:4173`).
+The test build displays the **TESTING Environment** banner; the production
+build does not. Production mode connects to the live production API.
 
 `npm run e2e -- --list` discovers browser tests without running them or needing
 QA credentials. Actual browser tests require the isolated QA environment
