@@ -77,7 +77,11 @@ Widget app({
     upcomingSessionsProvider.overrideWith((ref) async => sessions ?? [session]),
     myGameSessionTicketCountsProvider.overrideWith(
       (ref) async =>
-          (ticketCounts: {session.id: 1}, unclaimedWinSessionIds: <int>{}),
+          (
+            ticketCounts: {session.id: 1},
+            unclaimedWinSessionIds: <int>{},
+            historyEntriesBySession: <int, List<PlayerGameHistoryItem>>{},
+          ),
     ),
     liveGameControllerProvider(
       session.id,

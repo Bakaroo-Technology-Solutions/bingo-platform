@@ -15,6 +15,7 @@ import 'package:bingo_player/src/features/community/domain/community_models.dart
 import 'package:bingo_player/src/features/home/presentation/home_shell.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -145,7 +146,11 @@ Widget app() => ProviderScope(
     upcomingSessionsProvider.overrideWith((ref) async => []),
     myGameSessionTicketCountsProvider.overrideWith(
       (ref) async =>
-          (ticketCounts: <int, int>{}, unclaimedWinSessionIds: <int>{}),
+          (
+            ticketCounts: <int, int>{},
+            unclaimedWinSessionIds: <int>{},
+            historyEntriesBySession: <int, List<PlayerGameHistoryItem>>{},
+          ),
     ),
   ],
   child: RepaintBoundary(
