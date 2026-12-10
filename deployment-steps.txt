@@ -33,8 +33,11 @@ secret values. GitHub secrets are write-only.
 
 Configure and verify every required GitHub Environment variable using the
 canonical guide. This includes database, URL/origin, email, wallet/payout,
-public-site, and bootstrap settings. Confirm current Environment values in
-GitHub Settings; a variable name existing does not prove its value is correct.
+public-site, and bootstrap settings. Set `ADMIN_BOOTSTRAP_EMAILS` to the
+intended comma-separated Admin addresses in both `test` and `prod`; bootstrap
+runs automatically on backend deployments from `develop` and `release`.
+Confirm current Environment values in GitHub Settings; a variable name
+existing does not prove its value is correct.
 
 ## 4. Add deployment secrets to both Environments
 
@@ -58,8 +61,6 @@ GitHub Settings; a variable name existing does not prove its value is correct.
       `MICROSOFT_GRAPH_CLIENT_ID`, and `MICROSOFT_GRAPH_CLIENT_SECRET` from an
       Entra app with approved `Mail.Send` application access. For SMTP, supply
       the provider's `SPRING_MAIL_USERNAME` and `SPRING_MAIL_PASSWORD`.
-- [ ] Store `ADMIN_BOOTSTRAP_PASSWORD` only for an explicitly approved,
-      one-time production bootstrap; remove it afterward.
 
 See the inventory and [email setup](deployment/aws/EMAIL_PROVIDERS.md) for
 generation details and the [Admin bootstrap procedure](deployment/aws/ADMIN_BOOTSTRAP.md)
