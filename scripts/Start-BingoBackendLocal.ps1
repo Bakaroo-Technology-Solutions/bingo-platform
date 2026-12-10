@@ -29,6 +29,9 @@ if ($null -eq $maven) {
 if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_SERVICE_TOKEN)) {
     $env:BINGO_BATCH_SERVICE_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_SERVICE_TOKEN', 'User')
 }
+if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
+    $env:BINGO_BATCH_BACKEND_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_BACKEND_TOKEN', 'User')
+}
 
 $javaTempDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\java-tmp\backend'
 New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null

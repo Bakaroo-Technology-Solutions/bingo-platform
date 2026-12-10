@@ -23,7 +23,6 @@ export interface AdminUserProfile {
 }
 
 export interface PrizeSettlementPolicyResponse {
-  environmentEnabled: boolean;
   adminEnabled: boolean;
   settlementEnabled: boolean;
   productionApprovalRequired: boolean;
@@ -707,6 +706,7 @@ export interface WinClaimResponse {
   id: number;
   ticketId: number;
   sessionId: number;
+  sessionName?: string;
   claimantId: number;
   claimantDisplayName?: string;
   claimantPhoneNumber?: string;
@@ -1822,6 +1822,10 @@ export async function resetAdminUserPassword(userId: number) {
 
 export async function resetAdminAccountPassword(request: { token: string; newPassword: string }) {
   await http.post<void>("/api/v1/admin/reset-password", request);
+}
+
+export async function validateAdminPasswordResetToken(token: string) {
+  await http.post<void>("/api/v1/admin/reset-password/validate", { token });
 }
 
 export async function updateAdminUser(userId: number, request: AdminUserUpdateRequest) {

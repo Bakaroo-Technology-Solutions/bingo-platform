@@ -1,10 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAdminRoom, listAdminRooms, updateRoom } from "../../api/admin";
+import {
+  createRoom,
+  getAdminRoom,
+  listAdminRooms,
+  updateRoom,
+} from "../../api/admin";
 import { RoomsPage } from "./RoomsPage";
 
 vi.mock("../../api/admin", () => ({
@@ -14,6 +19,7 @@ vi.mock("../../api/admin", () => ({
   updateRoom: vi.fn(),
 }));
 
+const createRoomMock = vi.mocked(createRoom);
 const getAdminRoomMock = vi.mocked(getAdminRoom);
 const listAdminRoomsMock = vi.mocked(listAdminRooms);
 const updateRoomMock = vi.mocked(updateRoom);
@@ -44,9 +50,52 @@ describe("RoomsPage", () => {
   });
 
   beforeEach(() => {
+    createRoomMock.mockReset().mockResolvedValue({
+      id: 8,
+      version: 1,
+      name: "New Room",
+      description: null,
+      ticketPrice: "0.01",
+      prizePercentage: 0,
+      currency: "ETB",
+      timezone: "Africa/Addis_Ababa",
+      scheduleRule: "WEEKLY",
+      sessionCapacity: 100,
+      maxTicketsPerPlayer: 5,
+      ticketSalesCloseOnSessionStart: true,
+      allowMultipleWinnersPerPrize: true,
+      active: true,
+      configuredPatterns: ["LINE"],
+      configuredPrizes: [
+        { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+      ],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    });
     getAdminRoomMock.mockReset();
     listAdminRoomsMock.mockReset();
-    updateRoomMock.mockReset();
+    updateRoomMock.mockReset().mockResolvedValue({
+      id: 7,
+      version: 2,
+      name: "Updated Room",
+      description: null,
+      ticketPrice: "10.00",
+      prizePercentage: "12.5",
+      currency: "ETB",
+      timezone: "Africa/Addis_Ababa",
+      scheduleRule: "DAILY",
+      sessionCapacity: 100,
+      maxTicketsPerPlayer: 5,
+      ticketSalesCloseOnSessionStart: true,
+      allowMultipleWinnersPerPrize: true,
+      active: true,
+      configuredPatterns: ["LINE"],
+      configuredPrizes: [
+        { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+      ],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
+    });
     getAdminRoomMock.mockResolvedValue({
       id: 7,
       version: 1,
@@ -63,7 +112,10 @@ describe("RoomsPage", () => {
       allowMultipleWinnersPerPrize: true,
       active: true,
       configuredPatterns: ["LINE"],
-      configuredPrizes: [],
+      configuredPrizes: [
+        { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+        { prizeType: "UNSUPPORTED_PATTERN", amount: 50, settlementPath: "PLAYER_WALLET" },
+      ],
       createdAt: "2026-01-01T00:00:00Z",
       updatedAt: "2026-01-01T00:00:00Z",
     });
@@ -84,7 +136,9 @@ describe("RoomsPage", () => {
           allowMultipleWinnersPerPrize: true,
           active: true,
           configuredPatterns: ["LINE"],
-          configuredPrizes: [],
+          configuredPrizes: [
+            { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+          ],
           createdAt: "2026-01-01T00:00:00Z",
           updatedAt: "2026-01-01T00:00:00Z",
         },
@@ -166,6 +220,14 @@ describe("RoomsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Go to next page" }));
     await waitFor(() => expect(listAdminRoomsMock).toHaveBeenLastCalledWith(1, 20, "Evening", true));
+
+    await user.click(screen.getByRole("combobox", { name: "Rows per page:" }));
+    await user.click(await screen.findByRole("option", { name: "50" }));
+    await waitFor(() =>
+      expect(listAdminRoomsMock).toHaveBeenLastCalledWith(0, 50, "Evening", true),
+    );
+    await user.click(screen.getByRole("button", { name: "Create room" }));
+    expect(await screen.findByRole("heading", { name: "Create room" })).toBeInTheDocument();
   });
 
   it("enables save for an edited room only while fields differ from the original", async () => {
@@ -185,5 +247,138 @@ describe("RoomsPage", () => {
     await user.type(nameField, "Evening Room");
     expect(saveButton).toBeDisabled();
     expect(updateRoomMock).not.toHaveBeenCalled();
+  });
+
+  it("creates a room after reviewing its configuration", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    const nameField = await screen.findByRole("textbox", { name: "Room name" });
+    fireEvent.change(nameField, { target: { value: "New Room" } });
+    const currencyField = screen.getByRole("textbox", { name: "Currency" });
+    fireEvent.change(currencyField, { target: { value: "etb" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Game rules" }), {
+      target: { value: "Weeknight bingo" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
+      target: { value: "5.50" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Prize percentage (%)" }), {
+      target: { value: "15" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Timezone" }), {
+      target: { value: "UTC" },
+    });
+    await user.click(screen.getByRole("combobox", { name: "Suggested session cadence" }));
+    await user.click(await screen.findByRole("option", { name: "Monthly" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
+      target: { value: "50" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Max tickets per player" }), {
+      target: { value: "4" },
+    });
+    await user.click(screen.getByRole("button", { name: "Add prize" }));
+    await user.click(screen.getAllByRole("combobox", { name: "Pattern" })[1]);
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+    const prizeAmounts = screen.getAllByRole("spinbutton", { name: "Prize amount" });
+    fireEvent.change(prizeAmounts[1], { target: { value: "50" } });
+    await user.click(screen.getByRole("checkbox", { name: "Room is active" }));
+    await user.click(screen.getByRole("button", { name: "Create room" }));
+    expect(await screen.findByRole("dialog", { name: "Create room" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() =>
+      expect(createRoomMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "New Room",
+          description: "Weeknight bingo",
+          ticketPrice: "5.50",
+          prizePercentage: 15,
+          currency: "ETB",
+          timezone: "UTC",
+          scheduleRule: "MONTHLY",
+          sessionCapacity: 50,
+          maxTicketsPerPlayer: 4,
+          ticketSalesCloseOnSessionStart: true,
+          allowMultipleWinnersPerPrize: true,
+          active: false,
+          configuredPatterns: ["LINE", "FOUR_CORNERS"],
+          configuredPrizes: [
+            { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+            { prizeType: "FOUR_CORNERS", amount: 50, settlementPath: "PLAYER_WALLET" },
+          ],
+        }),
+      ),
+    );
+    expect(await screen.findByText("Evening Room")).toBeInTheDocument();
+  });
+
+  it("reports invalid ticket and prize values without opening confirmation", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    await screen.findByRole("textbox", { name: "Room name" });
+    await user.clear(screen.getByRole("textbox", { name: "Ticket price" }));
+    await user.type(screen.getByRole("textbox", { name: "Ticket price" }), "1.234");
+    await user.click(screen.getByRole("button", { name: "Create room" }));
+    expect(
+      await screen.findByText(
+        "Ticket price must be at least 0.01 and have no more than two decimal places.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByRole("textbox", { name: "Ticket price" }));
+    await user.type(screen.getByRole("textbox", { name: "Ticket price" }), "1.00");
+    await user.clear(screen.getByRole("spinbutton", { name: "Prize amount" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Prize amount" }), "0");
+    await user.click(screen.getByRole("button", { name: "Create room" }));
+    expect(
+      await screen.findByText("Each prize needs an amount of at least 0.01."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Create room" })).not.toBeInTheDocument();
+  });
+
+  it("submits edited room changes and handles save failures", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
+
+    await user.type(await screen.findByRole("textbox", { name: "Room name" }), "Updated");
+    await user.click(screen.getByRole("button", { name: "Add prize" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(updateRoomMock).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({
+          version: 1,
+          name: "Evening RoomUpdated",
+          configuredPatterns: ["LINE", "TWO_LINES"],
+        }),
+      ),
+    );
+    expect(await screen.findByText("Evening Room")).toBeInTheDocument();
+
+    cleanup();
+    updateRoomMock.mockRejectedValueOnce(new Error("Save failed"));
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
+    await user.type(await screen.findByRole("textbox", { name: "Room name" }), " again");
+    await user.click(screen.getByRole("button", { name: "Add prize" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect(
+      await screen.findByText("Something went wrong. Please try again."),
+    ).toBeInTheDocument();
+  });
+
+  it("confirms discarding unsaved room changes", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    await screen.findByRole("textbox", { name: "Room name" });
+    await user.type(screen.getByRole("textbox", { name: "Room name" }), "Draft room");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("dialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(await screen.findByText("Evening Room")).toBeInTheDocument();
   });
 });

@@ -555,10 +555,6 @@ public class BingoGameService {
                 refunds.refund(session);
             }
         }
-        if (next == GameSessionState.STARTED) {
-            validateSessionPrizeConfiguration(session);
-            funding.requireFunded(session);
-        }
         if (next == GameSessionState.CLOSED) {
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
                 if (winners.winners(sessionId, pattern, session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty()) {
@@ -582,6 +578,9 @@ public class BingoGameService {
                 throw new ConflictException("SESSION_HAS_UNCLAIMED_WINS",
                         "Record a player claim or an expired-win disposition for every eligible winning ticket before settlement");
             }
+        }
+        if (next == GameSessionState.STARTED) {
+            funding.requireFunded(session);
         }
         session.setState(next);
         if (next == GameSessionState.STARTED) {
@@ -1292,7 +1291,7 @@ public class BingoGameService {
 
     public void requirePayoutsEnabled() {
         if (!prizeSettlementPolicy.settlementEnabledForUpdate()) {
-            throw new ConflictException("PRIZE_SETTLEMENT_BLOCKED", "Prize settlement is paused by the operating policy or environment gate");
+            throw new ConflictException("PRIZE_SETTLEMENT_BLOCKED", "Prize settlement is paused by Admin policy");
         }
     }
 
@@ -1579,6 +1578,7 @@ public class BingoGameService {
                 claim.getId(),
                 claim.getTicket().getId(),
                 claim.getSession().getId(),
+                claim.getSession().getSessionName(),
                 claim.getClaimant().getId(),
                 claim.getClaimant().getDisplayName(),
                 claim.getClaimant().getNormalizedPhone(),

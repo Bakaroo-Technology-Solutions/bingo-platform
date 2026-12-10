@@ -722,9 +722,9 @@ class _ClaimReviewCard extends ConsumerWidget {
               child: Text(
                 l.claimDeadlineReminder(
                   EthiopianDateTime.dateTime(
-                    state.session!.endedAt!.add(Duration(
-                      seconds: state.session!.claimWindowSeconds!,
-                    )),
+                    state.session!.endedAt!.add(
+                      Duration(seconds: state.session!.claimWindowSeconds!),
+                    ),
                     languageCode: Localizations.localeOf(context).languageCode,
                   ),
                 ),
@@ -1110,9 +1110,9 @@ class _SessionSummaryCard extends ConsumerWidget {
       final message = session.availableSeats < 1
           ? localizations.ticketsSoldOutTitle
           : localizations.ticketLimitReachedTitle;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
       return;
     }
     var quantity = 1;
@@ -1202,14 +1202,18 @@ class _SessionSummaryCard extends ConsumerWidget {
       };
       if (purchaseError == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(localizations.purchaseOutcomeSummary(
-            purchased,
-            selectedQuantity,
-            result.ticketIds.join(', '),
-            result.remainingCount,
-            (result.chargedAmountMinor / 100).toStringAsFixed(2),
-            result.currency,
-          ))),
+          SnackBar(
+            content: Text(
+              localizations.purchaseOutcomeSummary(
+                purchased,
+                selectedQuantity,
+                result.ticketIds.join(', '),
+                result.remainingCount,
+                (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                result.currency,
+              ),
+            ),
+          ),
         );
         return;
       }
@@ -1218,14 +1222,7 @@ class _SessionSummaryCard extends ConsumerWidget {
         builder: (dialogContext) => AlertDialog(
           title: Text(title ?? localizations.errorGeneric),
           content: Text(
-            '${localizations.purchaseOutcomeSummary(
-              purchased,
-              selectedQuantity,
-              result.ticketIds.join(', '),
-              result.remainingCount,
-              (result.chargedAmountMinor / 100).toStringAsFixed(2),
-              result.currency,
-            )}\n\n'
+            '${localizations.purchaseOutcomeSummary(purchased, selectedQuantity, result.ticketIds.join(', '), result.remainingCount, (result.chargedAmountMinor / 100).toStringAsFixed(2), result.currency)}\n\n'
             '${purchaseError.outcomeUnknown ? localizations.purchaseUnknownOutcome : ''}'
             '${purchaseError.outcomeUnknown ? '\n\n' : ''}'
             '${body ?? purchaseError.userMessage(localizations)}',
@@ -1330,9 +1327,7 @@ class _SessionSummaryCard extends ConsumerWidget {
                       if (state.purchaseOutcomeUncertain) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text(
-                              localizations.purchaseUnknownOutcome,
-                            ),
+                            content: Text(localizations.purchaseUnknownOutcome),
                           ),
                         );
                         return;
@@ -1359,7 +1354,9 @@ class _SessionSummaryCard extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
-            subtitle: const Text('How to play, winning patterns, and prize rules'),
+            subtitle: const Text(
+              'How to play, winning patterns, and prize rules',
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showModalBottomSheet<void>(
               context: context,
@@ -1404,7 +1401,8 @@ class _SessionSummaryCard extends ConsumerWidget {
                         return;
                       }
                       final result = await controller.resolvePendingPurchase();
-                      if ((result.purchasedCount > 0 || result.error == null) && context.mounted) {
+                      if ((result.purchasedCount > 0 || result.error == null) &&
+                          context.mounted) {
                         try {
                           await ref.read(walletRepositoryProvider).getBalance();
                         } catch (_) {}
@@ -1414,13 +1412,15 @@ class _SessionSummaryCard extends ConsumerWidget {
                             1,
                             result.ticketIds.join(', '),
                             result.remainingCount,
-                            (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                            (result.chargedAmountMinor / 100).toStringAsFixed(
+                              2,
+                            ),
                             result.currency,
                           );
                           if (result.error == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(summary)),
-                            );
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text(summary)));
                           } else {
                             await showDialog<void>(
                               context: context,
@@ -1431,17 +1431,25 @@ class _SessionSummaryCard extends ConsumerWidget {
                                 ),
                                 actions: [
                                   FilledButton(
-                                    onPressed: () => Navigator.of(dialogContext).pop(),
-                                    child: Text(localizations.claimDialogDismiss),
+                                    onPressed: () =>
+                                        Navigator.of(dialogContext).pop(),
+                                    child: Text(
+                                      localizations.claimDialogDismiss,
+                                    ),
                                   ),
                                 ],
                               ),
                             );
                           }
                         }
-                      } else if (result.error?.outcomeUnknown != true && context.mounted) {
+                      } else if (result.error?.outcomeUnknown != true &&
+                          context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(result.error!.userMessage(localizations))),
+                          SnackBar(
+                            content: Text(
+                              result.error!.userMessage(localizations),
+                            ),
+                          ),
                         );
                       }
                     },
@@ -2067,58 +2075,67 @@ class _ClaimCard extends ConsumerWidget {
                         : controller.selectClaimPattern(value),
             ),
           if (!compact || patterns.length > 1) const SizedBox(height: 12),
-          FilledButton(
-            key: const ValueKey('claim-submit-button'),
-            onPressed:
-                state.isSubmittingClaim ||
-                    ticket == null ||
-                    state.selectedClaimPattern == null ||
-                    !state.canSubmitClaim
-                ? null
-                : () async {
-                    final outcome = await controller.submitClaim();
-                    if (!context.mounted) return;
-                    if (outcome == ClaimSubmissionOutcome.submitted) {
-                      final submittedState = session == null
-                          ? null
-                          : ref.read(
-                              liveGameControllerProvider(session.id),
-                            );
-                      final submittedMessage =
-                          submittedState?.infoMessage ==
-                                  'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
-                          ? localizations.claimSubmittedSettlementPaused
-                          : localizations.claimSubmitted;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(submittedMessage)),
+          if (controller.selectedClaimAlreadySubmitted)
+            Padding(
+              key: const ValueKey('claim-already-submitted-message'),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                localizations.claimAlreadySubmitted,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
+            )
+          else
+            FilledButton(
+              key: const ValueKey('claim-submit-button'),
+              onPressed:
+                  state.isSubmittingClaim ||
+                      ticket == null ||
+                      state.selectedClaimPattern == null ||
+                      !controller.canSubmitSelectedClaim
+                  ? null
+                  : () async {
+                      final outcome = await controller.submitClaim();
+                      if (!context.mounted) return;
+                      if (outcome == ClaimSubmissionOutcome.submitted) {
+                        final submittedState = session == null
+                            ? null
+                            : ref.read(liveGameControllerProvider(session.id));
+                        final submittedMessage =
+                            submittedState?.infoMessage ==
+                                'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
+                            ? localizations.claimSubmittedSettlementPaused
+                            : localizations.claimSubmitted;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(submittedMessage)),
+                        );
+                        return;
+                      }
+                      if (outcome != ClaimSubmissionOutcome.alreadySubmitted) {
+                        return;
+                      }
+                      await showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          key: const ValueKey('claim-already-submitted-dialog'),
+                          content: Text(localizations.claimAlreadySubmitted),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(localizations.claimDialogDismiss),
+                            ),
+                          ],
+                        ),
                       );
-                      return;
-                    }
-                    if (outcome != ClaimSubmissionOutcome.alreadySubmitted) {
-                      return;
-                    }
-                    await showDialog<void>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        key: const ValueKey('claim-already-submitted-dialog'),
-                        content: Text(localizations.claimAlreadySubmitted),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(localizations.claimDialogDismiss),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-            child: state.isSubmittingClaim
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(localizations.submitClaim),
-          ),
+                    },
+              child: state.isSubmittingClaim
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(localizations.submitClaim),
+            ),
           if (!compact &&
               state.infoMessage != null &&
               state.infoMessage != 'CLAIM_ALREADY_SUBMITTED') ...[
@@ -2216,7 +2233,11 @@ class _ClaimHistoryCard extends StatelessWidget {
                             ),
                           if (claim.prizeAmount != null)
                             Text(
-                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : claim.prizeStatus == "PENDING" && !claim.settlementEnabled ? localizations.prizeSettlementPaused : localizations.prizeAwaitingPayment}',
+                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED"
+                                  ? localizations.prizePaid
+                                  : claim.prizeStatus == "PENDING" && !claim.settlementEnabled
+                                  ? localizations.prizeSettlementPaused
+                                  : localizations.prizeAwaitingPayment}',
                             ),
                           if (claim.entitlementId != null)
                             Text(

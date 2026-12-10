@@ -25,9 +25,8 @@ November 11, 2026. Implements corrections from [the source review](admin-game-li
 | `APP_GAME_MINIMUM_HOUSE_MARGIN_BPS` | `1000` | Basis points retained from recognized sales. Configurable from 1 to 9999; 1000 means 10%. Choose the operating value before creating sessions. |
 | `APP_GAME_SESSION_COST_RESERVE` | `0.00` | Costs to reserve per session in its currency, in addition to prizes. Configure realistic operating/payment costs. |
 | `APP_GAME_CLAIM_WINDOW` | `PT24H` | ISO-8601 duration after game closure; must be at least one second. |
-| `APP_GAME_PAYOUTS_ENABLED` | `false` by default; test deployments are intentionally forced off | Environment-level permission for prize settlement only. Effective settlement additionally requires the database-backed Admin policy. Eligible undrawn cancellation refunds do not use this prize-settlement gate. |
 
-Margin, cost reserve, and claim window changes apply to newly created sessions. Changing configuration does not rewrite sold game terms. `APP_GAME_PAYOUTS_ENABLED` remains the deployment permission gate. Flyway V64 initializes the database-backed Admin policy paused because the verified live value cannot be inferred safely during migration. After verifying the environment's prior behavior and intended operating decision, an Admin may enable it at runtime; production resumption requires a different Admin to approve the request. A new pause takes effect immediately. Ticket refunds for eligible undrawn cancellations remain available while prize settlement is paused.
+Margin, cost reserve, and claim window changes apply to newly created sessions. Changing configuration does not rewrite sold game terms. Flyway V64 initializes the database-backed Admin policy paused. That persisted policy is the sole runtime prize-settlement gate and is managed through the Admin UI; production resumption requires a different Admin to approve the request. A new pause takes effect immediately. Ticket refunds for eligible undrawn cancellations remain available while prize settlement is paused.
 
 This is a session budget invariant over recorded funding. It does not independently verify bank assets, physical cash handover, fraud, chargebacks, or costs omitted from the reserve. Those existing financial/reconciliation operations must be satisfied to make the configured margin meaningful.
 
@@ -46,7 +45,7 @@ HAVING COUNT(*) > 1;
 
 If any rows are returned, reconcile them before migration; the unique constraint deliberately fails instead of deleting historical obligations. Confirm no legacy live game is in flight before deployment. Back up the database using the existing deployment procedure.
 
-The application remains undeployed. Production activation requires setting the desired margin/cost/claim-window configuration, reconciling legacy data, verifying the existing funding and payout accounting operations, and deliberately enabling payouts. For V64 rollout, the database policy starts paused; verify the live environment gate and prior effective behavior, then have one Admin request resumption and a second Admin approve it in production. The deployment gate still requires `APP_GAME_PAYOUTS_ENABLED=true`.
+The application remains undeployed. Production activation requires setting the desired margin/cost/claim-window configuration, reconciling legacy data, verifying the existing funding and payout accounting operations, and deliberately enabling payouts. The V64 database policy starts paused; one Admin must request resumption and a second Admin approve it in production. Payout availability is controlled from the Admin UI, not deployment configuration.
 
 ## Verification
 

@@ -69,9 +69,10 @@ def main():
     changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
     require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
             "automatic deployments must detect the complete push range")
-    payout_step = next(step for step in deploy_job["steps"] if step.get("name") == "Require payouts enabled before production promotion")
-    require("refs/heads/release" in payout_step.get("if", "") and "steps.changes.outputs.any" in payout_step.get("if", ""),
-            "production payout gate must apply only to changed applications deployed from release")
+    require("APP_GAME_PAYOUTS_ENABLED" not in deploy_job["env"]
+            and not any(step.get("name") == "Require payouts enabled before production promotion"
+                        for step in deploy_job["steps"]),
+            "payout enablement must be managed by the Admin policy, not deployment configuration")
 
     ci = workflows["pr-validation-pipeline.yml"]
     require(set(ci["on"]["pull_request"]["branches"]) >= {"develop", "release", "main"}, "CI must validate PRs to all promotion branches")

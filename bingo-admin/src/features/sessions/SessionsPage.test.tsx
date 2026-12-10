@@ -4,7 +4,12 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listRooms, listSessions } from "../../api/admin";
+import {
+  type AdminSessionSummaryResponse,
+  listRooms,
+  listSessions,
+} from "../../api/admin";
+import type { PageResponse } from "../../api/types";
 import i18n from "../../i18n";
 import { SessionsPage } from "./SessionsPage";
 
@@ -16,6 +21,47 @@ vi.mock("../../api/admin", () => ({
 
 const listRoomsMock = vi.mocked(listRooms);
 const listSessionsMock = vi.mocked(listSessions);
+
+function sessionFixture(
+  overrides: Partial<AdminSessionSummaryResponse> = {},
+): AdminSessionSummaryResponse {
+  return {
+    id: 15,
+    version: 0,
+    roomId: 4,
+    roomName: "Evening Room",
+    sessionName: "Friday Draw",
+    state: "OPEN",
+    scheduledStartAt: "2099-10-21T15:00:00Z",
+    ticketSalesCutoffAt: "2099-10-21T14:00:00Z",
+    startedAt: null,
+    endedAt: null,
+    ticketPrice: "10.00",
+    prizePercentage: "12.5",
+    currency: "ETB",
+    sessionCapacity: 100,
+    ticketCount: 18,
+    drawCount: 0,
+    winClaimCount: 0,
+    supportTicketCount: 0,
+    configuredPrizes: [],
+    ...overrides,
+  };
+}
+
+function sessionPage(
+  session = sessionFixture(),
+): PageResponse<AdminSessionSummaryResponse> {
+  return {
+    content: [session],
+    page: 0,
+    size: 20,
+    totalElements: 42,
+    totalPages: 3,
+    first: true,
+    last: false,
+  };
+}
 
 function createWrapper({ children }: PropsWithChildren) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -58,37 +104,7 @@ describe("SessionsPage", () => {
         updatedAt: "2026-01-01T00:00:00Z",
       },
     ]);
-    listSessionsMock.mockResolvedValue({
-      content: [
-        {
-          id: 15,
-          version: 0,
-          roomId: 4,
-          roomName: "Evening Room",
-          sessionName: "Friday Draw",
-          state: "OPEN",
-          scheduledStartAt: "2026-10-21T15:00:00Z",
-          ticketSalesCutoffAt: "2026-10-21T14:00:00Z",
-          startedAt: null,
-          endedAt: null,
-          ticketPrice: "10.00",
-          prizePercentage: "12.5",
-          currency: "ETB",
-          sessionCapacity: 100,
-          ticketCount: 18,
-          drawCount: 0,
-          winClaimCount: 0,
-          supportTicketCount: 0,
-          configuredPrizes: [],
-        },
-      ],
-      page: 0,
-      size: 20,
-      totalElements: 42,
-      totalPages: 3,
-      first: true,
-      last: false,
-    });
+    listSessionsMock.mockResolvedValue(sessionPage());
   });
 
   it("loads session rows and forwards search and server-side filters", async () => {
@@ -105,6 +121,9 @@ describe("SessionsPage", () => {
       "href",
       "/session-tickets?sessionId=15",
     );
+    expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Started" })).not.toBeInTheDocument();
     expect(listSessionsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
 
     await user.type(screen.getByRole("textbox", { name: "Search sessions" }), "Friday");
@@ -125,6 +144,45 @@ describe("SessionsPage", () => {
     await user.click(screen.getByRole("combobox", { name: "Start date" }));
     await user.click(await screen.findByRole("option", { name: "Upcoming" }));
     await waitFor(() => expect(listSessionsMock).toHaveBeenLastCalledWith(0, 20, "Friday", "OPEN", 4, true));
+  });
+
+  it("hides Start when the scheduled start is not in the future", async () => {
+    listSessionsMock.mockResolvedValue(
+      sessionPage(
+        sessionFixture({
+          scheduledStartAt: new Date(Date.now() - 1000).toISOString(),
+        }),
+      ),
+    );
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await screen.findByRole("article", { name: "Friday Draw" });
+
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("hides View tickets when the session has no tickets", async () => {
+    listSessionsMock.mockResolvedValue(
+      sessionPage(sessionFixture({ ticketCount: 0 })),
+    );
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await screen.findByRole("article", { name: "Friday Draw" });
+
+    expect(screen.queryByRole("link", { name: "View tickets" })).not.toBeInTheDocument();
+  });
+
+  it("uses an action label for settlement instead of the resulting status", async () => {
+    listSessionsMock.mockResolvedValue(
+      sessionPage(sessionFixture({ state: "CLOSED" })),
+    );
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await screen.findByRole("article", { name: "Friday Draw" });
+
+    expect(screen.getByRole("button", { name: "Settle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settled" })).not.toBeInTheDocument();
   });
 
   it("requests the next server page", async () => {
@@ -187,7 +245,7 @@ describe("SessionsPage", () => {
     render(<SessionsPage />, { wrapper: createWrapper });
 
     const cancellationRule = "Cancellation is available until the first draw, even when tickets have been sold.";
-    const cancelButton = await screen.findByRole("button", { name: "Cancelled" });
+    const cancelButton = await screen.findByRole("button", { name: "Cancel" });
 
     expect(screen.queryByText(cancellationRule)).not.toBeInTheDocument();
     await user.hover(cancelButton);
@@ -195,6 +253,8 @@ describe("SessionsPage", () => {
 
     await user.click(cancelButton);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Change session state: Friday Draw" }))
+      .toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
     );

@@ -13,10 +13,10 @@ Claim reminders remain disabled; claim expiry remains staff-only. Both jobs only
 
 ## Local operation
 
-1. Run `scripts/Initialize-BingoBatchLocalAuth.ps1` once to generate a random `BINGO_BATCH_SERVICE_TOKEN` in the current Windows user's environment. The value is not printed or stored in the repository. Both local launchers load it automatically when it is not already set in the process environment.
+1. Run `scripts/Initialize-BingoBatchLocalAuth.ps1` once to generate random `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN` values in the current Windows user's environment. The values are not printed or stored in the repository. Both local launchers load them automatically when they are not already set in the process environment.
 2. Start the backend with `scripts/Start-BingoBackendLocal.ps1`.
-3. Start the batch service with `scripts/Start-BingoBatchLocal.ps1`. It defaults to profile `dev`, binds to `127.0.0.1:8092`, uses the local `bingo` schema, runs Flyway metadata migrations, and keeps scheduling disabled unless `-EnableScheduler` is explicitly supplied. Use `-Profile qa` only with the approved isolated QA database and restricted credentials.
-4. Configure `BINGO_BATCH_BACKEND_TOKEN` for backend game-operation calls before enabling the scheduler. Never copy production tokens into local configuration.
+3. Start the batch service with `scripts/Start-BingoBatchLocal.ps1 -EnableScheduler` for automatic session starts and live draws. It defaults to profile `dev`, binds to `127.0.0.1:8092`, uses the local `bingo` schema, and runs Flyway metadata migrations. Scheduling remains disabled unless `-EnableScheduler` is explicitly supplied. Use `-Profile qa` only with the approved isolated QA database and restricted credentials.
+4. The scheduler requires `BINGO_BATCH_BACKEND_TOKEN` so it can authenticate game operations to the backend. The initialization script configures a local-only token for both applications. Never copy production tokens into local configuration.
 4. For QA, configure the batch datasource explicitly to the approved isolated QA schema and restricted QA credentials. Never point a destructive or integration check at `bingo` or a production database.
 
 The profile-specific configuration follows the backend's profile names: `dev` uses the local `bingo` schema; `qa` requires separate QA runtime and Flyway credentials; `prod` requires the deployment MySQL variables and verified TLS; and `performance-test` requires its pre-provisioned performance database and disables Flyway and scheduling.

@@ -51,7 +51,7 @@ void main() {
         _historyEntry(2, ticketId: 20),
         _historyEntry(2, ticketId: 21),
       ],
-      [_historyEntry(4), _historyEntry(5)],
+      [_historyEntry(4), _historyEntry(5, sessionState: 'SETTLED')],
     ]);
     await tester.pumpWidget(_app(repository, history: history));
     await tester.pumpAndSettle();
@@ -79,12 +79,81 @@ void main() {
     expect(find.byKey(const ValueKey('live-game-1')), findsOneWidget);
     expect(history.pagesRequested, [0, 1]);
 
+    await tester.tap(find.byKey(const ValueKey('my-games-completed-filter')));
+    await tester.pumpAndSettle();
+    expect(find.text('Game 5'), findsOneWidget);
+    expect(find.text('Tickets: 1'), findsOneWidget);
+
     await _openUpcomingGames(tester);
     expect(find.text('Game 3'), findsOneWidget);
     expect(find.text('Game 6'), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats: 29'), findsWidgets);
   });
+
+  testWidgets(
+    'Completed games show claim action only for server-eligible wins and claim status',
+    (tester) async {
+      final history = _PlayerContentApi([
+        [
+          _historyEntry(50, ticketId: 50, sessionState: 'CLOSED'),
+          _historyEntry(50, ticketId: 51, sessionState: 'CLOSED'),
+          _historyEntry(51, ticketId: 52, sessionState: 'SETTLED'),
+          _historyEntry(52, ticketId: 53, sessionState: 'CLOSED'),
+        ],
+      ]);
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(sessions: []),
+          history: history,
+          unclaimedWinSessionIds: {50},
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            claims: [
+              _winClaim(
+                id: 1,
+                ticketId: 52,
+                ticketCode: 'T-52',
+                pattern: 'LINE',
+                status: 'PENDING_REVIEW',
+                serverValidationPassed: true,
+                prizeStatus: 'PENDING',
+                sessionId: 51,
+              ),
+              _winClaim(
+                id: 2,
+                ticketId: 52,
+                ticketCode: 'T-52',
+                pattern: 'TWO_LINES',
+                status: 'APPROVED',
+                serverValidationPassed: true,
+                prizeStatus: 'SETTLED',
+                sessionId: 51,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('my-games-completed-filter')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('completed-game-50')), findsOneWidget);
+      expect(find.text('Tickets: 2'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('completed-game-action-50')),
+        findsOneWidget,
+      );
+      expect(find.text('Claim prize'), findsOneWidget);
+      expect(find.textContaining('Pending review'), findsOneWidget);
+      expect(find.textContaining('Paid'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('completed-game-action-51')),
+        findsOneWidget,
+      );
+      expect(find.text('View game'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Unsettled wins lists each ticket-pattern claim and hides settled prizes',
@@ -735,10 +804,13 @@ Widget _app(
   GameRepository? gameRepository,
   WalletRepository? walletRepository,
   _PlayerContentApi? history,
+  Set<int> unclaimedWinSessionIds = const {},
 }) => ProviderScope(
   overrides: [
     lobbyRepositoryProvider.overrideWithValue(repository),
-    myUnclaimedWinSessionIdsProvider.overrideWith((ref) async => <int>{}),
+    myUnclaimedWinSessionIdsProvider.overrideWith(
+      (ref) async => unclaimedWinSessionIds,
+    ),
     gameRepositoryProvider.overrideWithValue(
       gameRepository ?? _FakeGameRepository(ownedTicketCount: 0),
     ),
@@ -968,12 +1040,13 @@ WinClaimRecord _winClaim({
   required String pattern,
   required String status,
   required bool serverValidationPassed,
+  int sessionId = 1,
   num? prizeAmount,
   String? prizeStatus,
 }) => WinClaimRecord(
   id: id,
   ticketId: ticketId,
-  sessionId: 1,
+  sessionId: sessionId,
   claimantId: 7,
   claimedPattern: pattern,
   status: status,
@@ -989,16 +1062,19 @@ WinClaimRecord _winClaim({
   prizeStatus: prizeStatus,
 );
 
-PlayerGameHistoryItem _historyEntry(int sessionId, {int? ticketId}) =>
-    PlayerGameHistoryItem(
-      ticketId: ticketId ?? sessionId,
-      sessionId: sessionId,
-      roomName: 'Room',
-      sessionName: 'Game $sessionId',
-      sessionState: 'OPEN',
-      ticketCode: 'ticket',
-      purchasedAt: DateTime.utc(2029),
-    );
+PlayerGameHistoryItem _historyEntry(
+  int sessionId, {
+  int? ticketId,
+  String sessionState = 'OPEN',
+}) => PlayerGameHistoryItem(
+  ticketId: ticketId ?? sessionId,
+  sessionId: sessionId,
+  roomName: 'Room',
+  sessionName: 'Game $sessionId',
+  sessionState: sessionState,
+  ticketCode: 'ticket',
+  purchasedAt: DateTime.utc(2029),
+);
 
 class _PlayerContentApi extends PlayerContentApi {
   _PlayerContentApi(this.pages) : super(Dio());

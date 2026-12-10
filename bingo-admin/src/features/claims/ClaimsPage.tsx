@@ -15,6 +15,8 @@ import {
   Link,
   MenuItem,
   Stack,
+  Tab,
+  Tabs,
   Table,
   TableBody,
   TableCell,
@@ -84,6 +86,7 @@ export function ClaimsPage() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = usePrivateListSearch("claims");
+  const [activeTab, setActiveTab] = useState<"claims" | "unclaimed">("claims");
   const [status, setStatus] = useListSessionState(
     "claims:status",
     () =>
@@ -188,30 +191,6 @@ export function ClaimsPage() {
     actionMutation.isError &&
     parseApiError(actionMutation.error).outcomeUnknown;
 
-  if (claimsQuery.isLoading) {
-    return (
-      <StatusState
-        title={t("Loading claims")}
-        loading
-        message={t("Fetching win claims")}
-      />
-    );
-  }
-
-  if (claimsQuery.error && !claimsQuery.data) {
-    return (
-      <StatusState
-        title={t("Unable to load claims")}
-        message={t(
-          getUserFacingErrorMessage(claimsQuery.error) ??
-            "Something went wrong. Please try again.",
-        )}
-        actionLabel={t("Retry")}
-        onAction={() => claimsQuery.refetch()}
-      />
-    );
-  }
-
   return (
     <AdminTablePage>
       <Stack spacing={3}>
@@ -221,19 +200,60 @@ export function ClaimsPage() {
             "Server validation establishes claim eligibility. Admin approval creates a prize entitlement; wallet settlement is a separate action.",
           )}
           refresh={{
-            isFetching: claimsQuery.isFetching,
-            failed: claimsQuery.isRefetchError,
-            error: claimsQuery.error,
-            onRefresh: () => claimsQuery.refetch(),
+            isFetching:
+              activeTab === "claims"
+                ? claimsQuery.isFetching
+                : unclaimedQuery.isFetching,
+            failed:
+              activeTab === "claims"
+                ? claimsQuery.isRefetchError
+                : unclaimedQuery.isRefetchError,
+            error:
+              activeTab === "claims"
+                ? claimsQuery.error
+                : unclaimedQuery.error,
+            onRefresh: () =>
+              activeTab === "claims"
+                ? claimsQuery.refetch()
+                : unclaimedQuery.refetch(),
           }}
         />
 
-        <Box>
+        <Tabs
+          value={activeTab}
+          onChange={(_, value: "claims" | "unclaimed") => setActiveTab(value)}
+          variant="scrollable"
+          scrollButtons="auto"
+          aria-label={t("Win claims")}
+        >
+          <Tab
+            id="claims-tab-review"
+            aria-controls="claims-panel-review"
+            value="claims"
+            label={t("Win claims")}
+          />
+          <Tab
+            id="claims-tab-unclaimed"
+            aria-controls="claims-panel-unclaimed"
+            value="unclaimed"
+            label={t("Unclaimed eligible wins")}
+          />
+        </Tabs>
+
+        <Box
+          role="tabpanel"
+          id="claims-panel-unclaimed"
+          aria-labelledby="claims-tab-unclaimed"
+          hidden={activeTab !== "unclaimed"}
+        >
           <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {t("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")}
           </Typography>
           <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
+          {unclaimedQuery.isLoading ? (
+            <StatusState title={t("Loading unclaimed wins")} loading />
+          ) : null}
           {unclaimedQuery.isError ? <Alert severity="error">{t("Unable to load unclaimed wins.")}</Alert> : null}
           {unclaimedQuery.data?.length === 0 ? <Alert severity="info">{t("There are no unclaimed eligible wins.")}</Alert> : null}
           {unclaimedQuery.data?.length ? <Table size="small"><TableHead><TableRow>
@@ -248,6 +268,30 @@ export function ClaimsPage() {
           </TableRow>)}</TableBody></Table> : null}
         </Box>
 
+        <Box
+          role="tabpanel"
+          id="claims-panel-review"
+          aria-labelledby="claims-tab-review"
+          hidden={activeTab !== "claims"}
+        >
+          {claimsQuery.isLoading ? (
+            <StatusState
+              title={t("Loading claims")}
+              loading
+              message={t("Fetching win claims")}
+            />
+          ) : claimsQuery.error && !claimsQuery.data ? (
+            <StatusState
+              title={t("Unable to load claims")}
+              message={t(
+                getUserFacingErrorMessage(claimsQuery.error) ??
+                  "Something went wrong. Please try again.",
+              )}
+              actionLabel={t("Retry")}
+              onAction={() => claimsQuery.refetch()}
+            />
+          ) : (
+            <Stack spacing={3}>
         <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
           <TextField
             label={t("Search claim, player, ticket, or session")}
@@ -412,7 +456,7 @@ export function ClaimsPage() {
                           setReference({ kind: "session", id: claim.sessionId })
                         }
                       >
-                        {t("Session")} {claim.sessionId}
+                        {claim.sessionName?.trim() || `${t("Session")} ${claim.sessionId}`}
                       </Link>
                     </Stack>
                   </TableCell>
@@ -532,6 +576,9 @@ export function ClaimsPage() {
           }}
           rowsPerPageOptions={[10, 20, 50]}
         />
+            </Stack>
+          )}
+        </Box>
 
         <Dialog
           open={confirmOpen}

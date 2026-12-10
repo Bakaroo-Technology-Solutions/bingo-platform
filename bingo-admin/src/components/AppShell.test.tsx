@@ -123,6 +123,11 @@ describe("AppShell", () => {
       "href",
       "/prize-entitlements",
     );
+    expect(
+      screen.getAllByRole("link", { name: "Prize entitlements" })[0]
+        .compareDocumentPosition(screen.getAllByRole("link", { name: "Support tickets" })[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Players" })[0]).toHaveAttribute("href", "/players");
     expect(screen.getAllByRole("link", { name: "Player verification" })[0]).toHaveAttribute(
       "href",
@@ -133,11 +138,13 @@ describe("AppShell", () => {
       "href",
       "/wallet/promotional-reward",
     );
-    expect(screen.getAllByRole("link", { name: "Transfer policy" })[0]).toHaveAttribute(
+    expect(screen.queryByRole("link", { name: "Promotional reward grants" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Wallet transfers" })[0]).toHaveAttribute(
       "href",
-      "/wallet/transfer-policy",
+      "/wallet/transfers",
     );
-    expect(screen.getAllByRole("link", { name: "Transfer history" })[0]).toHaveAttribute("href", "/wallet/transfers");
+    expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Transfer history" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Audit logs" })[0]).toHaveAttribute("href", "/audit-logs");
     expect(screen.getAllByText("Dashboard content")[0]).toBeInTheDocument();
 
@@ -225,7 +232,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Promotional rewards" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Promotional reward grants" })[0]).toHaveAttribute(
       "href",
-      "/wallet/promotional-reward-grants",
+      "/wallet/promotional-reward/grants",
     );
     expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Deposit policy" })).not.toBeInTheDocument();
@@ -254,6 +261,38 @@ describe("AppShell", () => {
     ).toHaveAttribute("href", "/players?status=ACTIVE");
     expect(screen.getByText("Player record")).toBeInTheDocument();
     expect(document.title).toBe("Player details | Sunset Bingo Admin");
+  });
+
+  it("keeps the combined transfer navigation active on the policy tab route", () => {
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/wallet/transfer-policy"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="wallet/transfer-policy" element={<div>Transfer policy content</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const navigation = within(
+      screen.getByRole("navigation", { name: "Primary navigation" }),
+    );
+    const transferNavigationLink = navigation.getByRole("link", {
+      name: "Wallet transfers",
+    });
+
+    expect(transferNavigationLink).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(transferNavigationLink).toHaveAttribute(
+      "href",
+      "/wallet/transfers",
+    );
   });
 
   it("shows session ticket lookup to support staff", () => {

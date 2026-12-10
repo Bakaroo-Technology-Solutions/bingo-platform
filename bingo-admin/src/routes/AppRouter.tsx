@@ -101,8 +101,10 @@ const ChangePasswordPage = lazy(() =>
 const WalletPoliciesPage = lazy(() =>
   import("../features/wallet/WalletPoliciesPage").then((module) => ({ default: module.WalletPoliciesPage })),
 );
-const WalletWithdrawalPolicyPage = lazy(() =>
-  import("../features/wallet/WalletWithdrawalPolicyPage").then((module) => ({ default: module.WalletWithdrawalPolicyPage })),
+const PromotionalRewardsPage = lazy(() =>
+  import("../features/wallet/PromotionalRewardsPage").then((module) => ({
+    default: module.PromotionalRewardsPage,
+  })),
 );
 const WalletDepositPolicyPage = lazy(() =>
   import("../features/wallet/WalletDepositPolicyPage").then((module) => ({ default: module.WalletDepositPolicyPage })),
@@ -115,15 +117,18 @@ const ScheduledSessionStartPolicyPage = lazy(() =>
     default: module.ScheduledSessionStartPolicyPage,
   })),
 );
-const WalletTransfersPage = lazy(() =>
-  import("../features/wallet/WalletTransfersPage").then((module) => ({ default: module.WalletTransfersPage })),
+const WalletTransferManagementPage = lazy(() =>
+  import("../features/wallet/WalletTransferManagementPage").then((module) => ({
+    default: module.WalletTransferManagementPage,
+  })),
 );
 const WalletTransferDetailPage = lazy(() =>
   import("../features/wallet/WalletTransferDetailPage").then((module) => ({ default: module.WalletTransferDetailPage })),
 );
-const WalletWithdrawalsPage = lazy(() => import("../features/wallet/WalletWithdrawalsPage").then((module) => ({ default: module.WalletWithdrawalsPage })));
-const SignupRewardGrantsPage = lazy(() =>
-  import("../features/wallet/SignupRewardGrantsPage").then((module) => ({ default: module.SignupRewardGrantsPage })),
+const WalletWithdrawalManagementPage = lazy(() =>
+  import("../features/wallet/WalletWithdrawalManagementPage").then((module) => ({
+    default: module.WalletWithdrawalManagementPage,
+  })),
 );
 const BatchJobsPage = lazy(() =>
   import("../features/batchJobs/BatchJobsPage").then((module) => ({ default: module.BatchJobsPage })),
@@ -182,11 +187,12 @@ export function AppRouter() {
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
-              <Route path="wallet/transfers" element={<WalletTransfersPage />} />
+              <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
-              <Route path="wallet/withdrawals" element={<WalletWithdrawalsPage />} />
-              <Route path="wallet/promotional-reward-grants" element={<SignupRewardGrantsPage />} />
-              <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward-grants" replace />} />
+              <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
+              <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
+              <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
+              <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
             </Route>
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
               <Route path="player-app" element={<PlayerAppPage />} />
@@ -199,13 +205,13 @@ export function AppRouter() {
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />
               <Route path="claims" element={<ClaimsPage />} />
               <Route path="prize-entitlements" element={<PrizeEntitlementsPage />} />
-              <Route path="wallet/promotional-reward" element={<WalletPoliciesPage />} />
+              <Route path="wallet/promotional-reward" element={<PromotionalRewardsPage />} />
               <Route path="wallet/promotional-reward/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/signup-reward" element={<Navigate to="/wallet/promotional-reward" replace />} />
               <Route path="wallet/signup-reward/new" element={<Navigate to="/wallet/promotional-reward/new" replace />} />
-              <Route path="wallet/transfer-policy" element={<WalletPoliciesPage />} />
+              <Route path="wallet/transfer-policy" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
-              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalPolicyPage />} />
+              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
               <Route path="wallet/prize-settlement" element={<PrizeSettlementPolicyPage />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />

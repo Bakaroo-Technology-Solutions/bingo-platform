@@ -101,6 +101,8 @@ describe("ClaimsPage", () => {
     expect(screen.getByTestId("claim-approve-21")).toHaveClass("MuiButton-containedPrimary");
     expect(screen.getByTestId("claim-reject-21")).toHaveClass("MuiButton-outlinedError");
     expect(winClaimsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
+    expect(screen.getByRole("tab", { name: "Win claims" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Unclaimed eligible wins" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("shows eligible unclaimed liabilities and records a reasoned expired disposition", async () => {
@@ -121,7 +123,8 @@ describe("ClaimsPage", () => {
     expireUnclaimedWinMock.mockResolvedValue({} as Awaited<ReturnType<typeof expireUnclaimedWin>>);
     render(<ClaimsPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("Unclaimed eligible wins")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
+    expect(await screen.findByRole("tabpanel", { name: "Unclaimed eligible wins" })).toBeVisible();
     expect(screen.getByText("25.00 ETB")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Expired win disposition reason"), "Claim period expired");
     await userEvent.click(screen.getByRole("button", { name: "Record expired disposition" }));
@@ -145,6 +148,7 @@ describe("ClaimsPage", () => {
     }]);
     render(<ClaimsPage />, { wrapper: createWrapper });
 
+    await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
     expect(await screen.findByText("Provisional (draw in progress)")).toBeInTheDocument();
     expect(screen.getByText("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")).toBeInTheDocument();
     expect(screen.getByText("Available after session closure")).toBeInTheDocument();

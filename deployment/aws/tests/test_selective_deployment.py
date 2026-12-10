@@ -191,7 +191,9 @@ esac
 
 
 class DeploymentUrlValidationTest(unittest.TestCase):
-    def test_real_payout_deployment_requires_explicit_true_but_test_can_remain_disabled(self):
+    def test_payout_enablement_is_not_a_deployment_requirement(self):
+        inherited_env = {key: value for key, value in os.environ.items()
+                         if key != 'APP_GAME_PAYOUTS_ENABLED'}
         common = {
             'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
@@ -211,8 +213,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         }
         for minimum, maximum in [('', '5000.00'), ('10.001', '5000.00'), ('20.00', '10.00')]:
             invalid_policy = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
-                env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
-                     'APP_GAME_PAYOUTS_ENABLED': 'true',
+                env={**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'prod',
                      'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': minimum,
                      'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': maximum}, capture_output=True, text=True)
             self.assertNotEqual(invalid_policy.returncode, 0)
@@ -220,36 +221,27 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                 'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT and APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT policy values',
                 invalid_policy.stderr,
             )
-        for value, diagnostic in [('', 'is omitted'), ('false', "is 'false'")]:
-            result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
-                                    env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
-                                         'APP_GAME_PAYOUTS_ENABLED': value}, capture_output=True, text=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('APP_GAME_PAYOUTS_ENABLED ' + diagnostic, result.stderr)
-
         production = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
-                                     env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
-                                          'APP_GAME_PAYOUTS_ENABLED': 'true'}, capture_output=True, text=True)
+                                     env={**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'prod'}, capture_output=True, text=True)
         self.assertEqual(production.returncode, 0, production.stderr)
         for value in ['', '0', '-1', '10000.001', '100000000000000000.00']:
             invalid_deposit_limit = subprocess.run(
                 [sys.executable, str(AWS / 'validate-config.py')],
-                env={**os.environ, **common, 'DEPLOY_ENVIRONMENT': 'prod',
-                     'APP_GAME_PAYOUTS_ENABLED': 'true', 'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': value},
+                env={**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'prod',
+                     'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': value},
                 capture_output=True, text=True)
             self.assertNotEqual(invalid_deposit_limit.returncode, 0)
             self.assertIn('valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', invalid_deposit_limit.stderr)
 
-        test_env = {**common, 'DEPLOY_ENVIRONMENT': 'test',
+        test_env = {**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'test',
                     'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
                     'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
                     'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
                     'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
                     'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
-                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
-                    'APP_GAME_PAYOUTS_ENABLED': 'false'}
+                    'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account'}
         test_result = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
-                                     env={**os.environ, **test_env}, capture_output=True, text=True)
+                                     env=test_env, capture_output=True, text=True)
         self.assertEqual(test_result.returncode, 0, test_result.stderr)
 
     def test_database_tls_settings_must_be_explicit_and_environment_appropriate(self):
@@ -376,7 +368,6 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_production_admin_bootstrap_requires_explicit_unexpired_short_approval(self):
         base_env = {
             'DEPLOY_ENVIRONMENT': 'prod',
-            'APP_GAME_PAYOUTS_ENABLED': 'true',
             'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
             'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
@@ -420,7 +411,6 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_production_configuration_rejects_missing_or_invalid_deposit_encryption_key(self):
         valid = {
             'DEPLOY_ENVIRONMENT': 'prod',
-            'APP_GAME_PAYOUTS_ENABLED': 'true',
             'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT': '10000.00',
             'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT': '10.00',
             'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT': '5000.00',
@@ -468,10 +458,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('MYSQL_SSL_MODE: VERIFY_IDENTITY', workflow)
         self.assertIn("MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'", workflow)
         self.assertIn('group: bingo-deploy-shared-host', workflow)
-        self.assertIn("if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'", workflow)
-        change_detection_step = workflow.index('- name: Detect affected applications')
-        payout_gate_step = workflow.index('- name: Require payouts enabled before production promotion')
-        self.assertLess(change_detection_step, payout_gate_step)
+        self.assertNotIn('APP_GAME_PAYOUTS_ENABLED', workflow)
+        self.assertNotIn('Require payouts enabled before production promotion', workflow)
         self.assertNotIn("refs/heads/main", workflow)
         backend_deployment = (AWS / 'deploy-backend.sh').read_text()
         self.assertIn('test) expected_database=bingotest; expected_port=8091;', backend_deployment)

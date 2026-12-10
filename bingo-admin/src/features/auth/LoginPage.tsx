@@ -6,6 +6,7 @@ import { login } from "../../api/admin";
 import { clearSession, consumeSessionExpired, writeSession } from "../../api/session";
 import { parseApiError } from "../../api/types";
 import i18n from "../../i18n";
+import bingoHeroImage from "../../assets/bingo-ethiopia-hero.png";
 
 const LOGIN_EMAIL_KEY = "bingo-admin-login-email";
 
@@ -77,6 +78,11 @@ export function LoginPage() {
     location.state !== null &&
     "accountActivated" in location.state &&
     location.state.accountActivated === true;
+  const passwordReset =
+    typeof location.state === "object" &&
+    location.state !== null &&
+    "passwordReset" in location.state &&
+    location.state.passwordReset === true;
 
   const mutation = useMutation({
     mutationFn: () => login({ email, password }),
@@ -156,6 +162,20 @@ export function LoginPage() {
           <SunsetBingoBrand />
         </Box>
         <Box sx={{ position: "relative", zIndex: 1, maxWidth: 570, py: 6, my: "auto" }}>
+          <Box
+            component="img"
+            src={bingoHeroImage}
+            alt="Bingo Ethiopia"
+            sx={{
+              display: "block",
+              width: "100%",
+              maxWidth: 520,
+              height: "auto",
+              mb: 4,
+              borderRadius: 3,
+              boxShadow: "0 16px 40px rgba(4, 12, 24, 0.28)",
+            }}
+          />
           <Typography
             variant="overline"
             sx={{ color: "primary.light", letterSpacing: "0.14em" }}
@@ -202,6 +222,7 @@ export function LoginPage() {
           </Box>
           <Stack spacing={3.5}>
             {accountActivated ? <Alert severity="success">{t("activation.success")}</Alert> : null}
+            {passwordReset ? <Alert severity="success">{t("auth.passwordResetSuccess")}</Alert> : null}
             {sessionExpired ? <Alert severity="info">{t("login.sessionExpired")}</Alert> : null}
             <Stack spacing={1}>
               <Typography

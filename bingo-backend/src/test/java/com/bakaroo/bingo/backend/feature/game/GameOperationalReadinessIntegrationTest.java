@@ -28,7 +28,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"app.game.policy.payouts-enabled=true", "DEPLOY_ENVIRONMENT=prod"})
+@SpringBootTest(properties = {"DEPLOY_ENVIRONMENT=prod"})
 @ActiveProfiles("test")
 @Transactional
 class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
@@ -241,18 +241,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
     }
 
-    @Test void unfundedAndPromotionalOnlyGamesCannotStart() {
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
-        Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
-        wallet.setAvailableBalance(BigDecimal.ZERO);
-        wallet.setPromotionalBalance(new BigDecimal("1000.00"));
-        wallets.save(wallet);
-        Long promotionalTicket = buy(one);
-        assertNotNull(promotionalTicket);
-        Wallet afterPromotionalPurchase = wallets.findByOwnerId(one.getId()).orElseThrow();
-        assertEquals(BigDecimal.ZERO.setScale(2), afterPromotionalPurchase.getAvailableBalance());
-        assertEquals(new BigDecimal("900.00"), afterPromotionalPurchase.getPromotionalBalance());
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
+    @Test void manuallyStartingAFutureSessionDoesNotWaitForItsScheduledStart() {
+        buy(one);
+        state(GameSessionState.STARTED);
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
 
     @Test void tiesSplitFixedPoolAndWalletCreditIsExactlyOnce() throws Exception {

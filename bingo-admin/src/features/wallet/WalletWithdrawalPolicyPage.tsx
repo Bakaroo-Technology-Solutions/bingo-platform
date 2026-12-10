@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, CardContent, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
@@ -7,7 +8,7 @@ import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
-export function WalletWithdrawalPolicyPage() {
+export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const saveKey = useIdempotencyKey();
@@ -31,6 +32,7 @@ export function WalletWithdrawalPolicyPage() {
     onSuccess: async () => { statusKey.resetKey(); await queryClient.invalidateQueries({ queryKey: ["wallet-policies"] }); } });
   return <Stack spacing={3}>
     <AdminPageHeader title={t("Withdrawal policy")} description={t("Set the server-enforced withdrawal amount and daily limits for ETB. The daily window uses East Africa Time; pending, completion-pending, and completed requests count, while rejected and refunded requests do not.")} />
+    {tabs}
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}><CardContent><Stack spacing={2}>
       {current.data && <Alert severity="info">{t("Current effective limits")}: {current.data.minimumAmount}–{current.data.maximumAmount} {current.data.currency}; {t("daily amount")}: {current.data.dailyAmountLimit} {current.data.currency}; {t("daily requests")}: {current.data.dailyRequestLimit}{current.data.id === null ? ` (${t("deployment fallback")})` : ""}</Alert>}
       {save.error && <Alert severity="error">{t(getUserFacingErrorMessage(save.error) ?? "Unable to save withdrawal policy.")}</Alert>}

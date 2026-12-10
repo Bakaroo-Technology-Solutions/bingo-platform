@@ -27,6 +27,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
 import { prizeEntitlements, settlePrizeEntitlement } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
@@ -127,7 +128,19 @@ export function PrizeEntitlementsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <Alert severity="warning">
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              component={RouterLink}
+              to="/wallet/prize-settlement"
+              size="small"
+              color="inherit"
+            >
+              {t("Manage prize settlement")}
+            </Button>
+          }
+        >
           {t(
             "Claim approval creates an entitlement only; it does not credit the player's wallet. Wallet credit is a separate authorized settlement and remains blocked while payouts are disabled.",
           )}

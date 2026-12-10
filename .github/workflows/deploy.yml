@@ -101,7 +101,6 @@ jobs:
       APP_PAYMENT_PROVIDER_NAME: ${{ vars.APP_PAYMENT_PROVIDER_NAME }}
       APP_PAYMENT_BUSINESS_ACCOUNT: ${{ vars.APP_PAYMENT_BUSINESS_ACCOUNT }}
       APP_PAYMENT_INSTRUCTIONS: ${{ vars.APP_PAYMENT_INSTRUCTIONS }}
-      APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED || '' }}
       APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT: ${{ vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT || '' }}
       APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT: ${{ vars.APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT || '' }}
       APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT: ${{ vars.APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT || '' }}
@@ -145,16 +144,6 @@ jobs:
           DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
         run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
-      - name: Require payouts enabled before production promotion
-        if: github.ref == 'refs/heads/release' && steps.changes.outputs.any == 'true'
-        env:
-          APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED }}
-        run: |
-          set -euo pipefail
-          if [[ "${APP_GAME_PAYOUTS_ENABLED,,}" != 'true' ]]; then
-            echo 'Production deployment blocked: configure prod environment variable APP_GAME_PAYOUTS_ENABLED=true.' >&2
-            exit 1
-          fi
       - name: Set up Java
         if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.batch == 'true'
         uses: actions/setup-java@v5

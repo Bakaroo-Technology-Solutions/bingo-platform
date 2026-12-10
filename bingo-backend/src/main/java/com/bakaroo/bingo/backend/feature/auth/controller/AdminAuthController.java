@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.auth.controller;
 
 import com.bakaroo.bingo.backend.feature.auth.dto.ChangePasswordRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.AdminPasswordResetTokenRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminAuthService;
@@ -45,6 +46,13 @@ public class AdminAuthController {
     @SecurityRequirements
     public void resetPassword(@Valid @RequestBody AdminAccountActivationRequest request) {
         adminAuthService.resetPassword(request);
+    }
+
+    @PostMapping("/reset-password/validate")
+    @Operation
+    @SecurityRequirements
+    public void validatePasswordResetToken(@Valid @RequestBody AdminPasswordResetTokenRequest request) {
+        adminAuthService.validatePasswordResetToken(request.token());
     }
 
     @PutMapping("/me/password")

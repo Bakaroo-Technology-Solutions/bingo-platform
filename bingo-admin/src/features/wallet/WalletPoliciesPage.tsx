@@ -67,7 +67,7 @@ function formatPolicyDate(value: string | null, inclusiveEnd = false) {
   return dateValue ? formatEthiopianDate(`${dateValue}T12:00:00Z`) : "";
 }
 
-export function WalletPoliciesPage() {
+export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean } = {}) {
   const { t } = useTranslation();
   const calendarPreference = currentCalendarPreference();
   const queryClient = useQueryClient();
@@ -306,20 +306,22 @@ export function WalletPoliciesPage() {
 
   return (
     <Stack spacing={3}>
-      <AdminPageHeader
-        title={isCreatePage
-          ? isTransferPolicy ? t("Add transfer policy") : t("Add promotional campaign")
-          : isTransferPolicy ? t("Transfer policy") : t("Promotional rewards")}
-        description={
-          isCreatePage ? undefined : isTransferPolicy
-            ? t(
-                "Controls the player-to-player transfer limit and resettable outgoing cap.",
-              )
-            : t(
-                "Configure signup, referral, and verified wallet credit bonus campaigns.",
-              )
-        }
-      />
+      {showHeader ? (
+        <AdminPageHeader
+          title={isCreatePage
+            ? isTransferPolicy ? t("Add transfer policy") : t("Add promotional campaign")
+            : isTransferPolicy ? t("Transfer policy") : t("Promotional rewards")}
+          description={
+            isCreatePage ? undefined : isTransferPolicy
+              ? t(
+                  "Controls the player-to-player transfer limit and resettable outgoing cap.",
+                )
+              : t(
+                  "Configure signup, referral, and verified wallet credit bonus campaigns.",
+                )
+          }
+        />
+      ) : null}
 
       <Grid container spacing={2}>
         {!isTransferPolicy && isCreatePage ? (

@@ -10,6 +10,7 @@ public record WinClaimResponse(
         Long id,
         Long ticketId,
         Long sessionId,
+        String sessionName,
         Long claimantId,
         String claimantDisplayName,
         String claimantPhoneNumber,

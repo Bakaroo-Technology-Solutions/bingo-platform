@@ -727,7 +727,9 @@ void main() {
     await tester.tap(rulesButton);
     await tester.pumpAndSettle();
 
-    final rulesScroll = find.byKey(const ValueKey('session-rules-sheet-scroll'));
+    final rulesScroll = find.byKey(
+      const ValueKey('session-rules-sheet-scroll'),
+    );
     expect(rulesScroll, findsOneWidget);
     final scrollable = tester.state<ScrollableState>(
       find.descendant(of: rulesScroll, matching: find.byType(Scrollable)).first,
@@ -766,9 +768,10 @@ void main() {
     tester,
   ) async {
     final controller = await mount(tester, count: 0, ownedCount: 2);
-    controller.state = state(0, ownedCount: 2).copyWith(
-      session: game(status: 'OPEN'),
-    );
+    controller.state = state(
+      0,
+      ownedCount: 2,
+    ).copyWith(session: game(status: 'OPEN'));
     await tester.pump();
     expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
@@ -923,7 +926,7 @@ void main() {
     },
   );
 
-  testWidgets('repeat claim opens a small dialog without another submission', (
+  testWidgets('already submitted claim disables the submit action', (
     tester,
   ) async {
     final controller = await mount(tester, count: 21);
@@ -949,21 +952,17 @@ void main() {
     );
     await tester.pump();
     await tester.ensureVisible(
-      find.byKey(const ValueKey('claim-submit-button')),
+      find.byKey(const ValueKey('claim-already-submitted-message')),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('claim-submit-button')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+    expect(controller.canSubmitSelectedClaim, isFalse);
+    expect(find.text('Your claim has already been submitted.'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('claim-already-submitted-dialog')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('Your claim has already been submitted.'), findsOneWidget);
-    expect(controller.state.apiError, isNull);
-    await capture(tester, 'claim-already-submitted-dialog');
-    await tester.tap(find.text('OK'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await capture(tester, 'claim-already-submitted-message');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

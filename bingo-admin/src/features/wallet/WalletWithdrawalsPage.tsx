@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
@@ -13,7 +14,7 @@ import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 type WithdrawalAction = "submitCompletion" | "complete" | "reject";
 
-export function WalletWithdrawalsPage() {
+export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [status, setStatus] = useState("PENDING");
@@ -66,6 +67,7 @@ export function WalletWithdrawalsPage() {
 
   return <AdminTablePage><Stack spacing={3}>
     <AdminPageHeader title={t("nav.withdrawals")} description={t("Review player requests for manual Telebirr or bank payouts. Submitted funds are already reserved. A second staff member must approve each recorded payment before completion.")} refresh={{ isFetching: list.isFetching, failed: list.isRefetchError, error: list.error, onRefresh: () => list.refetch() }} />
+    {tabs}
     <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
       <TextField fullWidth label={t("Search player, phone, request, or operation")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
       <TextField select label={t("Status")} value={status} onChange={e => { setStatus(e.target.value); setPage(0); }} sx={{ minWidth: 220 }}>

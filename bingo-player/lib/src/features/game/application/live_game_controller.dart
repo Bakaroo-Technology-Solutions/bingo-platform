@@ -272,6 +272,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   final Map<int, LiveDrawEvent> _bufferedDraws = <int, LiveDrawEvent>{};
   final Uuid _uuid = const Uuid();
   final Map<String, WinClaimRecord> _submittedClaims = {};
+  final Set<String> _alreadySubmittedClaimKeys = {};
 
   bool _disposed = false;
   bool _pauseRequested = false;
@@ -283,6 +284,33 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   Timer? _snapshotTimer;
   bool _syncingSnapshot = false;
   int _snapshotGeneration = 0;
+
+  bool get selectedClaimAlreadySubmitted {
+    final selectedTicket = state.selectedTicket;
+    final selectedPattern = state.selectedClaimPattern;
+    if (selectedTicket == null || selectedPattern == null) return false;
+
+    final claimKey = '${selectedTicket.id}:$selectedPattern';
+    if (_alreadySubmittedClaimKeys.contains(claimKey)) return true;
+
+    final currentDrawSequence = state.draws.isEmpty
+        ? 0
+        : state.draws.last.sequenceNo;
+    final knownClaims = [
+      ...?state.claimPage?.content,
+      ..._submittedClaims.values,
+    ];
+    return knownClaims.any(
+      (claim) =>
+          claim.ticketId == selectedTicket.id &&
+          claim.claimedPattern == selectedPattern &&
+          (claim.serverValidationPassed ||
+              claim.drawSequenceSnapshot >= currentDrawSequence),
+    );
+  }
+
+  bool get canSubmitSelectedClaim =>
+      state.canSubmitClaim && !selectedClaimAlreadySubmitted;
 
   Future<void> start() async {
     if (_disposed || _connecting) {
@@ -736,20 +764,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     }
 
     final claimKey = '${selectedTicket.id}:$selectedPattern';
-    final currentDrawSequence = state.draws.isEmpty
-        ? 0
-        : state.draws.last.sequenceNo;
-    final knownClaims = [
-      ...?state.claimPage?.content,
-      ..._submittedClaims.values,
-    ];
-    if (knownClaims.any(
-      (claim) =>
-          claim.ticketId == selectedTicket.id &&
-          claim.claimedPattern == selectedPattern &&
-          (claim.serverValidationPassed ||
-              claim.drawSequenceSnapshot >= currentDrawSequence),
-    )) {
+    if (selectedClaimAlreadySubmitted) {
       state = state.copyWith(
         infoMessage: 'CLAIM_ALREADY_SUBMITTED',
         apiError: null,
@@ -813,6 +828,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       final alreadySubmitted =
           apiError.code == 'DUPLICATE_WIN_CLAIM' ||
           apiError.code == 'TICKET_PRIZE_ALREADY_AWARDED';
+      if (alreadySubmitted) {
+        _alreadySubmittedClaimKeys.add(claimKey);
+      }
       if (alreadySubmitted || apiError.outcomeUnknown) {
         try {
           await _loadSnapshotAndHistory();

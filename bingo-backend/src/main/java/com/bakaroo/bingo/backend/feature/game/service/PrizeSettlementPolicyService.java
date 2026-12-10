@@ -26,18 +26,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PrizeSettlementPolicyService {
     private final JdbcTemplate jdbc;
-    private final boolean environmentEnabled;
     private final boolean productionApprovalRequired;
     private final IdempotencyService idempotency;
     private final RequestHashService hashes;
     private final AuditLogService audit;
 
     public PrizeSettlementPolicyService(JdbcTemplate jdbc,
-            @Value("${app.game.policy.payouts-enabled:false}") boolean environmentEnabled,
             @Value("${DEPLOY_ENVIRONMENT:prod}") String deploymentEnvironment,
             IdempotencyService idempotency, RequestHashService hashes, AuditLogService audit) {
         this.jdbc = jdbc;
-        this.environmentEnabled = environmentEnabled;
         this.productionApprovalRequired = "prod".equalsIgnoreCase(deploymentEnvironment);
         this.idempotency = idempotency;
         this.hashes = hashes;
@@ -46,7 +43,7 @@ public class PrizeSettlementPolicyService {
 
     @Transactional(readOnly = true)
     public boolean isSettlementEnabled() {
-        return environmentEnabled && Boolean.TRUE.equals(jdbc.queryForObject(
+        return Boolean.TRUE.equals(jdbc.queryForObject(
                 "select enabled from prize_settlement_policy where id=1", Boolean.class));
     }
 
@@ -55,7 +52,7 @@ public class PrizeSettlementPolicyService {
         Boolean adminEnabled = jdbc.query("select enabled from prize_settlement_policy where id=1 for update",
                 rs -> rs.next() ? rs.getBoolean(1) : null);
         if (adminEnabled == null) throw new NotFoundException("PRIZE_SETTLEMENT_POLICY_MISSING", "Prize settlement policy is not initialized");
-        return environmentEnabled && adminEnabled;
+        return adminEnabled;
     }
 
     @Transactional(readOnly = true)
@@ -67,14 +64,14 @@ public class PrizeSettlementPolicyService {
         Long requestActor = (Long) row.get("resume_requested_by_user_id");
         boolean admin = actor != null && actor.isActive() && actor.hasRole(UserRole.ADMIN);
         boolean pending = requestId != null;
-        return new PrizeSettlementPolicyResponse(environmentEnabled, enabled, environmentEnabled && enabled,
-                productionApprovalRequired, pending, (String) row.get("reason"), (Long) row.get("changed_by_user_id"),
+        return new PrizeSettlementPolicyResponse(enabled, enabled, productionApprovalRequired, pending,
+                (String) row.get("reason"), (Long) row.get("changed_by_user_id"),
                 toInstant(row.get("changed_at")), requestId, requestActor,
                 (String) row.get("resume_reason"), row.get("resume_requested_at") == null ? null
                         : toInstant(row.get("resume_requested_at")),
-                admin && (enabled || pending), admin && environmentEnabled && !enabled && !pending && !productionApprovalRequired,
-                admin && environmentEnabled && !enabled && !pending && productionApprovalRequired,
-                admin && environmentEnabled && pending && requestActor != null && !requestActor.equals(actor.getId()));
+                admin && (enabled || pending), admin && !enabled && !pending && !productionApprovalRequired,
+                admin && !enabled && !pending && productionApprovalRequired,
+                admin && pending && requestActor != null && !requestActor.equals(actor.getId()));
     }
 
     private Instant toInstant(Object value) {
@@ -107,7 +104,6 @@ public class PrizeSettlementPolicyService {
         return idempotency.execute(actor.getId(), key,
                 hashes.hash("POST", "/api/v1/admin/wallet/prize-settlement-policy/resume", request),
                 UUID.randomUUID().toString(), HttpStatus.OK.value(), PrizeSettlementPolicyResponse.class, () -> {
-                    requireEnvironmentGate();
                     Map<String, Object> before = lockPolicy();
                     if ((Boolean) before.get("enabled")) throw new ConflictException("PRIZE_SETTLEMENT_ALREADY_ENABLED", "Prize settlement is already enabled");
                     String requestId = UUID.randomUUID().toString();
@@ -131,7 +127,6 @@ public class PrizeSettlementPolicyService {
         return idempotency.execute(actor.getId(), key,
                 hashes.hash("POST", "/api/v1/admin/wallet/prize-settlement-policy/resume/" + requestId + "/approve", request),
                 UUID.randomUUID().toString(), HttpStatus.OK.value(), PrizeSettlementPolicyResponse.class, () -> {
-                    requireEnvironmentGate();
                     Map<String, Object> before = lockPolicy();
                     if (!requestId.equals(before.get("resume_request_id"))) throw new ConflictException("PRIZE_SETTLEMENT_RESUME_STALE", "This resume request is no longer current");
                     if (actor.getId().equals(before.get("resume_requested_by_user_id"))) throw new ConflictException("PRIZE_SETTLEMENT_SELF_APPROVAL", "A different admin must approve the resume request");
@@ -159,10 +154,6 @@ public class PrizeSettlementPolicyService {
         metadata.put("previousResumeRequestId", before.get("resume_request_id"));
         metadata.put("previousReason", before.get("reason")); metadata.put("changedAt", Instant.now().toString());
         audit.record(actor, action, "PRIZE_SETTLEMENT_POLICY", 1L, reason, UUID.randomUUID().toString(), metadata);
-    }
-
-    private void requireEnvironmentGate() {
-        if (!environmentEnabled) throw new ConflictException("PRIZE_SETTLEMENT_ENVIRONMENT_BLOCKED", "The environment-level prize settlement gate is disabled");
     }
 
     private User requireAdmin(BingoUserPrincipal principal) {
