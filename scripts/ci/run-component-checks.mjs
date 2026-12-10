@@ -144,6 +144,7 @@ function runDeployment() {
   requireTool('python3', 'Install Python 3.12.');
   run('python3', ['scripts/ci/validate-github-workflows.py'], repoRoot);
   run('python3', ['-m', 'py_compile', 'deployment/aws/validate-config.py', 'deployment/aws/flyway-deployment-checks.py', 'deployment/mobile/prepare-store-credentials.py', 'deployment/mobile/configure_ios_bundle_id.py', 'deployment/mobile/release_provenance.py'], repoRoot);
+  run('python3', ['-m', 'unittest', 'scripts/qa/test_frontend_local.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/mobile', '-p', 'test_*.py'], repoRoot);
   run('python3', ['-m', 'unittest', 'discover', '-s', 'deployment/aws/tests', '-p', 'test_*.py'], repoRoot);
   run('ruby', ['-c', 'bingo-player/fastlane/Fastfile'], repoRoot);
@@ -163,7 +164,9 @@ async function runPreCommit() {
   const files = listed.stdout.toString('utf8').split('\0').filter(Boolean);
   const adminFiles = files.filter((file) => /^bingo-admin\/.*\.(?:js|jsx|ts|tsx|mjs|cjs)$/i.test(file));
   const dartFiles = files.filter((file) => /^bingo-player\/.*\.dart$/i.test(file));
-  const deploymentFiles = files.filter((file) => /^deployment\/(aws|mobile)\//i.test(file)
+  const deploymentFiles = files.filter((file) => file === 'frontend-local.sh'
+    || file === 'scripts/qa/test_frontend_local.py'
+    || /^deployment\/(aws|mobile|admin)\//i.test(file)
     || /^\.github\/workflows\/validate-application-deployment\.yml$/i.test(file)
     || /^scripts\/(?:ci\/run-component-checks\.mjs|ci\/validate-github-workflows\.py|hooks\/Invoke-BingoGitChecks\.ps1)$/i.test(file));
   const blob = (file) => {

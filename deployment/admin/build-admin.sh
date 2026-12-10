@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_ROOT/deployment/lib/common.sh"
 
+ADMIN_OUT_DIR="$REPO_ROOT/bingo-admin/dist"
 VITE_API_BASE_URL_VALUE="${VITE_API_BASE_URL:-}"
 VITE_DEPLOY_ENVIRONMENT_VALUE="${VITE_DEPLOY_ENVIRONMENT:-${DEPLOY_ENVIRONMENT:-}}"
 
@@ -14,13 +15,17 @@ while [[ $# -gt 0 ]]; do
       VITE_API_BASE_URL_VALUE="$2"
       shift
       ;;
+    --out-dir)
+      ADMIN_OUT_DIR="$2"
+      shift
+      ;;
     --environment)
       VITE_DEPLOY_ENVIRONMENT_VALUE="$2"
       shift
       ;;
     --help|-h)
       cat <<'EOF'
-Usage: build-admin.sh --api-base-url https://bingo.example.com [--environment test|prod]
+Usage: build-admin.sh --api-base-url https://bingo.example.com [--environment test|prod] [--out-dir directory]
 
 Environment variables:
   VITE_API_BASE_URL  Public origin used by the Vite build.
@@ -56,8 +61,8 @@ fi
 
 VITE_API_BASE_URL="$VITE_API_BASE_URL_VALUE" \
   VITE_DEPLOY_ENVIRONMENT="$VITE_DEPLOY_ENVIRONMENT_VALUE" \
-  npm run build
+  npm run build -- --outDir "$ADMIN_OUT_DIR"
 
-[[ -f dist/index.html ]] || die "Admin build did not produce dist/index.html"
+[[ -f "$ADMIN_OUT_DIR/index.html" ]] || die "Admin build did not produce $ADMIN_OUT_DIR/index.html"
 
-printf '%s\n' "$REPO_ROOT/bingo-admin/dist"
+printf '%s\n' "$ADMIN_OUT_DIR"

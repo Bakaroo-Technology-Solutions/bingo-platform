@@ -31,7 +31,9 @@ void main() {
     addTearDown(() async {
       await storage.clear();
       if (hadSession) {
-        await storage.saveSession(
+        await SessionStorage(
+          apiOrigin: previousSession['apiOrigin'] ?? '',
+        ).saveSession(
           accessToken: previousSession['token']!,
           expiresAtIso: previousSession['expiresAt']!,
           userJson: previousSession['userJson']!,
