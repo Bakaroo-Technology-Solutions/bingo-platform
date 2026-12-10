@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -180,5 +180,51 @@ describe("PrizeSettlementPolicyPage", () => {
     await user.click(screen.getByRole("option", { name: "ሌላ አስተዳዳሪ የክፍያ አደጋዎችን ገምግሞ መቀጠሉን አጽድቋል።" }));
     await user.click(screen.getByRole("button", { name: "ክፍያው እንዲቀጥል አጽድቅ" }));
     expect(await screen.findByText(/ሌላ አስተዳዳሪ ማጽደቅ አለበት/)).toBeInTheDocument();
+  });
+
+  it("retries a history load error and advances the history page", async () => {
+    const user = userEvent.setup();
+    historyMock
+      .mockRejectedValueOnce(new Error("Audit history unavailable"))
+      .mockResolvedValue({
+        content: [{
+          id: 21,
+          actorUserId: 10,
+          actorDisplayName: "Finance Admin",
+          action: "PAUSE_PRIZE_SETTLEMENT",
+          targetType: "PRIZE_SETTLEMENT_POLICY",
+          targetId: 1,
+          reason: "Settlement paused",
+          operationId: "payout-policy-pause-21",
+          createdAt: "2026-12-01T10:15:00Z",
+        }],
+        page: 0,
+        size: 10,
+        totalElements: 25,
+        totalPages: 3,
+        first: true,
+        last: false,
+      });
+    renderPage();
+
+    await user.click(await screen.findByRole("tab", { name: "History" }));
+    const alert = await screen.findByRole("alert");
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    await screen.findByText("Finance Admin · #10");
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenLastCalledWith(1, 10, {
+        targetType: "PRIZE_SETTLEMENT_POLICY",
+        targetId: 1,
+      }),
+    );
+    await user.click(screen.getByRole("combobox", { name: "Rows per page:" }));
+    await user.click(await screen.findByRole("option", { name: "20" }));
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenLastCalledWith(0, 20, {
+        targetType: "PRIZE_SETTLEMENT_POLICY",
+        targetId: 1,
+      }),
+    );
   });
 });

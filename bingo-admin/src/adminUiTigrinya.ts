@@ -391,6 +391,7 @@ export const adminUiTigrinya = {
   "activation.invalidCredentials": "እዚ መንቃሕታ ሊንክ ቅኑዕ ኣይኮነን ወይ ግዜኡ ኣብቂዑ። ሓድሽ ሕተት።",
   "activation.invalidLink": "እዚ መንቃሕታ ሊንክ የለን ወይ ድሮ ተጠቒምካሉ።",
   "auth.checkingResetLink": "ናይ መሕለፊ ቃል ምቕያር ሊንክ ይረጋገጽ ኣሎ...",
+  "auth.passwordResetSuccess": "ናይ መሕለፊ ቃል ተቐይሩ። ሕጂ ብሓድሽ መሕለፊ ቃልካ ክትኣቱ ትኽእል ኢኻ።",
   "auth.resetPasswordInvalidLink": "እዚ ናይ መሕለፊ ቃል ምቕያር ሊንክ ግዜኡ ኣብቂዑ ወይ ተጠቒምካሉ። ካብ ኣስተዳዳሪ ሓድሽ ሕተት።",
   "auth.resetPasswordVerifyError": "እዚ ናይ መሕለፊ ቃል ሊንክ ከነረጋግጽ ኣይከኣልናን። ኢንተርነትካ ኣረጋግጽ እሞ ደጊምካ ፈትን።",
   "activation.newPassword": "ሓድሽ መሕለፊ ቃል",

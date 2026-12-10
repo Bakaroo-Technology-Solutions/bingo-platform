@@ -190,7 +190,35 @@ describe("AdminAccountActivationPage", () => {
       token: "single-use-token",
       newPassword: "new-password-123",
     }));
-    expect(await screen.findByText("Password reset. You can now sign in with your new password."))
-      .toBeInTheDocument();
+    expect(await screen.findByText("Sign in page")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+  });
+
+  it("shows a connection message when activation cannot reach the server", async () => {
+    const user = userEvent.setup();
+    activateMock.mockRejectedValue(new Error("offline"));
+    renderPage();
+
+    await user.type(screen.getByLabelText(/New password/), "new-password-123");
+    await user.type(screen.getByLabelText(/Confirm new password/), "new-password-123");
+    await user.click(screen.getByRole("button", { name: "Activate account" }));
+
+    expect(
+      await screen.findByText("We couldn’t reach the server right now. Check your connection or try again in a moment."),
+    ).toBeInTheDocument();
+  });
+
+  it("allows retry when reset-link validation has a server failure", async () => {
+    const user = userEvent.setup();
+    validateResetMock
+      .mockRejectedValueOnce({ response: { status: 500 } })
+      .mockResolvedValueOnce(undefined);
+    renderPage("single-use-token", undefined, true);
+
+    expect(await screen.findByText(
+      "Unable to verify this password reset link. Check your connection and try again.",
+    )).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText(/New password/)).toBeInTheDocument();
   });
 });

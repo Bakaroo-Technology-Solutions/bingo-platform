@@ -70,7 +70,14 @@ export function PrizeSettlementPolicyPage() {
   const pauseKey = useIdempotencyKey(`prize-settlement-pause-${session?.user.id ?? "unknown"}`);
   const resumeKey = useIdempotencyKey(`prize-settlement-resume-${session?.user.id ?? "unknown"}`);
   const approvalKey = useIdempotencyKey(`prize-settlement-approval-${session?.user.id ?? "unknown"}`);
-  const status = useQuery({ queryKey: ["wallet-policies", "prize-settlement"], queryFn: prizeSettlementPolicy });
+  const status = useQuery({
+    queryKey: ["wallet-policies", "prize-settlement"],
+    queryFn: prizeSettlementPolicy,
+    // Another admin can approve a pending resume while this page is open.
+    // Keep the pending state current so the page does not continue to show
+    // settlement as paused after that approval.
+    refetchInterval: query => query.state.data?.resumePending ? 10_000 : false,
+  });
   const [activeTab, setActiveTab] = useState(0);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyRowsPerPage, setHistoryRowsPerPage] = useState(10);
@@ -146,7 +153,10 @@ export function PrizeSettlementPolicyPage() {
     {status.error && <Alert severity="error">{t(getUserFacingErrorMessage(status.error) ?? "Unable to load prize settlement policy.")} <Button size="small" onClick={() => void status.refetch()} disabled={status.isFetching}>{status.isFetching ? t("Retrying") : t("Retry")}</Button></Alert>}
     <Tabs
       value={activeTab}
-      onChange={(_, value: number) => setActiveTab(value)}
+      onChange={(_, value: number) => {
+        setActiveTab(value);
+        if (value === 0) void status.refetch();
+      }}
       aria-label={t("Prize settlement tabs")}
     >
       <Tab id="prize-settlement-policy-tab" aria-controls="prize-settlement-policy-panel" label={t("Current policy")} />
