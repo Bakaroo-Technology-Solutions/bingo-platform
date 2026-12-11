@@ -347,6 +347,13 @@ if (( candidate_schema_version >= 59 )); then
   python3 "$incoming/flyway-deployment-checks.py" pre-v59 "$incoming/backend.env" --candidate-version "$candidate_schema_version"
 fi
 
+for mask_path in "$service_unit" "/run/systemd/system/$service_name.service"; do
+  if [[ -L "$mask_path" && "$(readlink "$mask_path")" == /dev/null ]]; then
+    systemctl unmask "$service_name"
+    break
+  fi
+done
+systemctl daemon-reload
 previous_backend_healthy=false
 if systemctl is-active --quiet "$service_name" &&
    curl -fsS --max-time 3 "http://127.0.0.1:$server_port/actuator/health" 2>/dev/null | grep -q '"status":"UP"'; then
