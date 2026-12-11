@@ -239,6 +239,30 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticClaimsAreCreatedForEveryEarliestWinnerAndRemainPendingReview() {
+        Long first = buy(one), second = buy(two);
+        Ticket firstTicket = tickets.findById(first).orElseThrow();
+        Ticket secondTicket = tickets.findById(second).orElseThrow();
+        secondTicket.setGridJson(firstTicket.getGridJson());
+        tickets.saveAndFlush(secondTicket);
+        state(GameSessionState.STARTED);
+        calls(75);
+
+        assertEquals(2, games.submitAutomaticWinClaimsForSweep());
+
+        List<WinClaim> automaticClaims = claims.findBySessionIdOrderByCreatedAtDesc(session);
+        assertEquals(2, automaticClaims.size());
+        assertTrue(automaticClaims.stream().allMatch(WinClaim::isServerValidationPassed));
+        assertTrue(automaticClaims.stream().allMatch(claim -> claim.getStatus() == WinClaimStatus.PENDING_REVIEW));
+        assertTrue(automaticClaims.stream().noneMatch(claim -> prizes.existsByWinClaimId(claim.getId())));
+        assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(0, games.submitAutomaticWinClaimsForSweep());
+        assertEquals(2, claims.countBySessionId(session));
+    }
+
     @Test void manuallyStartingAFutureSessionDoesNotWaitForItsScheduledStart() {
         buy(one);
         state(GameSessionState.STARTED);
