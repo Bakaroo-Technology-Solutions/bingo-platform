@@ -397,7 +397,11 @@ fi
 if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
   echo "Building signed iOS $MOBILE_BUILD_MODE app for physical devices with $API_BASE_URL..."
   echo "Physical iOS installation requires a development team and valid signing configured in Xcode."
-  flutter build ios "--$MOBILE_BUILD_MODE" \
+  # Physical devices must launch independently without a debugger.
+  ios_physical_build_mode="$MOBILE_BUILD_MODE"
+  [[ "$ios_physical_build_mode" != debug ]] || ios_physical_build_mode=profile
+  echo "Physical iOS uses $ios_physical_build_mode so it can launch from the home screen."
+  flutter build ios "--$ios_physical_build_mode" \
     "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 

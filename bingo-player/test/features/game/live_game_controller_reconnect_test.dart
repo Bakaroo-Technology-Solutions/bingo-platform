@@ -215,7 +215,7 @@ void main() {
         ),
         transport: FakeLiveGameTransport(),
       );
-      addTearDown(controller.dispose);
+
       await controller.start();
       expect(controller.state.canSubmitClaim, false);
       repo.session = _session(state: 'DRAWING');
@@ -231,6 +231,11 @@ void main() {
         LiveGameConnectionState.finished,
       );
       expect(controller.state.canSubmitClaim, true);
+      final requestsAtClosure = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(repo.sessionRequests, greaterThan(requestsAtClosure));
+      controller.dispose();
     },
   );
 
@@ -573,9 +578,11 @@ class FakeLiveGameRepository implements LiveGameRepository {
   final List<int?> drawRequests = <int?>[];
   final List<WinClaimRecord> _claims;
   Object? getSessionError;
+  int sessionRequests = 0;
 
   @override
   Future<GameSession> getSession(int sessionId) async {
+    sessionRequests++;
     if (getSessionError != null) throw getSessionError!;
     return session;
   }

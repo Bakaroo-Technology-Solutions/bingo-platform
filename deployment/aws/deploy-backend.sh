@@ -366,6 +366,12 @@ if [[ -f "$app_root/backend.jar" ]]; then
   cp -p "$app_root/backend.jar" "$app_root/backend.jar.previous"
   cp -p "$app_root/.env" "$app_root/.env.previous"
 fi
+batch_was_active=false
+batch_was_enabled=false
+if [[ "$app_root" == /opt/bingo ]]; then
+  systemctl is-active --quiet bingo-batch.service && batch_was_active=true
+  systemctl is-enabled --quiet bingo-batch.service && batch_was_enabled=true
+fi
 rollback() {
   status=$?
   trap - EXIT
@@ -383,7 +389,14 @@ rollback() {
       else
         cp -p "$app_root/backend.jar.previous" "$app_root/backend.jar"
         cp -p "$app_root/.env.previous" "$app_root/.env"
-        systemctl restart "$service_name" || true
+        if systemctl restart "$service_name"; then
+          if [[ "$batch_was_enabled" == true ]]; then
+            systemctl enable bingo-batch.service || true
+          fi
+          if [[ "$batch_was_active" == true ]]; then
+            systemctl start bingo-batch.service || true
+          fi
+        fi
       fi
     else
       echo 'No healthy previous backend to restore; failed release retained for diagnosis' >&2
@@ -393,7 +406,11 @@ rollback() {
 }
 trap rollback EXIT
 # Retire the former separate job runner before enabling backend-local jobs.
-systemctl disable --now bingo-batch.service 2>/dev/null || true
+if [[ "$app_root" == /opt/bingo ]]; then
+  if [[ "$(systemctl show bingo-batch.service --property=LoadState --value)" != not-found ]]; then
+    systemctl disable --now bingo-batch.service
+  fi
+fi
 systemctl stop "$service_name" || true
 install -o bingo -g bingo -m 644 "$incoming/backend.jar" "$app_root/backend.jar"
 install -o root -g root -m 600 "$incoming/backend.env" "$app_root/.env"
