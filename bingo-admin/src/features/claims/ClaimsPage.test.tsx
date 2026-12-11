@@ -253,7 +253,7 @@ describe("ClaimsPage", () => {
     await screen.findByTestId("claim-row-21");
 
     await user.click(screen.getByTestId("claim-approve-21"));
-    expect(screen.getByText(/credits the verified prize amount/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(/credits the verified prize amount/i);
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
     const note = screen.getByRole("textbox", { name: "Validation note" });
@@ -312,7 +312,7 @@ describe("ClaimsPage", () => {
     render(<ClaimsPage />, { wrapper: createWrapper });
     await screen.findByTestId("claim-row-21");
     await user.click(screen.getByTestId("claim-approve-21"));
-    expect(screen.getByText(/credits the verified prize amount/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(/credits the verified prize amount/i);
     await user.type(screen.getByRole("textbox", { name: "Validation note" }), "Validated");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     const viewEntitlement = await screen.findByRole("button", { name: "View wallet credit #24" });

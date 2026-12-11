@@ -105,7 +105,6 @@ describe("Admin translations", () => {
       "Wallet adjustment requests",
       "Deposit actions",
       "Full payment reference",
-      "Confirm settlement",
     ]) {
       expect(tiBundle[key], `Untranslated Tigrinya fallback: ${key}`).not.toBe(english[key]);
     }

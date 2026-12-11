@@ -194,12 +194,10 @@ describe("RoomsPage", () => {
     }
   });
 
-  it("offers only wallet settlement for room prizes", async () => {
-    const user = userEvent.setup();
+  it("does not offer settlement choices for room prizes", async () => {
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
-    await user.click(await screen.findByRole("combobox", { name: "Settlement" }));
-    expect(await screen.findByRole("option", { name: "Player wallet" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /cash/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Room name" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Settlement" })).not.toBeInTheDocument();
   });
 
   it("forwards search, status, and pagination to the admin rooms API", async () => {

@@ -78,7 +78,6 @@ const navGroups = [
     items: [
       { to: "/deposits", label: "nav.deposits", icon: "deposits" },
       { to: "/claims", label: "nav.claims", icon: "claims" },
-      { to: "/prize-entitlements", label: "nav.entitlements", icon: "entitlements" },
       { to: "/support/tickets", label: "nav.support", icon: "support" },
     ],
   },
@@ -115,7 +114,6 @@ const navGroups = [
 
 const supportRestrictedNavPaths = new Set([
   "/rooms",
-  "/prize-entitlements",
   "/wallet/promotional-reward",
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
@@ -133,7 +131,6 @@ type NavIconName =
   | "deposits"
   | "claims"
   | "support"
-  | "entitlements"
   | "players"
   | "verification"
   | "wallet"
@@ -158,7 +155,6 @@ const navIconPaths: Record<NavIconName, string[]> = {
   deposits: ["M12 3v12", "m7 10 5 5 5-5", "M5 17v4h14v-4"],
   claims: ["M4 4h16v16H4z", "m8 12 3 3 5-6", "M8 8h.01", "M16 8h.01"],
   support: ["M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"],
-  entitlements: ["M12 3v18", "M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"],
   players: ["M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M20 8v6", "M17 11h6"],
   verification: ["M12 3 4 6v5c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6z", "m9 12 2 2 4-4"],
   wallet: ["M4 6h16v14H4z", "M4 6V4h13", "M16 12h4", "M16 12a2 2 0 1 0 0 4h4v-4z"],
@@ -226,7 +222,6 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/deposits$/, title: "nav.deposits" },
   { match: /^\/deposits\/[^/]+$/, title: "Deposit details", parent: "nav.deposits", parentTo: "/deposits" },
   { match: /^\/claims$/, title: "nav.claims" },
-  { match: /^\/prize-entitlements$/, title: "nav.entitlements" },
   { match: /^\/player-verifications$/, title: "nav.verification" },
   { match: /^\/wallet\/promotional-reward\/new$/, title: "Add promotional campaign", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },
   { match: /^\/wallet\/promotional-reward\/grants$/, title: "nav.signupRewardGrants", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },

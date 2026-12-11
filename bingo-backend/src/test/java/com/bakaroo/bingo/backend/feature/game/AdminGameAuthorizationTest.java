@@ -71,6 +71,9 @@ class AdminGameAuthorizationTest {
         assertThat(AdminGameController.class.getMethod("winClaim", Long.class)
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
                 .isEqualTo("hasAnyRole('ADMIN','SUPPORT')");
+        assertThat(AdminGameController.class.getMethod("prizeEntitlement", Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasAnyRole('ADMIN','SUPPORT')");
 
     }
 

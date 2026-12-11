@@ -456,9 +456,14 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/prize-entitlements")
+                mockMvc.perform(get("/api/v1/admin/prize-entitlements/report")
+                                .param("from", "2026-01-01T00:00:00Z")
+                                .param("to", "2026-02-01T00:00:00Z")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/prize-entitlements/9223372036854775807")
+                                .header("Authorization", "Bearer " + supportToken))
+                                .andExpect(status().isNotFound());
                 mockMvc.perform(get("/api/v1/admin/wallet/signup-rewards/settings")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());

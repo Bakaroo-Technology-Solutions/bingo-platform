@@ -126,15 +126,7 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Deposits" })[0]).toHaveAttribute("href", "/deposits");
     expect(screen.getAllByRole("link", { name: "Win claims" })[0]).toHaveAttribute("href", "/claims");
     expect(screen.getAllByRole("link", { name: "Support tickets" })[0]).toHaveAttribute("href", "/support/tickets");
-    expect(screen.getAllByRole("link", { name: "Prize entitlements" })[0]).toHaveAttribute(
-      "href",
-      "/prize-entitlements",
-    );
-    expect(
-      screen.getAllByRole("link", { name: "Prize entitlements" })[0]
-        .compareDocumentPosition(screen.getAllByRole("link", { name: "Support tickets" })[0]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Prize entitlements" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Players" })[0]).toHaveAttribute("href", "/players");
     expect(screen.getAllByRole("link", { name: "Player verification" })[0]).toHaveAttribute(
       "href",
@@ -234,7 +226,6 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Transfer history" })[0]).toHaveAttribute("href", "/wallet/transfers");
     expect(screen.queryByRole("link", { name: "Audit logs" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Rooms" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Reviews/ }));
     expect(screen.getByRole("link", { name: "Win claims" })).toHaveAttribute("href", "/claims");
     expect(screen.queryByRole("link", { name: "Prize entitlements" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Promotional rewards" })).not.toBeInTheDocument();

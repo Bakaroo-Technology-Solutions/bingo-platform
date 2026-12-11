@@ -34,7 +34,7 @@ class JwtTemporaryPasswordAccessTest {
         "GET, /api/v1/admin/users, false",
         "PUT, /api/v1/auth/me, false",
         "GET, /api/v1/admin/me/password, false",
-        "GET, /api/v1/admin/prize-entitlements, false"
+        "GET, /api/v1/admin/prize-entitlements/report?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z, false"
     })
     void temporaryAdminCanRefreshIdentityAndChangePasswordButCannotUseOtherResources(
             String method, String path, boolean allowed) throws Exception {

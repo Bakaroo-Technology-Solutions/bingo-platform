@@ -22,7 +22,6 @@ import {
   replySupportTicket,
   noteSupportTicket,
   updateSupportTicketStatus,
-  prizeEntitlements,
   prizeEntitlementsReport,
   rejectDeposit,
   rejectWinClaim,
@@ -195,11 +194,10 @@ describe("admin API client", () => {
     );
   });
 
-  it("reviews win claims and lists prize entitlements", async () => {
+  it("reviews win claims", async () => {
     await winClaims(1, 15, "claim", "PENDING_REVIEW", "LINE", true);
     await approveWinClaim(21, { reviewNote: "Validated", idempotencyKey: "claim-key" });
     await rejectWinClaim(22, { reviewNote: "Invalid", idempotencyKey: "reject-key" });
-    await prizeEntitlements(0, 20, "winner", "PENDING");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/win-claims", {
       params: {
@@ -221,9 +219,6 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/win-claims/22/reject", {
       reviewNote: "Invalid",
     }, { headers: { "Idempotency-Key": "reject-key" } });
-    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/prize-entitlements", {
-      params: { page: 0, size: 20, query: "winner", status: "PENDING" },
-    });
   });
 
   it("requests a date-, search-, and status-filtered prize entitlement report", async () => {

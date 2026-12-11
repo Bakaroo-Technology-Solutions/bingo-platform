@@ -1372,13 +1372,6 @@ export async function rejectWinClaim(claimId: number, body: WinClaimReviewReques
   return data;
 }
 
-export async function prizeEntitlements(page = 0, size = 20, query?: string, status?: string) {
-  const { data } = await http.get<PageResponse<PrizeEntitlementResponse>>('/api/v1/admin/prize-entitlements', {
-    params: { page, size, query, status },
-  });
-  return data;
-}
-
 export async function adminPrizeEntitlement(entitlementId: number) {
   const { data } = await http.get<PrizeEntitlementResponse>(`/api/v1/admin/prize-entitlements/${entitlementId}`);
   return data;

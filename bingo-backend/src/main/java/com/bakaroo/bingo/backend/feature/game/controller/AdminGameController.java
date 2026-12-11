@@ -229,18 +229,8 @@ public class AdminGameController {
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
-    @GetMapping("/prize-entitlements")
-    @PreAuthorize("hasRole('ADMIN')")
-    public PageResponse<PrizeEntitlementResponse> prizeEntitlements(@RequestParam(required = false) String query,
-            @RequestParam(required = false) PrizeEntitlementStatus status,
-            @PageableDefault(size = 20, sort = "createdAt", direction = org.springframework.data.domain.Sort.Direction.DESC) Pageable pageable) {
-        return PageResponse.from(prizeEntitlementRepository
-                .searchAdmin(normalizeQuery(query), parseNumericQuery(query), status, pageable)
-                .map(this::toPrizeEntitlementResponse));
-    }
-
     @GetMapping("/prize-entitlements/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public PrizeEntitlementResponse prizeEntitlement(@PathVariable Long id) {
         return bingoGameService.getPrizeEntitlement(id);
     }

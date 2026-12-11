@@ -40,7 +40,7 @@ import {
 import { WinningTicketCard } from "../../components/WinningTicketCard";
 
 export type EntitlementReference = {
-  kind: "player" | "claim" | "entitlement" | "session" | "ticket";
+  kind: "player" | "claim" | "credit" | "session" | "ticket";
   id: number;
   winningClaimId?: number;
 };
@@ -170,7 +170,7 @@ function detailFields(
       },
       { label: t("Reviewed at"), value: formatDate(claim.reviewedAt, t) },
       {
-        label: t("Entitlement ID"),
+        label: t("Wallet credit ID"),
         value:
           claim.entitlementId == null
             ? t("Not available")
@@ -219,18 +219,18 @@ function detailFields(
     ];
   }
 
-  if (reference.kind === "entitlement") {
+  if (reference.kind === "credit") {
     const entitlement = record as PrizeEntitlementResponse;
     return [
-      { label: t("Entitlement ID"), value: String(entitlement.id) },
+      { label: t("Wallet credit ID"), value: String(entitlement.id) },
       { label: t("Claim ID"), value: String(entitlement.winClaimId) },
       { label: t("Player ID"), value: String(entitlement.claimantId) },
       { label: t("Prize"), value: `${entitlement.prizeAmount} ${entitlement.currency}` },
-      { label: t("Entitlement status"), value: translateAdminStatus(entitlement.status, t) },
-      { label: t("Settlement reference"), value: entitlement.settlementReference ?? t("Not settled") },
-      { label: t("Settled by user"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },
-      { label: t("Settled at"), value: formatDate(entitlement.settledAt, t) },
-      { label: t("Settlement note"), value: entitlement.settlementNote ?? t("No settlement note") },
+      { label: t("Credit status"), value: entitlement.status === "SETTLED" ? t("Credited") : translateAdminStatus(entitlement.status, t) },
+      { label: t("External reference"), value: entitlement.settlementReference ?? t("Not provided") },
+      { label: t("Credited by"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },
+      { label: t("Credited at"), value: formatDate(entitlement.settledAt, t) },
+      { label: t("Credit note"), value: entitlement.settlementNote ?? t("No credit note") },
       { label: t("Created"), value: formatDate(entitlement.createdAt, t) },
       { label: t("Operation ID"), value: entitlement.operationId },
     ];
@@ -265,7 +265,7 @@ export function EntitlementReferenceDialog({
           return playerDetail(reference.id);
         case "claim":
           return adminWinClaimDetail(reference.id);
-        case "entitlement":
+        case "credit":
           return adminPrizeEntitlement(reference.id);
         case "session":
           return adminSessionDetail(reference.id);
@@ -284,8 +284,8 @@ export function EntitlementReferenceDialog({
     ? t(
         reference.kind === "claim"
           ? "Claim"
-          : reference.kind === "entitlement"
-            ? "Prize entitlement"
+          : reference.kind === "credit"
+            ? "Wallet credit"
             : reference.kind === "player"
             ? "Player"
             : reference.kind === "session"
