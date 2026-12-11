@@ -9,4 +9,6 @@ Recurring game maintenance runs in `bingo-backend` through Spring `@Scheduled` m
 
 Intervals can be overridden with `APP_JOBS_LIVE_DRAW_SWEEP_DELAY` and `APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY`, in milliseconds. Initial delays default to zero and can be changed with `APP_JOBS_LIVE_DRAW_SWEEP_INITIAL_DELAY` and `APP_JOBS_UNCLAIMED_WIN_REPORT_INITIAL_DELAY`. Set `APP_JOBS_ENABLED=false` to disable both jobs. Test and performance-test profiles disable them automatically.
 
-The schedules run wherever the backend runs. Existing game service row locks and transaction rules protect state changes. The report is read-only. The backend deployment disables the former `bingo-batch.service` before starting backend-local jobs. Existing batch metadata tables are left untouched; this migration does not drop database tables. No second service, token pair, or Admin job control is involved.
+The schedules run wherever the backend runs. Existing game service row locks and transaction rules protect state changes. The report is read-only. Only the production backend deployment disables the former `bingo-batch.service` before starting backend-local jobs. Existing batch metadata tables are left untouched; this migration does not drop database tables. No second service, token pair, or Admin job control is involved.
+
+If a candidate fails without advancing Flyway, rollback stops it and restores the previous backend before restoring the former runner’s saved active/enabled state. Test deployments leave the production runner untouched.
