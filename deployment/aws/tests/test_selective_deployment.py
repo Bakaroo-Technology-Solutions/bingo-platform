@@ -586,6 +586,20 @@ class PinnedSshHostKeyTest(unittest.TestCase):
         self.assertIn('Usage:', rejected.stderr)
 
 class BackendFlywayPreflightTest(unittest.TestCase):
+    def test_masked_backend_unit_is_unmasked_before_health_check_and_replacement(self):
+        source = BACKEND_DEPLOY.read_text()
+        self.assertIn('for mask_path in "$service_unit" "/run/systemd/system/$service_name.service"; do', source)
+        self.assertIn('[[ -L "$mask_path" && "$(readlink "$mask_path")" == /dev/null ]]', source)
+        unmask = source.index('systemctl unmask "$service_name"')
+        reload_units = source.index('systemctl daemon-reload', unmask)
+        health_check = source.index('previous_backend_healthy=false', reload_units)
+        replace_artifact = source.index(
+            'install -o bingo -g bingo -m 644 "$incoming/backend.jar"', health_check,
+        )
+        self.assertLess(unmask, reload_units)
+        self.assertLess(reload_units, health_check)
+        self.assertLess(health_check, replace_artifact)
+
     def test_test_and_production_deployments_use_isolated_schema_and_ports(self):
         source = BACKEND_DEPLOY.read_text()
         self.assertIn(
