@@ -1076,7 +1076,9 @@ public class BingoGameService {
         int stuckSessions = 0;
         for (GameSession session : gameSessionRepository.findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState.CLOSED)) {
             List<UnclaimedWinResponse> unclaimed = unclaimedWinningTickets(session);
-            overdue += (int) unclaimed.stream().filter(win -> !win.claimDeadline().isAfter(now)).count();
+            overdue += (int) unclaimed.stream()
+                    .filter(win -> win.claimDeadline() != null && !win.claimDeadline().isAfter(now))
+                    .count();
             if (!unclaimed.isEmpty()
                     || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.PENDING_REVIEW) > 0
                     || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.FAILED_SERVER_VALIDATION) > 0

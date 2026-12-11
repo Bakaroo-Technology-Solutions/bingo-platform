@@ -516,6 +516,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
         void underfundedDueSessionsStartWithHealthySessionsAndActiveDraws() {
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
@@ -534,8 +535,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                         Timestamp.from(Instant.now().minusSeconds(120)), active.getId());
                 var draws = gameLiveDrawService.advanceDueDraws(Instant.now());
                 assertTrue(draws.stream().anyMatch(draw -> draw.sessionId().equals(active.getId())));
-                assertTrue(gameSessionRepository.findById(underfunded.id()).orElseThrow().getState()
-                        == GameSessionState.OPEN);
+                assertEquals(GameSessionState.STARTED,
+                        gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
         }
 
         @Test

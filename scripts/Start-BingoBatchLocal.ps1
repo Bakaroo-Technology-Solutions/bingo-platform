@@ -3,6 +3,7 @@ param(
     [ValidateSet('dev', 'qa', 'performance-test')]
     [string]$Profile = 'dev',
     [switch]$EnableScheduler,
+    [switch]$DisableScheduler,
     [switch]$ShowEffectiveConfig
 )
 
@@ -29,23 +30,28 @@ if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
     $env:BINGO_BATCH_BACKEND_TOKEN = [Environment]::GetEnvironmentVariable('BINGO_BATCH_BACKEND_TOKEN', 'User')
 }
 
+$schedulerEnabled = $EnableScheduler -or ($Profile -eq 'dev' -and -not $DisableScheduler)
+if ($EnableScheduler -and $DisableScheduler) {
+    throw 'Choose either -EnableScheduler or -DisableScheduler, not both.'
+}
+
 $javaTempDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\java-tmp\batch'
 New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null
 $javaOptions = @($env:JAVA_TOOL_OPTIONS, "-Djava.io.tmpdir=`"$javaTempDirectory`"") |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 $env:JAVA_TOOL_OPTIONS = $javaOptions -join ' '
 
-if ($EnableScheduler -and [string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
+if ($schedulerEnabled -and [string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_TOKEN)) {
     throw 'Set BINGO_BATCH_BACKEND_TOKEN before enabling scheduled jobs; this token authenticates backend operations.'
 }
 
-if ($Profile -eq 'performance-test' -and $EnableScheduler) {
+if ($Profile -eq 'performance-test' -and $schedulerEnabled) {
     throw 'Scheduled jobs cannot be enabled with the performance-test profile.'
 }
 
 $env:BINGO_BATCH_SERVER_ADDRESS = '127.0.0.1'
 $env:BINGO_BATCH_SERVER_PORT = '8092'
-$env:BINGO_BATCH_SCHEDULER_ENABLED = if ($EnableScheduler) { 'true' } else { 'false' }
+$env:BINGO_BATCH_SCHEDULER_ENABLED = if ($schedulerEnabled) { 'true' } else { 'false' }
 $env:BINGO_BATCH_BACKEND_URL = if ([string]::IsNullOrWhiteSpace($env:BINGO_BATCH_BACKEND_URL)) {
     'http://127.0.0.1:8080'
 } else {
@@ -64,7 +70,7 @@ $databaseName = switch ($Profile) {
 }
 
 if ($ShowEffectiveConfig) {
-    $schedulerState = if ($EnableScheduler) { 'enabled' } else { 'disabled' }
+    $schedulerState = if ($schedulerEnabled) { 'enabled' } else { 'disabled' }
     Write-Output "service=bingo-batch profile=$Profile mysqlSchema=$databaseName address=127.0.0.1 port=8092 scheduler=$schedulerState"
     return
 }
@@ -76,7 +82,7 @@ if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
 $mavenArguments += @("-Dspring-boot.run.profiles=$Profile")
 $mavenArguments += @('spring-boot:run')
 
-$schedulerState = if ($EnableScheduler) { 'enabled' } else { 'disabled' }
+$schedulerState = if ($schedulerEnabled) { 'enabled' } else { 'disabled' }
 Write-Host "Starting bingo-batch with profile=$Profile on 127.0.0.1:8092 with schema=$databaseName and scheduler=$schedulerState."
 Push-Location $batchRoot
 try {

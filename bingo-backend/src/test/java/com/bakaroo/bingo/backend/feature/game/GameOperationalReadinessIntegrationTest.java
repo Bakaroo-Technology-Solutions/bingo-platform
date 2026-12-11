@@ -344,6 +344,12 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertNotNull(closed.getFirst().claimDeadline());
         assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE,
                 games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).getFirst().resultStatus());
+
+        GameSession closedSession = sessions.findById(session).orElseThrow();
+        closedSession.setClaimWindowSeconds(null);
+        sessions.saveAndFlush(closedSession);
+        assertNull(games.getAdminUnclaimedWins().getFirst().claimDeadline());
+        assertEquals(0, games.countOverdueUnclaimedWinsForSweep().overdueWins());
     }
 
     @Test void failedValidationClaimRequiresAnAuditedStaffDecision() throws Exception {
