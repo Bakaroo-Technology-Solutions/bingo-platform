@@ -1,9 +1,122 @@
 {
   "@@locale": "en",
+  "ticketSalesClose": "Ticket sales close",
   "appTitle": "Sunset Bingo",
+  "referralCodeOptional": "Referral code (optional)",
+  "yourReferralCode": "Your referral code",
+  "inviteFriendsTitle": "Invite friends",
+  "inviteFriendsDescription": "Share your referral link. Your friend can register with your code to support your referral credit.",
+  "inviteFriendsMessage": "Join me on Sunset Bingo! Install the app and register with referral code {code}: {link}",
+  "@inviteFriendsMessage": {
+    "placeholders": {
+      "code": {},
+      "link": {}
+    }
+  },
+  "shareInvitation": "Share invitation",
+  "inviteCopied": "Invitation copied. You can paste it into a message.",
+  "patternLine": "Line",
+  "patternTwoLines": "Two lines",
+  "patternFullHouse": "Full house",
+  "patternFourCorners": "Four corners",
+  "patternPostageStamp": "Postage stamp",
+  "patternXShape": "X shape",
+  "patternTShape": "T shape",
+  "patternLShape": "L shape",
+  "patternOuterFrame": "Outer frame",
+  "patternToGo": "{pattern} · {count} to go",
+  "@patternToGo": {
+    "placeholders": {
+      "pattern": {},
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "patternWaitingForServer": "Pattern complete · awaiting game confirmation",
+  "prizeClosed": "Prize closed",
+  "selectionColorOption": "Selection color {index}",
+  "@selectionColorOption": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "claimReviewTitle": "Review {count} eligible ticket(s)",
+  "@claimReviewTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "claimReviewHint": "Select a ticket to review and submit its claim individually.",
+  "claimDeadlineReminder": "Claim this prize by {deadline}.",
+  "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
+  "clearManualMarksConfirm": "Clear all currently marked numbers on tickets in this game? New calls will still be auto-marked.",
+  "ticketsPurchasedCount": "{count} ticket(s) purchased.",
+  "@ticketsPurchasedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseOutcomeSummary": "Purchased {purchased} of {requested}. Ticket IDs: {ticketIds}. Remaining: {remaining}. Charged: {amount} {currency}.",
+  "@purchaseOutcomeSummary": {
+    "placeholders": {
+      "purchased": {
+        "type": "int"
+      },
+      "requested": {
+        "type": "int"
+      },
+      "ticketIds": {},
+      "remaining": {
+        "type": "int"
+      },
+      "amount": {},
+      "currency": {}
+    }
+  },
+  "purchaseUnknownOutcome": "The latest ticket purchase is still unconfirmed. Its saved request key will be used to check or retry it safely; do not start another purchase yet.",
+  "resolvePurchase": "Check purchase status safely",
+  "purchaseQuantityLabel": "{count} ticket(s)",
+  "@purchaseQuantityLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityMaximum": "Maximum tickets you can buy: {count}",
+  "@purchaseQuantityMaximum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseQuantityInvalid": "Enter a whole number from 1 to {count}.",
+  "@purchaseQuantityInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseTotalLabel": "Total: {amount} {currency}",
+  "@purchaseTotalLabel": {
+    "placeholders": {
+      "amount": {},
+      "currency": {}
+    }
+  },
   "languageSelectorLabel": "Choose language",
   "languageEnglish": "English",
   "languageAmharic": "አማርኛ",
+  "languageTigrinya": "ትግርኛ",
   "languagePreferenceSaveFailed": "Your language preference could not be saved.",
   "missingApiBaseUrlTitle": "API base URL is missing",
   "missingApiBaseUrlBody": "Start the app with --dart-define=API_BASE_URL=... so the client can reach the backend.",
@@ -13,6 +126,7 @@
   "retry": "Try again",
   "errorGeneric": "Something went wrong.",
   "errorInvalidCredentials": "The phone number or PIN is incorrect.",
+  "errorPlayerAlreadyLoggedIn": "This account is active on another device. Log out there first, then try again.",
   "errorPermissionDenied": "You don’t have permission to perform this action.",
   "errorNoConnection": "Unable to connect. Check your internet connection and try again.",
   "errorServiceUnavailable": "The service is temporarily unavailable. Please try again later.",
@@ -30,6 +144,7 @@
   "errorInvalidReference": "Enter a valid transaction reference.",
   "errorGameNotOpen": "This game is not currently open for draws.",
   "errorGameFull": "This game is full. Choose another game.",
+  "errorTicketSalesCutoffReached": "Ticket sales closed at the scheduled session start time.",
   "errorPlayerTicketLimitReached": "You have reached the ticket limit for this session.",
   "ticketLimitReachedTitle": "Ticket limit reached",
   "ticketLimitReachedBody": "You can buy up to {maxTickets} tickets for this session.",
@@ -44,16 +159,20 @@
   "ticketsSoldOutBody": "All tickets have been sold for this session.",
   "errorDepositVerificationRequired": "This deposit must be independently verified before approval.",
   "errorFinanceSeparation": "A different authorized finance user must review this request.",
-  "errorAgentApprovalRequired": "This agent must be approved before this action.",
-  "errorAgentInactive": "This agent account is not active.",
-  "errorAgentFloatIneligible": "This agent is not eligible to receive float.",
+  "errorWithdrawalAmountRange": "Enter an amount within the current per-request range shown above.",
+  "errorWithdrawalDailyAmountLimit": "You have reached the daily withdrawal amount limit. Try again after the daily limit resets, or enter a smaller amount if it fits.",
+  "errorWithdrawalDailyRequestLimit": "You have used today's withdrawal requests. Try again after the daily limit resets.",
+  "errorWithdrawalSeparation": "A different authorized staff member must review this withdrawal. Contact support if it remains pending.",
+  "errorDepositBankAccountInactive": "This receiving account is no longer active. Choose another listed account or contact support.",
+  "errorDepositBankAccountNotEligible": "This account cannot receive player deposits. Choose an account marked for deposits.",
+  "errorDepositBankEvidence": "The bank evidence for this deposit could not be confirmed. Check your payment details and contact support before submitting again.",
   "errorTopUpNotVerified": "This request must be independently verified before it can be posted.",
   "errorPayoutSettled": "This payout has already been settled. Refresh to see its latest status.",
   "errorAlreadyReviewed": "This request has already been reviewed. Refresh to see its latest status.",
   "errorClosedTicket": "This support ticket is closed and can no longer be changed.",
   "errorSelfTransfer": "You can’t transfer money to your own account.",
   "errorTransferLimit": "This transfer is above the allowed limit.",
-  "errorDailyTransferLimit": "You have reached the daily transfer limit.",
+  "errorDailyTransferLimit": "You have reached the outgoing transfer limit for this period.",
   "errorTransferUnavailable": "Transfers are temporarily unavailable. Please try again later.",
   "errorReference": "Reference: {reference}",
   "@errorReference": {
@@ -78,6 +197,7 @@
   "displayNameRequired": "Enter a display name.",
   "invalidPhone": "Enter a valid phone number.",
   "signIn": "Sign in",
+  "signOutOtherDevice": "Sign out the other device and sign in here",
   "createAccount": "Create account",
   "switchToRegister": "Need an account? Register",
   "switchToLogin": "Already have an account? Sign in",
@@ -95,8 +215,23 @@
   "supportSubmit": "Send request",
   "supportEmpty": "You have no support requests yet.",
   "supportSubmitted": "Your support request was sent.",
+  "supportConversationTitle": "Support conversation",
+  "supportLoadError": "Unable to load this ticket.",
+  "supportStatus": "Status: {status}",
+  "@supportStatus": { "placeholders": { "status": { "type": "String" } } },
+  "supportYou": "You",
+  "supportTeam": "Sunset Bingo Support",
+  "supportReply": "Reply",
+  "supportSendReply": "Send reply",
+  "supportReplyError": "Reply could not be sent. Please try again.",
+  "supportReplySaveError": "Unable to save this reply securely. Try again before sending.",
+  "supportLoadMore": "Load more tickets",
   "roomsTitle": "Rooms",
   "liveGameTitle": "Live game",
+  "prizeLabel": "Prize",
+  "yourTicketsLabel": "Your Tickets",
+  "gameInProgress": "In Progress",
+  "rulesButton": "Rules",
   "sessionStatusLabel": "Session status",
   "ticketCountLabel": "Tickets",
   "drawCountLabel": "Draws",
@@ -105,8 +240,9 @@
   "claimHistoryTitle": "Claim history",
   "claimPatternLabel": "Claim pattern",
   "claimSettlementLabel": "Prize settlement",
-  "claimSettlementUnavailableBody": "Approved prizes are paid through the configured wallet or agent cash route when payouts are enabled. Contact support about a pending payment.",
+  "claimSettlementUnavailableBody": "Approved prizes are paid to your wallet when payouts are enabled. Contact support about a pending payment.",
   "claimSubmitted": "Claim submitted.",
+  "claimSubmittedSettlementPaused": "Claim submitted. Prize payouts are paused. Your claim can still be reviewed; an approved prize will be paid after payouts resume.",
   "submitClaim": "Submit claim",
   "previous": "Previous",
   "next": "Next",
@@ -135,10 +271,53 @@
   "roomPlayersLabel": "Server player count",
   "playerCountUnavailable": "Unavailable from the current contract",
   "roomDetails": "Room details",
+  "gameRules": "Game Rules",
   "roomSessions": "Sessions",
   "sessionsEmpty": "There are no sessions for this room yet.",
   "lobbyEmptyTitle": "No rooms available",
   "lobbyEmptyBody": "Check again later for scheduled games.",
+  "liveGamesTab": "Live games",
+  "myGamesTab": "My Games",
+  "noMyGames": "You have no upcoming or live games.",
+  "myGamesEmptyBody": "Buy a ticket to see your games here.",
+  "activeGamesFilter": "Active",
+  "completedGamesFilter": "Completed",
+  "noCompletedGames": "No completed games yet.",
+  "completedGamesEmptyBody": "Games you played will appear here after they end.",
+  "claimPrize": "Claim prize",
+  "claimAvailable": "Claim available",
+  "claimAvailableUntil": "Claim available until",
+  "viewGame": "View game",
+  "gameStarts": "Starts",
+  "upcomingGamesTab": "Upcoming games",
+  "unsettledWinsTab": "Unsettled wins",
+  "unsettledWinsEmpty": "You have no unsettled wins.",
+  "unsettledWinDetails": "Game {sessionId} · Ticket {ticketCode}",
+  "@unsettledWinDetails": {
+    "placeholders": {
+      "sessionId": {
+        "type": "int"
+      },
+      "ticketCode": {
+        "type": "String"
+      }
+    }
+  },
+  "previousGamesTab": "Previous games",
+  "noLiveGames": "No games are live right now.",
+  "noUpcomingGames": "No upcoming games are scheduled.",
+  "noPreviousGames": "No completed or cancelled games yet.",
+  "buyTicketsButton": "Buy tickets",
+  "buyMoreTicketsButton": "Buy more tickets",
+  "insufficientTicketBalance": "You need {amount} {currency} available to buy these tickets.",
+  "@insufficientTicketBalance": {
+    "placeholders": {
+      "amount": {},
+      "currency": {}
+    }
+  },
+  "insufficientBalanceDepositPrompt": "Add funds with Telebirr. Submit your payment reference, then return once your deposit is approved.",
+  "depositWithTelebirrButton": "Deposit with Telebirr",
   "lobbyLoadError": "Couldn't load rooms. Check your connection and retry.",
   "roomDetailsLoadError": "Couldn't load room details. Check your connection and retry.",
   "sessionsLoadError": "Couldn't load sessions. Check your connection and retry.",
@@ -169,22 +348,43 @@
   "confirm": "Confirm",
   "cancel": "Cancel",
   "purchaseSuccess": "Ticket purchase completed.",
-  "balanceTitle": "Balance",
+  "balanceTitle": "Insufficient balance",
   "balanceDisclaimer": "Pending deposits are not spendable until approved.",
-  "currentBalance": "Current balance",
-  "availableBalanceLabel": "Available",
-  "promotionalBalanceLabel": "Promotional",
+  "currentBalance": "Total balance (includes restricted funds)",
+  "availableBalanceLabel": "Available cash",
+  "promotionalBalanceLabel": "Promotional balance",
+  "promotionalBalanceRestrictionHelp": "Can only be used to buy bingo tickets. Not transferable or withdrawable.",
   "walletTransactionsTab": "Transactions",
+  "signupRewardTransactionLabel": "Signup reward",
+  "promotionalRewardTransactionLabel": "Promotional reward",
+  "ticketPurchaseTransactionLabel": "Ticket purchase",
+  "ticketPurchasedForLabel": "Ticket purchased for",
+  "walletTransferSentLabel": "Transfer sent",
+  "walletTransferReceivedLabel": "Transfer received",
+  "walletTransferToLabel": "Transfer to",
+  "walletTransferFromLabel": "Transfer from",
+  "depositTransactionLabel": "Wallet deposit",
+  "depositFromLabel": "Deposit from",
+  "prizeTransactionLabel": "Game prize",
+  "ticketRefundTransactionLabel": "Ticket refund",
+  "walletAdjustmentTransactionLabel": "Wallet adjustment",
+  "withdrawalTransactionLabel": "Withdrawal",
+  "withdrawalRefundTransactionLabel": "Withdrawal refund",
   "walletDepositsTab": "Deposits",
   "walletTransfersTab": "Transfers",
+  "transferHistoryTitle": "Your transfers",
+  "transferHistoryEmpty": "You haven't sent any transfers yet.",
   "transactionsTitle": "Transactions",
   "depositsTitle": "Deposits",
   "transactionHistoryEmpty": "No wallet transactions yet.",
   "depositHistoryEmpty": "No deposits yet.",
+  "depositHistoryTitle": "Your deposits",
+  "withdrawalHistoryTitle": "Your withdrawal requests",
   "walletPageLabel": "Page",
   "walletTransferableBalanceLabel": "Transferable",
   "walletPromotionalShortLabel": "Promo",
   "sendMoneyTitle": "Send money",
+  "submitTransfer": "Submit transfer",
   "recipientPhoneLabel": "Recipient phone number",
   "transferNoteOptionalLabel": "Note (optional)",
   "lookupRecipient": "Lookup recipient",
@@ -205,14 +405,44 @@
   "telebirrReferenceLabel": "Telebirr reference",
   "currencyLabel": "Currency",
   "submitDeposit": "Submit deposit",
-  "depositAmountPositive": "Enter an amount greater than zero.",
+  "depositReceivingAccount": "Receiving bank account",
+  "depositReceivingAccountsLoading": "Loading current deposit instructions…",
+  "depositReceivingAccountsUnavailable": "Deposit instructions are unavailable. Try again later.",
+  "depositPaymentInstructionsTitle": "Payment instructions",
+  "depositPaymentInstructionsLoading": "Loading payment instructions…",
+  "noDepositReceivingAccounts": "No receiving bank account is currently available for deposits.",
+  "depositAmountPositive": "Enter an amount of at least 0.01.",
+  "depositAmountPrecision": "Enter an amount with no more than 2 decimal places.",
+  "depositAmountMaximum": "The maximum deposit is {maximum}.",
+  "depositAmountAboveMaximum": "The deposit amount exceeds the allowed maximum. Enter a lower amount.",
+  "@depositAmountMaximum": {
+    "placeholders": {
+      "maximum": {
+        "type": "String"
+      }
+    }
+  },
+  "depositAmountLimitChanged": "The deposit limit changed. Refresh the wallet and try again.",
+  "telebirrReferenceInvalid": "Enter a reference that normalizes to 1–120 letters or numbers.",
   "telebirrInstructionsTitle": "Telebirr instructions",
   "telebirrInstructionsBody": "Use the provider details from the backend response and submit the reference exactly as shown on the payment receipt.",
   "profileTitle": "Profile",
+  "changePinTitle": "Change PIN",
+  "changePinDescription": "Update the six-digit PIN used to sign in.",
+  "currentPinLabel": "Current PIN",
+  "newPinLabel": "New PIN",
+  "confirmNewPinLabel": "Confirm new PIN",
+  "changePinAction": "Update PIN",
+  "pinChanged": "Your PIN was updated.",
+  "currentPinIncorrect": "The current PIN is incorrect.",
+  "pinMustDiffer": "Choose a PIN different from your current PIN.",
+  "pinConfirmationMismatch": "The PINs do not match.",
   "profileLanguagePreference": "Language preference",
-  "profileLanguagePreferenceDescription": "Choose English or Amharic. Your choice is saved on this device.",
+  "profileLanguagePreferenceDescription": "Choose English, Amharic, or Tigrinya. Your choice is saved to your account.",
   "profileRefresh": "Refresh profile",
   "profileLoadError": "Couldn't refresh your profile. Check your connection and try again.",
+  "accountDeletionRequest": "Request account deletion",
+  "accountDeletionRequestDescription": "Open the steps to request deletion of your account and associated data.",
   "logout": "Logout",
   "profileMemberSince": "Member since",
   "profileRoles": "Roles",
@@ -228,6 +458,9 @@
   "sessionStorageUnavailable": "Secure device storage is unavailable. Please sign in again.",
   "contractGapTitle": "Backend contract gap",
   "contractGapBody": "The current API does not expose everything the UI can show yet. The app will surface only real backend data and clearly label missing coverage.",
+  "noTicketsPurchasedTitle": "No tickets for this game",
+  "noTicketsPurchasedBody": "Tickets you buy for this game will appear here.",
+  "noClaimsForGame": "You have not submitted a claim for this game.",
   "ticketPreviewButton": "Ticket information",
   "ticketPreviewTitle": "Ticket information",
   "ticketPreviewLoadError": "Couldn't load ticket information. Check your connection and retry.",
@@ -271,7 +504,6 @@
   "privateCreate": "Create game",
   "privateJoin": "Join with code",
   "privateEmpty": "Your private games will appear here. Create one or ask a friend for an invite.",
-  "privateAgentReference": "Share this session reference with your agent to get a ticket. You must join the room first.",
   "privateRulesFixed": "The host cannot change ticket prices, patterns, prizes, or drawn numbers. Private games do not earn challenge or leaderboard points.",
   "privateOpenRoom": "Open room & tickets",
   "privateStartHelp": "The host can start once at least two members have tickets. Draws are automatic after starting.",
@@ -336,7 +568,7 @@
   "errorGameFunding": "This game needs more funded ticket sales before it can start.",
   "prizePaid": "Paid",
   "prizeAwaitingPayment": "Awaiting payment",
-  "prizeCashCode": "Agent cash payout code",
+  "prizeSettlementPaused": "Prize settlement paused",
   "currentNumber": "Current number",
   "recentCalls": "Recent calls",
   "viewAllCalls": "View all {count}",
@@ -383,11 +615,12 @@
     }
   },
   "ticketDidNotWin": "This ticket did not win this game.",
+  "oneAwayFromWinHint": "One number away from completing a winning pattern.",
   "celebrationBingo": "BINGO!",
   "celebrationWinningTickets": "{count, plural, one {1 Winning Ticket!} other {{count} Winning Tickets!}}",
   "celebrationCongratulations": "Congratulations! You won",
   "celebrationTotal": "Total winnings",
-  "celebrationTicket": "Ticket #{id}",
+  "celebrationPrize": "Prize {number}",
   "celebrationTicketsWon": "{won} of {total} tickets won",
   "@celebrationWinningTickets": {
     "placeholders": {
@@ -396,9 +629,9 @@
       }
     }
   },
-  "@celebrationTicket": {
+  "@celebrationPrize": {
     "placeholders": {
-      "id": {
+      "number": {
         "type": "int"
       }
     }
@@ -414,13 +647,25 @@
     }
   },
   "accountBalance": "Account · {phone}",
-  "@accountBalance": { "placeholders": { "phone": { "type": "String" } } },
+  "@accountBalance": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
   "totalBalance": "Total balance",
   "withdrawableBalance": "Withdrawable",
   "contactUs": "Contact Us",
   "termsAndConditions": "Terms and Conditions",
   "phoneLabelWithNumbers": "Phone: {numbers}",
-  "@phoneLabelWithNumbers": { "placeholders": { "numbers": { "type": "String" } } },
+  "@phoneLabelWithNumbers": {
+    "placeholders": {
+      "numbers": {
+        "type": "String"
+      }
+    }
+  },
   "settingsTitle": "Settings",
   "themeTitle": "Theme",
   "themeLight": "Light",
@@ -428,14 +673,28 @@
   "themeSystem": "System",
   "soundTitle": "Sound",
   "soundDescription": "Play a short sound when a number is called.",
-  "notificationsTitle": "Notifications",
-  "notificationsDescription": "Highlight unread announcements in Messages.",
+  "notificationsTitle": "Game alerts",
+  "notificationsDescription": "Choose which live game events should alert you on this device.",
+  "notificationFrequencyTitle": "Notify me",
+  "notificationFrequencyDescription": "Alerts appear only while the app is open.",
+  "notificationEveryCall": "On every called number",
+  "notificationMyCard": "When a number is on my cards",
+  "notificationWin": "When a card is ready to claim",
+  "winningNotificationAlert": "One of your cards is ready to claim a prize.",
+  "newCalledNumberAlert": "Bingo number {number} was called.",
+  "@newCalledNumberAlert": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "messagesTitle": "Messages",
   "messagesLoadError": "Unable to load messages.",
   "messagesEmpty": "You have no messages yet.",
-  "gameHistoryTitle": "Game History",
+  "gameHistoryTitle": "My games & tickets",
   "gameHistoryLoadError": "Unable to load game history.",
-  "gameHistoryEmpty": "No completed games yet.",
+  "gameHistoryEmpty": "You haven't bought any tickets yet. Tickets for upcoming and live games will appear here.",
   "selectMultipleCards": "Select Multiple Cards",
   "selectMultipleCardsDescription": "Choose several tickets for your board.",
   "sortCards": "Sort Cards",
@@ -443,10 +702,53 @@
   "resetMarkedNumbers": "Reset/Clear Marked Numbers",
   "clearManualMarksDescription": "Clear your manual marks from all tickets.",
   "autoMarkNumbers": "Auto-mark called numbers",
-  "autoMarkNumbersDescription": "Mark each called number on your cards.",
+  "autoMarkNumbersDescription": "Override your default for this game only.",
+  "profileAutoMarkDescription": "Default for future games. Saved to your player account and used on your other devices.",
+  "autoMarkPreferenceSaveFailed": "Couldn't save this preference. Check your connection and try again.",
   "hideUnregisteredCards": "Hide unregistered cards",
-  "hideUnregisteredCardsDescription": "Show only cards registered for this game.",
+  "hideUnregisteredCardsDescription": "With multi-select on, show only tickets selected for your board.",
   "selectionColor": "Selection Color",
   "gameSettingsTitle": "Game Settings",
-  "unregisteredCard": "Unregistered card"
+  "unregisteredCard": "Unregistered card",
+  "missedCallCount": "{count} called numbers on your cards need marking.",
+  "@missedCallCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markCalledNumbers": "Mark all",
+  "playerStatisticsTitle": "Your play statistics",
+  "gamesPlayed": "Games played",
+  "ticketsPlayed": "Tickets played",
+  "winningGames": "Winning games",
+  "prizesWon": "Prizes won",
+  "myPrizeEntitlements": "My prizes",
+  "prizeExpired": "Expired",
+  "prizeVoid": "Voided",
+  "errorClaimAlreadyFinal": "This claim has already been finalized. Refresh your claim history.",
+  "errorClaimReviewSeparation": "A different authorized staff member must review this claim.",
+  "errorUnclaimedWinResolved": "This win already has a claim or disposition. Refresh your game history.",
+  "errorClaimWindowStillOpen": "The claim period is still open. Wait until it ends before the win can expire.",
+  "errorPrizeSettlementUnavailable": "This prize cannot be paid right now. Contact support if it remains pending.",
+  "errorPrizeSettlementSeparation": "A different authorized staff member must settle this prize.",
+  "profileCalendarPreference": "Calendar preference",
+  "calendarAutomatic": "Automatic (based on language)",
+  "calendarEthiopian": "Ethiopian",
+  "calendarGregorian": "Gregorian",
+  "calendarAutoEthiopian": "Automatic currently uses the Ethiopian calendar.",
+  "calendarAutoGregorian": "Automatic currently uses the Gregorian calendar.",
+  "calendarPreferenceSaved": "Calendar preference saved.",
+  "calendarPreferenceSaveFailed": "Calendar preference could not be saved.",
+  "calendarPreferenceSaving": "Saving calendar preference...",
+  "myActiveGamesTitle": "Your upcoming and live games",
+  "playingCardsCount": "Cards on board: {count}",
+  "@playingCardsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

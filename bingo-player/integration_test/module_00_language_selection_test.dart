@@ -30,7 +30,9 @@ void main() {
     addTearDown(() async {
       await storage.clear();
       if (hadSession) {
-        await storage.saveSession(
+        await SessionStorage(
+          apiOrigin: previousSession['apiOrigin'] ?? '',
+        ).saveSession(
           accessToken: previousSession['token']!,
           expiresAtIso: previousSession['expiresAt']!,
           userJson: previousSession['userJson']!,
@@ -46,7 +48,7 @@ void main() {
     await storage.clear();
     await preferences.setString('player.locale', 'en');
     const config = AppConfig(
-      apiBaseUrl: 'http://10.0.2.2:8082',
+      apiBaseUrl: 'http://10.0.2.2:8080',
       apiBaseUrlLabel: 'API_BASE_URL',
     );
     await tester.pumpWidget(const BingoApp(config: config));
@@ -66,10 +68,21 @@ void main() {
       '0911000000',
     );
 
+    final tigrinya = await AppLocalizations.delegate.load(const Locale('ti'));
+    await tester.tap(find.byKey(const ValueKey('player-language-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tigrinya.languageTigrinya).last);
+    await tester.pumpAndSettle();
+    expect(find.text(tigrinya.loginSubtitle), findsOneWidget);
+    expect(
+      tester.widget<TextFormField>(phoneField).controller!.text,
+      '0911000000',
+    );
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(const BingoApp(config: config));
     await _waitFor(tester, find.byKey(const ValueKey('auth-phone-field')));
-    expect(find.text(amharic.loginSubtitle), findsOneWidget);
+    expect(find.text(tigrinya.loginSubtitle), findsOneWidget);
   });
 }
 

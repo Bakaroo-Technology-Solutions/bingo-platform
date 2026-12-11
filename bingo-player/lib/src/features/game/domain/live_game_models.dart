@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class LiveDrawEvent {
   const LiveDrawEvent({
     required this.sessionId,
@@ -22,7 +24,9 @@ class LiveDrawEvent {
       sequenceNo: (json['sequenceNo'] as num?)?.toInt() ?? 0,
       numberDrawn: (json['numberDrawn'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString(),
-      drawnAt: DateTime.tryParse(json['drawnAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      drawnAt:
+          DateTime.tryParse(json['drawnAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }
@@ -43,6 +47,7 @@ class WinClaimRecord {
     required this.updatedAt,
     this.serverValidationCode,
     this.serverValidationMessage,
+    this.publicTicketCode,
     this.evidenceJson,
     this.reviewNote,
     this.reviewedBy,
@@ -51,7 +56,10 @@ class WinClaimRecord {
     this.prizeAmount,
     this.prizeCurrency,
     this.prizeStatus,
-    this.payoutCode,
+    this.settlementPath,
+    this.claimDeadline,
+    this.nextAction,
+    this.settlementEnabled = true,
   });
 
   final int id;
@@ -63,6 +71,7 @@ class WinClaimRecord {
   final bool serverValidationPassed;
   final String? serverValidationCode;
   final String? serverValidationMessage;
+  final String? publicTicketCode;
   final int drawSequenceSnapshot;
   final List<int> calledNumbersSnapshot;
   final String? evidenceJson;
@@ -74,7 +83,10 @@ class WinClaimRecord {
   final num? prizeAmount;
   final String? prizeCurrency;
   final String? prizeStatus;
-  final String? payoutCode;
+  final String? settlementPath;
+  final DateTime? claimDeadline;
+  final String? nextAction;
+  final bool settlementEnabled;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -86,13 +98,16 @@ class WinClaimRecord {
       claimantId: (json['claimantId'] as num?)?.toInt() ?? 0,
       claimedPattern: json['claimedPattern']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
-      serverValidationPassed: json['serverValidationPassed'] == true,
+      serverValidationPassed: jsonBool(json['serverValidationPassed']),
       serverValidationCode: json['serverValidationCode']?.toString(),
       serverValidationMessage: json['serverValidationMessage']?.toString(),
-      drawSequenceSnapshot: (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
-      calledNumbersSnapshot: (json['calledNumbersSnapshot'] as List? ?? const [])
-          .map((item) => (item as num?)?.toInt() ?? 0)
-          .toList(),
+      publicTicketCode: json['publicTicketCode']?.toString(),
+      drawSequenceSnapshot:
+          (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
+      calledNumbersSnapshot:
+          (json['calledNumbersSnapshot'] as List? ?? const [])
+              .map((item) => (item as num?)?.toInt() ?? 0)
+              .toList(),
       evidenceJson: json['evidenceJson']?.toString(),
       operationId: json['operationId']?.toString() ?? '',
       reviewNote: json['reviewNote']?.toString(),
@@ -102,13 +117,25 @@ class WinClaimRecord {
       prizeAmount: json['prizeAmount'] as num?,
       prizeCurrency: json['prizeCurrency']?.toString(),
       prizeStatus: json['prizeStatus']?.toString(),
-      payoutCode: json['payoutCode']?.toString(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      settlementPath: json['settlementPath']?.toString(),
+      claimDeadline: DateTime.tryParse(json['claimDeadline']?.toString() ?? ''),
+      nextAction: json['nextAction']?.toString(),
+      settlementEnabled: jsonBool(json['settlementEnabled']),
+      createdAt:
+          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
-  bool get isFinalStatus => status == 'APPROVED' || status == 'REJECTED' || status == 'FAILED_SERVER_VALIDATION';
+  bool get isFinalStatus =>
+      status == 'APPROVED' ||
+      status == 'REJECTED' ||
+      status == 'FAILED_SERVER_VALIDATION' ||
+      status == 'EXPIRED' ||
+      status == 'VOID';
 
   bool get hasSettlementRecord => entitlementId != null;
 }

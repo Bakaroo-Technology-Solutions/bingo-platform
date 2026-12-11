@@ -4,9 +4,12 @@ import com.bakaroo.bingo.backend.common.api.ApiErrorResponseWriter;
 import com.bakaroo.bingo.backend.common.api.RequestLogSupport;
 import com.bakaroo.bingo.backend.feature.auth.security.JwtAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserDetailsService;
+import com.bakaroo.bingo.backend.feature.batch.security.BatchServiceTokenFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpMethod;
@@ -39,9 +42,13 @@ public class SecurityConfig {
         private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
         private final List<String> allowedOrigins;
+        private final boolean performanceTestProfile;
 
-        public SecurityConfig(@Value("${app.cors.allowed-origins:${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001}}") String allowedOrigins) {
+        public SecurityConfig(
+                        @Value("${app.cors.allowed-origins:${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001}}") String allowedOrigins,
+                        Environment environment) {
                 this.allowedOrigins = parseOrigins(allowedOrigins);
+                this.performanceTestProfile = environment.acceptsProfiles(Profiles.of("performance-test"));
         }
 
         @Bean
@@ -70,6 +77,7 @@ public class SecurityConfig {
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http,
                         JwtAuthenticationFilter jwtAuthenticationFilter,
+                        BatchServiceTokenFilter batchServiceTokenFilter,
                         ObjectMapper objectMapper,
                         DaoAuthenticationProvider daoAuthenticationProvider) throws Exception {
                 ApiErrorResponseWriter errorWriter = new ApiErrorResponseWriter(objectMapper);
@@ -79,13 +87,20 @@ public class SecurityConfig {
                                 .authenticationProvider(daoAuthenticationProvider)
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                                .authorizeHttpRequests(authorize -> authorize
+                                .authorizeHttpRequests(authorize -> {
+                                        if (performanceTestProfile) {
+                                                authorize.requestMatchers(HttpMethod.GET,
+                                                                "/api/v1/admin/performance-target").permitAll();
+                                        }
+                                        authorize
+                                                .requestMatchers("/internal/batch/**").hasRole("BATCH_SERVICE")
                                                 .requestMatchers("/api/v1/me", "/api/v1/me/preferences", "/api/v1/auth/me")
                                                 .hasAnyRole("PLAYER", "ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",
                                                                 "/api/v1/admin/activate",
                                                                 "/api/v1/admin/reset-password",
-                                                                "/api/v1/agent/login", "/api/v1/agent/register", "/v3/api-docs/**",
+                                                                "/api/v1/admin/reset-password/validate",
+                                                                "/v3/api-docs/**",
                                                                 "/swagger-ui/**", "/swagger-ui.html",
                                                                 "/actuator/health", "/ws", "/")
                                                 .permitAll()
@@ -93,14 +108,16 @@ public class SecurityConfig {
                                                 .requestMatchers("/api/v1/admin/me/password").hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/admin/support/**")
                                                 .hasAnyRole("ADMIN", "SUPPORT")
+                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/report")
+                                                .hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/*")
+                                                .hasAnyRole("ADMIN", "SUPPORT")
+                                                .requestMatchers("/api/v1/admin/prize-entitlements/**")
+                                                .hasRole("ADMIN")
                                                 .requestMatchers(
                                                                 "/api/v1/admin/deposits/**",
                                                                 "/api/v1/admin/players/*/wallet-adjustments/requests",
-                                                                "/api/v1/admin/float-bank-statements/**",
-                                                                "/api/v1/admin/agents/float-top-up-requests/**",
-                                                                "/api/v1/admin/float-accounting/**",
-                                                                "/api/v1/admin/float-reconciliation/**",
-                                                                "/api/v1/admin/float-bank-accounts/**",
+                                                                "/api/v1/admin/deposit-bank-accounts/**",
                                                                 "/api/v1/admin/wallet-adjustment-requests/**")
                                                 .hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers(
@@ -109,8 +126,6 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/reports/audit-activity",
                                                                 "/api/v1/admin/win-claims", "/api/v1/admin/win-claims/**",
                                                                 "/api/v1/admin/players/*/win-claims",
-                                                                "/api/v1/admin/prize-entitlements",
-                                                                "/api/v1/admin/prize-entitlements/**",
                                                                 "/api/v1/admin/wallet/transfers/settings",
                                                                 "/api/v1/admin/wallet/transfers/settings/**",
                                                                 "/api/v1/admin/users", "/api/v1/admin/users/**")
@@ -125,8 +140,8 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/wallet/signup-rewards/campaigns")
                                                 .hasRole("ADMIN")
                                                 .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers("/api/v1/agent/**").hasRole("AGENT")
-                                                .anyRequest().authenticated())
+                                                .anyRequest().authenticated();
+                                })
                                 .exceptionHandling(exception -> {
                                         exception.authenticationEntryPoint(
                                                                 (request, response, authException) -> {
@@ -160,6 +175,7 @@ public class SecurityConfig {
                                                                 });
                                 })
                                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                http.addFilterBefore(batchServiceTokenFilter, JwtAuthenticationFilter.class);
 
                 return http.build();
         }

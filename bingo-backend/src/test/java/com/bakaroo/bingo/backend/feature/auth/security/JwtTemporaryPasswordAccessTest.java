@@ -34,7 +34,7 @@ class JwtTemporaryPasswordAccessTest {
         "GET, /api/v1/admin/users, false",
         "PUT, /api/v1/auth/me, false",
         "GET, /api/v1/admin/me/password, false",
-        "GET, /api/v1/admin/agents, false"
+        "GET, /api/v1/admin/prize-entitlements/report?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z, false"
     })
     void temporaryAdminCanRefreshIdentityAndChangePasswordButCannotUseOtherResources(
             String method, String path, boolean allowed) throws Exception {
@@ -45,7 +45,7 @@ class JwtTemporaryPasswordAccessTest {
         ReflectionTestUtils.setField(user, "id", 42L);
         user.requirePasswordChangeUntil(Instant.now().plusSeconds(3600));
         when(jwt.extractUserId("token")).thenReturn(42L);
-        when(jwt.isTokenValidForUser("token", 42L)).thenReturn(true);
+        when(jwt.isTokenValidForUser("token", 42L, 0L)).thenReturn(true);
         when(details.loadById(42L)).thenReturn(new BingoUserPrincipal(user));
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwt, details, new ObjectMapper().findAndRegisterModules());
         MockHttpServletRequest request = new MockHttpServletRequest(method, path);

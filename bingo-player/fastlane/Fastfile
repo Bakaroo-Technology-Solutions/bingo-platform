@@ -1,13 +1,18 @@
 require 'ipaddr'
+require 'fileutils'
+require 'tmpdir'
 require 'uri'
 
 def validate_release_base_url!(value)
   parsed = URI.parse(value)
 
-  UI.user_error!('API base URL must use https.') unless parsed.scheme == 'https'
   UI.user_error!('API base URL must include a host.') if parsed.host.nil? || parsed.host.empty?
+  UI.user_error!('API base URL must be an origin without a path, query, or fragment.') unless
+    ['', '/'].include?(parsed.path) && parsed.query.nil? && parsed.fragment.nil?
 
   host = parsed.host.downcase
+  UI.user_error!('API base URL must use HTTPS.') unless parsed.scheme == 'https'
+
   blocked_hosts = [
     'localhost',
     'host.docker.internal',
@@ -31,6 +36,16 @@ def validate_release_base_url!(value)
   end
 end
 
+def validate_production_base_url!(value)
+  validate_release_base_url!(value)
+  parsed = URI.parse(value)
+  unless parsed.scheme == 'https' &&
+      parsed.host.downcase == 'api.bingo.bakaroo.com' &&
+      [nil, 443].include?(parsed.port)
+    UI.user_error!('Production releases must use https://api.bingo.bakaroo.com.')
+  end
+end
+
 def ensure_file!(path, description)
   UI.user_error!("#{description} not found at #{path}") unless File.exist?(path)
 end
@@ -44,25 +59,32 @@ platform :android do
     ensure_file!(ENV.fetch('ANDROID_AAB_PATH'), 'Android App Bundle')
     ensure_file!(ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'), 'Google Play service account key')
 
-    upload_to_play_store(
-      package_name: ENV.fetch('ANDROID_PACKAGE_NAME'),
-      track: 'internal',
-      aab: ENV.fetch('ANDROID_AAB_PATH'),
-      json_key: ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'),
-      release_status: 'completed',
-      skip_upload_metadata: true,
-      skip_upload_images: true,
-      skip_upload_screenshots: true,
-      changes_not_sent_for_review: true,
-      release_notes: {
-        'en-US' => ENV.fetch('RELEASE_NOTES', 'Internal testing release')
-      }
-    )
+    Dir.mktmpdir('bingo-play-store-metadata-') do |metadata_path|
+      changelog_path = File.join(metadata_path, 'en-US', 'changelogs')
+      FileUtils.mkdir_p(changelog_path)
+      File.write(
+        File.join(changelog_path, 'default.txt'),
+        ENV.fetch('RELEASE_NOTES', 'Internal testing release')
+      )
+
+      upload_to_play_store(
+        package_name: ENV.fetch('ANDROID_PACKAGE_NAME'),
+        track: 'internal',
+        aab: ENV.fetch('ANDROID_AAB_PATH'),
+        json_key: ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'),
+        metadata_path: metadata_path,
+        release_status: 'completed',
+        skip_upload_metadata: true,
+        skip_upload_images: true,
+        skip_upload_screenshots: true,
+        changes_not_sent_for_review: true
+      )
+    end
   end
 
   desc 'Promote an already tested Android build to production without rebuilding.'
   lane :promote_production do
-    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
+    validate_production_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
     ensure_file!(ENV.fetch('GOOGLE_PLAY_JSON_KEY_PATH'), 'Google Play service account key')
 
     supply(
@@ -98,6 +120,7 @@ platform :ios do
     upload_to_testflight(
       ipa: ENV.fetch('IOS_IPA_PATH'),
       api_key: api_key,
+      app_identifier: ENV.fetch('IOS_BUNDLE_ID'),
       changelog: ENV.fetch('RELEASE_NOTES', 'TestFlight release'),
       skip_waiting_for_build_processing: false,
       distribute_external: false
@@ -106,7 +129,7 @@ platform :ios do
 
   desc 'Submit a processed TestFlight build for App Store review.'
   lane :app_store_submission do
-    validate_release_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
+    validate_production_base_url!(ENV.fetch('MOBILE_API_BASE_URL'))
     ensure_file!(ENV.fetch('APP_STORE_CONNECT_PRIVATE_KEY_PATH'), 'App Store Connect API key file')
 
     api_key = app_store_connect_api_key(
@@ -124,6 +147,8 @@ platform :ios do
     deliver(
       api_key: api_key,
       app_identifier: ENV.fetch('IOS_BUNDLE_ID'),
+      app_version: ENV.fetch('IOS_APP_VERSION'),
+      build_number: ios_build_number,
       submit_for_review: true,
       automatic_release: ENV.fetch('IOS_AUTOMATIC_RELEASE', 'false') == 'true',
       skip_binary_upload: true,

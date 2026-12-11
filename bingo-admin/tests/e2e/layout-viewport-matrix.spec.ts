@@ -15,7 +15,7 @@ const adminUser = {
 const routes = [
   "/", "/management", "/wallet/transfer-policy",
   "/login", "/activate-account", "/reset-password",
-  "/dashboard", "/players", "/players/12", "/player-verifications", "/agents", "/agents/12",
+  "/dashboard", "/players", "/players/12", "/player-verifications",
   "/rooms", "/rooms/new", "/rooms/12/edit", "/sessions", "/sessions/new", "/sessions/12",
   "/session-tickets", "/community", "/deposits", "/claims", "/prize-entitlements",
   "/support/tickets", "/support/tickets/12", "/wallet/signup-reward", "/wallet/transfers",
@@ -39,9 +39,9 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
   let preferredLanguage = "en";
   const paginatedEndpoints = new Set([
     "/api/v1/admin/players", "/api/v1/admin/rooms", "/api/v1/admin/sessions", "/api/v1/admin/player-verifications",
-    "/api/v1/admin/win-claims", "/api/v1/admin/prize-entitlements", "/api/v1/admin/deposits",
+    "/api/v1/admin/win-claims", "/api/v1/admin/deposits",
     "/api/v1/admin/wallet/transfers", "/api/v1/admin/audit-logs", "/api/v1/admin/review-queue",
-    "/api/v1/admin/users", "/api/v1/admin/agents", "/api/v1/admin/support/tickets",
+    "/api/v1/admin/users", "/api/v1/admin/support/tickets",
   ]);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/v1/**", async (route) => {
@@ -57,9 +57,9 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
     if (pathname === "/api/v1/admin/dashboard/metrics") {
       await route.fulfill({ json: {
         generatedAt: "2026-11-07T09:00:00Z", businessTimezone: "Africa/Nairobi", activePlayers: 0,
-        activeAgents: 0, openSupportTickets: 0, openDepositReviews: 0, openAgentFloatReviews: 0,
-        openWinClaims: 0, activeSessions: 0, playerWalletBalanceTotal: "0", agentFloatAvailableTotal: "0",
-        agentFloatClearingTotal: "0",
+        openSupportTickets: 0, openDepositReviews: 0,
+        openWinClaims: 0, activeSessions: 0, playerWalletBalanceTotal: "0",
+        pendingWithdrawals: 0, supportTicketsNeedingResponse: 0,
       } });
       return;
     }
@@ -67,7 +67,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
       await route.fulfill({ json: { businessTimezone: "Africa/Nairobi", playerRegistrations: [], supportTicketsCreated: [] } });
       return;
     }
-    if (pathname === "/api/v1/admin/sessions/live" || pathname === "/api/v1/admin/float-bank-accounts") {
+    if (pathname === "/api/v1/admin/sessions/live" || pathname === "/api/v1/admin/deposit-bank-accounts") {
       await route.fulfill({ json: [] });
       return;
     }
@@ -77,7 +77,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
     });
   });
   await page.addInitScript(({ user }) => {
-    if (!localStorage.getItem("bingo-admin-session")) localStorage.setItem("bingo-admin-session", JSON.stringify({
+    if (!sessionStorage.getItem("bingo-admin-session")) sessionStorage.setItem("bingo-admin-session", JSON.stringify({
       accessToken: "mocked-layout-verification-token",
       tokenType: "Bearer",
       user: { ...user, preferredLanguage: "en" },
@@ -118,8 +118,8 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
   preferredLanguage = "am";
   await page.goto("/profile");
   await page.evaluate(() => {
-    const session = JSON.parse(localStorage.getItem("bingo-admin-session") ?? "{}") as { user?: Record<string, unknown> };
-    localStorage.setItem("bingo-admin-session", JSON.stringify({ ...session, user: { ...session.user, preferredLanguage: "am" } }));
+    const session = JSON.parse(sessionStorage.getItem("bingo-admin-session") ?? "{}") as { user?: Record<string, unknown> };
+    sessionStorage.setItem("bingo-admin-session", JSON.stringify({ ...session, user: { ...session.user, preferredLanguage: "am" } }));
   });
   for (const width of [768, 390]) {
     await page.setViewportSize({ width, height: width === 768 ? 1024 : 844 });
@@ -142,7 +142,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
       height: Math.floor(physical.height / zoom),
     };
     await page.setViewportSize(effectiveViewport);
-    for (const route of ["/dashboard", "/players", "/sessions", "/rooms/new", "/agents/12", "/reports"]) {
+    for (const route of ["/dashboard", "/players", "/sessions", "/rooms/new", "/reports"]) {
       await page.goto(route);
       await expect(page.locator("#admin-main-content")).toBeVisible();
       const width = await page.evaluate(() => ({
@@ -200,7 +200,7 @@ test("room confirmation dialog stays inside desktop, mobile, and zoom-equivalent
     }
   });
   await page.addInitScript(({ user }) => {
-    localStorage.setItem("bingo-admin-session", JSON.stringify({
+    sessionStorage.setItem("bingo-admin-session", JSON.stringify({
       accessToken: "mocked-dialog-layout-token", tokenType: "Bearer", user: { ...user, preferredLanguage: "en" },
     }));
   }, { user: adminUser });

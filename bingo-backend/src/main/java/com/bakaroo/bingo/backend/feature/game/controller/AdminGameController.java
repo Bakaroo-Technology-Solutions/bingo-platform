@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.game.controller;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
@@ -10,17 +11,21 @@ import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.UnclaimedWinResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlement;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus;
 import com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus;
 import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
+import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,8 +40,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.Instant;
@@ -50,15 +57,42 @@ import java.util.Locale;
 public class AdminGameController {
 
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
+    private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
     private final BingoGameService bingoGameService;
     private final PrizeEntitlementRepository prizeEntitlementRepository;
+
+    @Autowired
+    public AdminGameController(BingoGameService bingoGameService,
+            PrizeEntitlementRepository prizeEntitlementRepository,
+            com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
+            ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
+        this.policy = policy;
+        this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
+        this.bingoGameService = bingoGameService;
+        this.prizeEntitlementRepository = prizeEntitlementRepository;
+    }
 
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy) {
-        this.policy = policy;
-        this.bingoGameService = bingoGameService;
-        this.prizeEntitlementRepository = prizeEntitlementRepository;
+        this(bingoGameService, prizeEntitlementRepository, policy, null);
+    }
+
+    @GetMapping("/game-policy/scheduled-start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ScheduledSessionStartPolicyResponse scheduledSessionStartPolicy() {
+        return scheduledSessionStartPolicy.current();
+    }
+
+    @PutMapping("/game-policy/scheduled-start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ScheduledSessionStartPolicyResponse> updateScheduledSessionStartPolicy(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody ScheduledSessionStartPolicyRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<ScheduledSessionStartPolicyResponse> result =
+                scheduledSessionStartPolicy.update(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/rooms")
@@ -76,53 +110,70 @@ public class AdminGameController {
 
     @PostMapping("/rooms")
     @PreAuthorize("hasRole('ADMIN')")
-    public BingoRoomResponse createRoom(@Valid @RequestBody BingoRoomRequest request) {
-        return bingoGameService.createRoom(request);
+    public BingoRoomResponse createRoom(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody BingoRoomRequest request) {
+        return bingoGameService.createRoomForAdmin(principal, request);
     }
 
     @PutMapping("/rooms/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public BingoRoomResponse updateRoom(@PathVariable Long id, @Valid @RequestBody BingoRoomRequest request) {
-        return bingoGameService.updateRoom(id, request);
+    public BingoRoomResponse updateRoom(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody BingoRoomRequest request) {
+        return bingoGameService.updateRoomForAdmin(principal, id, request);
     }
 
     @GetMapping("/sessions/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public GameSessionResponse session(@PathVariable Long id) {
         return bingoGameService.getSession(id);
     }
 
     @GetMapping("/tickets/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public TicketResponse ticket(@PathVariable Long id) {
         return bingoGameService.getAdminTicket(id);
     }
 
     @PostMapping("/rooms/{id}/sessions")
     @PreAuthorize("hasRole('ADMIN')")
-    public GameSessionResponse createSession(@PathVariable Long id, @Valid @RequestBody GameSessionRequest request) {
-        return bingoGameService.createSession(id, request);
+    public ResponseEntity<GameSessionResponse> createSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.createSessionForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PutMapping("/sessions/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<GameSessionResponse> updateSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PutMapping("/sessions/{id}/state")
     @PreAuthorize("hasRole('ADMIN')")
-    public GameSessionResponse updateState(@PathVariable Long id,
-            @Valid @RequestBody GameSessionStateUpdateRequest request) {
-        return bingoGameService.updateSessionState(id, request);
+    public ResponseEntity<GameSessionResponse> updateState(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody GameSessionStateUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionStateForAdmin(principal, id, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/sessions/{id}/draws")
     @PreAuthorize("hasRole('ADMIN')")
-    public DrawEventResponse draw(@PathVariable Long id,
+    public ResponseEntity<DrawEventResponse> draw(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             HttpServletRequest request) throws java.io.IOException {
         if (request.getInputStream().read() != -1) {
             throw new BadRequestException("CALLER_SELECTED_DRAW_NOT_ALLOWED",
                     "The server selects the number for every draw; do not include a request body");
         }
-        return bingoGameService.triggerAutomaticDraw(id, principal);
+        IdempotentResult<DrawEventResponse> result = bingoGameService.triggerAutomaticDraw(id, principal, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/win-claims")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public PageResponse<WinClaimResponse> winClaims(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) WinClaimStatus status,
@@ -134,35 +185,54 @@ public class AdminGameController {
     }
 
     @GetMapping("/win-claims/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public WinClaimResponse winClaim(@PathVariable Long id) {
         return bingoGameService.getAdminWinClaim(id);
     }
 
     @PostMapping("/win-claims/{id}/approve")
-    @PreAuthorize("hasRole('ADMIN')")
-    public WinClaimResponse approveWinClaim(@PathVariable Long id,
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public ResponseEntity<WinClaimResponse> approveWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody WinClaimReviewRequest request) {
-        return bingoGameService.reviewWinClaim(id, principal, request, true);
+            @Valid @RequestBody WinClaimReviewRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<WinClaimResponse> result = bingoGameService.reviewWinClaim(id, principal, request, true,
+                idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/win-claims/{id}/reject")
-    @PreAuthorize("hasRole('ADMIN')")
-    public WinClaimResponse rejectWinClaim(@PathVariable Long id,
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public ResponseEntity<WinClaimResponse> rejectWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody WinClaimReviewRequest request) {
-        return bingoGameService.reviewWinClaim(id, principal, request, false);
+            @Valid @RequestBody WinClaimReviewRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<WinClaimResponse> result = bingoGameService.reviewWinClaim(id, principal, request, false,
+                idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
-    @GetMapping("/prize-entitlements")
+    @GetMapping("/unclaimed-wins")
     @PreAuthorize("hasRole('ADMIN')")
-    public PageResponse<PrizeEntitlementResponse> prizeEntitlements(@RequestParam(required = false) String query,
-            @RequestParam(required = false) PrizeEntitlementStatus status,
-            @PageableDefault(size = 20, sort = "createdAt", direction = org.springframework.data.domain.Sort.Direction.DESC) Pageable pageable) {
-        return PageResponse.from(prizeEntitlementRepository
-                .searchAdmin(normalizeQuery(query), parseNumericQuery(query), status, pageable)
-                .map(this::toPrizeEntitlementResponse));
+    public List<UnclaimedWinResponse> unclaimedWins() {
+        return bingoGameService.getAdminUnclaimedWins();
+    }
+
+    @PostMapping("/unclaimed-wins/{ticketId}/{pattern}/expire")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrizeEntitlementResponse> expireUnclaimedWin(@PathVariable Long ticketId,
+            @PathVariable BingoPatternType pattern, @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody WinClaimReviewRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PrizeEntitlementResponse> result = bingoGameService.expireUnclaimedWin(
+                ticketId, pattern, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @GetMapping("/prize-entitlements/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public PrizeEntitlementResponse prizeEntitlement(@PathVariable Long id) {
+        return bingoGameService.getPrizeEntitlement(id);
     }
 
     @GetMapping("/prize-entitlements/report")
@@ -177,14 +247,6 @@ public class AdminGameController {
         return PageResponse.from(prizeEntitlementRepository
                 .searchReport(from, to, normalizeQuery(query), parseNumericQuery(query), status, pageable)
                 .map(this::toPrizeEntitlementResponse));
-    }
-
-    @PostMapping("/prize-entitlements/{id}/settle")
-    @PreAuthorize("hasRole('ADMIN')")
-    public PrizeEntitlementResponse settle(@PathVariable Long id,
-            @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody PrizeEntitlementSettlementRequest request) {
-        return bingoGameService.settleEntitlement(id, principal, request);
     }
 
     private PrizeEntitlementResponse toPrizeEntitlementResponse(PrizeEntitlement entitlement) {
@@ -209,7 +271,7 @@ public class AdminGameController {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), policy.payoutsEnabled());
+                entitlement.getSettlementNote(), true);
     }
 
     private String normalizeQuery(String query) {

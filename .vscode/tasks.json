@@ -15,7 +15,10 @@
 				"windows"
 			],
 			"options": {
-				"cwd": "${workspaceFolder}"
+				"cwd": "${workspaceFolder}",
+				"env": {
+					"JAVA_TOOL_OPTIONS": "-Djava.io.tmpdir=${env:LOCALAPPDATA}\\BingoPlatform\\tmp"
+				}
 			},
 			"isBackground": true,
 			"group": "build"
@@ -46,18 +49,32 @@
 		{
 			"label": "Start Bingo backend",
 			"type": "shell",
-			"command": "mvn",
+			"command": "powershell",
 			"args": [
-				"spring-boot:run",
-				"--define=spring-boot.run.profiles=dev"
+				"-NoProfile",
+				"-File",
+				"${workspaceFolder}\\scripts\\Start-BingoBackendLocal.ps1"
 			],
 			"options": {
-				"cwd": "${workspaceFolder}\\bingo-backend",
-				"env": {
-					"JAVA_TOOL_OPTIONS": "-Djava.io.tmpdir=${env:LOCALAPPDATA}\\BingoPlatform\\tmp"
-				}
+				"cwd": "${workspaceFolder}"
 			},
 			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Verify before push",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\scripts\\hooks\\Invoke-BingoGitChecks.ps1",
+				"-Mode",
+				"Manual"
+			],
+			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		}
 	]

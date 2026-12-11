@@ -1,0 +1,403 @@
+package com.bakaroo.bingo.backend.feature.wallet.service;
+
+import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.common.money.MoneyValues;
+import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalRequestDto;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalReviewDto;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerWithdrawalLimitsResponse;
+import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WalletWithdrawalPolicy;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalRequestRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalTransferReferenceReservationRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WalletWithdrawalPolicyRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.math.RoundingMode;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class WithdrawalService {
+    private final WithdrawalRequestRepository requests;
+    private final WalletRepository wallets;
+    private final WalletTransactionRepository transactions;
+    private final WalletProperties properties;
+    private final IdempotencyService idempotency;
+    private final RequestHashService hashes;
+    private final WithdrawalTransferReferenceReservationRepository referenceReservations;
+    private final WithdrawalReferenceNormalizer referenceNormalizer;
+    private final WalletWithdrawalPolicyRepository policyRepository;
+
+    public WithdrawalService(WithdrawalRequestRepository requests, WalletRepository wallets,
+            WalletTransactionRepository transactions, WalletProperties properties, IdempotencyService idempotency,
+            RequestHashService hashes, WithdrawalTransferReferenceReservationRepository referenceReservations,
+            WithdrawalReferenceNormalizer referenceNormalizer, WalletWithdrawalPolicyRepository policyRepository) {
+        this.requests = requests;
+        this.wallets = wallets;
+        this.transactions = transactions;
+        this.properties = properties;
+        this.idempotency = idempotency;
+        this.hashes = hashes;
+        this.referenceReservations = referenceReservations;
+        this.referenceNormalizer = referenceNormalizer;
+        this.policyRepository = policyRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<WithdrawalResponse> own(BingoUserPrincipal principal, Pageable page) {
+        return requests.findByPlayerIdOrderByCreatedAtDescIdDesc(principal.getUser().getId(), page)
+                .map(WithdrawalResponse::fromPlayer);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<WithdrawalResponse> search(String query, WithdrawalStatus status, Pageable page) {
+        String normalized = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
+        Long id = null;
+        if (normalized != null) {
+            try {
+                id = Long.valueOf(normalized);
+            } catch (NumberFormatException ignored) {
+                // Search by the text fields when query isn't a numeric request ID.
+            }
+        }
+        return requests.search(normalized, id, status, page).map(WithdrawalResponse::from);
+    }
+
+    @Transactional
+    public IdempotentResult<WithdrawalResponse> submit(BingoUserPrincipal principal, WithdrawalRequestDto dto,
+            String idempotencyKey) {
+        User player = principal.getUser();
+        if (!player.hasRole(UserRole.PLAYER)) {
+            throw new BadRequestException("PLAYER_ROLE_REQUIRED", "Player account required");
+        }
+        if (!properties.currency().equalsIgnoreCase(dto.currency())) {
+            throw new BadRequestException("UNSUPPORTED_CURRENCY", "Unsupported currency");
+        }
+        String destinationType = dto.destinationType().toUpperCase(Locale.ROOT);
+        if (destinationType.equals("TELEBIRR") && (dto.phoneNumber() == null || dto.phoneNumber().isBlank())) {
+            throw new BadRequestException("PHONE_REQUIRED", "Telebirr phone number is required");
+        }
+        if (destinationType.equals("BANK")
+                && (dto.bankName() == null || dto.bankName().isBlank()
+                        || dto.accountNumber() == null || dto.accountNumber().isBlank())) {
+            throw new BadRequestException("BANK_DETAILS_REQUIRED", "Bank name and account number are required");
+        }
+        BigDecimal amount;
+        try {
+            amount = MoneyValues.requireMoneyPrecision(dto.amount());
+        } catch (IllegalArgumentException exception) {
+            throw new BadRequestException("INVALID_AMOUNT_PRECISION", "Withdrawal amounts must fit two decimal places");
+        }
+        if (amount.signum() <= 0) {
+            throw new BadRequestException("WITHDRAWAL_AMOUNT_INVALID", "Withdrawal amount must be greater than zero");
+        }
+        Instant now = Instant.now();
+        var limits = currentLimits(now);
+        if (amount.compareTo(limits.minimumAmount()) < 0 || amount.compareTo(limits.maximumAmount()) > 0) {
+            throw new BadRequestException("WITHDRAWAL_AMOUNT_OUT_OF_RANGE",
+                    "Withdrawal amount must be between " + limits.minimumAmount().toPlainString()
+                            + " and " + limits.maximumAmount().toPlainString() + " ETB");
+        }
+
+        String hash = hashes.hash("POST", "/api/v1/wallet/withdrawals", dto);
+        String operationId = UUID.randomUUID().toString();
+        return idempotency.execute(player.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.CREATED.value(), WithdrawalResponse.class, () -> {
+                    Wallet wallet = wallets.findByOwnerIdForUpdate(player.getId())
+                            .orElseThrow(() -> new NotFoundException("WALLET_NOT_FOUND", "Wallet not found"));
+                    enforceDailyLimits(player.getId(), amount, limits, now);
+                    BigDecimal before = wallet.getAvailableBalance();
+                    if (before.compareTo(amount) < 0) {
+                        throw new ConflictException("INSUFFICIENT_BALANCE", "Available wallet balance is insufficient");
+                    }
+                    BigDecimal after = MoneyValues.money(before.subtract(amount));
+                    wallet.setAvailableBalance(after);
+                    WithdrawalRequest request = requests.save(WithdrawalRequest.create(player, operationId, amount,
+                            wallet.getCurrency(), destinationType, dto.accountName().trim(), blank(dto.phoneNumber()),
+                            blank(dto.bankName()), blank(dto.accountNumber()), Instant.now()));
+                    transactions.save(WalletTransaction.create(wallet, operationId,
+                            WalletTransactionType.WALLET_WITHDRAWAL_DEBIT, amount, before, after,
+                            wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
+                            "WALLET_WITHDRAWAL", request.getId(), "Withdrawal request submitted", null, Instant.now()));
+                    return WithdrawalResponse.from(request);
+                });
+    }
+
+    @Transactional(readOnly = true)
+    public WalletWithdrawalPolicyResponse currentPolicy() {
+        Instant now = Instant.now();
+        return policyRepository.findAllByEnabledTrueOrderByEffectiveFromDescIdDesc().stream()
+                .filter(policy -> policy.isActiveNow(now)).findFirst()
+                .map(policy -> WalletWithdrawalPolicyResponse.from(policy, now))
+                .orElseGet(() -> new WalletWithdrawalPolicyResponse(null, true, properties.withdrawalMinimumAmount(),
+                        properties.withdrawalMaximumAmount(), properties.withdrawalDailyAmountLimit(), properties.withdrawalDailyRequestLimit(), properties.currency(), Instant.EPOCH, null, null,
+                        "Deployment fallback policy", Instant.EPOCH, Instant.EPOCH, true));
+    }
+
+    @Transactional(readOnly = true)
+    public PlayerWithdrawalLimitsResponse playerLimits(BingoUserPrincipal principal) {
+        Instant now = Instant.now();
+        WithdrawalLimits limits = currentLimits(now);
+        Instant start = WithdrawalDailyWindow.start(now);
+        var rows = requests.findPlayerSince(principal.getUser().getId(), start);
+        BigDecimal used = BigDecimal.ZERO;
+        long count = 0;
+        for (WithdrawalRequest row : rows) {
+            if (!countsTowardLimits(row.getStatus())) continue;
+            used = used.add(row.getAmount()); count++;
+        }
+        return new PlayerWithdrawalLimitsResponse(limits.minimumAmount, limits.maximumAmount, limits.dailyAmountLimit,
+                used.setScale(2, RoundingMode.UNNECESSARY), limits.dailyRequestLimit, count, properties.currency(),
+                WithdrawalDailyWindow.BUSINESS_ZONE.getId(), start);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<WalletWithdrawalPolicyResponse> policyHistory(String query, Boolean enabled, Pageable pageable) {
+        return policyRepository.searchHistory(query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT),
+                enabled, pageable).map(policy -> WalletWithdrawalPolicyResponse.from(policy, Instant.now()));
+    }
+
+    @Transactional
+    public IdempotentResult<WalletWithdrawalPolicyResponse> savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request, String idempotencyKey) {
+        requireAdmin(principal);
+        String hash = hashes.hash("POST", "/api/v1/admin/wallet/withdrawals/policy", request);
+        return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletWithdrawalPolicyResponse.class, () -> savePolicyOnce(principal, request));
+    }
+
+    @Transactional
+    public WalletWithdrawalPolicyResponse savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request) {
+        return savePolicy(principal, request, UUID.randomUUID().toString()).body();
+    }
+
+    private WalletWithdrawalPolicyResponse savePolicyOnce(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request) {
+        BigDecimal minimum;
+        BigDecimal maximum;
+        try {
+            minimum = MoneyValues.requireMoneyPrecision(request.minimumAmount());
+            maximum = MoneyValues.requireMoneyPrecision(request.maximumAmount());
+        } catch (IllegalArgumentException exception) {
+            throw new BadRequestException("INVALID_AMOUNT_PRECISION", "Withdrawal limits must fit two decimal places");
+        }
+        if (minimum.compareTo(maximum) > 0) throw new BadRequestException("INVALID_WITHDRAWAL_POLICY_RANGE",
+                "Withdrawal maximum must be greater than or equal to its minimum");
+        if (!properties.currency().equalsIgnoreCase(request.currency())) throw new BadRequestException("UNSUPPORTED_CURRENCY",
+                "Withdrawal policy currency must match the wallet currency");
+        if (request.effectiveUntil() != null && !request.effectiveUntil().isAfter(request.effectiveFrom()))
+            throw new BadRequestException("INVALID_POLICY_WINDOW", "Policy end must be after its start");
+        if (request.enabled()) ensureNoOverlappingPolicy(request.effectiveFrom(), request.effectiveUntil(), null);
+        Instant now = Instant.now();
+        BigDecimal dailyAmountLimit = MoneyValues.requireMoneyPrecision(request.dailyAmountLimit());
+        var saved = policyRepository.save(WalletWithdrawalPolicy.create(request.enabled(), minimum, maximum,
+                dailyAmountLimit, request.dailyRequestLimit(),
+                request.currency().toUpperCase(Locale.ROOT), request.effectiveFrom(), request.effectiveUntil(),
+                principal.getUser(), request.reason(), now));
+        return WalletWithdrawalPolicyResponse.from(saved, now);
+    }
+
+    @Transactional
+    public IdempotentResult<WalletWithdrawalPolicyResponse> setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled, String idempotencyKey) {
+        requireAdmin(principal);
+        String path = "/api/v1/admin/wallet/withdrawals/policy/" + policyId + "/status";
+        String hash = hashes.hash("PUT", path, java.util.Map.of("enabled", enabled));
+        return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WalletWithdrawalPolicyResponse.class, () -> setPolicyStatusOnce(principal, policyId, enabled));
+    }
+
+    @Transactional
+    public WalletWithdrawalPolicyResponse setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled) {
+        return setPolicyStatus(principal, policyId, enabled, UUID.randomUUID().toString()).body();
+    }
+
+    private WalletWithdrawalPolicyResponse setPolicyStatusOnce(BingoUserPrincipal principal, Long policyId, boolean enabled) {
+        var policy = policyRepository.findById(policyId).orElseThrow(() -> new NotFoundException(
+                "WALLET_WITHDRAWAL_POLICY_NOT_FOUND", "Wallet withdrawal policy not found"));
+        if (enabled) ensureNoOverlappingPolicy(policy.getEffectiveFrom(), policy.getEffectiveUntil(), policy.getId());
+        policy.setEnabled(enabled);
+        policy.setChangedBy(principal.getUser());
+        return WalletWithdrawalPolicyResponse.from(policy, Instant.now());
+    }
+
+    private WithdrawalLimits currentLimits(Instant now) {
+        return policyRepository.findAllByEnabledTrueOrderByEffectiveFromDescIdDesc().stream()
+                .filter(policy -> policy.isActiveNow(now)).findFirst()
+                .map(policy -> new WithdrawalLimits(policy.getMinimumAmount(), policy.getMaximumAmount(), policy.getDailyAmountLimit(), policy.getDailyRequestLimit()))
+                .orElseGet(() -> new WithdrawalLimits(properties.withdrawalMinimumAmount(), properties.withdrawalMaximumAmount(), properties.withdrawalDailyAmountLimit(), properties.withdrawalDailyRequestLimit()));
+    }
+
+    private void enforceDailyLimits(Long playerId, BigDecimal amount, WithdrawalLimits limits, Instant now) {
+        Instant start = WithdrawalDailyWindow.start(now);
+        BigDecimal used = BigDecimal.ZERO;
+        long count = 0;
+        for (WithdrawalRequest row : requests.findPlayerSinceForUpdate(playerId, start)) {
+            if (!countsTowardLimits(row.getStatus())) continue;
+            used = used.add(row.getAmount()); count++;
+        }
+        if (count >= limits.dailyRequestLimit) throw new ConflictException("WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED", "Daily withdrawal request limit reached");
+        if (used.add(amount).compareTo(limits.dailyAmountLimit) > 0) throw new ConflictException("WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED", "Daily withdrawal amount limit exceeded");
+    }
+
+    private boolean countsTowardLimits(WithdrawalStatus status) {
+        return status == WithdrawalStatus.PENDING || status == WithdrawalStatus.COMPLETION_PENDING || status == WithdrawalStatus.COMPLETED;
+    }
+
+    private void ensureNoOverlappingPolicy(Instant from, Instant until, Long excludedId) {
+        boolean overlaps = policyRepository.findAllByEnabledTrueOrderByEffectiveFromDescIdDesc().stream()
+                .filter(existing -> excludedId == null || !excludedId.equals(existing.getId()))
+                .anyMatch(existing -> (until == null || existing.getEffectiveFrom().isBefore(until))
+                        && (existing.getEffectiveUntil() == null || existing.getEffectiveUntil().isAfter(from)));
+        if (overlaps) throw new ConflictException("WALLET_WITHDRAWAL_POLICY_ALREADY_ACTIVE",
+                "An enabled withdrawal policy already overlaps this effective period. Disable it or choose a different period.");
+    }
+
+    private record WithdrawalLimits(BigDecimal minimumAmount, BigDecimal maximumAmount, BigDecimal dailyAmountLimit, int dailyRequestLimit) {}
+
+    /** Maker records the external payment that is ready for independent approval. */
+    @Transactional
+    public IdempotentResult<WithdrawalResponse> submitCompletion(Long id, BingoUserPrincipal principal,
+            WithdrawalReviewDto dto, String idempotencyKey) {
+        User maker = requireStaff(principal);
+        String normalizedReference = referenceNormalizer.normalize(dto.transferReference());
+        if (dto.paymentEvidence() == null || dto.paymentEvidence().isBlank()) {
+            throw new BadRequestException("PAYMENT_EVIDENCE_REQUIRED", "Manual evidence of the external payment is required");
+        }
+        String path = "/api/v1/admin/wallet/withdrawals/" + id + "/completion";
+        String hash = hashes.hash("POST", path, dto);
+        return idempotency.execute(maker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+                    WithdrawalRequest request = lockRequest(id);
+                    if (request.getStatus() != WithdrawalStatus.PENDING) {
+                        throw alreadyReviewed();
+                    }
+                    if (maker.getId().equals(request.getPlayer().getId())) {
+                        throw new ConflictException("WITHDRAWAL_SELF_REVIEW", "You cannot submit payment for your own withdrawal");
+                    }
+                    String reference = dto.transferReference().trim();
+                    referenceReservations.reserve(providerKey(request), normalizedReference, request.getId(), Instant.now());
+                    request.requestCompletion(maker, reference, normalizedReference, providerKey(request),
+                            dto.paymentEvidence().trim(), blank(dto.reviewNote()), Instant.now());
+                    return WithdrawalResponse.from(requests.save(request));
+                });
+    }
+
+    /** Checker confirms a maker's pending external payment; no wallet credit is repeated. */
+    @Transactional
+    public IdempotentResult<WithdrawalResponse> complete(Long id, BingoUserPrincipal principal,
+            WalletAdjustmentReviewRequest dto, String idempotencyKey) {
+        User checker = requireStaff(principal);
+        String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
+        String hash = hashes.hash("POST", path, dto);
+        return idempotency.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+                    WithdrawalRequest request = lockRequest(id);
+                    if (request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
+                        throw alreadyReviewed();
+                    }
+                    if (request.getCompletionMaker() == null
+                            || checker.getId().equals(request.getCompletionMaker().getId())
+                            || checker.getId().equals(request.getPlayer().getId())) {
+                        throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
+                                "The payment maker and completion checker must be different staff members");
+                    }
+                    request.complete(checker, blank(dto.reviewNote()), Instant.now());
+                    return WithdrawalResponse.from(requests.save(request));
+                });
+    }
+
+    @Transactional
+    public IdempotentResult<WithdrawalResponse> reject(Long id, BingoUserPrincipal principal,
+            WithdrawalReviewDto dto, String idempotencyKey) {
+        User checker = requireStaff(principal);
+        String path = "/api/v1/admin/wallet/withdrawals/" + id + "/reject";
+        String hash = hashes.hash("POST", path, dto);
+        String operationId = UUID.randomUUID().toString();
+        return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+                    WithdrawalRequest request = lockRequest(id);
+                    if (checker.getId().equals(request.getPlayer().getId())) {
+                        throw new ConflictException("WITHDRAWAL_SELF_REVIEW", "The withdrawing player cannot review their own request");
+                    }
+                    if (request.getStatus() != WithdrawalStatus.PENDING
+                            && request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
+                        throw alreadyReviewed();
+                    }
+                    if (request.getStatus() == WithdrawalStatus.COMPLETION_PENDING
+                            && (request.getCompletionMaker() == null
+                                    || checker.getId().equals(request.getCompletionMaker().getId())
+                                    || checker.getId().equals(request.getPlayer().getId()))) {
+                        throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
+                                "The payment maker and completion checker must be different staff members");
+                    }
+                    Instant now = Instant.now();
+                    request.reject(checker, blank(dto.reviewNote()), now);
+                    Wallet wallet = wallets.findByOwnerIdForUpdate(request.getPlayer().getId()).orElseThrow();
+                    BigDecimal before = wallet.getAvailableBalance();
+                    BigDecimal after = MoneyValues.money(before.add(request.getAmount()));
+                    wallet.setAvailableBalance(after);
+                    wallets.save(wallet);
+                    transactions.save(WalletTransaction.create(wallet, operationId,
+                            WalletTransactionType.WALLET_WITHDRAWAL_REFUND, request.getAmount(), before, after,
+                            wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
+                            "WALLET_WITHDRAWAL", request.getId(), blank(dto.reviewNote()), null, now));
+                    return WithdrawalResponse.from(requests.save(request));
+                });
+    }
+
+    private WithdrawalRequest lockRequest(Long id) {
+        return requests.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("WITHDRAWAL_NOT_FOUND", "Withdrawal not found"));
+    }
+
+    private ConflictException alreadyReviewed() {
+        return new ConflictException("WITHDRAWAL_ALREADY_REVIEWED", "Only eligible pending withdrawal requests can be reviewed");
+    }
+
+    private User requireStaff(BingoUserPrincipal principal) {
+        User user = principal.getUser();
+        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+            throw new BadRequestException("STAFF_ROLE_REQUIRED", "Active admin or support account required");
+        }
+        return user;
+    }
+
+    private void requireAdmin(BingoUserPrincipal principal) {
+        User user = principal.getUser();
+        if (!user.isActive() || !user.hasRole(UserRole.ADMIN)) {
+            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "Active admin account required");
+        }
+    }
+
+    private String providerKey(WithdrawalRequest request) {
+        return request.getDestinationType().equals("BANK")
+                ? request.getBankName().trim().toUpperCase(Locale.ROOT)
+                : "TELEBIRR";
+    }
+
+    private String blank(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

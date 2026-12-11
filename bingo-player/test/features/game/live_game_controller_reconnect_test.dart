@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
@@ -9,6 +12,7 @@ import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 LiveDrawEvent _draw({required int sequenceNo, required int numberDrawn}) {
   return LiveDrawEvent(
@@ -108,6 +112,42 @@ AuthSessionState _authenticatedState({DateTime? expiresAt}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'initial snapshot starts independent requests before session resolves',
+    () async {
+      final repo = _ConcurrentSnapshotRepository();
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: () => _authenticatedState(),
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: FakeLiveGameTransport(),
+      );
+      addTearDown(controller.dispose);
+      final started = controller.start();
+      try {
+        await repo.allStarted.future.timeout(const Duration(seconds: 2));
+        expect(
+          repo.requests,
+          containsAll(['session', 'tickets', 'claims', 'draws']),
+        );
+        expect(controller.state.isLoading, isTrue);
+      } finally {
+        repo.sessionReady.complete(_session(state: 'OPEN'));
+        await started;
+      }
+      expect(controller.state.isLoading, isFalse);
+      expect(controller.state.session?.id, 42);
+    },
+  );
+
   test(
     'celebration aggregates winning tickets beyond the selected page',
     () async {
@@ -131,6 +171,27 @@ void main() {
       expect(controller.state.winningTickets.single.totalWinningMinor, 501);
     },
   );
+
+  test('selects an owned ticket on later pages by its stable ID', () async {
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: _PagedWinningRepository(),
+      readAuthSession: () => _authenticatedState(),
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: FakeLiveGameTransport(),
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect(controller.state.allTickets, hasLength(11));
+    expect(await controller.selectTicketById(111), true);
+    expect(controller.state.ticketPageIndex, 1);
+    expect(controller.state.selectedTicket?.id, 111);
+  });
 
   testWidgets(
     'session polling updates OPEN to DRAWING and preserves the closed claim window',
@@ -285,6 +346,46 @@ void main() {
     },
   );
 
+  test('ignores realtime events belonging to another session', () async {
+    final repo = FakeLiveGameRepository(
+      session: _session(state: 'DRAWING'),
+      ticketPage: _ticketPage(),
+      claimPage: _claimPage(),
+      drawResponses: {
+        0: [_draw(sequenceNo: 1, numberDrawn: 7)],
+      },
+    );
+    final transport = FakeLiveGameTransport();
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: () => _authenticatedState(),
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: transport,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    transport.emitDraw(
+      LiveDrawEvent(
+        sessionId: 43,
+        sequenceNo: 2,
+        numberDrawn: 18,
+        drawnAt: DateTime.utc(2026, 1, 1, 0, 0, 2),
+        id: 2,
+        operationId: 'other-session-draw',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.state.draws.map((event) => event.numberDrawn), [7]);
+    expect(controller.state.session?.id, 42);
+  });
+
   test(
     'reconnects and never announces a server-rejected claim as submitted',
     () async {
@@ -418,6 +519,41 @@ void main() {
       expect(transport.isConnected, isFalse);
     },
   );
+
+  test('ends a live game when the server reports a replaced player session', () async {
+    final repo = FakeLiveGameRepository(
+      session: _session(state: 'STARTED'),
+      ticketPage: _ticketPage(),
+      claimPage: _claimPage(),
+      drawResponses: {0: const []},
+    )..getSessionError = ApiError(
+        code: 'PLAYER_SESSION_REPLACED',
+        statusCode: 401,
+      );
+    final transport = FakeLiveGameTransport();
+    final clearedSessionReasons = <String?>[];
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authenticatedState,
+      clearAuthSession: ({String? reason}) async {
+        clearedSessionReasons.add(reason);
+      },
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: transport,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.start();
+
+    expect(controller.state.connectionState, LiveGameConnectionState.expired);
+    expect(clearedSessionReasons, ['PLAYER_SESSION_REPLACED']);
+    expect(transport.connectCount, 0);
+    expect(transport.isConnected, isFalse);
+  });
 }
 
 class FakeLiveGameRepository implements LiveGameRepository {
@@ -436,9 +572,13 @@ class FakeLiveGameRepository implements LiveGameRepository {
   final void Function(WinClaimRecord claim)? onSubmitClaim;
   final List<int?> drawRequests = <int?>[];
   final List<WinClaimRecord> _claims;
+  Object? getSessionError;
 
   @override
-  Future<GameSession> getSession(int sessionId) async => session;
+  Future<GameSession> getSession(int sessionId) async {
+    if (getSessionError != null) throw getSessionError!;
+    return session;
+  }
 
   @override
   Future<List<LiveDrawEvent>> getDraws(
@@ -481,6 +621,19 @@ class FakeLiveGameRepository implements LiveGameRepository {
   ) {
     throw UnimplementedError();
   }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey) async =>
+      TicketBulkPurchaseResponse(tickets: const []);
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+  }) => purchaseTickets(sessionId, count, idempotencyKey);
 
   @override
   Future<WinClaimRecord> submitWinClaim(
@@ -610,5 +763,53 @@ class _PagedWinningRepository extends FakeLiveGameRepository {
       first: page == 0,
       last: (page + 1) * size >= 11,
     );
+  }
+}
+
+class _ConcurrentSnapshotRepository extends FakeLiveGameRepository {
+  _ConcurrentSnapshotRepository()
+    : super(
+        session: _session(state: 'OPEN'),
+        ticketPage: _ticketPage(),
+        claimPage: _claimPage(),
+        drawResponses: {},
+      );
+  final requests = <String>{};
+  final allStarted = Completer<void>();
+  final sessionReady = Completer<GameSession>();
+  void record(String request) {
+    requests.add(request);
+    if (requests.length == 4 && !allStarted.isCompleted) allStarted.complete();
+  }
+
+  @override
+  Future<GameSession> getSession(int sessionId) {
+    record('session');
+    return sessionReady.future;
+  }
+
+  @override
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  }) {
+    record('tickets');
+    return super.getMyTickets(sessionId, page: page, size: size);
+  }
+
+  @override
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  }) {
+    record('claims');
+    return super.getMyWinClaims(page: page, size: size);
+  }
+
+  @override
+  Future<List<LiveDrawEvent>> getDraws(int sessionId, {int? afterSequence}) {
+    record('draws');
+    return super.getDraws(sessionId, afterSequence: afterSequence);
   }
 }

@@ -7,6 +7,7 @@ public record DepositClaimResponse(
         Long id,
         String operationId,
         Long playerId,
+        Long receivingBankAccountId,
         String playerDisplayName,
         String playerPhoneNumber,
         BigDecimal submittedCashAmount,
@@ -21,5 +22,6 @@ public record DepositClaimResponse(
         String reviewNote,
         Long verifiedBy,
         Instant verifiedAt,
+        Long statementRecordedByUserId,
         PaymentInstructionsResponse paymentInstructions) {
 }

@@ -31,7 +31,7 @@ public abstract class MySqlIntegrationTest {
         String url = required("BINGO_MAVEN_MYSQL_URL");
         String username = required("BINGO_MAVEN_MYSQL_USERNAME");
         String password = required("BINGO_MAVEN_MYSQL_PASSWORD");
-        MavenTestDatabasePolicy.validate(url, username);
+        MavenTestDatabasePolicy.Target target = MavenTestDatabasePolicy.validate(url, username);
 
         TestDatabase database = new TestDatabase(url, username, password);
         try (Connection connection = DriverManager.getConnection(url, username, password)) {
@@ -47,9 +47,11 @@ public abstract class MySqlIntegrationTest {
             assertNoPersistentSchemaAccess(connection, "bingo_qa_test");
             assertOnlyDisposableSchemaGrants(connection);
             try (var statement = connection.createStatement();
-                    var result = statement.executeQuery("SELECT @@hostname, @@port")) {
-                if (!result.next() || result.getInt(2) != 3306) {
-                    throw new IllegalStateException("Refusing integration tests: MySQL server identity check failed");
+                    var result = statement.executeQuery("SELECT VERSION(), @@hostname, @@port")) {
+                if (!result.next() || result.getInt(3) != target.port()
+                        || result.getString(1) == null || !result.getString(1).startsWith("8.")) {
+                    throw new IllegalStateException(
+                            "Refusing integration tests: the target must be the approved local MySQL 8 instance");
                 }
             }
         } catch (SQLException exception) {

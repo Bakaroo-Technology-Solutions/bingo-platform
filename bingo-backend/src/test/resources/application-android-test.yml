@@ -13,8 +13,6 @@ spring:
     validate-on-migrate: true
 
 app:
-  game:
-    draw-scheduler-enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: false
@@ -22,8 +20,6 @@ app:
   wallet:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
-  agent:
-    float-simulation-enabled: false
     bank-account-encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   security:
     jwt:

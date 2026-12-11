@@ -3,17 +3,13 @@ import type { BingoRoomResponse } from '../../src/api/admin';
 
 const runtimeEnv = (globalThis as any)['process']?.env ?? {};
 const backendBaseUrl = runtimeEnv.BINGO_E2E_BACKEND_URL ?? 'http://localhost:8081';
-const adminEmail = requiredEnv('BINGO_E2E_ADMIN_EMAIL');
-const adminPassword = requiredEnv('BINGO_E2E_ADMIN_PASSWORD');
+const adminEmail = runtimeEnv.BINGO_E2E_ADMIN_EMAIL ?? '';
+const adminPassword = runtimeEnv.BINGO_E2E_ADMIN_PASSWORD ?? '';
 const runId = `Sessions E2E ${new Date().toISOString().replace(/[:.]/g, '-')}`;
 
-function requiredEnv(name: string): string {
-  const value = runtimeEnv[name];
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${name} must be set to run the admin E2E tests`);
-  }
-  return value;
-}
+test.beforeEach(() => {
+  test.skip(!adminEmail || !adminPassword, 'The isolated Admin E2E credentials are not configured.');
+});
 
 function dateTimeLocal(offsetMinutes: number) {
   const date = new Date(Date.now() + offsetMinutes * 60_000);
@@ -37,7 +33,7 @@ async function clickAndConfirm(row: Locator, action: string, page: Page) {
 test('sessions page supports creation, search, filters, details, state changes, and empty results', async ({ page }) => {
   await login(page);
   const accessToken = await page.evaluate(() => {
-    const session = JSON.parse(localStorage.getItem('bingo-admin-session') ?? '{}');
+    const session = JSON.parse(sessionStorage.getItem('bingo-admin-session') ?? '{}');
     return session.accessToken as string;
   });
   expect(accessToken).toBeTruthy();
@@ -92,7 +88,7 @@ test('sessions page supports creation, search, filters, details, state changes, 
         allowMultipleWinnersPerPrize: true,
         active: true,
         configuredPatterns: ['LINE', 'TWO_LINES', 'FULL_HOUSE'],
-        configuredPrizes: [{ prizeType: 'LINE', amount: 100, settlementPath: 'PLAYER_WALLET', maxWinners: 1 }],
+        configuredPrizes: [{ prizeType: 'LINE', amount: 100, settlementPath: 'PLAYER_WALLET' }],
       },
     });
     if (!response.ok()) throw new Error(`Room creation failed: ${response.status()} ${await response.text()}`);

@@ -82,6 +82,17 @@ class GameWebSocketJwtChannelInterceptorTest {
         Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
         assertThrows(IllegalArgumentException.class, () -> interceptor.preSend(message, null));
     }
+
+    @Test
+    void rejectsARevokedTokenOnWebsocketConnect() {
+        String token = jwtService.generateToken(admin);
+        admin.revokeSecurityTokens();
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+        accessor.addNativeHeader("Authorization", "Bearer " + token);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThrows(IllegalArgumentException.class, () -> interceptor.preSend(message, null));
+    }
     @Test
     void checksAuthoritativeMembershipForEverySessionSubscription() {
         var principal = new BingoUserPrincipal(admin);
@@ -95,6 +106,19 @@ class GameWebSocketJwtChannelInterceptorTest {
         org.mockito.Mockito.doThrow(new com.bakaroo.bingo.backend.common.exception.NotFoundException("ROOM_NOT_FOUND", "Room not found"))
             .when(gameAccess).requireSessionAccess(42L, principal);
         assertThrows(com.bakaroo.bingo.backend.common.exception.NotFoundException.class, () -> interceptor.preSend(message, null));
+    }
+
+    @Test
+    void allowsAuthenticatedSubscriptionToPublicSessionStateUpdates() {
+        var principal = new BingoUserPrincipal(admin);
+        var auth = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
+        var accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/topic/sessions");
+        accessor.setUser(auth);
+        var message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, null)).isSameAs(message);
+        org.mockito.Mockito.verifyNoInteractions(gameAccess);
     }
 
     @Test

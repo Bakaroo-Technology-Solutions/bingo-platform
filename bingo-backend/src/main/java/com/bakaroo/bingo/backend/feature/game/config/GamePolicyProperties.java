@@ -16,8 +16,7 @@ import org.springframework.validation.annotation.Validated;
 public record GamePolicyProperties(
         @DefaultValue("1000") @Min(1) @Max(9999) int minimumHouseMarginBps,
         @DefaultValue("0.00") @NotNull @DecimalMin("0.00") @Digits(integer = 17, fraction = 2) BigDecimal sessionCostReserve,
-        @DefaultValue("PT24H") @NotNull Duration claimWindow,
-        @DefaultValue("false") boolean payoutsEnabled) {
+        @DefaultValue("PT24H") @NotNull Duration claimWindow) {
     public GamePolicyProperties {
         if (claimWindow != null && (claimWindow.toSeconds() < 1)) {
             throw new IllegalArgumentException("Claim window must be positive");

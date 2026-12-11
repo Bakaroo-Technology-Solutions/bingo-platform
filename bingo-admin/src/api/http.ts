@@ -9,6 +9,14 @@ function getApiBaseUrl(): string {
 
 export const apiBaseUrl = getApiBaseUrl();
 
+export function isTestApiBaseUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.test.bingo.bakaroo.com';
+  } catch {
+    return false;
+  }
+}
+
 export const http = axios.create({
   baseURL: apiBaseUrl,
   timeout: 30000,

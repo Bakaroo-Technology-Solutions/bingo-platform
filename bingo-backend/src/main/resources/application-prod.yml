@@ -7,7 +7,7 @@ spring:
           timeout: 10000
           writetimeout: 10000
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT:3306}/${MYSQL_DATABASE}?sslMode=VERIFY_IDENTITY&serverTimezone=UTC
+    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT:3306}/${MYSQL_DATABASE}?sslMode=${MYSQL_SSL_MODE:VERIFY_IDENTITY}&allowPublicKeyRetrieval=${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:false}&serverTimezone=UTC
     username: ${MYSQL_USER}
     password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -20,6 +20,22 @@ spring:
     baseline-on-migrate: false
     validate-on-migrate: true
     clean-disabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-components: never
+      show-details: never
 
 logging:
   level:
@@ -42,13 +58,11 @@ app:
   wallet:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
-  agent:
-    float-simulation-enabled: false
-    bank-account-encryption-key: ${BINGO_FLOAT_BANK_ENCRYPTION_KEY:}
+    bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY}
+    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT}
+    withdrawal-minimum-amount: ${APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT}
+    withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT}
   admin-account-email:
     activation-url: ${ADMIN_ACCOUNT_ACTIVATION_URL}
   dev:
     seed-enabled: false
-  admin:
-    bootstrap:
-      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}

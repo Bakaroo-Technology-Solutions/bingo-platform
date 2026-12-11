@@ -1,42 +1,45 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
+import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountActivationTokenGenerator;
+import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountNotificationService;
+import com.bakaroo.bingo.backend.feature.auth.service.AdminPasswordGenerator;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /** Each missing email is created in its own transaction; existing identities are never modified. */
 @Service
 public class DeploymentAdminBootstrapService {
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
-    private static final String CONSONANTS = "bcdfghjkmnprstvwz";
-    private static final String VOWELS = "aeiou";
-    private final SecureRandom random = new SecureRandom();
     private final UserRepository users;
     private final PasswordEncoder encoder;
-    private final JavaMailSender mail;
-    private final String from;
+    private final AdminPasswordGenerator passwordGenerator;
+    private final AdminAccountActivationTokenGenerator activationTokenGenerator;
+    private final AdminAccountNotificationService notifications;
     private final String activationUrl;
 
-    public DeploymentAdminBootstrapService(UserRepository users, PasswordEncoder encoder, JavaMailSender mail,
-            @Value("${app.admin-account-email.from:${spring.mail.username:}}") String from,
+    public DeploymentAdminBootstrapService(UserRepository users, PasswordEncoder encoder,
+            AdminPasswordGenerator passwordGenerator,
+            AdminAccountActivationTokenGenerator activationTokenGenerator,
+            AdminAccountNotificationService notifications,
             @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl) {
         this.users = users;
         this.encoder = encoder;
-        this.mail = mail;
-        this.from = from;
+        this.passwordGenerator = passwordGenerator;
+        this.activationTokenGenerator = activationTokenGenerator;
+        this.notifications = notifications;
         this.activationUrl = activationUrl;
     }
 
@@ -46,35 +49,30 @@ public class DeploymentAdminBootstrapService {
         if (users.findByEmailIgnoreCase(email).isPresent()) {
             return false;
         }
-        if (from == null || from.isBlank()) {
-            throw new IllegalStateException("Configure APP_EMAIL_FROM before enabling deployment admin bootstrap.");
-        }
-        String password = generatePassword();
+        String password = passwordGenerator.generate();
+        String activationToken = activationTokenGenerator.generateToken();
         Instant now = Instant.now();
         User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(password),
-                AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+                AccountStatus.PENDING, Set.of(UserRole.ADMIN), now);
         admin.setEmail(email);
-        admin.requirePasswordChangeUntil(now.plus(Duration.ofHours(24)));
+        admin.requireAccountActivation(activationTokenGenerator.hashToken(activationToken),
+                now.plus(Duration.ofHours(24)));
+        admin.setActivationEmailStatus(ActivationEmailStatus.SENDING);
         users.saveAndFlush(admin);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(email);
-        message.setSubject("Your Bingo administrator account");
-        String loginUrl = activationUrl.replaceFirst("/activate-account/?$", "");
-        message.setText(String.join("\n", "Hello,", "", "Your Bingo administrator account is ready.",
-                "Sign in: " + loginUrl, "Email: " + email, "Temporary password: " + password, "",
-                "Sign in within 24 hours. You must choose a new password at first login.",
-                "If this password expires, ask another administrator to send a password reset link."));
+        String activationLink = UriComponentsBuilder.fromUriString(activationUrl)
+                .fragment("token=" + activationToken)
+                .build()
+                .toUriString();
         try {
-            // Synchronous delivery: failure rolls back this account so the next startup can retry.
-            // Provider acceptance cannot be made atomic with the database commit; an exceptional commit
-            // failure after acceptance can result in another email on the next attempt.
-            mail.send(message);
+            notifications.sendActivationLinkSynchronously(admin, activationLink);
         } catch (RuntimeException exception) {
-            // Mail exceptions can contain the message, including its temporary password.
-            throw new IllegalStateException("Deployment admin email delivery failed; account creation rolled back. Check email provider configuration.");
+            throw new IllegalStateException(
+                    "Deployment admin activation email delivery failed; account creation rolled back. Check email provider configuration.");
         }
+        Instant sentAt = Instant.now();
+        admin.setActivationEmailStatus(ActivationEmailStatus.SENT);
+        admin.setActivationEmailSentAt(sentAt);
         return true;
     }
 
@@ -86,18 +84,4 @@ public class DeploymentAdminBootstrapService {
         return email;
     }
 
-    String generatePassword() {
-        StringBuilder password = new StringBuilder();
-        for (int group = 0; group < 6; group++) {
-            if (group > 0) password.append('-');
-            for (int syllable = 0; syllable < 2; syllable++) {
-                char consonant = CONSONANTS.charAt(random.nextInt(CONSONANTS.length()));
-                password.append(syllable == 0 ? Character.toUpperCase(consonant) : consonant);
-                password.append(VOWELS.charAt(random.nextInt(VOWELS.length())));
-            }
-        }
-        password.append('-');
-        for (int digit = 0; digit < 4; digit++) password.append(random.nextInt(8) + 2);
-        return password.toString();
-    }
 }

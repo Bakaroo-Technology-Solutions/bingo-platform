@@ -33,6 +33,7 @@ describe("SessionTicketsPage", () => {
       content: [
         {
           id: 15,
+          version: 0,
           roomId: 4,
           roomName: "Evening Room",
           sessionName: "Friday Draw",
@@ -41,7 +42,9 @@ describe("SessionTicketsPage", () => {
           startedAt: null,
           endedAt: null,
           ticketPrice: "10.00",
+          prizePercentage: "10.00",
           currency: "ETB",
+          sessionCapacity: 100,
           ticketCount: 18,
           drawCount: 0,
           winClaimCount: 0,
@@ -85,7 +88,20 @@ describe("SessionTicketsPage", () => {
     await user.click(within(sessionRow).getByRole("button", { name: "View tickets" }));
 
     expect(await screen.findByText("Alice Player")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Session ticket lookup" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to sessions" })).toHaveAttribute(
+      "href",
+      "/sessions",
+    );
     expect(screen.getByText("BT-15-081")).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Ticket number",
+      "Player",
+      "Phone",
+      "Purchased",
+    ]);
     expect(searchSessionTicketsMock).toHaveBeenLastCalledWith(15, undefined, 0, 20);
 
     await user.type(screen.getByRole("textbox", { name: "Search tickets" }), "Alice");

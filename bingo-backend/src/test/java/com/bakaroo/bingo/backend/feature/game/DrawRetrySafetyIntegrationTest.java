@@ -59,10 +59,8 @@ import org.springframework.test.web.servlet.MvcResult;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.game.draw-interval=PT10S",
-        "app.game.draw-scheduler-enabled=false",
         "app.wallet.deposit-simulation-enabled=false",
-        "app.wallet.adjustment-simulation-enabled=false",
-        "app.agent.float-simulation-enabled=false"
+        "app.wallet.adjustment-simulation-enabled=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -74,7 +72,7 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
     @org.junit.jupiter.api.BeforeEach
     void arrangePrizeEligibility() {
-        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
     }
 
@@ -113,13 +111,14 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
     JdbcTemplate jdbcTemplate;
 
     @Test
-    void identicalBodylessRequestRetriedAfterLostResponseCreatesAnotherDraw() throws Exception {
+    void identicalBodylessRequestReplaysTheOriginalDrawAndNewKeyRequestsNextDraw() throws Exception {
         Fixture fixture = createStartedFixture("retry");
         waitUntilDue(fixture.startedAt());
 
         String path = "/api/v1/admin/sessions/" + fixture.sessionId() + "/draws";
         mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-1"))
                 .andExpect(status().isOk())
                 .andReturn(); // Deliberately discard the response to model the caller losing it.
 
@@ -128,15 +127,18 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
         assertEquals(1L, drawAuditCount(fixture.sessionId()));
 
         mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DRAW_NOT_AVAILABLE"));
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sequenceNo").value(1));
         assertEquals(1L, drawEventRepository.countBySessionId(fixture.sessionId()));
+        assertEquals(1L, drawAuditCount(fixture.sessionId()));
 
         DrawEvent firstDraw = drawEventRepository.findBySessionIdOrderBySequenceNoAsc(fixture.sessionId()).get(0);
         waitUntilDue(firstDraw.getDrawnAt());
         MvcResult retryHttpExchange = mockMvc.perform(post(path)
-                        .header("Authorization", "Bearer " + fixture.adminToken()))
+                        .header("Authorization", "Bearer " + fixture.adminToken())
+                        .header("Idempotency-Key", "draw-operation-2"))
                 .andExpect(status().isOk())
                 .andReturn();
         DrawEventResponse retryResponse = objectMapper.readValue(
@@ -238,8 +240,7 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
                 List.of(new BingoPrizeConfigRequest(
                         BingoPatternType.LINE,
                         new BigDecimal("1.00"),
-                        PrizeSettlementPath.PLAYER_WALLET,
-                        1)),
+                        PrizeSettlementPath.PLAYER_WALLET)),
                 null));
         var session = bingoGameService.createSession(room.id(), new GameSessionRequest(
                 "QA " + runId,
@@ -255,8 +256,7 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
                 List.of(new BingoPrizeConfigRequest(
                         BingoPatternType.LINE,
                         new BigDecimal("1.00"),
-                        PrizeSettlementPath.PLAYER_WALLET,
-                        1))));
+                        PrizeSettlementPath.PLAYER_WALLET))));
         bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.OPEN));
         var started = bingoGameService.updateSessionState(
                 session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));

@@ -1,9 +1,10 @@
 package com.bakaroo.bingo.backend.feature.game.repository;
 
-import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
+import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
+
+    boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
+    boolean existsBySessionIdAndOwnerId(Long sessionId, Long ownerId);
 
     @Query(value = """
             select new com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse(
@@ -58,18 +63,43 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
                 t.id, t.session.id, t.session.room.name, t.session.sessionName, t.session.state,
                 t.publicTicketCode, t.purchasedAt)
             from Ticket t
-            where t.owner.id = :ownerId and t.session.state in :states
+            where t.owner.id = :ownerId
+                and t.session.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAFT
             order by t.purchasedAt desc, t.id desc
             """, countQuery = """
             select count(t) from Ticket t
-            where t.owner.id = :ownerId and t.session.state in :states
+            where t.owner.id = :ownerId
+                and t.session.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAFT
             """)
     Page<PlayerGameHistoryResponse> findPlayerGameHistory(
             @Param("ownerId") Long ownerId,
-            @Param("states") List<GameSessionState> states,
             Pageable pageable);
 
     List<Ticket> findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(Long sessionId, Long ownerId);
+
+    @Query("""
+            select s from GameSession s
+            where s.state in (
+                    com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAWING,
+                    com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED)
+                and exists (
+                    select t.id from Ticket t
+                    where t.session.id = s.id and t.owner.id = :ownerId)
+            order by s.scheduledStartAt asc, s.id asc
+            """)
+    List<com.bakaroo.bingo.backend.feature.game.entity.GameSession> findOwnedClaimableSessions(
+            @Param("ownerId") Long ownerId);
+
+    @Query("""
+            select s from GameSession s
+            where s.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED
+                and exists (
+                    select t.id from Ticket t
+                    where t.owner.id = :ownerId and t.session.id = s.id
+                )
+            order by s.scheduledStartAt asc, s.id asc
+            """)
+    List<GameSession> findOwnedClosedSessions(@Param("ownerId") Long ownerId);
 
     Optional<Ticket> findByIdAndOwnerId(Long id, Long ownerId);
 

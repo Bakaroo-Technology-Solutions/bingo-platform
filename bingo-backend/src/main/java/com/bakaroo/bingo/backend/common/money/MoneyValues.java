@@ -6,7 +6,7 @@ import java.math.RoundingMode;
 /**
  * Monetary values use precision 19, scale 2 for balances and ledger amounts.
  * Conversion rates use precision 19, scale 6 so deposit credits can be derived
- * without using floating-point arithmetic.
+ * using exact decimal arithmetic.
  */
 public final class MoneyValues {
 
@@ -19,6 +19,15 @@ public final class MoneyValues {
 
     public static BigDecimal money(BigDecimal value) {
         return value.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /** Validates an externally supplied amount before any rounding or persistence. */
+    public static BigDecimal requireMoneyPrecision(BigDecimal value) {
+        if (value == null || value.scale() > MONEY_SCALE
+                || value.precision() - value.scale() > MONEY_PRECISION - MONEY_SCALE) {
+            throw new IllegalArgumentException("Amount must fit DECIMAL(19,2) without rounding");
+        }
+        return value.setScale(MONEY_SCALE, RoundingMode.UNNECESSARY);
     }
 
     public static BigDecimal conversionRate(BigDecimal value) {

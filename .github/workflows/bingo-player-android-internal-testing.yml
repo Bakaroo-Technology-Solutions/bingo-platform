@@ -1,6 +1,15 @@
 name: Bingo Player Android Internal Testing
 
 on:
+  push:
+    branches:
+      - develop
+      - release
+    paths:
+      - bingo-player/**
+      - deployment/mobile/prepare-store-credentials.py
+      - deployment/mobile/release_provenance.py
+      - .github/workflows/bingo-player-android-internal-testing.yml
   workflow_dispatch:
     inputs:
       release_notes:
@@ -8,11 +17,6 @@ on:
         type: string
         required: false
         default: Internal testing release
-      mobile_api_base_url:
-        description: Public HTTPS API base URL for the release build
-        type: string
-        required: true
-        default: https://api.bingo.bakaroo.com
 
 permissions:
   contents: read
@@ -24,21 +28,29 @@ concurrency:
 jobs:
   upload:
     name: Build, sign, and upload to Google Play internal testing
+    if: >-
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release') &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
         working-directory: bingo-player
     env:
-      MOBILE_API_BASE_URL: ${{ inputs.mobile_api_base_url || vars.BINGO_MOBILE_API_BASE_URL }}
-      ANDROID_PACKAGE_NAME: ${{ vars.BINGO_ANDROID_PACKAGE_NAME }}
+      MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'https://api.test.bingo.bakaroo.com' }}
+      BINGO_TEST_ALLOW_INSECURE_HTTP: 'false'
+      MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
+      ANDROID_PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME }}
+      ORG_GRADLE_PROJECT_playerApplicationId: ${{ vars.ANDROID_PACKAGE_NAME }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.BINGO_ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.BINGO_ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.BINGO_ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.BINGO_ANDROID_KEY_PASSWORD }}
-      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.BINGO_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
+      GOOGLE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_JSON }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -59,6 +71,33 @@ jobs:
       - name: Validate release backend URL
         run: ./tooling/validate_release_api_base_url.sh "$MOBILE_API_BASE_URL"
 
+      - name: Validate store release configuration
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            develop)
+              expected_api='https://api.test.bingo.bakaroo.com'
+              expected_app_id='test.com.bakaroo.bingo_app'
+              ;;
+            release)
+              expected_api='https://api.bingo.bakaroo.com'
+              expected_app_id='com.bakaroo.bingo_app'
+              ;;
+            *) echo "Unsupported publishing branch: $GITHUB_REF_NAME" >&2; exit 1 ;;
+          esac
+          [[ "$MOBILE_API_BASE_URL" == "$expected_api" ]] || {
+            echo 'ERROR: Mobile API URL does not match the publishing branch.' >&2
+            exit 1
+          }
+          [[ "$ANDROID_PACKAGE_NAME" == "$expected_app_id" ]] || {
+            echo 'ERROR: ANDROID_PACKAGE_NAME does not match the app registered for this branch.' >&2
+            exit 1
+          }
+          [[ "$MOBILE_BUILD_NUMBER_BASE" =~ ^[0-9]+$ ]] || {
+            echo 'ERROR: MOBILE_BUILD_NUMBER_BASE must be set to the current maximum store build number.' >&2
+            exit 1
+          }
+
       - name: Prepare Android signing and Play credentials
         run: |
           set -euo pipefail
@@ -69,17 +108,11 @@ jobs:
             exit 1
           fi
 
-          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64:-}" ]]; then
-            echo 'ERROR: Google Play service account credentials are required.' >&2
-            exit 1
-          fi
-
           KEYSTORE_PATH="$RUNNER_TEMP/bingo-release.keystore"
-          GOOGLE_PLAY_JSON_PATH="$RUNNER_TEMP/google-play-service-account.json"
           KEY_PROPERTIES_PATH="$PWD/android/key.properties"
 
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64" | base64 -d > "$GOOGLE_PLAY_JSON_PATH"
+          python3 ../deployment/mobile/prepare-store-credentials.py play
 
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$KEYSTORE_PATH" \
@@ -88,16 +121,39 @@ jobs:
             "$ANDROID_KEY_PASSWORD" > "$KEY_PROPERTIES_PATH"
 
           printf 'ANDROID_AAB_PATH=%s\n' "$PWD/build/app/outputs/bundle/release/app-release.aab" >> "$GITHUB_ENV"
-          printf 'GOOGLE_PLAY_JSON_KEY_PATH=%s\n' "$GOOGLE_PLAY_JSON_PATH" >> "$GITHUB_ENV"
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Build Android app bundle
-        run: flutter build appbundle --release --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
+        run: |
+          set -euo pipefail
+          RELEASE_BUILD_NUMBER="$(python3 ../deployment/mobile/release_provenance.py build-number --pubspec pubspec.yaml --base-number "$MOBILE_BUILD_NUMBER_BASE" --run-number "$GITHUB_RUN_NUMBER")"
+          RELEASE_APP_VERSION="$(python3 ../deployment/mobile/release_provenance.py app-version --pubspec pubspec.yaml)"
+          echo "RELEASE_BUILD_NUMBER=$RELEASE_BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "RELEASE_APP_VERSION=$RELEASE_APP_VERSION" >> "$GITHUB_ENV"
+          flutter build appbundle --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
+
+      - name: Write Android release provenance
+        run: |
+          python3 ../deployment/mobile/release_provenance.py write \
+            --platform android \
+            --build-number "$RELEASE_BUILD_NUMBER" \
+            --app-version "$RELEASE_APP_VERSION" \
+            --application-id "$ANDROID_PACKAGE_NAME" \
+            --api-base-url "$MOBILE_API_BASE_URL" \
+            --output "$RUNNER_TEMP/bingo-release-provenance.json"
 
       - name: Install Fastlane
         run: sudo gem install fastlane -v 2.241.1 --no-document
 
       - name: Upload to Google Play internal testing
         run: fastlane android internal_testing
+
+      - name: Store Android release provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-android-release-provenance
+          path: ${{ runner.temp }}/bingo-release-provenance.json
+          if-no-files-found: error
+          retention-days: 90

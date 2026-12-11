@@ -73,8 +73,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                         new BingoPrizeConfigRequest(
                             BingoPatternType.LINE,
                             new BigDecimal("20.00"),
-                            PrizeSettlementPath.PLAYER_WALLET,
-                            1)),
+                            PrizeSettlementPath.PLAYER_WALLET)),
                     null))
             .id();
   }
@@ -112,6 +111,15 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   }
 
   private String bearer(User user) {
+    if (user.hasRole(UserRole.PLAYER)) {
+      String sessionId = user.getActivePlayerSessionId();
+      if (sessionId == null) {
+        sessionId = jwt.newPlayerSessionId();
+        user.startPlayerSession(sessionId, jwt.tokenExpiresAt());
+        user = users.save(user);
+      }
+      return "Bearer " + jwt.generateToken(user, sessionId);
+    }
     return "Bearer " + jwt.generateToken(user);
   }
 
@@ -239,7 +247,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     ticket(session, host);
     postJson("/api/v1/private-games/" + room + "/cancel", host, Map.of(), 409);
     assertThatThrownBy(
-            () -> games.issueTicketForAgent(session, outsider, UUID.randomUUID().toString()))
+            () -> games.purchaseTicket(session, new BingoUserPrincipal(outsider), UUID.randomUUID().toString()))
         .hasMessageContaining("Room not found");
     var code = privateGames.rotate(room, new BingoUserPrincipal(host));
     privateGames.join(
@@ -263,7 +271,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
             put("/api/v1/admin/sessions/" + session + "/state")
                 .header("Authorization", bearer(host))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"state\":\"CLOSED\"}"))
+                .content("{\"state\":\"CLOSED\",\"version\":0}"))
         .andExpect(status().isForbidden());
   }
 

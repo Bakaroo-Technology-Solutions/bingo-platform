@@ -15,17 +15,6 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.AgentFloatTransactionRepository;
-import com.bakaroo.bingo.backend.feature.agent.repository.PayoutVerificationRecordRepository;
-import com.bakaroo.bingo.backend.feature.agent.entity.Agent;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentFloat;
-import com.bakaroo.bingo.backend.feature.agent.entity.AgentStatus;
-import com.bakaroo.bingo.backend.feature.agent.dto.CommissionRuleRequest;
-import com.bakaroo.bingo.backend.feature.agent.dto.AgentApplicationRequest;
-import com.bakaroo.bingo.backend.feature.agent.dto.AgentLoginRequest;
-import com.bakaroo.bingo.backend.feature.agent.repository.CommissionRuleRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -89,10 +78,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         PasswordEncoder passwordEncoder;
 
         @Autowired
-        @org.springframework.beans.factory.annotation.Qualifier("agentPinEncoder")
-        PasswordEncoder agentPinEncoder;
-
-        @Autowired
         EthiopianPhoneNormalizer phoneNormalizer;
 
         @Autowired
@@ -113,14 +98,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         @Autowired
         IdempotencyRecordRepository idempotencyRecordRepository;
         @Autowired
-        AgentFloatRepository agentFloatRepository;
-        @Autowired
-        AgentRepository agentRepository;
-
-        @Autowired
-        CommissionRuleRepository commissionRuleRepository;
-
-        @Autowired
         SupportTicketRepository supportTicketRepository;
 
         @Autowired
@@ -128,12 +105,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         InternalNoteRepository internalNoteRepository;
-
-        @Autowired
-        AgentFloatTransactionRepository agentFloatTransactionRepository;
-
-        @Autowired
-        PayoutVerificationRecordRepository payoutVerificationRecordRepository;
 
         @Autowired
         PrizeEntitlementRepository prizeEntitlementRepository;
@@ -163,12 +134,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         void setUp() {
                 jdbcTemplate.update("delete from authentication_attempt_buckets");
                 jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from float_accounting_journal_lines");
-                jdbcTemplate.update("delete from float_accounting_journals");
-                jdbcTemplate.update("delete from float_top_up_verification_attempts");
-                jdbcTemplate.update("delete from float_bank_statement_entries");
-                jdbcTemplate.update("delete from agent_float_top_up_requests");
-                jdbcTemplate.update("delete from float_receiving_bank_accounts");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
+                jdbcTemplate.update("delete from deposit_bank_statement_entries");
+                jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 internalNoteRepository.deleteAllInBatch();
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
@@ -185,12 +153,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 depositClaimRepository.deleteAllInBatch();
                 walletRepository.deleteAllInBatch();
                 idempotencyRecordRepository.deleteAllInBatch();
-                payoutVerificationRecordRepository.deleteAllInBatch();
-                jdbcTemplate.update("delete from commission_accruals");
-                commissionRuleRepository.deleteAllInBatch();
-                agentFloatTransactionRepository.deleteAllInBatch();
-                agentFloatRepository.deleteAllInBatch();
-                agentRepository.deleteAllInBatch();
                 prizeEntitlementRepository.deleteAllInBatch();
                 winClaimRepository.deleteAllInBatch();
                 drawEventRepository.deleteAllInBatch();
@@ -211,14 +173,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 userRepository.save(admin);
 
                 userRepository.save(User.create(
-                                phoneNormalizer.normalize("0911000002"),
-                                "Agent User",
-                                passwordEncoder.encode("AgentPass123!"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.AGENT),
-                                now));
-
-                userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000004"),
                                 "Player User",
                                 passwordEncoder.encode("123456"),
@@ -233,7 +187,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 {"displayName":" Player One ","phoneNumber":" 09 11 00 00 03 ","password":"123456","roles":["ADMIN"],"status":"SUSPENDED"}
                                 """;
 
-                mockMvc.perform(post("/api/v1/auth/register")
+                String registrationJson = mockMvc.perform(post("/api/v1/auth/register")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(registerJson))
                                 .andExpect(status().isCreated())
@@ -241,11 +195,26 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.user.displayName").value("Player One"))
                                 .andExpect(jsonPath("$.user.phoneNumber").value("251911000003"))
                                 .andExpect(jsonPath("$.user.roles[0]").value("PLAYER"))
-                                .andExpect(jsonPath("$.user.status").value("ACTIVE"));
+                                .andExpect(jsonPath("$.user.status").value("ACTIVE"))
+                                .andReturn().getResponse().getContentAsString();
+                String registrationToken = objectMapper.readTree(registrationJson).path("accessToken").asText();
 
                 String loginJson = objectMapper.writeValueAsString(new LoginRequest(
                                 "0911000003",
                                 "123456"));
+
+                mockMvc.perform(post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(loginJson))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("PLAYER_ALREADY_LOGGED_IN"));
+                mockMvc.perform(post("/api/v1/auth/logout")
+                                .header("Authorization", "Bearer " + registrationToken))
+                                .andExpect(status().isNoContent());
+                mockMvc.perform(get("/api/v1/auth/me")
+                                .header("Authorization", "Bearer " + registrationToken))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
                 String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -302,6 +271,32 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + playerToken))
                                 .andExpect(status().isForbidden())
                                 .andExpect(jsonPath("$.correlationId").exists());
+        }
+
+        @Test
+        void playerCanExplicitlyReplaceAnInaccessibleDeviceSession() throws Exception {
+                String request = objectMapper.writeValueAsString(new LoginRequest("0911000004", "123456"));
+                String firstToken = objectMapper.readTree(mockMvc.perform(post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON).content(request))
+                                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                                .path("accessToken").asText();
+
+                mockMvc.perform(post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON).content(request))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("PLAYER_ALREADY_LOGGED_IN"));
+
+                String replacementToken = objectMapper.readTree(mockMvc.perform(
+                                post("/api/v1/auth/login/replace-session")
+                                        .contentType(MediaType.APPLICATION_JSON).content(request))
+                                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                                .path("accessToken").asText();
+
+                mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + firstToken))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.code").value("PLAYER_SESSION_REPLACED"));
+                mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + replacementToken))
+                                .andExpect(status().isOk());
         }
 
         @Test
@@ -424,70 +419,12 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void floatRequestSubmissionAndAdminQueueAreRoleProtected() throws Exception {
-                String playerToken = issueTokenFor("0911000004");
-                String agentToken = issueTokenFor("0911000002");
-                String adminToken = issueTokenFor("0911000001");
-                User agentUser = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000002"))
-                                .orElseThrow();
-                Agent agent = agentRepository.save(Agent.create(agentUser, AgentStatus.APPROVED, "QA City",
-                                "QA Territory", "TEST", "M02B-FLOAT-READ-001", null, null));
-                agentFloatRepository.save(AgentFloat.create(agent, "ETB", new java.math.BigDecimal("17.00"),
-                                java.math.BigDecimal.ZERO));
-                String submission = """
-                                {"amount":12.34,"currency":"ETB","note":"QA-M02B-SECURITY"}
-                                """;
-
-                mockMvc.perform(post("/api/v1/agent/float-top-up-requests")
-                                .header("Authorization", "Bearer " + playerToken)
-                                .header("Idempotency-Key", "m02b-player-top-up-denied")
-                                .contentType(MediaType.APPLICATION_JSON).content(submission))
-                                .andExpect(status().isForbidden());
-                String[] invalidAmounts = { "0", "-1", "100000000000000000.00" };
-                for (int index = 0; index < invalidAmounts.length; index++) {
-                        mockMvc.perform(post("/api/v1/agent/float-top-up-requests")
-                                        .header("Authorization", "Bearer " + agentToken)
-                                        .header("Idempotency-Key", "m02b-invalid-amount-" + index)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content("{\"amount\":" + invalidAmounts[index]
-                                                        + ",\"currency\":\"ETB\",\"note\":\"QA\"}"))
-                                        .andExpect(status().isBadRequest());
-                }
-                mockMvc.perform(get("/api/v1/admin/agents/float-top-up-requests")
-                                .header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/agents/float-top-up-requests")
-                                .header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/agents/float-top-up-requests")
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk());
-                mockMvc.perform(get("/api/v1/admin/agents/{agentId}/float", agent.getId())
-                                .header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/agents/{agentId}/float/history", agent.getId())
-                                .header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/agents/{agentId}/float", agent.getId())
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.availableBalance").value(17.00));
-                assertEquals(0, jdbcTemplate.queryForObject("select count(*) from agent_float_top_up_requests",
-                                Integer.class));
-        }
-
-        @Test
-        void adminDashboardCountsOnlyActivePlayersAndAgentReadRoutesLoadLazyProfiles() throws Exception {
+        void adminDashboardCountsOnlyActivePlayers() throws Exception {
                 Instant now = Instant.now();
                 User pendingPlayer = User.create(phoneNormalizer.normalize("0911000005"), "Pending Player",
                                 passwordEncoder.encode("123456"), AccountStatus.PENDING,
                                 Set.of(UserRole.PLAYER), now);
                 userRepository.save(pendingPlayer);
-
-                User agentUser = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000002"))
-                                .orElseThrow();
-                Agent agent = agentRepository.save(Agent.create(agentUser, AgentStatus.APPROVED, "QA City",
-                                "QA Territory", "TEST", "QA-DOC-02", null, null));
 
                 String adminToken = issueTokenFor("0911000001");
                 mockMvc.perform(get("/api/v1/admin/dashboard/metrics")
@@ -495,56 +432,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.activePlayers").value(1));
 
-                mockMvc.perform(get("/api/v1/admin/agents")
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.content", hasSize(1)))
-                                .andExpect(jsonPath("$.content[0].agentId").value(agent.getId()))
-                                .andExpect(jsonPath("$.content[0].displayName").value("Agent User"));
-
-                mockMvc.perform(get("/api/v1/admin/agents/{agentId}", agent.getId())
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.agentId").value(agent.getId()))
-                                .andExpect(jsonPath("$.displayName").value("Agent User"));
-        }
-
-        @Test
-        void commissionRulesAreVersionedAndCurrentRuleCanBeReadAfterSaving() throws Exception {
-                String adminToken = issueTokenFor("0911000001");
-                String inactiveRule = objectMapper.writeValueAsString(new CommissionRuleRequest(0,
-                                Instant.parse("2000-01-01T00:00:00Z"), false));
-
-                mockMvc.perform(get("/api/v1/admin/agents/commission-rules/current")
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.versionNumber").value(0));
-
-                mockMvc.perform(post("/api/v1/admin/agents/commission-rules")
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(inactiveRule))
-                                .andExpect(status().isOk());
-                mockMvc.perform(get("/api/v1/admin/agents/commission-rules/current")
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.versionNumber").value(1))
-                                .andExpect(jsonPath("$.commissionRateBps").value(0))
-                                .andExpect(jsonPath("$.active").value(false));
-
-                mockMvc.perform(post("/api/v1/admin/agents/commission-rules")
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(inactiveRule))
-                                .andExpect(status().isOk());
-                mockMvc.perform(get("/api/v1/admin/agents/commission-rules/current")
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.versionNumber").value(2));
-                assertEquals(2, commissionRuleRepository.count());
-                mockMvc.perform(get("/api/v1/admin/agents/commission-rules/current")
-                                .header("Authorization", "Bearer " + issueTokenFor("0911000004")))
-                                .andExpect(status().isForbidden());
         }
 
         @Test
@@ -553,7 +440,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 User supportUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("09" + String.format("%08d", Long.parseLong(suffix))),
                                 "Support Verification Target",
-                                passwordEncoder.encode("NotUsedByAgentApp123!"),
+                                passwordEncoder.encode("NotUsedByApp123!"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
                                 Instant.now()));
@@ -569,9 +456,14 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/prize-entitlements")
+                mockMvc.perform(get("/api/v1/admin/prize-entitlements/report")
+                                .param("from", "2026-01-01T00:00:00Z")
+                                .param("to", "2026-02-01T00:00:00Z")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/prize-entitlements/9223372036854775807")
+                                .header("Authorization", "Bearer " + supportToken))
+                                .andExpect(status().isNotFound());
                 mockMvc.perform(get("/api/v1/admin/wallet/signup-rewards/settings")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
@@ -603,6 +495,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-missing-deposit-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());
@@ -610,6 +503,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isOk());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
                                 .header("Authorization", "Bearer " + adminToken)
+                                .header("Idempotency-Key", "admin-missing-deposit-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());
@@ -637,7 +531,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-role-transition-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(phoneNormalizer.normalize(phone), "Role Transition Target",
-                                passwordEncoder.encode("NotUsedByAgentApp123!"), AccountStatus.ACTIVE,
+                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT), Instant.now());
                 target.setEmail(email);
                 target = userRepository.save(target);
@@ -680,7 +574,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String email = "qa-concurrent-role-" + UUID.randomUUID() + "@example.invalid";
                 User target = userRepository.save(User.create(
                                 phoneNormalizer.normalize(phone), "Concurrent Role Target",
-                                passwordEncoder.encode("NotUsedByAgentApp123!"), AccountStatus.ACTIVE,
+                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
                                 Instant.now()));
                 target.setEmail(email);
@@ -728,176 +622,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 Integer.class, target.getId()));
         }
 
-        @Test
-        void agentApplicationApprovalAndSuspensionEnforceLifecycleAndAudit() throws Exception {
-                String phone = "0911000601";
-                AgentApplicationRequest application = new AgentApplicationRequest("M02A Agent One", phone,
-                                "860001", "Addis Ababa", "Bole", "NID",
-                                "M02A-NID-001", null, null);
-                String requestJson = objectMapper.writeValueAsString(application);
-                String responseJson = mockMvc.perform(post("/api/v1/agent/register")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(requestJson))
-                                .andExpect(status().isCreated())
-                                .andExpect(jsonPath("$.status").value("PENDING"))
-                                .andExpect(jsonPath("$.idDocumentType").value("NID"))
-                                .andReturn().getResponse().getContentAsString();
-                var applicationResult = objectMapper.readTree(responseJson);
-                long agentId = applicationResult.get("agentId").asLong();
-                long userId = applicationResult.get("userId").asLong();
-                User pendingUser = userRepository.findById(userId).orElseThrow();
-                assertEquals(AccountStatus.PENDING, pendingUser.getStatus());
-                org.junit.jupiter.api.Assertions.assertTrue(pendingUser.hasRole(UserRole.AGENT));
-                assertEquals(0, jdbcTemplate.queryForObject("select count(*) from agent_floats where agent_id = ?",
-                                Integer.class, agentId));
-                assertEquals(0, jdbcTemplate.queryForObject("select count(*) from wallets where owner_id = ?",
-                                Integer.class, userId));
-
-                mockMvc.perform(post("/api/v1/agent/register").contentType(MediaType.APPLICATION_JSON)
-                                .content(requestJson))
-                                .andExpect(status().isConflict());
-                AgentApplicationRequest duplicateDocument = new AgentApplicationRequest("Duplicate ID", "0911000602",
-                                "860002", "Addis Ababa", "Bole", "nid",
-                                "m02a-nid-001", null, null);
-                mockMvc.perform(post("/api/v1/agent/register").contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(duplicateDocument)))
-                                .andExpect(status().isConflict());
-                AgentApplicationRequest invalidPhone = new AgentApplicationRequest("Bad Phone", "12345",
-                                "860003", "Addis Ababa", "Bole", "NID",
-                                "M02A-NID-003", null, null);
-                mockMvc.perform(post("/api/v1/agent/register").contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(invalidPhone)))
-                                .andExpect(status().isBadRequest());
-                AgentApplicationRequest invalidPin = new AgentApplicationRequest("Bad PIN", "0911000604",
-                                "12", "Addis Ababa", "Bole", "NID",
-                                "M02A-NID-004", null, null);
-                mockMvc.perform(post("/api/v1/agent/register").contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(invalidPin)))
-                                .andExpect(status().isBadRequest());
-                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from users where id = ?", Integer.class,
-                                userId));
-
-                String pendingToken = jwtService.generateToken(pendingUser);
-                mockMvc.perform(get("/api/v1/agent/dashboard").header("Authorization", "Bearer " + pendingToken))
-                                .andExpect(status().isUnauthorized());
-                mockMvc.perform(post("/api/v1/agent/login").contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(new AgentLoginRequest(phone, application.pin()))))
-                                .andExpect(status().isUnauthorized());
-
-                String playerToken = issueTokenFor("0911000004");
-                String agentRoleToken = issueTokenFor("0911000002");
-                mockMvc.perform(post("/api/v1/admin/agents/{agentId}/approve", agentId)
-                                .header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/admin/agents/{agentId}/approve", agentId)
-                                .header("Authorization", "Bearer " + agentRoleToken))
-                                .andExpect(status().isForbidden());
-
-                String adminToken = issueTokenFor("0911000001");
-                String attemptedClientStatus = "{\"status\":\"SUSPENDED\",\"city\":\"Client City\"}";
-                mockMvc.perform(post("/api/v1/admin/agents/{agentId}/approve", agentId)
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(attemptedClientStatus))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.status").value("APPROVED"));
-                assertEquals(AgentStatus.APPROVED, agentRepository.findById(agentId).orElseThrow().getStatus());
-                assertEquals("Addis Ababa", agentRepository.findById(agentId).orElseThrow().getCity());
-                assertEquals(AccountStatus.ACTIVE, userRepository.findById(userId).orElseThrow().getStatus());
-                assertEquals(1, jdbcTemplate.queryForObject(
-                                "select count(*) from audit_log_entries where action = 'APPROVE_AGENT_APPLICATION' and target_id = ?",
-                                Integer.class, agentId));
-                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from agent_floats where agent_id = ?",
-                                Integer.class, agentId));
-
-                User approvedUser = userRepository.findById(userId).orElseThrow();
-                String originalPinHash = approvedUser.getAgentPinHash();
-                mockMvc.perform(post("/api/v1/admin/users/{userId}/agent-pin", userId)
-                                .header("Authorization", "Bearer " + playerToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"pin\":\"731946\"}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/admin/users/{userId}/agent-pin", userId)
-                                .header("Authorization", "Bearer " + agentRoleToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"pin\":\"731946\"}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/admin/users/{userId}/agent-pin", userId)
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"pin\":\"12\"}"))
-                                .andExpect(status().isBadRequest());
-                String pinResetResponse = mockMvc.perform(post("/api/v1/admin/users/{userId}/agent-pin", userId)
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON).content("{\"pin\":\"731946\"}"))
-                                .andExpect(status().isOk())
-                                .andReturn().getResponse().getContentAsString();
-                assertEquals("", pinResetResponse);
-                String updatedPinHash = userRepository.findById(userId).orElseThrow().getAgentPinHash();
-                org.junit.jupiter.api.Assertions.assertNotEquals(originalPinHash, updatedPinHash);
-                org.junit.jupiter.api.Assertions.assertFalse(updatedPinHash.contains("731946"));
-                org.junit.jupiter.api.Assertions.assertTrue(agentPinEncoder.matches("731946", updatedPinHash));
-                org.junit.jupiter.api.Assertions.assertFalse(agentPinEncoder.matches("860001", updatedPinHash));
-                assertEquals(1, jdbcTemplate.queryForObject(
-                                "select count(*) from audit_log_entries where action='SET_AGENT_PIN' and target_id=?",
-                                Integer.class, userId));
-                String pinAuditMetadata = jdbcTemplate.queryForObject(
-                                "select metadata_json from audit_log_entries where action='SET_AGENT_PIN' and target_id=? order by id desc limit 1",
-                                String.class, userId);
-                org.junit.jupiter.api.Assertions.assertFalse(pinAuditMetadata.contains("731946"));
-
-                mockMvc.perform(post("/api/v1/admin/agents/{agentId}/approve", agentId)
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isConflict());
-                mockMvc.perform(put("/api/v1/admin/users/{userId}", userId)
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"displayName\":\"M02A Agent One\",\"email\":\"agent@example.test\",\"phoneNumber\":\"0911000601\",\"status\":\"SUSPENDED\",\"roles\":[\"SUPPORT\"]}"))
-                                .andExpect(status().isConflict());
-
-                String loginJson = objectMapper.writeValueAsString(new AgentLoginRequest(phone, "860001"));
-                org.junit.jupiter.api.Assertions.assertFalse(loginJson.contains("password"));
-                mockMvc.perform(post("/api/v1/agent/login").contentType(MediaType.APPLICATION_JSON)
-                                .content(loginJson))
-                                .andExpect(status().isUnauthorized());
-                mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(new LoginRequest(phone, "123456"))))
-                                .andExpect(status().isUnauthorized());
-                String loginBody = mockMvc.perform(post("/api/v1/agent/login")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(new AgentLoginRequest(phone, "731946"))))
-                                .andExpect(status().isOk())
-                                .andReturn().getResponse().getContentAsString();
-                String approvedToken = objectMapper.readTree(loginBody).get("accessToken").asText();
-                mockMvc.perform(get("/api/v1/agent/dashboard").header("Authorization", "Bearer " + approvedToken))
-                                .andExpect(status().isOk());
-                mockMvc.perform(get("/api/v1/agent/float").header("Authorization", "Bearer " + approvedToken))
-                                .andExpect(status().isOk());
-                assertEquals(0, agentFloatRepository.findByAgentId(agentId).orElseThrow()
-                                .getAvailableBalance().compareTo(java.math.BigDecimal.ZERO));
-
-                mockMvc.perform(post("/api/v1/admin/agents/{agentId}/suspend", agentId)
-                                .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.status").value("SUSPENDED"));
-                assertEquals(AccountStatus.SUSPENDED, userRepository.findById(userId).orElseThrow().getStatus());
-                mockMvc.perform(get("/api/v1/agent/dashboard").header("Authorization", "Bearer " + approvedToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/agent/float").header("Authorization", "Bearer " + approvedToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/agent/float/transfers")
-                                .header("Authorization", "Bearer " + approvedToken)
-                                .header("Idempotency-Key", "m02a-suspended-float-transfer")
-                                .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(post("/api/v1/agent/login").contentType(MediaType.APPLICATION_JSON)
-                                .content(loginJson))
-                                .andExpect(status().isUnauthorized());
-                assertEquals(1, jdbcTemplate.queryForObject(
-                                "select count(*) from audit_log_entries where action = 'ADMIN_SUSPEND_AGENT' and target_id = ?",
-                                Integer.class, agentId));
-                assertEquals(0, agentFloatRepository.findByAgentId(agentId).orElseThrow()
-                                .getAvailableBalance().compareTo(java.math.BigDecimal.ZERO));
-        }
-
-        @Test
+                @Test
         void adminCanChangePlayerStatusAndRestrictedAccountsCannotLoginOrReuseJwt() throws Exception {
                 User player = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000004"))
                                 .orElseThrow();
@@ -1059,28 +784,15 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void playerAndAgentTokensCannotCrossRoleBoundaries() throws Exception {
+        void playerCannotAccessAdminResources() throws Exception {
                 String playerToken = issueTokenFor("0911000004");
-                String agentToken = issueTokenFor("0911000002");
-                String adminToken = issueTokenFor("0911000001");
-
                 mockMvc.perform(get("/api/v1/admin/users").header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/admin/users").header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + agentToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/agent/players").header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/api/v1/agent/players").header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
         }
 
         @Test
         void playerLoginRejectsNonPlayerAccountsWithGenericCredentialsError() throws Exception {
-                for (String phone : java.util.List.of("0911000001", "0911000002")) {
+                for (String phone : java.util.List.of("0911000001")) {
                         mockMvc.perform(post("/api/v1/auth/login")
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(new LoginRequest(phone, "123456"))))
@@ -1325,15 +1037,6 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("player").roles("PLAYER")))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/env").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("agent").roles("AGENT")))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/beans").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("agent").roles("AGENT")))
-                                .andExpect(status().isForbidden());
-
                 String environment = mockMvc.perform(get("/actuator/env").with(
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("admin").roles("ADMIN")))
@@ -1352,14 +1055,10 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         @Test
         void actuatorAuthorizationUsesIssuedRoleBearerTokens() throws Exception {
                 String playerToken = issueTokenFor("0911000004");
-                String agentToken = issueTokenFor("0911000002");
                 String adminToken = issueTokenFor("0911000001");
 
                 mockMvc.perform(get("/actuator/env")
                                 .header("Authorization", "Bearer " + playerToken))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/env")
-                                .header("Authorization", "Bearer " + agentToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/actuator/env")
                                 .header("Authorization", "Bearer " + adminToken))
@@ -1369,6 +1068,15 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         private String issueTokenFor(String phone) {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phone))
                                 .orElseThrow();
+                if (user.hasRole(UserRole.PLAYER)) {
+                        String sessionId = user.getActivePlayerSessionId();
+                        if (sessionId == null) {
+                                sessionId = jwtService.newPlayerSessionId();
+                                user.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+                                user = userRepository.saveAndFlush(user);
+                        }
+                        return jwtService.generateToken(user, sessionId);
+                }
                 return jwtService.generateToken(user);
         }
 }

@@ -30,7 +30,7 @@ function persistentSnapshot() {
 }
 
 async function adminToken(page: Page): Promise<string> {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('bingo-admin-session') ?? '{}').accessToken as string);
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem('bingo-admin-session') ?? '{}').accessToken as string);
 }
 
 async function capture(page: Page, name: string) {
@@ -127,23 +127,4 @@ test.describe('Module 02H wallet transfer administration', () => {
     await capture(page, 'player-transfer-access-denied');
   });
 
-  test('W12/W13b — agent phone and PIN credentials cannot access admin transfer operations', async ({ page }) => {
-    const before = persistentSnapshot();
-    await loginAdmin(page);
-    await page.goto('/wallet/transfers');
-    await expect(page.getByRole('heading', { name: 'Transfer history' })).toBeVisible();
-    const env = qaEnv();
-    const login = await page.request.post(`${backend}/api/v1/agent/login`, {
-      data: { phoneNumber: env.BINGO_QA_APPROVED_AGENT_PHONE, pin: env.BINGO_QA_APPROVED_AGENT_PIN },
-    });
-    expect(login.status()).toBe(200);
-    const agentToken = (await login.json()).accessToken as string;
-    const denied = await page.request.get(`${backend}/api/v1/admin/wallet/transfers`, {
-      headers: { Authorization: `Bearer ${agentToken}` },
-    });
-    expect(denied.status()).toBe(403);
-    await page.reload();
-    await expectNoPersistentChanges(before);
-    await capture(page, 'agent-transfer-access-denied');
-  });
 });

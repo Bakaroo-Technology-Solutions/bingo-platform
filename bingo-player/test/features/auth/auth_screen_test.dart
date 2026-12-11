@@ -3,6 +3,7 @@ import 'package:bingo_player/src/core/network/api_error.dart';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/storage/session_storage.dart';
+import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/features/auth/data/auth_api.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
@@ -12,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class MemoryStorage extends SessionStorage {
   @override
@@ -60,6 +62,7 @@ Future<ProviderContainer> mount(
   bool suspended = false,
   bool narrow = false,
   Locale locale = const Locale('en'),
+  Brightness brightness = Brightness.light,
 }) async {
   t.view.physicalSize = narrow ? const Size(320, 640) : const Size(500, 1000);
   t.view.devicePixelRatio = 1;
@@ -76,6 +79,7 @@ Future<ProviderContainer> mount(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: buildAppTheme(brightness: brightness),
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -112,15 +116,80 @@ Future<void> fill(WidgetTester t) async {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('remembers the most recently used sign-in phone', (t) async {
+    final repo = TestAuthRepository();
+    await mount(t, repo);
+    await t.enterText(
+      find.byKey(const ValueKey('auth-phone-field')),
+      '0912345678',
+    );
+    await t.enterText(
+      find.byKey(const ValueKey('auth-password-field')),
+      '123456',
+    );
+    await tapKey(t, 'auth-submit-button');
+
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('player.last_login_phone'), '0912345678');
+  });
+
+  testWidgets('login and registration copy sits below the hero image', (
+    t,
+  ) async {
+    await mount(t, TestAuthRepository());
+
+    expect(
+      t.getSize(find.byKey(const ValueKey('auth-hero-image'))),
+      t.getSize(find.byKey(const ValueKey('auth-hero-header'))),
+    );
+    final heroHeader = find.byKey(const ValueKey('auth-hero-header'));
+    final heroCopy = find.byKey(const ValueKey('auth-hero-copy'));
+    expect(
+      find.descendant(of: heroHeader, matching: find.text('Sign in')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: heroCopy, matching: find.text('Sign in')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: heroCopy,
+        matching: find.text('Use your phone number and six-digit PIN.'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      t.getTopLeft(heroCopy).dy,
+      greaterThanOrEqualTo(t.getBottomLeft(heroHeader).dy),
+    );
+
+    await tapKey(t, 'auth-toggle-button');
+    expect(
+      find.descendant(of: heroCopy, matching: find.text('Create account')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('language preference is available only after signing in', (
     t,
   ) async {
     await mount(t, TestAuthRepository());
 
-    expect(find.byKey(const ValueKey('player-language-selector')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('player-language-selector')),
+      findsNothing,
+    );
 
     await tapKey(t, 'auth-toggle-button');
-    expect(find.byKey(const ValueKey('player-language-selector')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('player-language-selector')),
+      findsNothing,
+    );
   });
 
   testWidgets('signed-out suspended users see the support notice', (t) async {
@@ -187,6 +256,65 @@ void main() {
     expect(repo.logins, isEmpty);
     expect(find.text('PIN must be exactly 6 digits.'), findsOneWidget);
   });
+
+  testWidgets('login and registration field labels are black', (t) async {
+    await mount(t, TestAuthRepository());
+
+    void expectBlackLabel(String key) {
+      final field = find.byKey(ValueKey(key));
+      final decoration = t
+          .widget<InputDecorator>(
+            find.descendant(of: field, matching: find.byType(InputDecorator)),
+          )
+          .decoration;
+      expect(decoration.labelStyle?.color, Colors.black);
+      expect(decoration.floatingLabelStyle?.color, Colors.black);
+    }
+
+    expectBlackLabel('auth-phone-field');
+    expectBlackLabel('auth-password-field');
+
+    await tapKey(t, 'auth-toggle-button');
+    expectBlackLabel('auth-display-name-field');
+    expectBlackLabel('auth-referral-code-field');
+    expectBlackLabel('auth-phone-field');
+    expectBlackLabel('auth-password-field');
+  });
+
+  testWidgets('auth labels use on-surface color in dark mode', (t) async {
+    await mount(t, TestAuthRepository(), brightness: Brightness.dark);
+
+    final phoneField = find.byKey(const ValueKey('auth-phone-field'));
+    final expectedColor = Theme.of(t.element(phoneField)).colorScheme.onSurface;
+    for (final key in ['auth-phone-field', 'auth-password-field']) {
+      final field = find.byKey(ValueKey(key));
+      final decoration = t
+          .widget<InputDecorator>(
+            find.descendant(of: field, matching: find.byType(InputDecorator)),
+          )
+          .decoration;
+      expect(decoration.labelStyle?.color, expectedColor);
+      expect(decoration.floatingLabelStyle?.color, expectedColor);
+    }
+
+    await tapKey(t, 'auth-toggle-button');
+    for (final key in [
+      'auth-display-name-field',
+      'auth-referral-code-field',
+      'auth-phone-field',
+      'auth-password-field',
+    ]) {
+      final field = find.byKey(ValueKey(key));
+      final decoration = t
+          .widget<InputDecorator>(
+            find.descendant(of: field, matching: find.byType(InputDecorator)),
+          )
+          .decoration;
+      expect(decoration.labelStyle?.color, expectedColor);
+      expect(decoration.floatingLabelStyle?.color, expectedColor);
+    }
+  });
+
   testWidgets(
     'login submits unchanged credentials and creates the player session',
     (t) async {
@@ -231,11 +359,60 @@ void main() {
         find.byKey(const ValueKey('auth-display-name-field')),
         'Bingo player',
       );
+      await t.enterText(
+        find.byKey(const ValueKey('auth-referral-code-field')),
+        'B12345',
+      );
       await tapKey(t, 'auth-submit-button');
       expect(repo.registrations.single.displayName, 'Bingo player');
+      expect(repo.registrations.single.referralCode, 'B12345');
       expect(repo.logins, isEmpty);
     },
   );
+  testWidgets('registration inputs enforce referral, phone, and PIN limits', (
+    t,
+  ) async {
+    await mount(t, TestAuthRepository());
+    await tapKey(t, 'auth-toggle-button');
+    await t.enterText(
+      find.byKey(const ValueKey('auth-referral-code-field')),
+      'AB12CD345',
+    );
+    await t.enterText(
+      find.byKey(const ValueKey('auth-phone-field')),
+      '09a123456789',
+    );
+    await t.enterText(
+      find.byKey(const ValueKey('auth-password-field')),
+      '12a3456789',
+    );
+
+    expect(
+      t
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('auth-referral-code-field')),
+          )
+          .controller!
+          .text,
+      'AB12CD',
+    );
+    expect(
+      t
+          .widget<TextFormField>(find.byKey(const ValueKey('auth-phone-field')))
+          .controller!
+          .text,
+      '0912345678',
+    );
+    expect(
+      t
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('auth-password-field')),
+          )
+          .controller!
+          .text,
+      '123456',
+    );
+  });
   testWidgets('pending login disables fields and prevents duplicate submit', (
     t,
   ) async {

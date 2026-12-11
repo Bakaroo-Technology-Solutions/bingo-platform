@@ -1,10 +1,11 @@
-name: Flutter Apps CI
+name: Bingo Player Flutter CI
 
 on:
   pull_request:
     paths:
       - bingo-player/**
-      - bingo-agent/**
+      - scripts/ci/run-component-checks.mjs
+      - scripts/ci/validate-player-localizations.py
       - .github/workflows/bingo-player-mobile-ci.yml
   workflow_dispatch:
 
@@ -27,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [bingo-player, bingo-agent]
+        app: [bingo-player]
         flutter_version: ['3.41.0', '3.47.7']
     env:
       MOBILE_API_BASE_URL: https://api.example.invalid
@@ -41,19 +42,16 @@ jobs:
           flutter-version: ${{ matrix.flutter_version }}
           channel: stable
 
-      - name: Install dependencies
-        # Flutter SDKs pin different intl versions, so resolve against each matrix SDK.
-        run: flutter pub get
+      - name: Cache Flutter dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ matrix.flutter_version }}-${{ hashFiles('bingo-player/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-${{ matrix.flutter_version }}-
 
-      - name: Generate localizations
-        run: flutter gen-l10n
+      - name: Validate Player localization catalogs
+        run: python3 ../scripts/ci/validate-player-localizations.py
 
-      - name: Analyze the app
-        run: flutter analyze
-
-      - name: Run widget tests
-        run: flutter test
-
-      - name: Build Android release bundle
-        if: matrix.app == 'bingo-player' && matrix.flutter_version == '3.47.7'
-        run: flutter build appbundle --release --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}"
+      - name: Validate Flutter app
+        run: node ../scripts/ci/run-component-checks.mjs mobile --ci --app "${{ matrix.app }}" --flutter-version "${{ matrix.flutter_version }}"

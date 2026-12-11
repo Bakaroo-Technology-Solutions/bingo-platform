@@ -1,10 +1,12 @@
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -23,7 +25,6 @@ import { walletTransferDetail, walletTransfers } from "../../api/admin";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
 import {
   ListRefreshButton,
   ListRefreshError,
@@ -35,6 +36,7 @@ import { translateAdminStatus } from "../../i18n";
 
 export function WalletTransfersPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [query, setQuery] = usePrivateListSearch("wallet-transfers");
   const [status, setStatus] = useListSessionState(
     "wallet-transfers:status",
@@ -85,7 +87,6 @@ export function WalletTransfersPage() {
   });
 
   const selectedTransfer = transferDetailQuery.data?.transfer ?? null;
-
   const refreshTransfers = async () => {
     const refreshed = await transfersQuery.refetch();
     if (selectedId === null) return refreshed;
@@ -124,91 +125,130 @@ export function WalletTransfersPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Transfer history")}
-          description={t(
-            "Search player-to-player wallet transfers by sender, recipient, or note.",
-          )}
-          refresh={{
-            isFetching:
-              transfersQuery.isFetching || transferDetailQuery.isFetching,
-            failed:
-              transfersQuery.isRefetchError ||
-              transferDetailQuery.isRefetchError,
-            error: transfersQuery.error ?? transferDetailQuery.error,
-            onRefresh: refreshTransfers,
-          }}
-        />
+        <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                justifyContent="space-between"
+                alignItems={{ xs: "flex-start", sm: "center" }}
+                gap={1}
+              >
+                <Box>
+                  <Typography variant="h6">{t("Search and filter")}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("Narrow the history by participant, operation, or status.")}
+                  </Typography>
+                </Box>
+              </Stack>
+              <Grid container spacing={2}>
+                <Grid item xs={12} md={6} lg={4}>
+                  <TextField
+                    label={t("Search sender, recipient, note, or operation")}
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setPage(0);
+                      setSelectedId(null);
+                    }}
+                    fullWidth
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
+                  <TextField
+                    select
+                    label={t("Status")}
+                    value={status}
+                    onChange={(event) => {
+                      setStatus(event.target.value);
+                      setPage(0);
+                      setSelectedId(null);
+                    }}
+                    fullWidth
+                  >
+                    <MenuItem value="">{t("All statuses")}</MenuItem>
+                    <MenuItem value="COMPLETED">{t("Completed")}</MenuItem>
+                    <MenuItem value="FAILED">{t("Failed")}</MenuItem>
+                  </TextField>
+                </Grid>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
+                  <TextField
+                    label={t("Sender phone")}
+                    value={senderPhone}
+                    onChange={(event) => {
+                      setSenderPhone(event.target.value);
+                      setPage(0);
+                      setSelectedId(null);
+                    }}
+                    fullWidth
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
+                  <TextField
+                    label={t("Recipient phone")}
+                    value={recipientPhone}
+                    onChange={(event) => {
+                      setRecipientPhone(event.target.value);
+                      setPage(0);
+                      setSelectedId(null);
+                    }}
+                    fullWidth
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3} lg={2}>
+                  <ListRefreshButton
+                    refreshing={transfersQuery.isFetching || transferDetailQuery.isFetching}
+                    onRefresh={refreshTransfers}
+                  />
+                </Grid>
+              </Grid>
+            </Stack>
+          </CardContent>
+        </Card>
 
-        <Stack direction={{ xs: "column", lg: "row" }} spacing={2}>
-          <TextField
-            label={t("Search sender, recipient, note, or operation")}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(0);
-              setSelectedId(null);
-            }}
-            fullWidth
+        {transfersQuery.isRefetchError || transferDetailQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={transfersQuery.isFetching || transferDetailQuery.isFetching}
+            error={transfersQuery.error ?? transferDetailQuery.error}
+            onRetry={refreshTransfers}
           />
-          <TextField
-            select
-            label={t("Status")}
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value);
-              setPage(0);
-              setSelectedId(null);
-            }}
-            sx={{ minWidth: { xs: "100%", lg: 180 } }}
-          >
-            <MenuItem value="">{t("All statuses")}</MenuItem>
-            <MenuItem value="COMPLETED">{t("Completed")}</MenuItem>
-            <MenuItem value="FAILED">{t("Failed")}</MenuItem>
-          </TextField>
-          <TextField
-            label={t("Sender phone")}
-            value={senderPhone}
-            onChange={(event) => {
-              setSenderPhone(event.target.value);
-              setPage(0);
-              setSelectedId(null);
-            }}
-            fullWidth
-          />
-          <TextField
-            label={t("Recipient phone")}
-            value={recipientPhone}
-            onChange={(event) => {
-              setRecipientPhone(event.target.value);
-              setPage(0);
-              setSelectedId(null);
-            }}
-            fullWidth
-          />
-        </Stack>
+        ) : null}
 
         {transfersQuery.isFetching && !transfersQuery.isLoading ? (
           <Alert severity="info">{t("Updating transfer results...")}</Alert>
         ) : null}
 
         <Grid container spacing={2}>
-          <Grid item xs={12} lg={7}>
+          <Grid item xs={12}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "flex-start", sm: "center" }}
+              gap={1}
+            >
+              <Box>
+            <Typography variant="h6">{t("Transfer activity")}</Typography>
+              </Box>
+            </Stack>
             <Box
               sx={{
                 overflowX: "auto",
                 border: 1,
                 borderColor: "divider",
-                borderRadius: 1,
+                borderRadius: 2,
+                mt: 1.5,
               }}
             >
-              <Table size="small" aria-label={t("wallet transfers table")}>
+                <Table size="medium" aria-label={t("wallet transfers table")}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>{t("Sender / recipient")}</TableCell>
+                    <TableCell>{t("Transfer")}</TableCell>
+                      <TableCell>{t("Sender")}</TableCell>
+                      <TableCell>{t("Receiver")}</TableCell>
                     <TableCell align="right">{t("Amount")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
-                    <TableCell>{t("Created")}</TableCell>
+                      <TableCell>{t("Date")}</TableCell>
+                    <TableCell align="right">{t("Actions")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -227,26 +267,34 @@ export function WalletTransfersPage() {
                         },
                       )}
                       aria-pressed={selectedId === transfer.id}
-                      onClick={() => setSelectedId(transfer.id)}
+                      onClick={() => navigate(`/wallet/transfers/${transfer.id}`)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setSelectedId(transfer.id);
+                          navigate(`/wallet/transfers/${transfer.id}`);
                         }
                       }}
                       sx={{ cursor: "pointer" }}
                       data-testid={`wallet-transfer-row-${transfer.id}`}
                     >
-                      <TableCell>
+                      <TableCell sx={{ minWidth: 170 }}>
                         <Stack spacing={0.25}>
-                          <Typography fontWeight={600}>
+                          <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+                            {transfer.operationId}
+                          </Typography>
+                        </Stack>
+                      </TableCell>
+                      <TableCell sx={{ minWidth: 150 }}>
+                        <Stack spacing={0.25}>
+                          <Typography variant="body2" color="text.secondary">
                             {transfer.senderPhoneNumber}
                           </Typography>
+                        </Stack>
+                      </TableCell>
+                      <TableCell sx={{ minWidth: 150 }}>
+                        <Stack spacing={0.25}>
                           <Typography variant="body2" color="text.secondary">
-                            {t("To")} {transfer.recipientPhoneNumber}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {transfer.note ?? t("No note")}
+                            {transfer.recipientPhoneNumber}
                           </Typography>
                         </Stack>
                       </TableCell>
@@ -257,17 +305,31 @@ export function WalletTransfersPage() {
                         <Chip
                           label={translateAdminStatus(transfer.status, t)}
                           size="small"
+                          color={transfer.status === "FAILED" ? "error" : "success"}
                         />
                       </TableCell>
                       <TableCell sx={{ whiteSpace: "nowrap" }}>
                         {formatEthiopianDateTime(transfer.createdAt)}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Button
+                          size="small"
+                          aria-label={t("View details for transfer {{id}}", { id: transfer.id })}
+                          aria-pressed={selectedId === transfer.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(`/wallet/transfers/${transfer.id}`);
+                          }}
+                        >
+                          {t("View details")}
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
                   {transfersQuery.data &&
                   transfersQuery.data.content.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={4}>
+                      <TableCell colSpan={7}>
                         <Alert severity="info">
                           {t(
                             "No transfers match the current search and filters.",
@@ -297,7 +359,7 @@ export function WalletTransfersPage() {
               rowsPerPageOptions={[10, 20, 50]}
             />
           </Grid>
-          <Grid item xs={12} lg={5}>
+          <Grid item xs={12} sx={{ display: selectedId === null ? "none" : undefined }}>
             <Card
               elevation={0}
               sx={{
@@ -335,10 +397,15 @@ export function WalletTransfersPage() {
                       <Typography variant="h6">
                         {t("Transfer detail")}
                       </Typography>
-                      <ListRefreshButton
-                        refreshing={transferDetailQuery.isFetching}
-                        onRefresh={() => transferDetailQuery.refetch()}
-                      />
+                      <Stack direction="row" spacing={1}>
+                        <ListRefreshButton
+                          refreshing={transferDetailQuery.isFetching}
+                          onRefresh={() => transferDetailQuery.refetch()}
+                        />
+                        <Button size="small" onClick={() => setSelectedId(null)}>
+                          {t("Close details")}
+                        </Button>
+                      </Stack>
                     </Stack>
                     {transferDetailQuery.isRefetchError ? (
                       <ListRefreshError

@@ -11,7 +11,7 @@ class MavenTestDatabasePolicyTest {
     void acceptsOnlyLocalDisposableMavenSchemaAndDedicatedAccount() {
         MavenTestDatabasePolicy.Target target = MavenTestDatabasePolicy.validate(
                 "jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test?createDatabaseIfNotExist=false",
-                MavenTestDatabasePolicy.USERNAME);
+                MavenTestDatabasePolicy.USERNAME, false);
 
         assertEquals("127.0.0.1", target.host());
         assertEquals(3306, target.port());
@@ -28,21 +28,33 @@ class MavenTestDatabasePolicyTest {
     @Test
     void rejectsRemoteHostWrongPortAndWrongAccount() {
         assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
-                "jdbc:mysql://db.example.test:3306/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME));
+                "jdbc:mysql://db.example.test:3306/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, false));
         assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
-                "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME));
+                "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, false));
         assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
-                "jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test", "bingo_qa_runner"));
+                "jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test", "bingo_qa_runner", false));
+    }
+
+    @Test
+    void acceptsPort3307OnlyWhenDisposableInstanceIsExplicitlyApproved() {
+        assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
+                "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, false));
+
+        MavenTestDatabasePolicy.Target target = MavenTestDatabasePolicy.validate(
+                "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, true);
+
+        assertEquals(3307, target.port());
     }
 
     @Test
     void refusesAutomaticDatabaseCreation() {
         assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
                 "jdbc:mysql://localhost:3306/bingo_qa_maven_test?createDatabaseIfNotExist=true",
-                MavenTestDatabasePolicy.USERNAME));
+                MavenTestDatabasePolicy.USERNAME, false));
     }
 
     private void validateSchema(String schema) {
-        MavenTestDatabasePolicy.validate("jdbc:mysql://localhost:3306/" + schema, MavenTestDatabasePolicy.USERNAME);
+        MavenTestDatabasePolicy.validate(
+                "jdbc:mysql://localhost:3306/" + schema, MavenTestDatabasePolicy.USERNAME, false);
     }
 }

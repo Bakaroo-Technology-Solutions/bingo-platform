@@ -40,12 +40,14 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         @Query(value = """
                         select new com.bakaroo.bingo.backend.feature.admin.dto.AdminSessionSummaryResponse(
                                 s.id, s.room.id, s.room.name, s.sessionName, s.state, s.scheduledStartAt,
-                                s.startedAt, s.endedAt, s.ticketPriceSnapshot, s.currencySnapshot,
+                                s.startedAt, s.endedAt, s.ticketPriceSnapshot, s.prizePercentageSnapshot, s.currencySnapshot,
+                                s.sessionCapacitySnapshot,
                                 (select count(t) from Ticket t where t.session.id = s.id),
                                 (select count(d) from DrawEvent d where d.session.id = s.id),
                                 (select count(c) from WinClaim c where c.session.id = s.id),
                                 (select count(st) from SupportTicket st
-                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id))
+                                        where st.linkedEntityType = :linkedEntityType and st.linkedEntityId = s.id),
+                                s.version)
                         from GameSession s
                         where s.scheduledStartAt >= :from and s.scheduledStartAt < :to
                                 and (:state is null or s.state = :state)
@@ -81,9 +83,33 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                 and r.active = true and r.privateRoom = false
                         order by s.scheduledStartAt asc, s.id asc
                         """)
-        List<GameSession> findOpenPublicRoomSessionsForAgents();
+        List<GameSession> findOpenPublicRoomSessions();
+
+        @Query("""
+                        select s from GameSession s join fetch s.room r
+                        where s.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAFT
+                                and (r.privateRoom = true or r.active = true)
+                        order by s.scheduledStartAt desc, s.id desc
+                        """)
+        List<GameSession> findPlayerVisibleSessions();
 
         List<GameSession> findByRoomIdOrderByScheduledStartAtDesc(Long roomId);
+
+        @Query("""
+                        select s from GameSession s
+                        where s.state = :state
+                                and s.scheduledStartAt >= :graceCutoff
+                                and s.scheduledStartAt <= :now
+                        order by s.scheduledStartAt asc, s.id asc
+                        """)
+        List<GameSession> findDueScheduledSessionsWithinGrace(
+                        @Param("state") GameSessionState state,
+                        @Param("graceCutoff") Instant graceCutoff,
+                        @Param("now") Instant now);
+
+    List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
+
+    List<GameSession> findByStateInOrderByScheduledStartAtAscIdAsc(List<GameSessionState> states);
 
         List<GameSession> findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
                         List<GameSessionState> states);
@@ -95,4 +121,10 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         @Query("select s from GameSession s where s.room.id = :roomId and s.scheduledStartAt = :scheduledStartAt")
         Optional<GameSession> findByRoomIdAndScheduledStartAt(@Param("roomId") Long roomId,
                         @Param("scheduledStartAt") Instant scheduledStartAt);
+        @Query("select case when count(s) > 0 then true else false end from GameSession s "
+                        + "where s.room.id = :roomId and s.scheduledStartAt > :after "
+                        + "and (:excludedSessionId is null or s.id <> :excludedSessionId) "
+                        + "and s.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CANCELLED")
+        boolean existsFutureNonCancelledSession(@Param("roomId") Long roomId, @Param("after") Instant after,
+                        @Param("excludedSessionId") Long excludedSessionId);
 }

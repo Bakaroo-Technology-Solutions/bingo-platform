@@ -43,7 +43,7 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -54,6 +54,8 @@ const scheduleOptions = [
   { value: "HOURLY", label: "Hourly" },
   { value: "DAILY", label: "Daily" },
   { value: "WEEKLY", label: "Weekly" },
+  { value: "BIWEEKLY", label: "Biweekly" },
+  { value: "MONTHLY", label: "Monthly" },
 ] as const;
 
 const patternOptions = [
@@ -66,16 +68,31 @@ const patternOptions = [
   { value: "L_SHAPE", label: "L shape" },
   { value: "OUTER_FRAME", label: "Outer frame" },
   { value: "FULL_HOUSE", label: "Full house" },
+  { value: "HORIZONTAL_LINE", label: "Horizontal line" },
+  { value: "VERTICAL_LINE", label: "Vertical line" },
+  { value: "DIAGONAL_LINES", label: "Diagonal lines" },
+  { value: "LINE_TOUCHING_FREE", label: "Line touching free space" },
+  { value: "LINE_NOT_TOUCHING_FREE", label: "Line not touching free space" },
+  { value: "NON_CROSSING_LINES", label: "Non-crossing lines" },
+  { value: "SQUARE", label: "Square" },
+  { value: "RECTANGLE", label: "Rectangle" },
+  { value: "SMALL_X", label: "Small X" },
+  { value: "SMALL_T", label: "Small T" },
+  { value: "SMALL_CROSS", label: "Small cross" },
+  { value: "BIG_T", label: "Big T" },
+  { value: "BIG_Z", label: "Big Z" },
+  { value: "BIG_H", label: "Big H" },
+  { value: "BIG_L", label: "Big L" },
+  { value: "BIG_U", label: "Big U" },
+  { value: "HALF_HOUSE", label: "Half house" },
+  { value: "BIG_O", label: "Big O (border)" },
+  { value: "CORNER_BALLS", label: "Corner balls" },
 ] as const;
 
 type PatternValue = (typeof patternOptions)[number]["value"];
-type SettlementPath = "PLAYER_WALLET" | "AGENT_CASH";
-
 interface PrizeDraft {
   prizeType: PatternValue;
   amount: string;
-  settlementPath: SettlementPath;
-  maxWinners: string;
 }
 
 interface RoomDraft {
@@ -84,6 +101,7 @@ interface RoomDraft {
   name: string;
   description: string;
   ticketPrice: string;
+  prizePercentage: string;
   currency: string;
   timezone: string;
   scheduleRule: string;
@@ -99,6 +117,7 @@ const emptyDraft: RoomDraft = {
   name: "",
   description: "",
   ticketPrice: "0.01",
+  prizePercentage: "0",
   currency: "ETB",
   timezone: "Africa/Addis_Ababa",
   scheduleRule: "WEEKLY",
@@ -111,8 +130,6 @@ const emptyDraft: RoomDraft = {
     {
       prizeType: "LINE",
       amount: "100",
-      settlementPath: "PLAYER_WALLET",
-      maxWinners: "1",
     },
   ],
 };
@@ -127,13 +144,16 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     version: room.version,
     name: room.name,
     description: room.description ?? "",
-    ticketPrice: room.ticketPrice,
+    ticketPrice: String(room.ticketPrice),
+    prizePercentage: String(room.prizePercentage),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
     sessionCapacity: String(room.sessionCapacity),
     maxTicketsPerPlayer: String(room.maxTicketsPerPlayer),
-    ticketSalesCloseOnSessionStart: room.ticketSalesCloseOnSessionStart,
+    // Existing false values remain readable in the room response, but the
+    // next saved configuration adopts the required session-start cutoff.
+    ticketSalesCloseOnSessionStart: true,
     allowMultipleWinnersPerPrize: room.allowMultipleWinnersPerPrize,
     active: room.active,
     configuredPrizes: room.configuredPrizes
@@ -141,11 +161,6 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
-        settlementPath:
-          prize.settlementPath === "AGENT_CASH"
-            ? "AGENT_CASH"
-            : "PLAYER_WALLET",
-        maxWinners: String(prize.maxWinners ?? 1),
       })),
   };
 }
@@ -155,6 +170,7 @@ function roomDraftsEqual(left: RoomDraft, right: RoomDraft) {
     left.name === right.name &&
     left.description === right.description &&
     left.ticketPrice === right.ticketPrice &&
+    left.prizePercentage === right.prizePercentage &&
     left.currency === right.currency &&
     left.timezone === right.timezone &&
     left.scheduleRule === right.scheduleRule &&
@@ -178,6 +194,14 @@ function validateRoomDraft(draft: RoomDraft): string | null {
   ) {
     return "Ticket price must be at least 0.01 and have no more than two decimal places.";
   }
+  if (
+    !/^\d+(\.\d{1,2})?$/.test(draft.prizePercentage) ||
+    !Number.isFinite(Number(draft.prizePercentage)) ||
+    Number(draft.prizePercentage) < 0 ||
+    Number(draft.prizePercentage) > 100
+  ) {
+    return "Prize percentage must be between 0 and 100.";
+  }
   if (draft.configuredPrizes.length === 0) {
     return "Add at least one prize pattern.";
   }
@@ -192,12 +216,10 @@ function validateRoomDraft(draft: RoomDraft): string | null {
       (prize) =>
         !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
         !Number.isFinite(Number(prize.amount)) ||
-        Number(prize.amount) < 0.01 ||
-        !/^\d+$/.test(prize.maxWinners) ||
-        Number(prize.maxWinners) < 1,
+        Number(prize.amount) < 0.01,
     )
   ) {
-    return "Each prize needs an amount of at least 0.01 and at least one winner.";
+    return "Each prize needs an amount of at least 0.01.";
   }
   return null;
 }
@@ -320,6 +342,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -334,8 +357,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
-          maxWinners: Number(prize.maxWinners),
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -361,6 +383,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -375,8 +398,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
-          maxWinners: Number(prize.maxWinners),
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -447,8 +469,6 @@ export function RoomsPage() {
           {
             prizeType: nextPattern.value,
             amount: "100",
-            settlementPath: "PLAYER_WALLET",
-            maxWinners: "1",
           },
         ],
       };
@@ -487,29 +507,6 @@ export function RoomsPage() {
     <AdminTablePage enabled={!isEditorPage}>
       <Stack spacing={3}>
         {!isEditorPage ? (
-          <AdminPageHeader
-            title={t("Rooms")}
-            description={t(
-              "Create and edit bingo room configuration and activation.",
-            )}
-            refresh={{
-              isFetching: roomsQuery.isFetching,
-              failed: roomsQuery.isRefetchError,
-              error: roomsQuery.error,
-              onRefresh: () => roomsQuery.refetch(),
-            }}
-            actions={
-              <Button
-                variant="contained"
-                onClick={() => navigate(`/rooms/new${location.search}`)}
-              >
-                {t("Create room")}
-              </Button>
-            }
-          />
-        ) : null}
-
-        {!isEditorPage ? (
           <Paper
             variant="outlined"
             sx={{ borderRadius: 3, overflow: "hidden" }}
@@ -519,7 +516,7 @@ export function RoomsPage() {
                 display: "flex",
                 gap: 2,
                 alignItems: { xs: "stretch", md: "center" },
-                justifyContent: "space-between",
+                justifyContent: "flex-start",
                 flexWrap: "wrap",
                 p: 2,
                 borderBottom: "1px solid",
@@ -536,7 +533,7 @@ export function RoomsPage() {
                 }}
                 placeholder={t("Name, description, schedule, or pattern")}
                 size="small"
-                sx={{ minWidth: { xs: "100%", md: 360 }, flex: 1 }}
+                sx={{ minWidth: { xs: "100%", md: 260 }, flex: 2 }}
               />
               <TextField
                 select
@@ -546,13 +543,35 @@ export function RoomsPage() {
                   updateListState({ status: event.target.value, page: "" });
                 }}
                 size="small"
-                sx={{ minWidth: 180 }}
+                sx={{ minWidth: { xs: "100%", md: 160 }, flex: 1 }}
               >
                 <MenuItem value="all">{t("All rooms")}</MenuItem>
                 <MenuItem value="active">{t("Active only")}</MenuItem>
                 <MenuItem value="inactive">{t("Inactive only")}</MenuItem>
               </TextField>
+              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                <Button
+                  variant="contained"
+                  onClick={() => navigate(`/rooms/new${location.search}`)}
+                >
+                  {t("Create room")}
+                </Button>
+                <ListRefreshButton
+                  refreshing={roomsQuery.isFetching}
+                  onRefresh={() => roomsQuery.refetch()}
+                />
+              </Stack>
             </Box>
+
+            {roomsQuery.isRefetchError ? (
+              <Box sx={{ px: 2, pt: 1.5 }}>
+                <ListRefreshError
+                  retrying={roomsQuery.isFetching}
+                  error={roomsQuery.error}
+                  onRetry={() => roomsQuery.refetch()}
+                />
+              </Box>
+            ) : null}
 
             <TableContainer>
               <Table size="small" aria-label={t("rooms table")}>
@@ -561,6 +580,7 @@ export function RoomsPage() {
                     <TableCell>{t("Room")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
                     <TableCell>{t("Price")}</TableCell>
+                    <TableCell>{t("Prize (%)")}</TableCell>
                     <TableCell>{t("Capacity")}</TableCell>
                     <TableCell>{t("Suggested cadence")}</TableCell>
                     <TableCell>{t("Patterns")}</TableCell>
@@ -591,6 +611,7 @@ export function RoomsPage() {
                       <TableCell>
                         {room.ticketPrice} {room.currency}
                       </TableCell>
+                      <TableCell>{room.prizePercentage}%</TableCell>
                       <TableCell>
                         {room.sessionCapacity} {t("/")}{" "}
                         {room.maxTicketsPerPlayer}
@@ -631,7 +652,7 @@ export function RoomsPage() {
                   ))}
                   {roomsQuery.data && rooms.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8}>
+                      <TableCell colSpan={9}>
                         <Alert severity="info" sx={{ my: 1 }}>
                           {t("No rooms match the current filters.")}
                         </Alert>
@@ -720,7 +741,7 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12}>
                           <TextField
-                            label={t("Description")}
+                            label={t("Game rules")}
                             value={draft?.description ?? ""}
                             onChange={(e) =>
                               draft &&
@@ -750,6 +771,23 @@ export function RoomsPage() {
                                 ticketPrice: e.target.value,
                               })
                             }
+                            fullWidth
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={4}>
+                          <TextField
+                            label={t("Prize percentage (%)")}
+                            type="number"
+                            value={draft?.prizePercentage ?? ""}
+                            onChange={(e) =>
+                              draft &&
+                              setDraft({
+                                ...draft,
+                                prizePercentage: e.target.value,
+                              })
+                            }
+                            inputProps={{ min: 0, max: 100, step: 0.01 }}
+                            helperText={t("Percentage of ticket sales allocated to prizes.")}
                             fullWidth
                           />
                         </Grid>
@@ -943,47 +981,6 @@ export function RoomsPage() {
                                             fullWidth
                                           />
                                         </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            select
-                                            size="small"
-                                            label={t("Settlement")}
-                                            value={prize.settlementPath}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                settlementPath: event.target
-                                                  .value as SettlementPath,
-                                              })
-                                            }
-                                            fullWidth
-                                          >
-                                            <MenuItem value="PLAYER_WALLET">
-                                              {t("Player wallet")}
-                                            </MenuItem>
-                                            <MenuItem value="AGENT_CASH">
-                                              {t("Agent cash")}
-                                            </MenuItem>
-                                          </TextField>
-                                        </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            size="small"
-                                            label={t("Legacy winner cap")}
-                                            type="number"
-                                            value={prize.maxWinners}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                maxWinners: event.target.value,
-                                              })
-                                            }
-                                            inputProps={{ min: 1, step: 1 }}
-                                            disabled
-                                            helperText={t(
-                                              "All earliest same-call winners share the fixed pool; this legacy cap does not limit ties.",
-                                            )}
-                                            fullWidth
-                                          />
-                                        </Grid>
                                       </Grid>
                                     </Stack>
                                   </Paper>
@@ -1166,6 +1163,7 @@ export function RoomsPage() {
           description={t("Your changes have not been saved. Discard them?")}
           confirmLabel={t("Discard")}
           cancelLabel={t("Keep editing")}
+          destructive
           onCancel={() => setDiscardOpen(false)}
           onConfirm={() => navigate(`/rooms${location.search}`)}
         />

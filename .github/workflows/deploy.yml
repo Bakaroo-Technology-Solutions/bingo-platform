@@ -1,65 +1,72 @@
-name: Build and Deploy Bingo to Lightsail
+name: Build and Deploy Bingo
 
 on:
+  push:
+    branches:
+      - develop
+      - release
   workflow_dispatch:
     inputs:
       target:
         description: Application to redeploy (also applies changed secrets/variables)
         type: choice
         default: all
-        options: [all, backend, frontend, admin, website]
-  pull_request:
-    types: [closed]
-    branches: [main]
+        options: [all, backend, batch, frontend, admin, website]
+      confirm_production:
+        description: Required for manual production deployment from release
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: bingo-production
+  group: bingo-deploy-shared-host
   cancel-in-progress: false
 
 jobs:
   build-and-deploy:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.pull_request.merged == true &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.base.ref == 'main')
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
+      github.ref_type == 'branch' &&
+      ((github.event_name == 'push' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
+      (github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/develop' ||
+      (github.ref == 'refs/heads/release' && inputs.confirm_production == true))))
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     env:
+      DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
       SPRING_PROFILES_ACTIVE: prod
-      MYSQL_DATABASE: bingo
-      SERVER_PORT: '8081'
-      LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-      LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
-      LIGHTSAIL_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
-      LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+      MYSQL_DATABASE: ${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}
+      SERVER_PORT: ${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}
+      MYSQL_SSL_MODE: VERIFY_IDENTITY
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'
+      JAVA_TOOL_OPTIONS: -Xms512m -Xmx1g
+      DEPLOY_HOST: ${{ secrets.LIGHTSAIL_HOST || vars.LIGHTSAIL_HOST }}
+      DEPLOY_USER: ${{ secrets.LIGHTSAIL_USER || vars.LIGHTSAIL_USER }}
+      DEPLOY_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+      BINGO_BATCH_SERVICE_TOKEN: ${{ secrets.BINGO_BATCH_SERVICE_TOKEN }}
+      BINGO_BATCH_BACKEND_TOKEN: ${{ secrets.BINGO_BATCH_BACKEND_TOKEN }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       SPRING_MAIL_USERNAME: ${{ secrets.SPRING_MAIL_USERNAME }}
       SPRING_MAIL_PASSWORD: ${{ secrets.SPRING_MAIL_PASSWORD }}
-      MICROSOFT_GRAPH_TENANT_ID: ${{ secrets.MICROSOFT_GRAPH_TENANT_ID || secrets.GRAPH_TENANT_ID }}
-      MICROSOFT_GRAPH_CLIENT_ID: ${{ secrets.MICROSOFT_GRAPH_CLIENT_ID || secrets.GRAPH_CLIENT_ID }}
-      MICROSOFT_GRAPH_CLIENT_SECRET: ${{ secrets.MICROSOFT_GRAPH_CLIENT_SECRET || secrets.GRAPH_CLIENT_SECRET }}
-      APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER || 'smtp' }}
+      MICROSOFT_GRAPH_TENANT_ID: ${{ secrets.MICROSOFT_GRAPH_TENANT_ID }}
+      MICROSOFT_GRAPH_CLIENT_ID: ${{ secrets.MICROSOFT_GRAPH_CLIENT_ID }}
+      MICROSOFT_GRAPH_CLIENT_SECRET: ${{ secrets.MICROSOFT_GRAPH_CLIENT_SECRET }}
+      APP_EMAIL_PROVIDER: ${{ vars.APP_EMAIL_PROVIDER }}
       APP_EMAIL_FROM: ${{ vars.APP_EMAIL_FROM }}
-      BINGO_FLOAT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
-      ADMIN_BOOTSTRAP_PASSWORD: ${{ secrets.ADMIN_BOOTSTRAP_PASSWORD }}
+      BINGO_DEPOSIT_BANK_ENCRYPTION_KEY: ${{ secrets.BINGO_DEPOSIT_BANK_ENCRYPTION_KEY || secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY }}
       MYSQL_HOST: ${{ vars.MYSQL_HOST }}
-      MYSQL_PORT: ${{ vars.MYSQL_PORT }}
       MYSQL_USER: ${{ vars.MYSQL_USER }}
-      JWT_ACCESS_TOKEN_TTL_SECONDS: ${{ vars.JWT_ACCESS_TOKEN_TTL_SECONDS }}
       CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
       WEBSOCKET_ALLOWED_ORIGINS: ${{ vars.WEBSOCKET_ALLOWED_ORIGINS }}
       ADMIN_ACCOUNT_ACTIVATION_URL: ${{ vars.ADMIN_ACCOUNT_ACTIVATION_URL }}
-      ADMIN_BOOTSTRAP_ENABLED: ${{ vars.ADMIN_BOOTSTRAP_ENABLED || 'false' }}
-      ADMIN_EMAIL_BOOTSTRAP_ENABLED: ${{ vars.ADMIN_EMAIL_BOOTSTRAP_ENABLED || 'true' }}
-      ADMIN_BOOTSTRAP_EMAILS: ${{ vars.ADMIN_BOOTSTRAP_EMAILS || 'apps@bakaroo.com,equarhishe@gmail.com' }}
-      ADMIN_BOOTSTRAP_PHONE: ${{ vars.ADMIN_BOOTSTRAP_PHONE }}
-      ADMIN_BOOTSTRAP_NAME: ${{ vars.ADMIN_BOOTSTRAP_NAME }}
-      ADMIN_BOOTSTRAP_EMAIL: ${{ vars.ADMIN_BOOTSTRAP_EMAIL }}
+      ADMIN_BOOTSTRAP_EMAILS: ${{ vars.ADMIN_BOOTSTRAP_EMAILS }}
       SPRING_MAIL_HOST: ${{ vars.SPRING_MAIL_HOST }}
       SPRING_MAIL_PORT: ${{ vars.SPRING_MAIL_PORT }}
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -76,36 +83,69 @@ jobs:
       APP_PAYMENT_PROVIDER_NAME: ${{ vars.APP_PAYMENT_PROVIDER_NAME }}
       APP_PAYMENT_BUSINESS_ACCOUNT: ${{ vars.APP_PAYMENT_BUSINESS_ACCOUNT }}
       APP_PAYMENT_INSTRUCTIONS: ${{ vars.APP_PAYMENT_INSTRUCTIONS }}
-      APP_GAME_PAYOUTS_ENABLED: ${{ vars.APP_GAME_PAYOUTS_ENABLED || 'false' }}
+      APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT: ${{ vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT || '' }}
+      APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT: ${{ vars.APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT || '' }}
+      APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT: ${{ vars.APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT || '' }}
     steps:
-      - name: Checkout merged release
+      - name: Checkout deployment commit
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-          fetch-depth: 2
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify trusted deployment ref
+        shell: bash
+        env:
+          DEPLOY_REF: ${{ github.ref }}
+          DEPLOY_SHA: ${{ github.sha }}
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'Bakaroo-Technology-Solutions/bingo-platform' ]]
+          [[ "$GITHUB_REF_TYPE" == 'branch' ]]
+          case "$DEPLOY_REF" in
+            refs/heads/develop)
+              if [[ "$GITHUB_EVENT_NAME" != 'push' && "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]]; then
+                echo 'Refusing unsupported test deployment event from develop.' >&2
+                exit 1
+              fi
+              ;;
+            refs/heads/release)
+              if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+                [[ "$CONFIRM_PRODUCTION" == true ]]
+              elif [[ "$GITHUB_EVENT_NAME" != 'push' ]]; then
+                echo 'Refusing unsupported production deployment event from release.' >&2
+                exit 1
+              fi
+              git merge-base --is-ancestor "$DEPLOY_SHA" origin/release
+              ;;
+            *) echo 'Refusing deployment: only develop test and release production deployments are supported.' >&2; exit 1 ;;
+          esac
       - name: Detect affected applications
         id: changes
         env:
-          DEPLOY_TARGET: ${{ inputs.target || 'auto' }}
+          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
         run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Set up Java
-        if: steps.changes.outputs.backend == 'true'
+        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.batch == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
-          cache-dependency-path: bingo-backend/pom.xml
+          cache-dependency-path: |
+            bingo-backend/pom.xml
+            bingo-batch/pom.xml
       - name: Set up Node.js
         if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
         uses: actions/setup-node@v5
         with:
-          node-version: '22.22.0'
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             bingo-admin/package-lock.json
             bingo-website/package-lock.json
-      - name: Validate production configuration
+      - name: Validate deployment configuration
         if: steps.changes.outputs.any == 'true'
         run: python3 deployment/aws/validate-config.py
       - name: Build backend
@@ -135,9 +175,15 @@ jobs:
             echo "Maven Central rate limited this build; retrying in ${delay}s."
             sleep "$delay"
           done
+      - name: Build batch
+        if: steps.changes.outputs.batch == 'true'
+        working-directory: bingo-batch
+        run: mvn -B -Dmaven.test.skip=true package
       - name: Build admin
         if: steps.changes.outputs.admin == 'true'
         working-directory: bingo-admin
+        env:
+          VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
         run: |
           npm ci
           npm run build
@@ -155,18 +201,14 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          : "${LIGHTSAIL_HOST:?Configure LIGHTSAIL_HOST}"
-          : "${LIGHTSAIL_USER:?Configure LIGHTSAIL_USER}"
-          [[ "$LIGHTSAIL_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
-          [[ "$LIGHTSAIL_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          : "${DEPLOY_HOST:?Configure LIGHTSAIL_HOST in the selected GitHub environment}"
+          : "${DEPLOY_USER:?Configure LIGHTSAIL_USER in the selected GitHub environment}"
+          : "${DEPLOY_SSH_KEY_B64:?Configure LIGHTSAIL_SSH_KEY_B64 in the selected GitHub environment}"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           mkdir -p "$HOME/.ssh"
           key="$RUNNER_TEMP/bingo-aws.pem"
-          if [[ -n "$LIGHTSAIL_SSH_KEY_B64" ]]; then
-            printf '%s' "$LIGHTSAIL_SSH_KEY_B64" | base64 -d > "$key"
-          else
-            : "${LIGHTSAIL_SSH_KEY:?Configure an SSH private key}"
-            printf '%b' "$LIGHTSAIL_SSH_KEY" > "$key"
-          fi
+          printf '%s' "$DEPLOY_SSH_KEY_B64" | base64 -d > "$key"
           tr -d '\r' < "$key" > "$key.tmp"
           # OpenSSH private keys require a terminating newline.
           if [[ -s "$key.tmp" && "$(tail -c 1 "$key.tmp" | wc -l)" -eq 0 ]]; then
@@ -175,15 +217,21 @@ jobs:
           mv "$key.tmp" "$key"
           chmod 600 "$key"
           if ! ssh-keygen -y -P '' -f "$key" >/dev/null 2>&1; then
-            echo '::error::Invalid SSH private key or unsupported passphrase. Set LIGHTSAIL_SSH_KEY_B64 to the Base64 encoding of the complete, unencrypted EC2 private key file.'
+            echo '::error::Invalid SSH private key or unsupported passphrase. Set LIGHTSAIL_SSH_KEY_B64 to the Base64 encoding of the complete, unencrypted deployment private key file.'
             exit 1
           fi
-          ssh-keyscan -T 20 -H "$LIGHTSAIL_HOST" >> "$HOME/.ssh/known_hosts"
-          printf 'SSH_KEY=%s\nSERVER=%s@%s\n' "$key" "$LIGHTSAIL_USER" "$LIGHTSAIL_HOST" >> "$GITHUB_ENV"
-          ssh -o BatchMode=yes -o ConnectTimeout=20 -i "$key" "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" true
+          known_hosts="$RUNNER_TEMP/bingo-known_hosts"
+          ssh-keyscan -T 20 -H "$DEPLOY_HOST" > "$known_hosts"
+          source deployment/lib/pinned-ssh-host.sh
+          configure_pinned_ssh_host "$DEPLOY_USER@$DEPLOY_HOST" "$known_hosts"
+          printf 'SSH_KEY=%s\nSERVER=%s@%s\nDEPLOY_SSH_KNOWN_HOSTS_FILE=%s\n' "$key" "$DEPLOY_USER" "$DEPLOY_HOST" "$DEPLOY_SSH_KNOWN_HOSTS_FILE" >> "$GITHUB_ENV"
+          ssh "${SSH_OPTIONS[@]}" -o ConnectTimeout=20 -i "$key" "$DEPLOY_USER@$DEPLOY_HOST" true
       - name: Deploy backend
         if: steps.changes.outputs.backend == 'true'
         run: bash deployment/aws/deploy-backend.sh
+      - name: Deploy batch
+        if: steps.changes.outputs.batch == 'true'
+        run: bash deployment/aws/deploy-batch.sh
       - name: Deploy admin and public website
         if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
         env:

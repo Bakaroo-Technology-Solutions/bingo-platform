@@ -9,7 +9,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -30,6 +29,8 @@ import {
   walletAdjustmentHistory,
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
 import {
@@ -57,6 +58,26 @@ const emptyDraft: AdjustmentDraft = {
   reference: "",
   currency: "ETB",
 };
+
+const accountStatusReasonOptions = [
+  { value: "SUSPECTED_FRAUD", label: "Suspected fraudulent activity" },
+  { value: "POLICY_VIOLATION", label: "Policy violation" },
+  { value: "SECURITY_CONCERN", label: "Security concern" },
+  { value: "IDENTITY_VERIFICATION_REQUIRED", label: "Identity verification required" },
+  { value: "DUPLICATE_ACCOUNT", label: "Duplicate account" },
+  { value: "PAYMENT_DISPUTE", label: "Payment dispute or chargeback" },
+  { value: "PLAYER_REQUESTED_CLOSURE", label: "Player requested account closure" },
+  { value: "LEGAL_OR_REGULATORY_REQUIREMENT", label: "Legal or regulatory requirement" },
+  { value: "OTHER", label: "Other" },
+] as const;
+
+type PlayerAccountStatus = "ACTIVE" | "SUSPENDED";
+
+function nextAllowedPlayerStatus(status: string): PlayerAccountStatus | null {
+  if (status === "ACTIVE") return "SUSPENDED";
+  if (status === "SUSPENDED") return "ACTIVE";
+  return null;
+}
 
 function adjustmentReason(draft: AdjustmentDraft) {
   const reason = draft.reason.trim();
@@ -107,6 +128,8 @@ export function PlayerDetailPage() {
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
   const queryClient = useQueryClient();
+  const adjustmentIdempotency = useIdempotencyKey();
+  const reviewIdempotency = useIdempotencyKey();
   const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activity, setActivity] = useState<PlayerActivityType | null>(null);
@@ -140,6 +163,7 @@ export function PlayerDetailPage() {
         currency: player?.walletCurrency ?? body.currency,
         reason: body.reason.trim(),
         supportingReference: body.reference.trim(),
+        idempotencyKey: adjustmentIdempotency.getKey(),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -147,8 +171,10 @@ export function PlayerDetailPage() {
       });
       setDraft(null);
       setConfirmOpen(false);
+      adjustmentIdempotency.resetKey();
     },
     onError: async (error) => {
+      if (!parseApiError(error).outcomeUnknown) adjustmentIdempotency.resetKey();
       if (parseApiError(error).outcomeUnknown) {
         await queryClient.invalidateQueries({
           queryKey: ["wallet-adjustment-history", id],
@@ -165,6 +191,7 @@ export function PlayerDetailPage() {
         reviewRequestId,
         reviewDecision,
         reviewNote.trim(),
+        reviewIdempotency.getKey(),
       );
     },
     onSuccess: async () => {
@@ -174,8 +201,10 @@ export function PlayerDetailPage() {
       await queryClient.invalidateQueries({ queryKey: ["player", id] });
       setReviewRequestId(null);
       setReviewNote("");
+      reviewIdempotency.resetKey();
     },
     onError: async (error) => {
+      if (!parseApiError(error).outcomeUnknown) reviewIdempotency.resetKey();
       if (parseApiError(error).outcomeUnknown && reviewRequestId != null) {
         setUncertainReviewRequestIds((current) =>
           new Set(current).add(reviewRequestId),
@@ -197,6 +226,10 @@ export function PlayerDetailPage() {
   });
 
   const player = playerQuery.data;
+  const allowedNextStatus = player
+    ? nextAllowedPlayerStatus(player.status)
+    : null;
+  const categorizedStatusReason = nextStatus === "SUSPENDED";
   const adjustmentOutcomeUnknown =
     adjustmentMutation.isError &&
     parseApiError(adjustmentMutation.error).outcomeUnknown;
@@ -256,7 +289,7 @@ export function PlayerDetailPage() {
   }
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={2}>
       <Box
         display="flex"
         justifyContent="space-between"
@@ -273,18 +306,10 @@ export function PlayerDetailPage() {
             flexWrap="wrap"
           >
             <Typography variant="h4">{player.displayName}</Typography>
-            <Chip
+            <AdminStatusChip
+              status={player.status}
               label={translateAdminStatus(player.status, t)}
               size="small"
-              color={
-                player.status === "ACTIVE"
-                  ? "success"
-                  : player.status === "PENDING"
-                    ? "warning"
-                    : player.status === "SUSPENDED"
-                      ? "error"
-                      : "default"
-              }
             />
           </Stack>
           <Typography color="text.secondary">
@@ -297,12 +322,15 @@ export function PlayerDetailPage() {
           <Button
             variant="outlined"
             onClick={() => {
+              if (!allowedNextStatus) return;
               statusMutation.reset();
-              setNextStatus(player.status);
+              setNextStatus(allowedNextStatus);
               setStatusReason("");
               setStatusDialogOpen(true);
             }}
-            disabled={!player.roles.includes("PLAYER")}
+            disabled={
+              !player.roles.includes("PLAYER") || !allowedNextStatus
+            }
           >
             {t("Change account status")}
           </Button>
@@ -366,185 +394,218 @@ export function PlayerDetailPage() {
         </Alert>
       ) : null}
 
-      <Grid container spacing={2}>
-        <Grid item xs={12} sm={6} lg={4}>
+      <Box component="section" aria-labelledby="player-activity-heading">
+        <Typography
+          id="player-activity-heading"
+          component="h2"
+          variant="h6"
+          sx={{ mb: 1.5 }}
+        >
+          {t("Player activity")}
+        </Typography>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
+            gap: 1.5,
+          }}
+        >
           <PlayerActivityCard
             title={t("Wallet transactions")}
             value={player.walletTransactionCount}
             description={t("View wallet history")}
             onClick={() => setActivity("wallet")}
           />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
           <PlayerActivityCard
             title={t("Deposits")}
             value={player.depositClaimCount}
             description={t("View deposit claims")}
             onClick={() => setActivity("deposits")}
           />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
           <PlayerActivityCard
             title={t("Support tickets")}
             value={player.supportTicketCount}
             description={t("View support history")}
             onClick={() => setActivity("support")}
           />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
-          <PlayerActivityCard
-            title={t("Available balance")}
-            value={
-              player.walletAvailableBalance == null
-                ? t("No wallet")
-                : `${player.walletAvailableBalance} ${player.walletCurrency ?? ""}`
-            }
-            description={t("View wallet history")}
-            onClick={() => setActivity("wallet")}
-          />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
-          <PlayerActivityCard
-            title={t("Promotional balance")}
-            value={
-              player.walletPromotionalBalance == null
-                ? t("No wallet")
-                : `${player.walletPromotionalBalance} ${player.walletCurrency ?? ""}`
-            }
-            description={t("View wallet history")}
-            onClick={() => setActivity("wallet")}
-          />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
           <PlayerActivityCard
             title={t("Game tickets")}
             value={player.ticketCount}
             description={t("View purchased tickets")}
             onClick={() => setActivity("tickets")}
           />
-        </Grid>
-        <Grid item xs={12} sm={6} lg={4}>
           <PlayerActivityCard
             title={t("Win claims")}
             value={player.winClaimCount}
             description={t("View win claim history")}
             onClick={() => setActivity("wins")}
           />
-        </Grid>
-      </Grid>
+        </Box>
+      </Box>
 
-      <Card sx={{ border: "1px solid", borderColor: "divider" }}>
-        <CardContent>
-          <Stack spacing={1}>
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              gap={1}
-            >
-              <Typography variant="h6">
-                {t("Wallet adjustment requests")}
-              </Typography>
-              <ListRefreshButton
-                refreshing={adjustmentHistoryQuery.isFetching}
-                onRefresh={() => adjustmentHistoryQuery.refetch()}
-              />
-            </Stack>
-            {adjustmentHistoryQuery.isError && !adjustmentHistoryQuery.data ? (
-              <Alert severity="error">
-                {t("Unable to load adjustment history:")}{" "}
-                {t(
-                  getUserFacingErrorMessage(adjustmentHistoryQuery.error) ??
-                    "Something went wrong. Please try again.",
-                )}
-              </Alert>
-            ) : adjustmentHistoryQuery.isLoading ? (
-              <Typography color="text.secondary">
-                {t("Loading adjustment history...")}
-              </Typography>
-            ) : adjustmentHistoryQuery.data?.length ? (
-              adjustmentHistoryQuery.data.map((request) => (
-                <Box
-                  key={request.id}
-                  sx={{
-                    borderBottom: "1px solid",
-                    borderColor: "divider",
-                    py: 1,
-                  }}
-                >
-                  <Typography>
-                    {t("#")}
-                    {request.id}
-                    {t(":")} {request.amount} {request.currency} {t("·")}{" "}
-                    {translateAdminStatus(request.status, t)}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Maker #")}
-                    {request.makerUserId}
-                    {request.checkerUserId == null
-                      ? ""
-                      : ` · ${t("Checker")} #${request.checkerUserId}`}
-                    {request.postingReference == null
-                      ? ""
-                      : ` · ${t("Journal")} ${request.postingReference}`}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Reason:")} {request.reason}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Supporting reference:")} {request.supportingReference}
-                  </Typography>
-                  {request.reviewNote ? (
-                    <Typography variant="caption" color="text.secondary">
-                      {t("Checker review note:")} {request.reviewNote}
+      <Box component="section" aria-labelledby="player-wallet-heading">
+        <Typography
+          id="player-wallet-heading"
+          component="h2"
+          variant="h6"
+          sx={{ mb: 1.5 }}
+        >
+          {t("Wallet overview")}
+        </Typography>
+        <Grid container spacing={1.5} alignItems="flex-start">
+          <Grid item xs={12} md={5}>
+            <Grid container spacing={1.5}>
+              <Grid item xs={12} sm={6}>
+                <PlayerActivityCard
+                  title={t("Available cash balance")}
+                  value={
+                    player.walletAvailableBalance == null
+                      ? t("No wallet")
+                      : `${player.walletAvailableBalance} ${player.walletCurrency ?? ""}`
+                  }
+                  description={t("View wallet history")}
+                  onClick={() => setActivity("wallet")}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <PlayerActivityCard
+                  title={t("Restricted promotional balance")}
+                  value={
+                    player.walletPromotionalBalance == null
+                      ? t("No wallet")
+                      : `${player.walletPromotionalBalance} ${player.walletCurrency ?? ""}`
+                  }
+                  description={t("View wallet history")}
+                  onClick={() => setActivity("wallet")}
+                />
+              </Grid>
+            </Grid>
+          </Grid>
+          <Grid item xs={12} md={7}>
+            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+              <CardContent>
+                <Stack spacing={1}>
+                  <Stack
+                    direction="row"
+                    justifyContent="space-between"
+                    alignItems="center"
+                    gap={1}
+                  >
+                    <Typography variant="h6">
+                      {t("Wallet adjustment requests")}
                     </Typography>
-                  ) : null}
-                  {request.status === "PENDING" ? (
-                    <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                      <Button
-                        size="small"
-                        disabled={uncertainReviewRequestIds.has(request.id)}
-                        onClick={() => {
-                          adjustmentReviewMutation.reset();
-                          setReviewDecision("approve");
-                          setReviewNote("");
-                          setReviewRequestId(request.id);
+                    <ListRefreshButton
+                      refreshing={adjustmentHistoryQuery.isFetching}
+                      onRefresh={() => adjustmentHistoryQuery.refetch()}
+                    />
+                  </Stack>
+                  {adjustmentHistoryQuery.isError &&
+                  !adjustmentHistoryQuery.data ? (
+                    <Alert severity="error">
+                      {t("Unable to load adjustment history:")}{" "}
+                      {t(
+                        getUserFacingErrorMessage(adjustmentHistoryQuery.error) ??
+                          "Something went wrong. Please try again.",
+                      )}
+                    </Alert>
+                  ) : adjustmentHistoryQuery.isLoading ? (
+                    <Typography color="text.secondary">
+                      {t("Loading adjustment history...")}
+                    </Typography>
+                  ) : adjustmentHistoryQuery.data?.length ? (
+                    adjustmentHistoryQuery.data.map((request) => (
+                      <Box
+                        key={request.id}
+                        sx={{
+                          borderBottom: "1px solid",
+                          borderColor: "divider",
+                          py: 1,
                         }}
                       >
-                        {t("Approve request")}
-                      </Button>
-                      <Button
-                        size="small"
-                        color="error"
-                        disabled={uncertainReviewRequestIds.has(request.id)}
-                        onClick={() => {
-                          adjustmentReviewMutation.reset();
-                          setReviewDecision("reject");
-                          setReviewNote("");
-                          setReviewRequestId(request.id);
-                        }}
-                      >
-                        {t("Reject request")}
-                      </Button>
-                    </Stack>
+                        <Typography>
+                          {t("#")}
+                          {request.id}
+                          {t(":")} {request.amount} {request.currency} {t("·")}{" "}
+                          {translateAdminStatus(request.status, t)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("Maker #")}
+                          {request.makerUserId}
+                          {request.checkerUserId == null
+                            ? ""
+                            : ` · ${t("Checker")} #${request.checkerUserId}`}
+                          {request.postingReference == null
+                            ? ""
+                            : ` · ${t("Journal")} ${request.postingReference}`}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("Reason:")} {request.reason}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("Supporting reference:")}{" "}
+                          {request.supportingReference}
+                        </Typography>
+                        {request.reviewNote ? (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                          >
+                            {t("Checker review note:")} {request.reviewNote}
+                          </Typography>
+                        ) : null}
+                        {request.status === "PENDING" ? (
+                          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                            <Button
+                              size="small"
+                              disabled={uncertainReviewRequestIds.has(
+                                request.id,
+                              )}
+                              onClick={() => {
+                                adjustmentReviewMutation.reset();
+                                setReviewDecision("approve");
+                                setReviewNote("");
+                                setReviewRequestId(request.id);
+                              }}
+                            >
+                              {t("Approve request")}
+                            </Button>
+                            <Button
+                              size="small"
+                              color="error"
+                              disabled={uncertainReviewRequestIds.has(
+                                request.id,
+                              )}
+                              onClick={() => {
+                                adjustmentReviewMutation.reset();
+                                setReviewDecision("reject");
+                                setReviewNote("");
+                                setReviewRequestId(request.id);
+                              }}
+                            >
+                              {t("Reject request")}
+                            </Button>
+                          </Stack>
+                        ) : null}
+                      </Box>
+                    ))
+                  ) : (
+                    <Typography color="text.secondary">
+                      {t("No wallet adjustment requests.")}
+                    </Typography>
+                  )}
+                  {adjustmentHistoryQuery.isRefetchError ? (
+                    <ListRefreshError
+                      retrying={adjustmentHistoryQuery.isFetching}
+                      error={adjustmentHistoryQuery.error}
+                      onRetry={() => adjustmentHistoryQuery.refetch()}
+                    />
                   ) : null}
-                </Box>
-              ))
-            ) : (
-              <Typography color="text.secondary">
-                {t("No wallet adjustment requests.")}
-              </Typography>
-            )}
-            {adjustmentHistoryQuery.isRefetchError ? (
-              <ListRefreshError
-                retrying={adjustmentHistoryQuery.isFetching}
-                error={adjustmentHistoryQuery.error}
-                onRetry={() => adjustmentHistoryQuery.refetch()}
-              />
-            ) : null}
-          </Stack>
-        </CardContent>
-      </Card>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      </Box>
 
       <Card sx={{ border: "1px solid", borderColor: "divider" }}>
         <CardContent>
@@ -626,25 +687,48 @@ export function PlayerDetailPage() {
               select
               label={t("Account status")}
               value={nextStatus}
-              onChange={(event) => setNextStatus(event.target.value)}
+              onChange={(event) => {
+                setNextStatus(event.target.value);
+                setStatusReason("");
+              }}
               fullWidth
             >
-              {["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"].map((status) => (
-                <MenuItem key={status} value={status}>
-                  {translateAdminStatus(status, t)}
+              {allowedNextStatus ? (
+                <MenuItem value={allowedNextStatus}>
+                  {translateAdminStatus(allowedNextStatus, t)}
                 </MenuItem>
-              ))}
+              ) : null}
             </TextField>
-            <TextField
-              label={t("Reason")}
-              value={statusReason}
-              onChange={(event) => setStatusReason(event.target.value)}
-              inputProps={{ maxLength: 500 }}
-              required
-              multiline
-              minRows={2}
-              fullWidth
-            />
+            {categorizedStatusReason ? (
+              <TextField
+                select
+                label={t("Reason")}
+                value={statusReason}
+                onChange={(event) => setStatusReason(event.target.value)}
+                required
+                fullWidth
+              >
+                <MenuItem value="" disabled>
+                  {t("Choose a reason")}
+                </MenuItem>
+                {accountStatusReasonOptions.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {t(option.label)}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField
+                label={t("Reason")}
+                value={statusReason}
+                onChange={(event) => setStatusReason(event.target.value)}
+                inputProps={{ maxLength: 500 }}
+                required
+                multiline
+                minRows={2}
+                fullWidth
+              />
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -659,8 +743,8 @@ export function PlayerDetailPage() {
             color="warning"
             onClick={() => statusMutation.mutate()}
             disabled={
-              !nextStatus ||
-              nextStatus === player.status ||
+              !allowedNextStatus ||
+              nextStatus !== allowedNextStatus ||
               !statusReason.trim() ||
               statusMutation.isPending
             }
@@ -858,10 +942,9 @@ export function PlayerDetailPage() {
             name: player.displayName,
           },
         )}
-        confirmLabel={t("Submit request")}
+        confirmLabel={adjustmentOutcomeUnknown ? t("Retry same request") : t("Submit request")}
         cancelLabel={t("Back")}
         confirming={adjustmentMutation.isPending}
-        disableConfirm={adjustmentOutcomeUnknown}
         error={
           adjustmentMutation.isError
             ? t(

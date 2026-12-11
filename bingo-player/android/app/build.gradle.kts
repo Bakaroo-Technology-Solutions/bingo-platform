@@ -1,4 +1,5 @@
 import java.util.Properties
+import com.android.build.api.dsl.ApplicationExtension
 
 plugins {
     id("com.android.application")
@@ -13,8 +14,27 @@ val releaseKeystoreProperties = Properties().apply {
         releaseKeystorePropertiesFile.inputStream().use { load(it) }
     }
 }
+val hasReleaseSigning = releaseKeystorePropertiesFile.exists() &&
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
+        !releaseKeystoreProperties.getProperty(it).isNullOrBlank()
+    } && releaseKeystoreProperties.getProperty("storeFile")?.let { file(it).isFile } == true
+val allowDebugSigningForValidation = providers.gradleProperty("allowDebugSigningForValidation")
+    .map(String::toBoolean)
+    .getOrElse(false)
+val playerApplicationId = providers.gradleProperty("playerApplicationId")
+    .getOrElse("com.bakaroo.bingo_app")
+val requestsReleaseArtifact = gradle.startParameter.taskNames.any { task ->
+    task.substringAfterLast(':') in setOf("bundleRelease", "assembleRelease", "packageRelease")
+}
 
-android {
+if (requestsReleaseArtifact && !hasReleaseSigning && !allowDebugSigningForValidation) {
+    throw GradleException(
+        "A signed Player release artifact requires android/key.properties with an existing keystore and all four signing values. " +
+            "Debug signing is available only for non-publishing CI validation via -PallowDebugSigningForValidation=true."
+    )
+}
+
+extensions.configure<ApplicationExtension> {
     namespace = "com.bakaroo.bingo_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -26,7 +46,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.bakaroo.bingo_app"
+        applicationId = playerApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 7.0 is the lowest player release target. Keep this explicit
@@ -54,13 +74,19 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (releaseKeystorePropertiesFile.exists()) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
-            } else {
+            } else if (allowDebugSigningForValidation) {
                 signingConfigs.getByName("debug")
+            } else {
+                null
             }
         }
     }
+}
+
+dependencies {
+    implementation("com.android.installreferrer:installreferrer:2.2")
 }
 
 kotlin {
@@ -71,4 +97,27 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Flutter can include dev dependencies in the shared generated Android plugin
+// registrant after `flutter pub get`. The integration_test Android plugin is
+// intentionally absent from release compile dependencies, so remove its
+// registration immediately before release Java compilation.
+tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+    if (name == "compileReleaseJavaWithJavac") {
+        doFirst {
+            val registrant = file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java")
+            if (registrant.isFile) {
+                val source = registrant.readText()
+                val integrationTestRegistration = Regex(
+                    "(?m)^    try \\{\\n" +
+                        "      flutterEngine\\.getPlugins\\(\\)\\.add\\(new dev\\.flutter\\.plugins\\.integration_test\\.IntegrationTestPlugin\\(\\)\\);\\n" +
+                        "    \\} catch \\(Exception e\\) \\{\\n" +
+                        "      Log\\.e\\(TAG, \"Error registering plugin integration_test, [^\\n]*\\n" +
+                        "    \\}\\n?",
+                )
+                registrant.writeText(integrationTestRegistration.replace(source, ""))
+            }
+        }
+    }
 }

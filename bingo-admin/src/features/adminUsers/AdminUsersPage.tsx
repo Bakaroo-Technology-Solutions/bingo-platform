@@ -41,6 +41,7 @@ import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
 import { useSession } from "../../api/session";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -341,24 +342,7 @@ export function AdminUsersPage() {
       <Stack spacing={3}>
         {!isEditorPage ? (
           <>
-            <AdminPageHeader
-              title={t("Admin users")}
-              description={t(
-                "Create and maintain admin and support accounts for the console.",
-              )}
-              refresh={{
-                isFetching: usersQuery.isFetching,
-                failed: usersQuery.isRefetchError,
-                error: usersQuery.error,
-                onRefresh: () => usersQuery.refetch(),
-              }}
-              actions={
-                <Button variant="contained" onClick={openCreate}>
-                  {t("Create admin user")}
-                </Button>
-              }
-            />
-
+            <AdminPageHeader title={t("Admin users")} />
             <Alert severity="info">
               {t("This page manages ADMIN and SUPPORT accounts only.")}
             </Alert>
@@ -373,7 +357,7 @@ export function AdminUsersPage() {
               </Alert>
             ) : null}
 
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+            <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
               <TextField
                 label={t("Search by name, email, or phone")}
                 value={search}
@@ -381,7 +365,7 @@ export function AdminUsersPage() {
                   setSearch(event.target.value);
                   setPage(0);
                 }}
-                fullWidth
+                sx={{ flex: 1, minWidth: { xl: 260 } }}
               />
               <TextField
                 select
@@ -391,7 +375,7 @@ export function AdminUsersPage() {
                   setStatusFilter(event.target.value);
                   setPage(0);
                 }}
-                sx={{ minWidth: 220 }}
+                sx={{ flex: 1, minWidth: { xl: 200 } }}
               >
                 <MenuItem value="">{t("All statuses")}</MenuItem>
                 {statusOptions.map((option) => (
@@ -400,7 +384,21 @@ export function AdminUsersPage() {
                   </MenuItem>
                 ))}
               </TextField>
+              <Button variant="contained" onClick={openCreate}>
+                {t("Create admin user")}
+              </Button>
+              <ListRefreshButton
+                refreshing={usersQuery.isFetching}
+                onRefresh={() => usersQuery.refetch()}
+              />
             </Stack>
+            {usersQuery.isRefetchError ? (
+              <ListRefreshError
+                retrying={usersQuery.isFetching}
+                error={usersQuery.error}
+                onRetry={() => usersQuery.refetch()}
+              />
+            ) : null}
 
             {users.length === 0 ? (
               <Alert severity="info">
@@ -531,37 +529,6 @@ export function AdminUsersPage() {
                   }}
                 >
                   <Stack spacing={2} minWidth={0}>
-                    {selectedUser?.status === "ACTIVE" ? (
-                      <Box
-                        display="flex"
-                        justifyContent="flex-end"
-                        gap={1}
-                        flexWrap="wrap"
-                      >
-                        <Button
-                          size="small"
-                          color="warning"
-                          disabled={
-                            isEditingOwnAccount ||
-                            resetPasswordMutation.isPending
-                          }
-                          title={
-                            isEditingOwnAccount
-                              ? t(
-                                  "You cannot send a password reset link to your own account.",
-                                )
-                              : undefined
-                          }
-                          onClick={() => {
-                            setResendError(null);
-                            setResendSuccess(null);
-                            setResetTarget(selectedUser);
-                          }}
-                        >
-                          {t("Reset password")}
-                        </Button>
-                      </Box>
-                    ) : null}
                     <TextField
                       label={t("Display name")}
                       value={form.displayName}
@@ -930,6 +897,31 @@ export function AdminUsersPage() {
                             {formatEthiopianDateTime(selectedUser.updatedAt)}
                           </Typography>
                         </Box>
+                        {selectedUser.status === "ACTIVE" ? (
+                          <Button
+                            size="small"
+                            color="warning"
+                            sx={{ alignSelf: "flex-start" }}
+                            disabled={
+                              isEditingOwnAccount ||
+                              resetPasswordMutation.isPending
+                            }
+                            title={
+                              isEditingOwnAccount
+                                ? t(
+                                    "You cannot send a password reset link to your own account.",
+                                  )
+                                : undefined
+                            }
+                            onClick={() => {
+                              setResendError(null);
+                              setResendSuccess(null);
+                              setResetTarget(selectedUser);
+                            }}
+                          >
+                            {t("Reset password")}
+                          </Button>
+                        ) : null}
                       </Stack>
                     </Box>
                   ) : null}
@@ -1038,6 +1030,7 @@ export function AdminUsersPage() {
           description={t("Your changes have not been saved. Discard them?")}
           confirmLabel={t("Discard")}
           cancelLabel={t("Keep editing")}
+          destructive
           onCancel={() => setDiscardOpen(false)}
           onConfirm={() => {
             setDiscardOpen(false);

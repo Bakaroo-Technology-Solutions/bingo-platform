@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'live_call_panel.dart';
 import 'winner_celebration_dialog.dart';
@@ -9,12 +8,19 @@ import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/device/screen_awake.dart';
+import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
+import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
+import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
+import 'package:bingo_player/src/features/game/domain/ticket_ranking.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -133,57 +139,160 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         .playerTicketPurchasesEnabled;
     final session = state.session ?? widget.session;
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
+    final connectionLabel = state.isTerminalSession
+        ? localizations.liveConnectionFinished
+        : state.connectionState == LiveGameConnectionState.connected
+        ? localizations.gameInProgress
+        : _connectionLabel(state.connectionState, localizations);
+    final connectionColor = state.isTerminalSession
+        ? Theme.of(context).colorScheme.onSurfaceVariant
+        : state.connectionState == LiveGameConnectionState.connected
+        ? const Color(0xFF36C86A)
+        : Theme.of(context).colorScheme.tertiary;
     unawaited(_syncScreenAwake(_isLiveGame(session)));
+
+    void showSettings() {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (context) => _GameSettingsSheet(
+          sessionId: widget.session.id,
+          selectedTicketId: state.selectedTicket?.id,
+        ),
+      );
+    }
+
+    void showDetails() {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (context) => FractionallySizedBox(
+          heightFactor: .8,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _SessionSummaryCard(
+                  session: session,
+                  state: state,
+                  controller: controller,
+                  localizations: localizations,
+                  purchasesEnabled: purchasesEnabled,
+                ),
+                const SizedBox(height: 16),
+                _GameRulesCard(session: session),
+                _ClaimHistoryCard(state: state, localizations: localizations),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(localizations.claimSettlementUnavailableBody),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(localizations.liveGameTitle),
-        actions: [
-          if (!isPreGame)
-            IconButton(
-              key: const ValueKey('live-game-details'),
-              tooltip: localizations.liveGameDetails,
-              icon: const Icon(Icons.info_outline),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                showDragHandle: true,
-                builder: (context) => FractionallySizedBox(
-                  heightFactor: .8,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        _SessionSummaryCard(
-                          session: session,
-                          state: state,
-                          controller: controller,
-                          localizations: localizations,
-                          purchasesEnabled: purchasesEnabled,
-                        ),
-                        _ClaimHistoryCard(
-                          state: state,
-                          localizations: localizations,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            localizations.claimSettlementUnavailableBody,
-                          ),
-                        ),
-                      ],
+        title: isPreGame
+            ? Text(localizations.liveGameTitle)
+            : SizedBox(
+                width: 120,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(localizations.liveGameTitle),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.circle, size: 8, color: connectionColor),
+                          const SizedBox(width: 5),
+                          Text(
+                            connectionLabel,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: Colors.white70,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
+        actions: [
+          if (!isPreGame)
+            PopupMenuButton<String>(
+              key: const ValueKey('live-game-details'),
+              icon: const Icon(Icons.info_outline),
+              tooltip: localizations.liveGameDetails,
+              onSelected: (action) {
+                if (action == 'details') {
+                  showDetails();
+                } else if (action == 'settings') {
+                  showSettings();
+                } else if (action == 'refresh') {
+                  unawaited(controller.refresh());
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'details',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline),
+                      const SizedBox(width: 12),
+                      Text(localizations.liveGameDetails),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'settings',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.tune),
+                      const SizedBox(width: 12),
+                      Text(localizations.gameSettingsTitle),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'refresh',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.refresh),
+                      const SizedBox(width: 12),
+                      Text(localizations.refresh),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          _ConnectionChip(state: state, localizations: localizations),
-          IconButton(
-            tooltip: localizations.refresh,
-            onPressed: controller.refresh,
-            icon: const Icon(Icons.refresh),
-          ),
+          if (isPreGame)
+            IconButton(
+              key: const ValueKey('pregame-game-settings'),
+              tooltip: localizations.gameSettingsTitle,
+              onPressed: showSettings,
+              icon: const Icon(Icons.tune),
+            ),
+          if (isPreGame)
+            IconButton(
+              tooltip: localizations.refresh,
+              onPressed: controller.refresh,
+              icon: const Icon(Icons.refresh),
+            ),
         ],
       ),
       body: ResponsiveContent(
@@ -228,6 +337,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                       if (!isPreGame)
                         LiveCallPanel(
                           draws: state.draws,
+                          soundEnabled: ref
+                              .watch(playerPreferencesProvider)
+                              .soundEnabled,
                           isLive:
                               session.state == 'STARTED' ||
                               session.state == 'DRAWING',
@@ -241,9 +353,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         state: state,
                         controller: controller,
                         localizations: localizations,
+                        showAllTickets: isPreGame,
                       ),
                       const SizedBox(height: 16),
-                      if (!isPreGame)
+                      if (!isPreGame && state.selectedTicket != null)
                         _ClaimCard(
                           state: state,
                           controller: controller,
@@ -278,7 +391,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   }
 }
 
-class _LivePlayView extends StatelessWidget {
+class _LivePlayView extends ConsumerStatefulWidget {
   const _LivePlayView({
     required this.state,
     required this.controller,
@@ -289,67 +402,686 @@ class _LivePlayView extends StatelessWidget {
   final AppLocalizations localizations;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        // Only short viewports or large accessibility text need scrolling.
-        final controlsHeight =
-            ((state.ticketPage?.content.length ?? 0) > 1 ? 48.0 : 0.0) +
-            (state.canPageBackTickets || state.canPageForwardTickets
-                ? 48.0
-                : 0.0) +
-            ((state.session?.configuredPatterns.length ?? 0) > 1 ? 72.0 : 0.0);
-        final height = math.max(
-          constraints.maxHeight,
-          580.0 + controlsHeight + math.max(0.0, scale - 1) * 540,
+  ConsumerState<_LivePlayView> createState() => _LivePlayViewState();
+}
+
+class _LivePlayViewState extends ConsumerState<_LivePlayView>
+    with WidgetsBindingObserver {
+  String? _registrationSyncingScope;
+  final Set<String> _registrationSyncedScopes = {};
+  final Map<String, String> _registrationSignatures = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_retryPendingRegistration());
+    }
+  }
+
+  Future<void> _retryPendingRegistration() async {
+    if (!mounted) return;
+    final gameState = widget.state;
+    final tickets = gameState.allTickets.isNotEmpty
+        ? gameState.allTickets
+        : gameState.ticketPage?.content ?? const <TicketResponse>[];
+    final sessionId = gameState.session?.id ?? 0;
+    if (sessionId <= 0 || tickets.isEmpty) return;
+    final ownerId = gameState.selectedTicket?.ownerId ?? tickets.first.ownerId;
+    final scope = 'account-$ownerId-session-${gameState.session?.id ?? 0}';
+    if (!ref.read(authSessionControllerProvider).isAuthenticated) return;
+    final preferences = ref.read(playerPreferencesProvider);
+    if (!preferences.loaded || !preferences.multipleCardSelection) return;
+    if (!_registrationSyncedScopes.contains(scope)) {
+      await _syncTicketRegistration(
+        preferences: preferences,
+        sessionId: sessionId,
+        scope: scope,
+        availableTicketIds: tickets.map((ticket) => ticket.id).toList(),
+      );
+      return;
+    }
+    if (await preferences.pendingTicketRegistration(scope) != null) {
+      await _syncTicketRegistration(
+        preferences: preferences,
+        sessionId: sessionId,
+        scope: scope,
+        availableTicketIds: tickets.map((ticket) => ticket.id).toList(),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final controller = widget.controller;
+    final localizations = widget.localizations;
+    final isAuthenticated = ref
+        .read(authSessionControllerProvider)
+        .isAuthenticated;
+    final preferences = ref.watch(playerPreferencesProvider);
+    final ticketList = state.allTickets.isNotEmpty
+        ? state.allTickets
+        : state.ticketPage?.content ?? const <TicketResponse>[];
+    final accountId =
+        state.selectedTicket?.ownerId ??
+        (ticketList.isEmpty ? 0 : ticketList.first.ownerId);
+    final preferenceScope =
+        'account-$accountId-session-${state.session?.id ?? 0}';
+    if (preferences.loaded &&
+        preferences.multipleCardSelection &&
+        isAuthenticated &&
+        ticketList.isNotEmpty) {
+      final availableTicketIds = ticketList.map((ticket) => ticket.id).toList();
+      if (_registrationSyncedScopes.contains(preferenceScope)) {
+        final signature = _ticketRegistrationSignature(
+          preferences.selectedTicketIds,
         );
-        return RefreshIndicator(
-          onRefresh: controller.refresh,
-          child: SingleChildScrollView(
-            key: const ValueKey('live-play-screen'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: SizedBox(
-              height: height,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LiveCallPanel(
-                      draws: state.draws,
-                      isLive: !state.isTerminalSession,
-                      connected:
-                          state.connectionState ==
-                          LiveGameConnectionState.connected,
-                      finished: state.isTerminalSession,
+        if (_registrationSignatures[preferenceScope] != signature) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              unawaited(_saveTicketRegistration(preferences, preferenceScope));
+            }
+          });
+        }
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        unawaited(
+          _syncTicketRegistration(
+            preferences: preferences,
+            sessionId: state.session?.id ?? 0,
+            scope: preferenceScope,
+            availableTicketIds: availableTicketIds,
+          ),
+        );
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) unawaited(preferences.setScope(preferenceScope));
+      });
+    }
+    final onBoard = _visibleTickets(ticketList, preferences, state);
+    final missedCalls = preferences.autoMarkEnabled
+        ? 0
+        : _countMissedCalls(onBoard, state.calledNumbers, preferences);
+    return SafeArea(
+      child: RefreshIndicator(
+        onRefresh: controller.refresh,
+        child: SingleChildScrollView(
+          key: const ValueKey('live-play-screen'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LiveCallPanel(
+                  draws: state.draws,
+                  eligibleWinCount: state.allTickets
+                      .where(
+                        (ticket) => ticket.eligibleClaimPatterns.isNotEmpty,
+                      )
+                      .length,
+                  soundEnabled: ref
+                      .watch(playerPreferencesProvider)
+                      .soundEnabled,
+                  notificationsEnabled: preferences.notificationsEnabled,
+                  notificationMode: preferences.notificationMode,
+                  ticketNumbers: onBoard
+                      .expand((ticket) => ticket.grid.expand((row) => row))
+                      .where((number) => number != 0)
+                      .toSet(),
+                  missedCallCount: missedCalls,
+                  onMarkMissedCalls: missedCalls == 0
+                      ? null
+                      : () async {
+                          for (final ticket in onBoard) {
+                            final calledOnTicket = ticket.grid
+                                .expand((row) => row)
+                                .where(
+                                  (number) =>
+                                      number != 0 &&
+                                      state.calledNumbers.contains(number),
+                                );
+                            await ref
+                                .read(playerPreferencesProvider)
+                                .markNumbers(ticket.id, calledOnTicket);
+                          }
+                        },
+                  isLive: !state.isTerminalSession,
+                  connected:
+                      state.connectionState ==
+                      LiveGameConnectionState.connected,
+                  finished: state.isTerminalSession,
+                ),
+                const SizedBox(height: 8),
+                _ClaimReviewCard(state: state, controller: controller),
+                if (state.selectedTicket != null)
+                  _ClaimCard(
+                    state: state,
+                    controller: controller,
+                    localizations: localizations,
+                    compact: true,
+                  ),
+                const SizedBox(height: 8),
+                _TicketsCard(
+                  state: state,
+                  controller: controller,
+                  localizations: localizations,
+                  showAllTickets: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _syncTicketRegistration({
+    required PlayerPreferences preferences,
+    required int sessionId,
+    required String scope,
+    required List<int> availableTicketIds,
+  }) async {
+    if (_registrationSyncingScope == scope || sessionId <= 0) {
+      return;
+    }
+    if (_registrationSyncedScopes.contains(scope) &&
+        await preferences.pendingTicketRegistration(scope) == null) {
+      return;
+    }
+    _registrationSyncingScope = scope;
+    try {
+      await preferences.setScope(scope);
+      if (!mounted) return;
+      final api = ref.read(gameApiProvider);
+      final pending = await preferences.pendingTicketRegistration(scope);
+      if (pending != null) {
+        final pendingIds = pending.where(availableTicketIds.contains).toList();
+        await preferences.replaceSelectedTicketIds(
+          pendingIds,
+          expectedScope: scope,
+        );
+        await preferences.queueTicketRegistration(
+          pendingIds,
+          expectedScope: scope,
+        );
+        await api.saveMyTicketRegistration(sessionId, pendingIds);
+        await preferences.clearPendingTicketRegistration(
+          pendingIds,
+          expectedScope: scope,
+        );
+      } else {
+        final registration = await api.getMyTicketRegistration(sessionId);
+        if (!mounted) return;
+        if (registration.initialized) {
+          await preferences.replaceSelectedTicketIds(
+            registration.ticketIds.where(availableTicketIds.contains),
+            expectedScope: scope,
+          );
+        } else {
+          await preferences.ensureBoardSelection(
+            availableTicketIds,
+            expectedScope: scope,
+          );
+          final selectedIds = preferences.selectedTicketIds.toList();
+          await preferences.queueTicketRegistration(
+            selectedIds,
+            expectedScope: scope,
+          );
+          await api.saveMyTicketRegistration(sessionId, selectedIds);
+          await preferences.clearPendingTicketRegistration(
+            selectedIds,
+            expectedScope: scope,
+          );
+        }
+      }
+      _registrationSignatures[scope] = _ticketRegistrationSignature(
+        preferences.selectedTicketIds,
+      );
+      _registrationSyncedScopes.add(scope);
+    } catch (_) {
+      // Local persisted selections remain usable when the registration service
+      // is temporarily unavailable; later rebuilds retry the account sync.
+    } finally {
+      if (_registrationSyncingScope == scope) {
+        _registrationSyncingScope = null;
+      }
+    }
+  }
+
+  Future<void> _saveTicketRegistration(
+    PlayerPreferences preferences,
+    String scope,
+  ) async {
+    final sessionId = widget.state.session?.id;
+    if (sessionId == null ||
+        sessionId <= 0 ||
+        !ref.read(authSessionControllerProvider).isAuthenticated) {
+      return;
+    }
+    try {
+      final selectedIds = preferences.selectedTicketIds.toList();
+      final signature = _ticketRegistrationSignature(selectedIds);
+      await preferences.queueTicketRegistration(
+        selectedIds,
+        expectedScope: scope,
+      );
+      await ref
+          .read(gameApiProvider)
+          .saveMyTicketRegistration(sessionId, selectedIds);
+      await preferences.clearPendingTicketRegistration(
+        selectedIds,
+        expectedScope: scope,
+      );
+      _registrationSignatures[scope] = signature;
+    } catch (_) {
+      // The queued snapshot stays on disk and is retried on reconnect/resume.
+    }
+  }
+
+  String _ticketRegistrationSignature(Iterable<int> ids) =>
+      (ids.toList()..sort()).join(',');
+}
+
+class _ClaimReviewCard extends ConsumerWidget {
+  const _ClaimReviewCard({required this.state, required this.controller});
+  final LiveGameState state;
+  final LiveGameController controller;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context)!;
+    final candidates = state.allTickets
+        .where((ticket) => ticket.eligibleClaimPatterns.isNotEmpty)
+        .toList();
+    if (candidates.isEmpty) return const SizedBox.shrink();
+    return Card(
+      child: ExpansionTile(
+        key: const ValueKey('eligible-claim-review'),
+        title: Text(l.claimReviewTitle(candidates.length)),
+        subtitle: Text(l.claimReviewHint),
+        children: [
+          if (state.session?.endedAt != null &&
+              state.session?.claimWindowSeconds != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                l.claimDeadlineReminder(
+                  EthiopianDateTime.dateTime(
+                    state.session!.endedAt!.add(
+                      Duration(seconds: state.session!.claimWindowSeconds!),
                     ),
-                    Expanded(
-                      child: _TicketsCard(
-                        state: state,
-                        controller: controller,
-                        localizations: localizations,
-                        fillAvailableSpace: true,
-                      ),
-                    ),
-                    _ClaimCard(
-                      state: state,
-                      controller: controller,
-                      localizations: localizations,
-                      compact: true,
-                    ),
-                  ],
+                    languageCode: Localizations.localeOf(context).languageCode,
+                  ),
+                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.error,
                 ),
               ),
             ),
-          ),
-        );
-      },
-    ),
-  );
+          for (final ticket in candidates)
+            ListTile(
+              title: Text(ticket.publicTicketCode),
+              subtitle: Text(
+                ticket.eligibleClaimPatterns
+                    .map(
+                      (pattern) => _claimReviewPatternStatus(
+                        l,
+                        ticket,
+                        pattern,
+                        state.claimPage?.content ?? const [],
+                      ),
+                    )
+                    .join(' · '),
+              ),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: () async {
+                await ref
+                    .read(playerPreferencesProvider)
+                    .selectTicketForBoard(ticket.id);
+                await controller.selectTicketById(ticket.id);
+              },
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-class _SessionSummaryCard extends StatelessWidget {
+String _claimReviewPatternStatus(
+  AppLocalizations l,
+  TicketResponse ticket,
+  String pattern,
+  List<WinClaimRecord> claims,
+) {
+  WinClaimRecord? claim;
+  for (final item in claims) {
+    if (item.ticketId == ticket.id && item.claimedPattern == pattern) {
+      claim = item;
+    }
+  }
+  final status = claim == null
+      ? l.winningTicketReady(_patternLabel(l, pattern))
+      : _claimStatusLabel(l, claim.status);
+  final amount = ticket.winningPrizeAmounts[pattern];
+  final prize = amount == null
+      ? ''
+      : ' · ${amount.toStringAsFixed(2)} ${ticket.prizeCurrency}';
+  return '${_patternLabel(l, pattern)}$prize · $status';
+}
+
+class _GameSettingsSheet extends ConsumerWidget {
+  const _GameSettingsSheet({
+    required this.sessionId,
+    required this.selectedTicketId,
+  });
+  final int sessionId;
+  final int? selectedTicketId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = AppLocalizations.of(context)!;
+    final preferences = ref.watch(playerPreferencesProvider);
+    final settings = ref.read(playerPreferencesProvider);
+    return FractionallySizedBox(
+      heightFactor: .9,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.tune),
+              const SizedBox(width: 12),
+              Text(
+                strings.gameSettingsTitle,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Text('Board'),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 1, label: Text('1')),
+              ButtonSegment(value: 2, label: Text('2')),
+              ButtonSegment(value: 3, label: Text('3')),
+              ButtonSegment(value: 4, label: Text('4')),
+            ],
+            selected: {preferences.cardsOnBoard},
+            onSelectionChanged: (values) => settings.setBoardSize(values.first),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(strings.selectMultipleCards),
+            subtitle: Text(strings.selectMultipleCardsDescription),
+            value: preferences.multipleCardSelection,
+            onChanged: (enabled) => settings.setMultipleCardSelection(
+              enabled,
+              initialTicketId: selectedTicketId,
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(strings.hideUnregisteredCards),
+            subtitle: Text(strings.hideUnregisteredCardsDescription),
+            value: preferences.hideUnregisteredCards,
+            onChanged: settings.setHideUnregistered,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(strings.autoMarkNumbers),
+            subtitle: Text(strings.autoMarkNumbersDescription),
+            value: preferences.autoMarkEnabled,
+            onChanged: settings.setAutoMark,
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(strings.sortCards),
+            subtitle: Text(strings.sortCardsChooseThree),
+            children: [
+              if (preferences.sortPriorities.isNotEmpty)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (
+                          var i = 0;
+                          i < preferences.sortPriorities.length;
+                          i++
+                        )
+                          Chip(
+                            avatar: CircleAvatar(child: Text('${i + 1}')),
+                            label: Text(
+                              _patternLabel(
+                                strings,
+                                preferences.sortPriorities[i],
+                              ),
+                            ),
+                            onDeleted: () => settings.toggleSortPriority(
+                              preferences.sortPriorities[i],
+                            ),
+                          ),
+                      ],
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        onPressed: settings.clearSortPriorities,
+                        child: const Text('Clear'),
+                      ),
+                    ),
+                  ],
+                ),
+              for (final group in _sortPatternGroups.entries)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(group.key),
+                  children: [
+                    for (final option in group.value)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(_patternLabel(strings, option)),
+                        value: preferences.sortPriorities.contains(option),
+                        onChanged:
+                            preferences.sortPriorities.length >= 3 &&
+                                !preferences.sortPriorities.contains(option)
+                            ? null
+                            : (_) => settings.toggleSortPriority(option),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                strings.selectionColor,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 4,
+                children: [
+                  for (
+                    var i = 0;
+                    i < PlayerPreferences.selectionColors.length;
+                    i++
+                  )
+                    IconButton(
+                      tooltip: strings.selectionColorOption(i + 1),
+                      onPressed: () => settings.setSelectionColor(i),
+                      icon: Icon(
+                        preferences.selectionColorIndex == i
+                            ? Icons.radio_button_checked
+                            : Icons.circle,
+                        color: PlayerPreferences.selectionColors[i],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(strings.resetMarkedNumbers),
+                  content: Text(strings.clearManualMarksConfirm),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(strings.cancel),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(strings.resetMarkedNumbers),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) {
+                final calledNumbers = ref
+                    .read(liveGameControllerProvider(sessionId))
+                    .calledNumbers;
+                await settings.clearMarkedNumbers(calledNumbers);
+              }
+            },
+            icon: const Icon(Icons.restart_alt),
+            label: Text(strings.resetMarkedNumbers),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(strings.claimDialogDismiss),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GameRulesCard extends StatelessWidget {
+  const _GameRulesCard({required this.session});
+
+  final GameSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final prizes = session.configuredPrizes.isEmpty
+        ? '—'
+        : session.configuredPrizes
+              .map(
+                (prize) =>
+                    '${prize.prizeType.replaceAll('_', ' ')}: ${prize.amount} ${session.currency}',
+              )
+              .join(' · ');
+    return SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Game details & rules', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _RuleMetric(
+                label: 'Ticket',
+                value: '${session.ticketPrice} ${session.currency}',
+              ),
+              _RuleMetric(
+                label: 'Max',
+                value: session.maxTicketsPerPlayer?.toString() ?? '—',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text('Prizes: $prizes', style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 16),
+          Text('How to play', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          const Text(
+            'Buy tickets before sales close. Matching called numbers are marked automatically. '
+            'Complete an eligible pattern to win; the system verifies every winning ticket.',
+          ),
+          const SizedBox(height: 16),
+          Text('Winning patterns', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final pattern in session.configuredPatterns)
+                Chip(label: Text(pattern.replaceAll('_', ' '))),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Important rules', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            'The center square is free. Tickets cannot be changed after the game starts. '
+            'If multiple tickets win on the same called number, the prize is split equally per winning ticket. '
+            'Tickets and called numbers remain recorded if you disconnect.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RuleMetric extends StatelessWidget {
+  const _RuleMetric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: theme.textTheme.labelSmall),
+          Text(value, style: theme.textTheme.titleSmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionSummaryCard extends ConsumerWidget {
   const _SessionSummaryCard({
     required this.session,
     required this.state,
@@ -364,29 +1096,92 @@ class _SessionSummaryCard extends StatelessWidget {
   final AppLocalizations localizations;
   final bool purchasesEnabled;
 
-  Future<void> _confirmPurchase(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _confirmPurchase(BuildContext context, WidgetRef ref) async {
+    final owned = state.ticketPage?.totalElements ?? 0;
+    final playerRemaining = session.maxTicketsPerPlayer == null
+        ? 10
+        : (session.maxTicketsPerPlayer! - owned).clamp(0, 10);
+    final maxQuantity = [
+      10,
+      session.availableSeats,
+      playerRemaining,
+    ].reduce((a, b) => a < b ? a : b);
+    if (maxQuantity < 1) {
+      final message = session.availableSeats < 1
+          ? localizations.ticketsSoldOutTitle
+          : localizations.ticketLimitReachedTitle;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    var quantity = 1;
+    final selectedQuantity = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(localizations.purchaseTicketTitle),
-        content: Text(
-          '${session.ticketPrice} ${session.currency}\n\n${localizations.purchaseTicketBody}',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(localizations.purchaseTicketTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButton<int>(
+                key: const ValueKey('purchase-quantity'),
+                value: quantity,
+                items: [
+                  for (var i = 1; i <= maxQuantity; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(localizations.purchaseQuantityLabel(i)),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) setDialogState(() => quantity = value);
+                },
+              ),
+              Text(
+                localizations.purchaseTotalLabel(
+                  (session.ticketPrice * quantity).toStringAsFixed(2),
+                  session.currency,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(localizations.purchaseTicketBody),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(localizations.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-ticket-purchase'),
+              onPressed: () => Navigator.of(dialogContext).pop(quantity),
+              child: Text(localizations.purchaseTicket),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(localizations.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-ticket-purchase'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(localizations.purchaseTicket),
-          ),
-        ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      final purchaseError = await controller.purchaseTicket();
+    if (selectedQuantity != null && context.mounted) {
+      final result = await runWithProgressDialog(
+        context: context,
+        message: localizations.loading,
+        operation: () async {
+          final result = await controller.purchaseTickets(selectedQuantity);
+          final purchased = result.purchasedCount;
+          if (purchased > 0 || result.error?.outcomeUnknown == true) {
+            try {
+              await ref.read(walletRepositoryProvider).getBalance();
+            } catch (_) {
+              // Wallet screens fetch a fresh balance when opened.
+            }
+          }
+          return result;
+        },
+      );
+      final purchased = result.purchasedCount;
+      final purchaseError = result.error;
       if (!context.mounted) {
         return;
       }
@@ -405,12 +1200,33 @@ class _SessionSummaryCard extends StatelessWidget {
         ),
         _ => (null, null),
       };
-      if (title == null || body == null) return;
+      if (purchaseError == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              localizations.purchaseOutcomeSummary(
+                purchased,
+                selectedQuantity,
+                result.ticketIds.join(', '),
+                result.remainingCount,
+                (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                result.currency,
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
+          title: Text(title ?? localizations.errorGeneric),
+          content: Text(
+            '${localizations.purchaseOutcomeSummary(purchased, selectedQuantity, result.ticketIds.join(', '), result.remainingCount, (result.chargedAmountMinor / 100).toStringAsFixed(2), result.currency)}\n\n'
+            '${purchaseError.outcomeUnknown ? localizations.purchaseUnknownOutcome : ''}'
+            '${purchaseError.outcomeUnknown ? '\n\n' : ''}'
+            '${body ?? purchaseError.userMessage(localizations)}',
+          ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
@@ -423,7 +1239,9 @@ class _SessionSummaryCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preferences = ref.watch(playerPreferencesProvider);
+    final ownedTicketCount = state.ticketPage?.totalElements ?? 0;
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,6 +1277,11 @@ class _SessionSummaryCard extends StatelessWidget {
                 label: localizations.ticketCountLabel,
                 value: session.ticketCount.toString(),
               ),
+              if (state.ticketPage != null)
+                _InfoChip(
+                  label: localizations.myTicketsTitle,
+                  value: ownedTicketCount.toString(),
+                ),
               _InfoChip(
                 label: localizations.drawCountLabel,
                 value: state.draws.length.toString(),
@@ -473,13 +1296,44 @@ class _SessionSummaryCard extends StatelessWidget {
               ),
             ],
           ),
+          if (ownedTicketCount > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              localizations.playingCardsCount(
+                preferences.cardsOnBoard < ownedTicketCount
+                    ? preferences.cardsOnBoard
+                    : ownedTicketCount,
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: 12),
           if (session.state == 'OPEN')
             FilledButton.icon(
               key: const ValueKey('buy-ticket-button'),
-              onPressed: !purchasesEnabled || state.isPurchasingTicket
+              onPressed: state.isPurchasingTicket
                   ? null
-                  : () => _confirmPurchase(context),
+                  : () {
+                      if (!purchasesEnabled) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizations.ticketPurchaseDisabledBody,
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      if (state.purchaseOutcomeUncertain) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(localizations.purchaseUnknownOutcome),
+                          ),
+                        );
+                        return;
+                      }
+                      _confirmPurchase(context, ref);
+                    },
               icon: state.isPurchasingTicket
                   ? const SizedBox(
                       width: 16,
@@ -494,6 +1348,114 @@ class _SessionSummaryCard extends StatelessWidget {
               localizations.purchaseTicketBody,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
+          const SizedBox(height: 8),
+          ListTile(
+            key: const ValueKey('session-rules-button'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Game details & rules'),
+            subtitle: const Text(
+              'How to play, winning patterns, and prize rules',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              showDragHandle: true,
+              builder: (sheetContext) => FractionallySizedBox(
+                heightFactor: .8,
+                child: SingleChildScrollView(
+                  key: const ValueKey('session-rules-sheet-scroll'),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: _GameRulesCard(session: session),
+                ),
+              ),
+            ),
+          ),
+          if (state.purchaseOutcomeUncertain) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.apiError?.userMessage(localizations) ??
+                  localizations.errorTransactionUnknown,
+            ),
+            Text(localizations.purchaseUnknownOutcome),
+            OutlinedButton(
+              key: const ValueKey('resolve-purchase-button'),
+              onPressed:
+                  state.isPurchasingTicket || state.purchaseRecoveryBlocked
+                  ? null
+                  : () async {
+                      try {
+                        await ref.read(walletRepositoryProvider).getBalance();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                localizations.errorTransactionUnknown,
+                              ),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+                      final result = await controller.resolvePendingPurchase();
+                      if ((result.purchasedCount > 0 || result.error == null) &&
+                          context.mounted) {
+                        try {
+                          await ref.read(walletRepositoryProvider).getBalance();
+                        } catch (_) {}
+                        if (context.mounted) {
+                          final summary = localizations.purchaseOutcomeSummary(
+                            result.purchasedCount,
+                            1,
+                            result.ticketIds.join(', '),
+                            result.remainingCount,
+                            (result.chargedAmountMinor / 100).toStringAsFixed(
+                              2,
+                            ),
+                            result.currency,
+                          );
+                          if (result.error == null) {
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text(summary)));
+                          } else {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: Text(localizations.errorGeneric),
+                                content: Text(
+                                  '$summary\n\n${result.error!.userMessage(localizations)}',
+                                ),
+                                actions: [
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.of(dialogContext).pop(),
+                                    child: Text(
+                                      localizations.claimDialogDismiss,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        }
+                      } else if (result.error?.outcomeUnknown != true &&
+                          context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              result.error!.userMessage(localizations),
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              child: Text(localizations.resolvePurchase),
+            ),
+          ],
           if (state.infoMessage == 'TICKET_PURCHASED') ...[
             const SizedBox(height: 8),
             Text(
@@ -518,117 +1480,368 @@ class _SessionSummaryCard extends StatelessWidget {
   }
 }
 
-class _TicketsCard extends StatelessWidget {
+class _TicketsCard extends ConsumerWidget {
   const _TicketsCard({
     required this.state,
     required this.controller,
     required this.localizations,
-    this.fillAvailableSpace = false,
+    this.showAllTickets = false,
   });
 
-  final bool fillAvailableSpace;
+  final bool showAllTickets;
   final LiveGameState state;
   final LiveGameController controller;
   final AppLocalizations localizations;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preferences = ref.watch(playerPreferencesProvider);
     final ticketPage = state.ticketPage;
     final tickets = ticketPage?.content ?? const [];
+    final allTickets = state.allTickets.isNotEmpty ? state.allTickets : tickets;
+    final boardTickets = showAllTickets
+        ? _displayTickets(allTickets, state)
+        : _visibleTickets(allTickets, preferences, state);
     final selectedTicket = state.selectedTicket;
 
-    return SectionCard(
+    final content = Column(
       key: const ValueKey('live-tickets'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (tickets.isEmpty)
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if ((showAllTickets ? allTickets : tickets).isEmpty)
+          AppStatusView(
+            title: localizations.noTicketsPurchasedTitle,
+            message: localizations.noTicketsPurchasedBody,
+          )
+        else ...[
+          if (boardTickets.isEmpty)
             AppStatusView(
-              title: localizations.emptyState,
-              message: localizations.contractGapBody,
+              title: localizations.selectMultipleCards,
+              message: localizations.selectMultipleCardsDescription,
             )
-          else ...[
-            if (tickets.length > 1) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    for (var index = 0; index < tickets.length; index += 1)
-                      ChoiceChip(
-                        selected: index == state.selectedTicketIndex,
-                        label: Text(tickets[index].publicTicketCode),
-                        onSelected: (_) => controller.selectTicketIndex(index),
-                      ),
-                  ],
+          else if (selectedTicket != null || showAllTickets) ...[
+            if (showAllTickets)
+              GridView.builder(
+                key: const ValueKey('multi-ticket-board'),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: boardTickets.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: boardTickets.length == 1 ? 1 : 2,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 1.15,
                 ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (selectedTicket != null) ...[
-              if (fillAvailableSpace)
-                Expanded(
-                  child: _TicketGridCard(
-                    ticket: selectedTicket,
+                itemBuilder: (context, index) {
+                  final ticket = boardTickets[index];
+                  return _TicketGridCard(
+                    ticket: ticket,
                     calledNumbers: state.calledNumbers,
+                    state: state,
                     localizations: localizations,
-                    fillAvailableSpace: true,
-                  ),
-                )
-              else
-                _TicketGridCard(
-                  ticket: selectedTicket,
-                  calledNumbers: state.calledNumbers,
-                  localizations: localizations,
-                ),
-              const SizedBox(height: 12),
-            ],
-            if (state.canPageBackTickets || state.canPageForwardTickets)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton(
-                    onPressed: state.canPageBackTickets
-                        ? () => controller.selectTicketPage(
-                            state.ticketPageIndex - 1,
-                          )
-                        : null,
-                    child: Text(localizations.previous),
-                  ),
-                  TextButton(
-                    onPressed: state.canPageForwardTickets
-                        ? () => controller.selectTicketPage(
-                            state.ticketPageIndex + 1,
-                          )
-                        : null,
-                    child: Text(localizations.next),
-                  ),
-                ],
+                    onTap: () => controller.selectTicketById(ticket.id),
+                  );
+                },
+              )
+            else
+              _TicketGridCard(
+                ticket: selectedTicket!,
+                calledNumbers: state.calledNumbers,
+                state: state,
+                localizations: localizations,
               ),
           ],
+          if (!showAllTickets &&
+              (state.canPageBackTickets || state.canPageForwardTickets))
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed: state.canPageBackTickets
+                      ? () => controller.selectTicketPage(
+                          state.ticketPageIndex - 1,
+                        )
+                      : null,
+                  child: Text(localizations.previous),
+                ),
+                TextButton(
+                  onPressed: state.canPageForwardTickets
+                      ? () => controller.selectTicketPage(
+                          state.ticketPageIndex + 1,
+                        )
+                      : null,
+                  child: Text(localizations.next),
+                ),
+              ],
+            ),
         ],
-      ),
+      ],
     );
+    return showAllTickets ? content : SectionCard(child: content);
   }
 }
 
-class _TicketGridCard extends StatelessWidget {
+int _countMissedCalls(
+  List<TicketResponse> tickets,
+  List<int> calledNumbers,
+  PlayerPreferences preferences,
+) {
+  var count = 0;
+  for (final ticket in tickets) {
+    final manual = preferences.manualMarksForTicket(ticket.id);
+    for (final number in ticket.grid.expand((row) => row)) {
+      if (number != 0 &&
+          calledNumbers.contains(number) &&
+          !manual.contains(number)) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+List<TicketResponse> _visibleTickets(
+  List<TicketResponse> tickets,
+  PlayerPreferences preferences,
+  LiveGameState state,
+) {
+  final boardCandidates =
+      preferences.hideUnregisteredCards && preferences.multipleCardSelection
+      ? tickets
+            .where(
+              (ticket) => preferences.selectedTicketIds.contains(ticket.id),
+            )
+            .toList()
+      : tickets;
+  final selected = boardCandidates
+      .where((ticket) => preferences.selectedTicketIds.contains(ticket.id))
+      .toList();
+  final candidates = selected.isEmpty
+      ? (List<TicketResponse>.of(boardCandidates)
+          ..sort((a, b) => a.id.compareTo(b.id)))
+      : selected;
+  if (candidates.isEmpty) return const <TicketResponse>[];
+  final ranked = TicketRanking.rank(
+    tickets: candidates,
+    called: state.calledNumbers.toSet(),
+    configuredPatterns: state.session?.configuredPatterns ?? const [],
+    configuredPrizePatterns: _activePrizePatterns(state),
+    priorities: preferences.sortPriorities,
+    claimStatuses: _ticketClaimStatuses(state),
+    claimWindowOpen: state.isClaimWindowOpen,
+  );
+  final ordered = ranked.isEmpty
+      ? List<TicketResponse>.of(candidates)
+      : ranked.map((rank) => rank.ticket).toList();
+  if (ranked.isEmpty) ordered.sort((a, b) => a.id.compareTo(b.id));
+  return ordered.take(preferences.cardsOnBoard).toList();
+}
+
+List<TicketResponse> _displayTickets(
+  List<TicketResponse> tickets,
+  LiveGameState state,
+) {
+  final ordered = List<TicketResponse>.of(tickets);
+  if (state.session?.state != 'DRAWING') {
+    ordered.sort((a, b) => a.id.compareTo(b.id));
+    return ordered;
+  }
+
+  final called = state.calledNumbers.toSet();
+  int markedCount(TicketResponse ticket) => ticket.grid
+      .expand((row) => row)
+      .where((number) => number != 0 && called.contains(number))
+      .length;
+  ordered.sort((a, b) {
+    final markedOrder = markedCount(b).compareTo(markedCount(a));
+    return markedOrder != 0 ? markedOrder : a.id.compareTo(b.id);
+  });
+  return ordered;
+}
+
+List<String> _activePrizePatterns(LiveGameState state) =>
+    (state.session?.configuredPrizes ?? const [])
+        .where(
+          (prize) =>
+              prize.prizeType.isNotEmpty &&
+              prize.amount.isFinite &&
+              prize.amount > 0 &&
+              prize.settlementPath.isNotEmpty,
+        )
+        .map((prize) => prize.prizeType.toUpperCase())
+        .toSet()
+        .toList();
+
+Map<String, String> _ticketClaimStatuses(LiveGameState state) {
+  final statuses = <String, String>{};
+  final claims =
+      (state.claimPage?.content ?? const <WinClaimRecord>[])
+          .where((claim) => claim.sessionId == state.session?.id)
+          .toList()
+        ..sort((a, b) {
+          final sequenceOrder = a.drawSequenceSnapshot.compareTo(
+            b.drawSequenceSnapshot,
+          );
+          return sequenceOrder != 0
+              ? sequenceOrder
+              : a.updatedAt.compareTo(b.updatedAt);
+        });
+  for (final claim in claims) {
+    statuses['${claim.ticketId}:${claim.claimedPattern}'] = claim.status;
+  }
+  return statuses;
+}
+
+String _patternLabel(AppLocalizations l, String pattern) => switch (pattern) {
+  'SQUARE' => 'Squares',
+  'RECTANGLE' => 'Rectangles',
+  'HORIZONTAL_LINE' => 'Horizontal lines',
+  'VERTICAL_LINE' => 'Vertical lines',
+  'LINE' => 'Lines (anywhere)',
+  'LINE_ANYWHERE' => 'Lines (anywhere)',
+  'LINE_TOUCHING_FREE' => 'Lines touching free',
+  'LINE_NOT_TOUCHING_FREE' => 'Lines not touching free',
+  'NON_CROSSING_LINES' => 'Non-crossing lines',
+  'DIAGONAL_LINES' => 'Diagonal lines',
+  'MOST_CALLED' => 'Most called',
+  'BIG_T' => 'Big T',
+  'BIG_Z' => 'Big Z',
+  'BIG_H' => 'Big H',
+  'BIG_L' => 'Big L',
+  'BIG_U' => 'Big U',
+  'SMALL_X' => 'Small X',
+  'SMALL_T' => 'Small T',
+  'SMALL_CROSS' => 'Small cross (+)',
+  'CORNER_BALLS' => 'Corner balls',
+  'HALF_HOUSE' => 'Half house',
+  'BIG_O' => 'Big O (border)',
+  'TWO_LINES' => l.patternTwoLines,
+  'FULL_HOUSE' => l.patternFullHouse,
+  'FOUR_CORNERS' => l.patternFourCorners,
+  'POSTAGE_STAMP' => l.patternPostageStamp,
+  'X_SHAPE' => l.patternXShape,
+  'T_SHAPE' => l.patternTShape,
+  'L_SHAPE' => l.patternLShape,
+  'OUTER_FRAME' => l.patternOuterFrame,
+  _ => pattern,
+};
+
+const _sortPatternGroups = <String, List<String>>{
+  'Lines': [
+    'LINE',
+    'LINE_TOUCHING_FREE',
+    'LINE_NOT_TOUCHING_FREE',
+    'NON_CROSSING_LINES',
+  ],
+  'Squares': ['SQUARE'],
+  'Rectangles': ['RECTANGLE'],
+  'Horizontal lines': ['HORIZONTAL_LINE'],
+  'Vertical lines': ['VERTICAL_LINE'],
+  'Big T': ['BIG_T'],
+  'Big Z': ['BIG_Z'],
+  'Big H': ['BIG_H'],
+  'Big L': ['BIG_L'],
+  'Big U': ['BIG_U'],
+  'Other patterns': [
+    'DIAGONAL_LINES',
+    'MOST_CALLED',
+    'SMALL_X',
+    'SMALL_T',
+    'SMALL_CROSS',
+    'CORNER_BALLS',
+    'HALF_HOUSE',
+    'BIG_O',
+    'TWO_LINES',
+    'FULL_HOUSE',
+    'FOUR_CORNERS',
+    'POSTAGE_STAMP',
+    'X_SHAPE',
+    'T_SHAPE',
+    'L_SHAPE',
+    'OUTER_FRAME',
+  ],
+};
+
+class _TicketGridCard extends ConsumerStatefulWidget {
   const _TicketGridCard({
     required this.ticket,
     required this.calledNumbers,
+    required this.state,
     required this.localizations,
-    this.fillAvailableSpace = false,
+    this.onTap,
   });
 
-  final bool fillAvailableSpace;
   final TicketResponse ticket;
   final List<int> calledNumbers;
+  final LiveGameState state;
   final AppLocalizations localizations;
+  final VoidCallback? onTap;
+
+  @override
+  ConsumerState<_TicketGridCard> createState() => _TicketGridCardState();
+}
+
+class _TicketGridCardState extends ConsumerState<_TicketGridCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  );
+
+  Set<int> get _oneAwayNumbers {
+    final session = widget.state.session;
+    if (session == null ||
+        (session.state != 'STARTED' && session.state != 'DRAWING')) {
+      return const {};
+    }
+
+    final called = widget.calledNumbers.toSet();
+    return {
+      for (final pattern in session.configuredPatterns)
+        ...TicketRanking.oneAwayNumbers(widget.ticket.grid, called, pattern),
+    };
+  }
+
+  void _syncPulseAnimation() {
+    final shouldAnimate =
+        _oneAwayNumbers.isNotEmpty && !MediaQuery.disableAnimationsOf(context);
+    if (shouldAnimate && !_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    } else if (!shouldAnimate && _pulseController.isAnimating) {
+      _pulseController
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulseAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TicketGridCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncPulseAnimation();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final preferences = ref.watch(playerPreferencesProvider);
+    final ticket = widget.ticket;
+    final calledNumbers = widget.calledNumbers;
+    final state = widget.state;
+    final localizations = widget.localizations;
     final latestCalled = calledNumbers.isEmpty ? null : calledNumbers.last;
     final colors = Theme.of(context).colorScheme;
+    final oneAwayNumbers = _oneAwayNumbers;
     final grid = LayoutBuilder(
       builder: (context, constraints) => Container(
         clipBehavior: Clip.hardEdge,
@@ -669,9 +1882,18 @@ class _TicketGridCard extends StatelessWidget {
             final ticketRow = row - 1;
             final value = ticket.grid[ticketRow][column];
             final isFree = value == 0;
-            final isCalled = isFree || calledNumbers.contains(value);
-            final isLatest = value == latestCalled;
-            return _TicketCell(
+            final isCalled =
+                isFree ||
+                (preferences.autoMarkEnabled
+                    ? calledNumbers.contains(value) &&
+                          !preferences.isAutoMarkCleared(value)
+                    : preferences
+                          .manualMarksForTicket(ticket.id)
+                          .contains(value));
+            final isLatest = isCalled && value == latestCalled;
+            final isOneAway = oneAwayNumbers.contains(value);
+
+            Widget buildCell(double? oneAwayPulse) => _TicketCell(
               key: ValueKey('ticket-cell-$ticketRow-$column'),
               value: value,
               columnLetter: const ['B', 'I', 'N', 'G', 'O'][column],
@@ -680,33 +1902,91 @@ class _TicketGridCard extends StatelessWidget {
               isLatest: isLatest,
               border: cellBorder,
               localizations: localizations,
+              markColor: PlayerPreferences
+                  .selectionColors[preferences.selectionColorIndex],
+              oneAwayPulse: oneAwayPulse,
+              onTap:
+                  !preferences.autoMarkEnabled &&
+                      !isFree &&
+                      calledNumbers.contains(value)
+                  ? () => ref
+                        .read(playerPreferencesProvider)
+                        .toggleManualMark(ticket.id, value)
+                  : null,
+            );
+
+            if (!isOneAway) return buildCell(null);
+            return AnimatedBuilder(
+              key: ValueKey('ticket-one-away-${ticket.id}-$value'),
+              animation: _pulseController,
+              builder: (context, _) => buildCell(
+                MediaQuery.disableAnimationsOf(context)
+                    ? 0
+                    : Curves.easeInOut.transform(_pulseController.value),
+              ),
             );
           },
         ),
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (fillAvailableSpace)
-          Expanded(
-            child: SizedBox(
-              key: const ValueKey('live-ticket-grid'),
-              child: grid,
-            ),
-          )
-        else
-          AspectRatio(
-            key: const ValueKey('live-ticket-grid'),
-            aspectRatio: 5 / 6,
-            child: grid,
+    final isSelected = state.selectedTicket?.id == ticket.id;
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: AspectRatio(
+        key: ValueKey('live-ticket-grid-${ticket.id}'),
+        aspectRatio: 1.15,
+        child: Container(
+          key: ValueKey('live-ticket-card-${ticket.id}'),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colors.outlineVariant),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? .14
+                      : .07,
+                ),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-      ],
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 18,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: ticket.eligibleClaimPatterns.isNotEmpty
+                      ? Icon(
+                          Icons.emoji_events,
+                          size: 16,
+                          color: colors.primary,
+                        )
+                      : isSelected
+                      ? const Icon(
+                          Icons.check_circle,
+                          size: 18,
+                          color: Color(0xFF36C86A),
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Expanded(child: grid),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _ClaimCard extends StatelessWidget {
+class _ClaimCard extends ConsumerWidget {
   const _ClaimCard({
     required this.state,
     required this.controller,
@@ -720,7 +2000,7 @@ class _ClaimCard extends StatelessWidget {
   final AppLocalizations localizations;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final session = state.session;
     final ticket = state.selectedTicket;
     final patterns = session?.configuredPatterns ?? const [];
@@ -763,7 +2043,7 @@ class _ClaimCard extends StatelessWidget {
               localizations.claimSettlementLabel,
               style: Theme.of(context).textTheme.titleMedium,
             ),
-          if (!compact && session?.rulesVersion == 'EARLIEST_SPLIT_V1') ...[
+          if (!compact) ...[
             const SizedBox(height: 12),
             Text(localizations.earliestSplitRule),
             if (session?.claimWindowSeconds != null)
@@ -795,52 +2075,67 @@ class _ClaimCard extends StatelessWidget {
                         : controller.selectClaimPattern(value),
             ),
           if (!compact || patterns.length > 1) const SizedBox(height: 12),
-          FilledButton(
-            key: const ValueKey('claim-submit-button'),
-            onPressed:
-                state.isSubmittingClaim ||
-                    ticket == null ||
-                    state.selectedClaimPattern == null ||
-                    !state.canSubmitClaim
-                ? null
-                : () async {
-                    final outcome = await controller.submitClaim();
-                    if (!context.mounted) return;
-                    if (outcome == ClaimSubmissionOutcome.submitted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(localizations.claimSubmitted)),
+          if (controller.selectedClaimAlreadySubmitted)
+            Padding(
+              key: const ValueKey('claim-already-submitted-message'),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                localizations.claimAlreadySubmitted,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
+            )
+          else
+            FilledButton(
+              key: const ValueKey('claim-submit-button'),
+              onPressed:
+                  state.isSubmittingClaim ||
+                      ticket == null ||
+                      state.selectedClaimPattern == null ||
+                      !controller.canSubmitSelectedClaim
+                  ? null
+                  : () async {
+                      final outcome = await controller.submitClaim();
+                      if (!context.mounted) return;
+                      if (outcome == ClaimSubmissionOutcome.submitted) {
+                        final submittedState = session == null
+                            ? null
+                            : ref.read(liveGameControllerProvider(session.id));
+                        final submittedMessage =
+                            submittedState?.infoMessage ==
+                                'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
+                            ? localizations.claimSubmittedSettlementPaused
+                            : localizations.claimSubmitted;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(submittedMessage)),
+                        );
+                        return;
+                      }
+                      if (outcome != ClaimSubmissionOutcome.alreadySubmitted) {
+                        return;
+                      }
+                      await showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          key: const ValueKey('claim-already-submitted-dialog'),
+                          content: Text(localizations.claimAlreadySubmitted),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(localizations.claimDialogDismiss),
+                            ),
+                          ],
+                        ),
                       );
-                      return;
-                    }
-                    if (outcome != ClaimSubmissionOutcome.alreadySubmitted) {
-                      return;
-                    }
-                    await showDialog<void>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        key: const ValueKey('claim-already-submitted-dialog'),
-                        content: Text(localizations.claimAlreadySubmitted),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(localizations.claimDialogDismiss),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-            child: state.isSubmittingClaim
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(localizations.submitClaim),
-          ),
-          if (ticket == null) ...[
-            const SizedBox(height: 12),
-            Text(localizations.contractGapBody),
-          ],
+                    },
+              child: state.isSubmittingClaim
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(localizations.submitClaim),
+            ),
           if (!compact &&
               state.infoMessage != null &&
               state.infoMessage != 'CLAIM_ALREADY_SUBMITTED') ...[
@@ -848,6 +2143,8 @@ class _ClaimCard extends StatelessWidget {
             Text(
               state.infoMessage == 'CLAIM_SUBMITTED'
                   ? localizations.claimSubmitted
+                  : state.infoMessage == 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
+                  ? localizations.claimSubmittedSettlementPaused
                   : state.infoMessage!,
               style: TextStyle(color: Theme.of(context).colorScheme.primary),
             ),
@@ -893,7 +2190,7 @@ class _ClaimHistoryCard extends StatelessWidget {
           if (sessionClaims.isEmpty)
             AppStatusView(
               title: localizations.emptyState,
-              message: localizations.contractGapBody,
+              message: localizations.noClaimsForGame,
             )
           else
             Column(
@@ -936,11 +2233,11 @@ class _ClaimHistoryCard extends StatelessWidget {
                             ),
                           if (claim.prizeAmount != null)
                             Text(
-                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED" ? localizations.prizePaid : localizations.prizeAwaitingPayment}',
-                            ),
-                          if (claim.payoutCode != null)
-                            SelectableText(
-                              '${localizations.prizeCashCode}: ${claim.payoutCode}',
+                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED"
+                                  ? localizations.prizePaid
+                                  : claim.prizeStatus == "PENDING" && !claim.settlementEnabled
+                                  ? localizations.prizeSettlementPaused
+                                  : localizations.prizeAwaitingPayment}',
                             ),
                           if (claim.entitlementId != null)
                             Text(
@@ -1033,6 +2330,9 @@ class _TicketCell extends StatelessWidget {
     required this.isLatest,
     required this.border,
     required this.localizations,
+    required this.markColor,
+    this.oneAwayPulse,
+    this.onTap,
   });
 
   final int value;
@@ -1042,75 +2342,92 @@ class _TicketCell extends StatelessWidget {
   final bool isLatest;
   final Border border;
   final AppLocalizations localizations;
+  final Color markColor;
+  final double? oneAwayPulse;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final background = isLatest
+    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
+    final pulse = oneAwayPulse;
+    final background = isCalled
+        ? markColor.withValues(alpha: isLatest ? 0.95 : 0.72)
+        : isLatest
         ? colors.primaryContainer
-        : isCalled
-        ? colors.secondaryContainer
+        : isDarkTheme
+        ? Colors.white
         : colors.surface;
     final numberColor = isLatest
-        ? colors.onPrimaryContainer
+        ? Colors.white
         : isCalled
         ? colors.onSecondaryContainer
+        : isDarkTheme
+        ? colors.surface
         : colors.onSurface;
 
     return Semantics(
-      label: '$columnLetter ${isFree ? localizations.freeCenterLabel : value}',
+      label: oneAwayPulse == null
+          ? '$columnLetter ${isFree ? localizations.freeCenterLabel : value}'
+          : '$columnLetter $value, ${localizations.oneAwayFromWinHint}',
       selected: isCalled && !isFree,
       child: ExcludeSemantics(
         child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
+          duration: pulse != null || MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 180),
           decoration: BoxDecoration(color: background, border: border),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (isFree)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        localizations.freeCenterLabel.toUpperCase(),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: colors.onSecondaryContainer,
-                          fontWeight: FontWeight.w800,
+          foregroundDecoration: pulse == null
+              ? null
+              : BoxDecoration(
+                  border: Border.all(
+                    color: Color.lerp(colors.tertiary, colors.primary, pulse)!,
+                    width: 2,
+                  ),
+                ),
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (isFree)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          localizations.freeCenterLabel.toUpperCase(),
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: numberColor,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value.toString(),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: numberColor,
+                                fontWeight: isCalled
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
                         ),
                       ),
                     ),
                   ),
-                )
-              else
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        value.toString(),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: numberColor,
-                              fontWeight: isCalled
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (isCalled && !isFree)
-                Positioned(
-                  top: 1,
-                  right: 1,
-                  child: Icon(Icons.check, size: 13, color: colors.primary),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

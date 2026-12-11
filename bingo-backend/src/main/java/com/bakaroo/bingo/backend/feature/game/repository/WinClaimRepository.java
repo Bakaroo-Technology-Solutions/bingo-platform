@@ -73,8 +73,35 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     @Query("select c from WinClaim c where c.id = :id")
     Optional<WinClaim> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select claim.session.id from WinClaim claim where claim.id = :id")
+    Optional<Long> findSessionIdById(@Param("id") Long id);
+
     boolean existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(Long ticketId, BingoPatternType claimedPattern,
             int drawSequenceSnapshot);
 
+    boolean existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
+            Long ticketId, BingoPatternType claimedPattern);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select claim from WinClaim claim
+            where claim.ticket.id = :ticketId
+                and claim.claimedPattern = :pattern
+                and claim.serverValidationPassed = true
+            """)
+    List<WinClaim> findValidatedByTicketIdAndClaimedPatternForUpdate(
+            @Param("ticketId") Long ticketId,
+            @Param("pattern") BingoPatternType pattern);
+
+    boolean existsByTicketIdAndClaimedPattern(Long ticketId, BingoPatternType claimedPattern);
+
     List<WinClaim> findBySessionIdOrderByCreatedAtDesc(Long sessionId);
+
+    Optional<WinClaim> findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
+            Long ticketId, BingoPatternType pattern, WinClaimStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from WinClaim c where c.ticket.id = :ticketId and c.claimedPattern = :pattern order by c.createdAt desc")
+    List<WinClaim> findByTicketIdAndClaimedPatternForUpdate(@Param("ticketId") Long ticketId,
+            @Param("pattern") BingoPatternType pattern);
 }

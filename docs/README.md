@@ -1,5 +1,7 @@
 # Documentation
 
+Account preferences include a persisted `preferredCalendar` value (`AUTO`, `ETHIOPIAN`, or `GREGORIAN`) returned by authenticated profile APIs. `AUTO` resolves to Ethiopian for Amharic or Tigrigna profile languages and Gregorian otherwise. Ethiopian display dates retain the platform's Ethiopia wall-time convention; API and export date representations remain canonical Gregorian/ISO. English, Amharic, and Tigrinya/Tigrigna are supported Player and signed-in Admin language choices. Locale key parity and selected money-flow fallback checks run in component tests; device rendering still requires a separate emulator or device check.
+
 Start with the root [README](../README.md) for prerequisites and local quick start.
 
 ## Architecture and business rules
@@ -11,14 +13,15 @@ Start with the root [README](../README.md) for prerequisites and local quick sta
 ## Development and client guides
 
 - [Admin](../bingo-admin/README.md), [Player](../bingo-player/README.md),
-  [Agent](../bingo-agent/README.md), and [website](../bingo-website/README.md)
+  and [website](../bingo-website/README.md)
 
 ## Deployment and operations
 
 - [Production deployment](../deployment/README.md)
 - [One-time Admin bootstrap](../deployment/aws/ADMIN_BOOTSTRAP.md)
 - [Mobile package and store release](../deployment/mobile/README.md)
-- [V23 local QA backup, restore, and migration runbook](qa/local-bingo-qa-test-v23-runbook.md)
+- [Local QA schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
+- [Flyway deployment preflight](engineering/flyway-deployment-preflight.md)
 
 ## Testing and release controls
 

@@ -35,6 +35,10 @@ class ApiError implements Exception {
   String _baseUserMessage(AppLocalizations localizations) {
     if (cancelled) return '';
     if (code == 'ACCOUNT_SUSPENDED') return localizations.errorAccountSuspended;
+    if (code == 'PLAYER_ALREADY_LOGGED_IN' ||
+        code == 'PLAYER_SESSION_REPLACED') {
+      return localizations.errorPlayerAlreadyLoggedIn;
+    }
     if (outcomeUnknown) return localizations.errorTransactionUnknown;
     if (_isLoginPath &&
         ((statusCode == 401 || statusCode == 403) ||
@@ -73,12 +77,36 @@ class ApiError implements Exception {
     if (code == 'TICKET_PRIZE_ALREADY_AWARDED') {
       return localizations.errorTicketPrizeAwarded;
     }
+    if (code == 'WIN_CLAIM_TERMINAL') {
+      return localizations.errorClaimAlreadyFinal;
+    }
+    if (code == 'CLAIMANT_CANNOT_REVIEW') {
+      return localizations.errorClaimReviewSeparation;
+    }
+    if (code == 'WIN_NOT_UNCLAIMED') {
+      return localizations.errorUnclaimedWinResolved;
+    }
+    if (code == 'CLAIM_WINDOW_OPEN') {
+      return localizations.errorClaimWindowStillOpen;
+    }
+    if (code == 'PRIZE_NOT_PAYABLE' ||
+        code == 'PRIZE_SETTLEMENT_BLOCKED' ||
+        code == 'PRIZE_SETTLEMENT_PATH_UNSUPPORTED') {
+      return localizations.errorPrizeSettlementUnavailable;
+    }
+    if (code == 'CLAIM_REVIEWER_CANNOT_SETTLE' ||
+        code == 'CLAIMANT_CANNOT_SETTLE') {
+      return localizations.errorPrizeSettlementSeparation;
+    }
     if (code == 'SESSION_UNDERFUNDED') return localizations.errorGameFunding;
     if (code == 'SESSION_NOT_CLAIMABLE' || code == 'SESSION_ALREADY_STARTED') {
       return localizations.errorGameClosed;
     }
     if (code == 'SESSION_NOT_DRAWING') return localizations.errorGameNotOpen;
     if (code == 'SESSION_CAPACITY_REACHED') return localizations.errorGameFull;
+    if (code == 'SESSION_SALES_CUTOFF_REACHED') {
+      return localizations.errorTicketSalesCutoffReached;
+    }
     if (code == 'PLAYER_TICKET_LIMIT_REACHED') {
       return localizations.errorPlayerTicketLimitReached;
     }
@@ -88,24 +116,50 @@ class ApiError implements Exception {
     if (code == 'DEPOSIT_VERIFICATION_REQUIRED') {
       return localizations.errorDepositVerificationRequired;
     }
-    if (code == 'FINANCE_SEPARATION_OF_DUTIES_REQUIRED') {
+    if (code == 'DEPOSIT_AMOUNT_BELOW_MINIMUM') {
+      return localizations.depositAmountPositive;
+    }
+    if (code == 'DEPOSIT_AMOUNT_PRECISION_INVALID') {
+      return localizations.depositAmountPrecision;
+    }
+    if (code == 'DEPOSIT_AMOUNT_ABOVE_MAXIMUM') {
+      return localizations.depositAmountAboveMaximum;
+    }
+    if (code == 'DEPOSIT_BANK_ACCOUNT_INACTIVE') {
+      return localizations.errorDepositBankAccountInactive;
+    }
+    if (code == 'DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE' ||
+        code == 'RECEIVING_ACCOUNT_NOT_APPROVED_FOR_PLAYER_DEPOSITS') {
+      return localizations.errorDepositBankAccountNotEligible;
+    }
+    if (code == 'DEPOSIT_BANK_EVIDENCE_REQUIRED' ||
+        code == 'DEPOSIT_BANK_TRANSACTION_ALREADY_USED') {
+      return localizations.errorDepositBankEvidence;
+    }
+    if (code == 'WITHDRAWAL_AMOUNT_OUT_OF_RANGE') {
+      return localizations.errorWithdrawalAmountRange;
+    }
+    if (code == 'WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED') {
+      return localizations.errorWithdrawalDailyAmountLimit;
+    }
+    if (code == 'WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED') {
+      return localizations.errorWithdrawalDailyRequestLimit;
+    }
+    if (code == 'WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED' ||
+        code == 'WITHDRAWAL_SELF_REVIEW') {
+      return localizations.errorWithdrawalSeparation;
+    }
+    if (code == 'TELEBIRR_REFERENCE_INVALID' ||
+        code == 'TELEBIRR_REFERENCE_REQUIRED') {
+      return localizations.telebirrReferenceInvalid;
+    }
+    if (code == 'WALLET_ADJUSTMENT_SEPARATION_OF_DUTIES_REQUIRED') {
       return localizations.errorFinanceSeparation;
-    }
-    if (code == 'AGENT_NOT_APPROVED') {
-      return localizations.errorAgentApprovalRequired;
-    }
-    if (code == 'AGENT_NOT_ACTIVE') return localizations.errorAgentInactive;
-    if (code == 'AGENT_NOT_ELIGIBLE_FOR_FLOAT') {
-      return localizations.errorAgentFloatIneligible;
-    }
-    if (code == 'TOP_UP_NOT_VERIFIED') {
-      return localizations.errorTopUpNotVerified;
     }
     if (code == 'PAYOUT_ALREADY_SETTLED') {
       return localizations.errorPayoutSettled;
     }
-    if (code == 'TOP_UP_REQUEST_ALREADY_REVIEWED' ||
-        code == 'DEPOSIT_ALREADY_REVIEWED') {
+    if (code == 'DEPOSIT_ALREADY_REVIEWED') {
       return localizations.errorAlreadyReviewed;
     }
     if (code == 'CLOSED_TICKET_TERMINAL') {
@@ -117,7 +171,8 @@ class ApiError implements Exception {
     if (code == 'TRANSFER_LIMIT_EXCEEDED') {
       return localizations.errorTransferLimit;
     }
-    if (code == 'DAILY_TRANSFER_LIMIT_EXCEEDED') {
+    if (code == 'DAILY_TRANSFER_LIMIT_EXCEEDED' ||
+        code == 'PERIOD_TRANSFER_LIMIT_EXCEEDED') {
       return localizations.errorDailyTransferLimit;
     }
     if (code == 'TRANSFERS_DISABLED' || code == 'TRANSFER_POLICY_INACTIVE') {
@@ -130,6 +185,8 @@ class ApiError implements Exception {
       return localizations.errorInvalidPhone;
     }
     if (code == 'INVALID_PIN') return localizations.errorInvalidPin;
+    if (code == 'INVALID_CURRENT_PIN') return localizations.currentPinIncorrect;
+    if (code == 'PIN_REUSE_NOT_ALLOWED') return localizations.pinMustDiffer;
     if (code == 'DUPLICATE_TELEBIRR_REFERENCE' ||
         code == 'DUPLICATE_BANK_REFERENCE') {
       return localizations.errorDuplicateReference;
@@ -340,6 +397,6 @@ String _pathWithoutQuery(String path) => path.split('?').first;
 bool _isFinancialMutation(String method, String path) =>
     const {'POST', 'PUT', 'PATCH', 'DELETE'}.contains(method) &&
     RegExp(
-      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|payouts?|float(?:-top-up)?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
+      r'/(?:wallet/(?:deposits?|transfers?|withdrawals?|adjustments?|top-ups?|purchases?|tickets?|claims?)|wallet-adjustment(?:s|-requests)?|deposits?|transfers?|withdrawals?|payments?|top-ups?|purchases?|tickets?|claims?|prize-entitlements)(?:/|-|$)',
       caseSensitive: false,
     ).hasMatch(path);

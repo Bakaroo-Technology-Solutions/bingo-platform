@@ -1,6 +1,12 @@
-/// Presentation of API instants using Ethiopia's calendar and clock.
-/// Keep DateTime/ISO-8601 for transport, comparisons and durations.
+/// Presentation helpers for API instants. Keep DateTime/ISO-8601 for transport,
+/// comparisons and durations.
 abstract final class EthiopianDateTime {
+  static String preferredCalendar = 'AUTO';
+
+  static bool usesEthiopianCalendar(String languageCode) =>
+      preferredCalendar == 'ETHIOPIAN' ||
+      (preferredCalendar == 'AUTO' &&
+          (languageCode == 'am' || languageCode == 'ti'));
   static const _englishMonths = [
     'Meskerem',
     'Tikimt',
@@ -31,6 +37,63 @@ abstract final class EthiopianDateTime {
     'ነሐሴ',
     'ጳጉሜ',
   ];
+  static const _tigrinyaMonths = [
+    'መስከረም',
+    'ጥቅምቲ',
+    'ሕዳር',
+    'ታሕሳስ',
+    'ጥሪ',
+    'ለካቲት',
+    'መጋቢት',
+    'ሚያዝያ',
+    'ግንቦት',
+    'ሰነ',
+    'ሓምለ',
+    'ነሓሰ',
+    'ጳጉሜን',
+  ];
+  static const _gregorianEnglishMonths = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  static const _gregorianAmharicMonths = [
+    'ጃንዩወሪ',
+    'ፌብሩወሪ',
+    'ማርች',
+    'ኤፕሪል',
+    'ሜይ',
+    'ጁን',
+    'ጁላይ',
+    'ኦገስት',
+    'ሴፕቴምበር',
+    'ኦክቶበር',
+    'ኖቬምበር',
+    'ዲሴምበር',
+  ];
+  static const _gregorianTigrinyaMonths = [
+    'ጃንዩወሪ',
+    'ፌብሩወሪ',
+    'ማርች',
+    'ኤፕሪል',
+    'ሜይ',
+    'ጁን',
+    'ጁላይ',
+    'ኦገስት',
+    'ሴፕቴምበር',
+    'ኦክቶበር',
+    'ኖቬምበር',
+    'ዲሴምበር',
+  ];
 
   // A UTC-backed wall-clock value prevents the device timezone from affecting
   // the calendar date or hour. This value is for formatting only.
@@ -59,10 +122,22 @@ abstract final class EthiopianDateTime {
   }
 
   static String date(DateTime instant, {String languageCode = 'en'}) {
+    if (!usesEthiopianCalendar(languageCode)) {
+      final wall = _ethiopiaWallTime(instant);
+      final months = switch (languageCode) {
+        'am' => _gregorianAmharicMonths,
+        'ti' => _gregorianTigrinyaMonths,
+        _ => _gregorianEnglishMonths,
+      };
+      return '${wall.day} ${months[wall.month - 1]} ${wall.year}';
+    }
     final value = calendarDate(instant);
-    final amharic = languageCode == 'am';
-    final months = amharic ? _amharicMonths : _englishMonths;
-    final era = amharic ? 'ዓ.ም.' : 'E.C.';
+    final months = switch (languageCode) {
+      'am' => _amharicMonths,
+      'ti' => _tigrinyaMonths,
+      _ => _englishMonths,
+    };
+    final era = languageCode == 'en' ? 'E.C.' : 'ዓ.ም.';
     return '${value.day} ${months[value.month - 1]} ${value.year} $era';
   }
 
@@ -70,14 +145,29 @@ abstract final class EthiopianDateTime {
     final wall = _ethiopiaWallTime(instant);
     final hour = (wall.hour + 6) % 12;
     final daytime = wall.hour >= 6 && wall.hour < 18;
-    final amharic = languageCode == 'am';
-    final period = amharic
-        ? (daytime ? 'ቀን' : 'ሌሊት')
-        : (daytime ? 'daytime' : 'nighttime');
+    final period = switch (languageCode) {
+      'am' => daytime ? 'ቀን' : 'ሌሊት',
+      'ti' => daytime ? 'መዓልቲ' : 'ለይቲ',
+      _ => daytime ? 'daytime' : 'nighttime',
+    };
     return '${hour == 0 ? 12 : hour}:${wall.minute.toString().padLeft(2, '0')} $period';
   }
 
   static String dateTime(DateTime instant, {String languageCode = 'en'}) =>
       '${date(instant, languageCode: languageCode)} · '
       '${time(instant, languageCode: languageCode)}';
+
+  static String deviceDateTime(
+    DateTime instant, {
+    String languageCode = 'en',
+  }) {
+    final local = instant.toLocal();
+    final localCalendarDay = DateTime.utc(local.year, local.month, local.day, 12);
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final period = local.hour < 12 ? 'AM' : 'PM';
+    final zone = local.timeZoneName;
+    return '${date(localCalendarDay, languageCode: languageCode)} · '
+        '$hour:${local.minute.toString().padLeft(2, '0')} $period'
+        '${zone.isEmpty ? '' : ' $zone'}';
+  }
 }

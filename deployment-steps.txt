@@ -1,0 +1,102 @@
+# Bingo deployment and publishing checklist
+
+Use the [canonical deployment guide](deployment-guide.md) for all URLs, ports,
+schemas, filesystem paths, variable/secret values, and generation guidance.
+Use this file only as the ordered readiness checklist. Never print or commit
+secret values. GitHub secrets are write-only.
+
+## 1. Configure the repository and protected environments
+
+- [ ] Confirm workflows target the canonical repository
+      `Bakaroo-Technology-Solutions/bingo-platform`.
+- [ ] Configure the `test` Environment to allow `develop` only. Do not require
+      approval if test deployments and uploads should be automatic.
+- [ ] Configure the `prod` Environment to allow `release` only. Require an
+      independent reviewer, prevent self-review, and disable bypass where
+      available. Merely naming an Environment does not require approval.
+- [ ] Confirm branch rules require reviewed promotion through `develop` and
+      `release`; restrict changes to deployment workflows and scripts.
+- [ ] Keep deployment and store credentials Environment-scoped. Do not use
+      repository-wide secrets as a production fallback.
+
+## 2. Provision the shared host and databases
+
+- [ ] Provision one host with Java 25, Nginx, systemd, MySQL network access,
+      and the deployment SSH account with passwordless `sudo`.
+- [ ] Configure DNS, Nginx, TLS, databases, and per-environment filesystem
+      layout exactly as specified in the canonical guide. The application
+      workflow does not modify host networking or create database resources.
+- [ ] Verify the MySQL server certificate chain supports
+      `VERIFY_IDENTITY`; both lanes disable public-key retrieval.
+
+## 3. Add deployment variables to both Environments
+
+Configure and verify every required GitHub Environment variable using the
+canonical guide. This includes database, URL/origin, email, wallet/payout,
+public-site, and bootstrap settings. Set `ADMIN_BOOTSTRAP_EMAILS` to the
+intended comma-separated Admin addresses in both `test` and `prod`; bootstrap
+runs automatically on backend deployments from `develop` and `release`.
+Confirm current Environment values in GitHub Settings; a variable name
+existing does not prove its value is correct.
+
+## 4. Add deployment secrets to both Environments
+
+- [ ] `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY_B64`: use the
+      provisioned host, SSH account, and the private key whose public half is
+      authorized on that account. The key must be unencrypted for unattended
+      Actions use. Preserve existing valid credentials.
+- [ ] `MYSQL_PASSWORD`: password for the application DB account; update MySQL
+      and the matching Environment together.
+- [ ] `JWT_SECRET`: at least 32 characters; generate an independent value per
+      Environment with `openssl rand -hex 32`, then preserve it across deploys.
+- [ ] `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN`: generate
+      independent 32+ character values per Environment. Each corresponding
+      backend/batch pair must share its token. These remain required while the
+      batch scheduler is disabled.
+- [ ] Preserve the existing bank encryption key. The workflow accepts
+      `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and currently falls back to the
+      existing `BINGO_FLOAT_BANK_ENCRYPTION_KEY`; never replace it without an
+      approved ciphertext migration.
+- [ ] For Graph email, supply `MICROSOFT_GRAPH_TENANT_ID`,
+      `MICROSOFT_GRAPH_CLIENT_ID`, and `MICROSOFT_GRAPH_CLIENT_SECRET` from an
+      Entra app with approved `Mail.Send` application access. For SMTP, supply
+      the provider's `SPRING_MAIL_USERNAME` and `SPRING_MAIL_PASSWORD`.
+
+See the inventory and [email setup](deployment/aws/EMAIL_PROVIDERS.md) for
+generation details and the [Admin bootstrap procedure](deployment/aws/ADMIN_BOOTSTRAP.md)
+for approval/expiry requirements.
+
+## 5. Configure mobile publishing
+
+- [ ] Configure mobile app IDs, store variables, and build-number base in
+      both Environments as specified in the canonical guide.
+- [ ] Set the Android signing secrets, `GOOGLE_PLAY_JSON`, Apple distribution
+      certificate/profile/keychain secrets, and `APPSTORE_DEPLOYER_KEY` as
+      detailed in [mobile store setup](deployment/mobile/README.md).
+- [ ] Preserve the registered Android upload key and Apple signing identity.
+      Keep signing credentials Environment-scoped; use separately scoped
+      store API/service accounts for test/prod where practical.
+- [ ] Verify mobile backend URLs are selected from branch as specified in the
+      guide; there is no manual URL override.
+- [ ] Confirm `prod` reviewer protection is active before relying on approval
+      for release candidates. Android production promotion and iOS App Store
+      review submission are separate manual workflows.
+
+## 6. Deploy and verify
+
+- [ ] Merge reviewed application changes to `develop`; check the GitHub Actions
+      run and validate the test API, Admin, website, email, schema, and logs.
+- [ ] Resolve failures and verify test behavior before promotion.
+- [ ] Merge the approved release into `release`; approve the `prod` Environment
+      deployment and verify production health, CORS/WebSockets, email, wallet
+      policies, payment instructions, and persistence.
+- [ ] For mobile production release, use the successful `release` candidate's
+      exact version and provenance run in the manual production workflows.
+- [ ] For partial deployment failures, inspect the failed step, fix the cause,
+      then dispatch a full redeployment from the latest corresponding branch.
+      Do not restore or alter database state as an application rollback.
+
+The backend and mobile publish workflows are guarded for the canonical
+`Bakaroo-Technology-Solutions/bingo-platform` repository. The optional
+Admin-browser E2E workflow is separate and needs its own non-production
+`admin-e2e` Environment.

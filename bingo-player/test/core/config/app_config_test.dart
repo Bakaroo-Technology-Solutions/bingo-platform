@@ -1,7 +1,27 @@
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('uses the local host bridge in debug Android when URL is omitted', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final config = AppConfig.fromEnvironment();
+
+    expect(config.apiBaseUrl, 'http://10.0.2.2:8080');
+    expect(config.isValid, isTrue);
+  });
+
+  test('does not default a missing URL on other platforms', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final config = AppConfig.fromEnvironment();
+
+    expect(config.problem, ApiBaseUrlProblem.missing);
+  });
+
   test('requires an explicitly supplied API base URL', () {
     const config = AppConfig(apiBaseUrl: '', apiBaseUrlLabel: 'API_BASE_URL');
 
@@ -70,6 +90,7 @@ void main() {
   test('requires HTTPS and rejects loopback hosts in production', () {
     for (final value in [
       'http://api.example.com',
+      'http://api.test.bingo.bakaroo.com',
       'https://localhost:8080',
       'https://127.0.0.1:8080',
       'https://[::1]:8080',
@@ -83,6 +104,32 @@ void main() {
       );
       expect(config.isValid, isFalse, reason: value);
     }
+  });
+
+  test('allows release HTTP only for the explicitly enabled test API', () {
+    const config = AppConfig(
+      apiBaseUrl: 'http://api.test.bingo.bakaroo.com',
+      apiBaseUrlLabel: 'API_BASE_URL',
+      isProduction: true,
+      allowInsecureTestApi: true,
+    );
+
+    expect(config.isValid, isTrue);
+    expect(
+      config.liveGameWebSocketUri,
+      Uri.parse('ws://api.test.bingo.bakaroo.com/ws'),
+    );
+  });
+
+  test('does not allow release HTTP for other hosts even with test flag', () {
+    const config = AppConfig(
+      apiBaseUrl: 'http://api.example.com',
+      apiBaseUrlLabel: 'API_BASE_URL',
+      isProduction: true,
+      allowInsecureTestApi: true,
+    );
+
+    expect(config.problem, ApiBaseUrlProblem.productionRequiresHttps);
   });
 
   test('derives a secure WebSocket URI for production HTTPS', () {

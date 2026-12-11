@@ -10,11 +10,32 @@ import {
   formatEthiopianDateTime,
   formatEthiopianNumericDate,
   formatEthiopianTime,
+  formatDualCalendarDateTime,
+  formatDateTimeInTimeZone,
+  resolveEffectiveCalendar,
 } from "./ethiopianDateTime";
 
 describe("Ethiopian date-time formatting", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    window.sessionStorage.setItem("bingo-admin-session", JSON.stringify({ user: { preferredLanguage: "am", preferredCalendar: "AUTO" } }));
+  });
+
+  it("resolves automatic calendars and explicit overrides", () => {
+    expect(resolveEffectiveCalendar("en", "AUTO")).toBe("GREGORIAN");
+    expect(resolveEffectiveCalendar("am", "AUTO")).toBe("ETHIOPIAN");
+    expect(resolveEffectiveCalendar("ti", "AUTO")).toBe("ETHIOPIAN");
+    expect(resolveEffectiveCalendar(undefined, "AUTO")).toBe("GREGORIAN");
+    expect(resolveEffectiveCalendar("fr", "AUTO")).toBe("GREGORIAN");
+    expect(resolveEffectiveCalendar("am", "GREGORIAN")).toBe("GREGORIAN");
+    expect(resolveEffectiveCalendar("en", "ETHIOPIAN")).toBe("ETHIOPIAN");
+  });
+
+  it("shows both calendars with the selected one first for a transaction timestamp", () => {
+    const formatted = formatDualCalendarDateTime("2026-09-11T00:30:00.000Z");
+    expect(formatted).toContain("Ethiopian: 1 Meskerem 2019 E.C.");
+    expect(formatted).toContain("EAT, UTC+03:00");
+    expect(formatted).toContain("Gregorian: 11 Sept 2026");
   });
 
   it("uses Ethiopia's clock and calendar for API instants", () => {
@@ -40,10 +61,22 @@ describe("Ethiopian date-time formatting", () => {
     );
   });
 
+  it("formats schedule instants in the selected device timezone", async () => {
+    window.sessionStorage.setItem("bingo-admin-session", JSON.stringify({ user: { preferredLanguage: "en", preferredCalendar: "GREGORIAN" } }));
+    await i18n.changeLanguage("en");
+
+    expect(
+      formatDateTimeInTimeZone("2026-12-07T01:30:00.000Z", "America/New_York"),
+    ).toBe("Dec 6, 2026 · 8:30 PM EST");
+  });
+
   it("uses the supplied fallback for invalid timestamps", () => {
     expect(formatEthiopianDateTime("not-a-date", "Not available")).toBe(
       "Not available",
     );
+    expect(
+      formatDateTimeInTimeZone("not-a-date", "America/New_York", "Not available"),
+    ).toBe("Not available");
   });
 
   it("round-trips an Ethiopian calendar date for scheduling", () => {

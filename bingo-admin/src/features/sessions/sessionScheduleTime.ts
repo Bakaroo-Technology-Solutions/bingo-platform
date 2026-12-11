@@ -77,7 +77,7 @@ export function formatEthiopianScheduleDate(instant: Date, timeZone: string): st
   return localDate ? formatEthiopianDateInput(`${localDate}T12:00:00Z`) : "";
 }
 
-export function getDefaultEthiopianRoomScheduleTime(timeZone: string, now = new Date()) {
+export function getDefaultEthiopianScheduleTime(timeZone: string, now = new Date()) {
   const defaultInstant = new Date(now.getTime() + 5 * 60 * 1000);
   const defaultStart = formatDateTimeLocal(defaultInstant, timeZone);
   return {
@@ -86,29 +86,29 @@ export function getDefaultEthiopianRoomScheduleTime(timeZone: string, now = new 
   };
 }
 
-export function resolveEthiopianRoomScheduleTime(ethiopianDate: string, time: string, timeZone: string, now = new Date()): ScheduleTimeResult {
+export function resolveEthiopianScheduleTime(ethiopianDate: string, time: string, timeZone: string, now = new Date()): ScheduleTimeResult {
   const gregorianDate = ethiopianDateInputToGregorianDate(ethiopianDate);
   if (!gregorianDate) return { instant: null, error: "Enter a valid Ethiopian calendar date." };
-  return resolveRoomScheduleTime(`${gregorianDate}T${time}`, timeZone, now);
+  return resolveScheduleTime(`${gregorianDate}T${time}`, timeZone, now);
 }
 
-export function resolveRoomScheduleTime(value: string, timeZone: string, now = new Date()): ScheduleTimeResult {
+export function resolveScheduleTime(value: string, timeZone: string, now = new Date()): ScheduleTimeResult {
   try {
     new Intl.DateTimeFormat("en-GB", { timeZone }).format(now);
     const parts = wallTimeParts(value);
     if (!parts) return { instant: null, error: "Enter a valid scheduled start time." };
     const candidates = matchingInstants(parts, timeZone);
     if (candidates.length === 0) {
-      return { instant: null, error: "This local time does not exist in the room time zone. Choose another time." };
+      return { instant: null, error: "This local time does not exist in the device time zone. Choose another time." };
     }
     if (candidates.length > 1) {
-      return { instant: null, error: "This local time occurs twice in the room time zone. Choose another time." };
+      return { instant: null, error: "This local time occurs twice in the device time zone. Choose another time." };
     }
     if (candidates[0].getTime() <= now.getTime()) {
       return { instant: null, error: "Scheduled start must be in the future." };
     }
     return { instant: candidates[0], error: null };
   } catch {
-    return { instant: null, error: "The selected room has an invalid time zone." };
+    return { instant: null, error: "The device has an invalid time zone." };
   }
 }

@@ -1,4 +1,4 @@
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,7 +6,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Link,
   Paper,
   Stack,
@@ -27,6 +26,7 @@ import {
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import {
   ListRefreshButton,
   ListRefreshError,
@@ -130,7 +130,7 @@ export function SessionTicketsPage() {
     setSearchParams({ sessionId: String(sessionId) }, { replace: true });
   }
 
-  if (sessionsQuery.isLoading) {
+  if (selectedSessionId === null && sessionsQuery.isLoading) {
     return (
       <StatusState
         title={t("Loading sessions")}
@@ -140,7 +140,7 @@ export function SessionTicketsPage() {
     );
   }
 
-  if (sessionsQuery.error && !sessionsQuery.data) {
+  if (selectedSessionId === null && sessionsQuery.error && !sessionsQuery.data) {
     return (
       <StatusState
         title={t("Unable to load sessions")}
@@ -155,21 +155,23 @@ export function SessionTicketsPage() {
   }
 
   return (
-    <Stack spacing={3}>
-      <AdminPageHeader
-        title={t("Session ticket lookup")}
-        description={t(
-          "Find a session, then review the tickets purchased for it.",
-        )}
-        refresh={{
-          isFetching: sessionsQuery.isFetching,
-          failed: sessionsQuery.isRefetchError,
-          error: sessionsQuery.error,
-          onRefresh: () => sessionsQuery.refetch(),
-        }}
-      />
+    <Stack spacing={2.5}>
+      {selectedSessionId === null ? (
+        <AdminPageHeader
+          title={t("Session ticket lookup")}
+          description={t(
+            "Find a session, then review the tickets purchased for it.",
+          )}
+          refresh={{
+            isFetching: sessionsQuery.isFetching,
+            failed: sessionsQuery.isRefetchError,
+            error: sessionsQuery.error,
+            onRefresh: () => sessionsQuery.refetch(),
+          }}
+        />
+      ) : null}
 
-      <Stack spacing={1.5}>
+      {selectedSessionId === null ? <Stack spacing={1.5}>
         <TextField
           label={t("Search sessions")}
           placeholder={t("Session name, room, or ID")}
@@ -213,13 +215,14 @@ export function SessionTicketsPage() {
                   </TableCell>
                   <TableCell>{item.roomName}</TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={item.state}
                       label={translateAdminStatus(item.state, t)}
                       size="small"
                     />
                   </TableCell>
                   <TableCell>
-                    {formatEthiopianDateTime(item.scheduledStartAt)}
+                    {formatDeviceDateTime(item.scheduledStartAt)}
                   </TableCell>
                   <TableCell align="right">{item.ticketCount}</TableCell>
                   <TableCell align="right">
@@ -255,7 +258,7 @@ export function SessionTicketsPage() {
           onRowsPerPageChange={() => undefined}
           rowsPerPageOptions={[20]}
         />
-      </Stack>
+      </Stack> : null}
 
       {selectedSessionId === null ? (
         <Alert severity="info">
@@ -263,38 +266,205 @@ export function SessionTicketsPage() {
         </Alert>
       ) : (
         <Stack spacing={1.5}>
-          <Box>
-            <Typography variant="h5">
-              {selectedSession?.sessionName ?? t("Session")} {t("#")}
-              {selectedSessionId}
-            </Typography>
-            <Typography color="text.secondary">
-              {selectedSession
-                ? `${selectedSession.roomName} · ${translateAdminStatus(selectedSession.state, t)}`
-                : ""}
-              {ticketsQuery.data
-                ? ` · ${ticketsQuery.data.totalElements} ${t("tickets")}`
-                : ""}
-            </Typography>
-          </Box>
-          <TextField
-            label={t("Search tickets")}
-            placeholder={t(
-              "Player name, phone, public code, or ticket ID (#123)",
-            )}
-            value={ticketQuery}
-            onChange={(event) => {
-              setTicketQuery(event.target.value);
-              setTicketPage(0);
+          <Paper
+            variant="outlined"
+            sx={{
+              p: { xs: 1.75, sm: 2.5 },
+              borderRadius: 3,
+              background:
+                "linear-gradient(135deg, rgba(183, 70, 22, 0.07), rgba(255, 255, 255, 0.98) 60%)",
             }}
-            size="small"
-            fullWidth
-          />
-          <Stack direction="row" justifyContent="flex-end" alignItems="center">
-            <ListRefreshButton
-              refreshing={ticketsQuery.isFetching}
-              onRefresh={() => ticketsQuery.refetch()}
-            />
+          >
+            <Stack spacing={{ xs: 1.75, sm: 2.5 }}>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                justifyContent="space-between"
+                alignItems={{ xs: "stretch", sm: "center" }}
+                spacing={2}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    variant="overline"
+                    color="text.secondary"
+                    sx={{ letterSpacing: 1.1 }}
+                  >
+                    {t("Session")} {t("#")}
+                    {selectedSessionId}
+                  </Typography>
+                  <Typography
+                    variant="h5"
+                    fontWeight={700}
+                    sx={{ overflowWrap: "anywhere" }}
+                  >
+                    {selectedSession?.sessionName ?? t("Session")}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {selectedSession?.roomName ?? t("Loading session details")}
+                  </Typography>
+                </Box>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  alignItems={{ xs: "stretch", sm: "center" }}
+                  spacing={1}
+                >
+                  <Button
+                    component={RouterLink}
+                    to="/sessions"
+                    size="small"
+                    variant="outlined"
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {t("Back to sessions")}
+                  </Button>
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      px: 2.25,
+                      py: 1.5,
+                      minWidth: { sm: 190 },
+                      borderRadius: 2.5,
+                      bgcolor: "primary.main",
+                      color: "primary.contrastText",
+                    }}
+                  >
+                    <Typography variant="caption" sx={{ opacity: 0.82 }}>
+                      {t("Ticket price")}
+                    </Typography>
+                    <Typography variant="h5" fontWeight={700}>
+                      {selectedSession
+                        ? `${selectedSession.currency} ${selectedSession.ticketPrice}`
+                        : "—"}
+                    </Typography>
+                  </Paper>
+                </Stack>
+              </Stack>
+
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "repeat(2, minmax(0, 1fr))",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                  },
+                  gap: { xs: 0.75, sm: 1 },
+                }}
+              >
+                <Box
+                  sx={{
+                    minWidth: 0,
+                    p: { xs: 1, sm: 1.25 },
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    {t("Status")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
+                    {selectedSession
+                      ? translateAdminStatus(selectedSession.state, t)
+                      : "—"}
+                  </Typography>
+                </Box>
+                <Box
+                  sx={{
+                    minWidth: 0,
+                    p: { xs: 1, sm: 1.25 },
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    {t("Tickets sold")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {selectedSession?.ticketCount ??
+                      ticketsQuery.data?.totalElements ??
+                      "—"}
+                  </Typography>
+                </Box>
+                <Box
+                  sx={{
+                    minWidth: 0,
+                    p: { xs: 1, sm: 1.25 },
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    {t("Capacity")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {selectedSession?.sessionCapacity ?? "—"}
+                  </Typography>
+                </Box>
+                <Box
+                  sx={{
+                    minWidth: 0,
+                    p: { xs: 1, sm: 1.25 },
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    {t("Scheduled start")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
+                    {selectedSession
+                      ? formatDeviceDateTime(selectedSession.scheduledStartAt)
+                      : "—"}
+                  </Typography>
+                </Box>
+              </Box>
+            </Stack>
+          </Paper>
+          <Stack
+            component="section"
+            aria-label={t("Tickets")}
+            direction={{ xs: "column", sm: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", sm: "center" }}
+            gap={1.5}
+            sx={{ minWidth: 0 }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="h6">{t("Tickets")}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t("Showing")}{" "}
+                {ticketsQuery.data?.totalElements ?? tickets.length}{" "}
+                {t("tickets")}
+              </Typography>
+            </Box>
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ minWidth: 0, width: { xs: "100%", sm: "auto" } }}
+            >
+              <TextField
+                label={t("Search tickets")}
+                placeholder={t("Player name, phone, or ticket number")}
+                value={ticketQuery}
+                onChange={(event) => {
+                  setTicketQuery(event.target.value);
+                  setTicketPage(0);
+                }}
+                size="small"
+                sx={{ flex: 1, minWidth: 0, maxWidth: { sm: 420 } }}
+              />
+              <ListRefreshButton
+                refreshing={ticketsQuery.isFetching}
+                onRefresh={() => ticketsQuery.refetch()}
+              />
+            </Stack>
           </Stack>
           {ticketsQuery.isRefetchError ? (
             <ListRefreshError
@@ -314,56 +484,65 @@ export function SessionTicketsPage() {
           {ticketsQuery.isFetching ? (
             <Alert severity="info">{t("Updating ticket results...")}</Alert>
           ) : null}
-          <TableContainer component={Paper} variant="outlined">
+          <TableContainer
+            component={Paper}
+            variant="outlined"
+            sx={{ borderRadius: 2.5 }}
+          >
             <Table
               size="small"
               aria-label={t("Tickets for session {{sessionId}}", {
                 sessionId: selectedSessionId,
               })}
+              sx={{ minWidth: { xs: 700, md: 0 } }}
             >
               <TableHead>
                 <TableRow>
-                  <TableCell>{t("Ticket ID")}</TableCell>
+                  <TableCell>{t("Ticket number")}</TableCell>
                   <TableCell>{t("Player")}</TableCell>
                   <TableCell>{t("Phone")}</TableCell>
-                  <TableCell>{t("Public code")}</TableCell>
                   <TableCell>{t("Purchased")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {tickets.map((ticket) => (
-                  <TableRow key={ticket.ticketId} hover>
-                    <TableCell>
-                      {t("#")}
-                      {ticket.ticketId}
-                    </TableCell>
-                    <TableCell>
-                      {canOpenPlayer ? (
-                        <Link
-                          component={RouterLink}
-                          to={`/players/${ticket.playerId}`}
-                          underline="hover"
-                        >
-                          {ticket.playerName}
-                        </Link>
-                      ) : (
-                        ticket.playerName
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {ticket.playerPhone ?? t("Not available")}
-                    </TableCell>
-                    <TableCell>{ticket.publicTicketCode}</TableCell>
-                    <TableCell>
-                      {formatEthiopianDateTime(ticket.purchasedAt)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+              {tickets.map((ticket) => (
+                <TableRow key={ticket.ticketId} hover>
+                  <TableCell
+                    sx={{
+                      color: "primary.dark",
+                      fontFamily: "monospace",
+                      fontWeight: 600,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {ticket.publicTicketCode}
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>
+                    {canOpenPlayer ? (
+                      <Link
+                        component={RouterLink}
+                        to={`/players/${ticket.playerId}`}
+                        underline="hover"
+                      >
+                        {ticket.playerName}
+                      </Link>
+                    ) : (
+                      ticket.playerName
+                    )}
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap" }}>
+                    {ticket.playerPhone ?? t("Not available")}
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap" }}>
+                    {formatDeviceDateTime(ticket.purchasedAt)}
+                  </TableCell>
+                </TableRow>
+              ))}
                 {!ticketsQuery.isFetching &&
                 !ticketsQuery.error &&
                 tickets.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center">
+                    <TableCell colSpan={4} align="center">
                       {ticketQuery.trim()
                         ? t("No tickets match this session and search.")
                         : t("No tickets have been purchased for this session.")}

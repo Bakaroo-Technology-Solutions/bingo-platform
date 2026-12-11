@@ -4,6 +4,9 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/support/domain/support_models.dart';
+import 'package:bingo_player/src/features/support/data/pending_support_ticket_storage.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:uuid/uuid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,18 +19,54 @@ const _categories = [
   'ACCOUNT',
   'WALLET',
   'GAME',
-  'AGENT',
   'TECHNICAL',
   'BILLING',
   'OTHER',
 ];
 const _priorities = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
 
-class SupportScreen extends ConsumerWidget {
+class SupportScreen extends ConsumerStatefulWidget {
   const SupportScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SupportScreen> createState() => _SupportScreenState();
+}
+
+class _SupportScreenState extends ConsumerState<SupportScreen> {
+  final List<SupportTicketSummary> _additionalTickets = [];
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _nextPage = 1;
+
+  Future<void> _loadMore(int nextPage) async {
+    setState(() => _loadingMore = true);
+    try {
+      final page = await ref
+          .read(supportApiProvider)
+          .getMyTickets(page: nextPage, size: 20);
+      if (mounted) {
+        setState(() {
+          _additionalTickets.addAll(page.content);
+          _hasMore = !page.last;
+          _nextPage = page.page + 1;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        final message =
+            userFacingApiError(error, AppLocalizations.of(context)!) ??
+            AppLocalizations.of(context)!.errorGeneric;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
     final tickets = ref.watch(playerSupportTicketsProvider);
 
@@ -38,7 +77,14 @@ class SupportScreen extends ConsumerWidget {
           IconButton(
             key: const ValueKey('support-refresh-button'),
             tooltip: localizations.refresh,
-            onPressed: () => ref.invalidate(playerSupportTicketsProvider),
+            onPressed: () {
+              setState(() {
+                _additionalTickets.clear();
+                _hasMore = true;
+                _nextPage = 1;
+              });
+              ref.invalidate(playerSupportTicketsProvider);
+            },
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -94,42 +140,265 @@ class SupportScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              data: (page) => page.content.isEmpty
+              data: (page) => page.content.isEmpty && _additionalTickets.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 28),
                       child: Center(child: Text(localizations.supportEmpty)),
                     )
                   : Column(
-                      children: page.content
-                          .map(
-                            (ticket) => Card(
-                              child: ListTile(
-                                key: ValueKey('support-ticket-${ticket.id}'),
-                                title: Text(ticket.subject),
-                                subtitle: Text(
-                                  '${ticket.ticketNumber} · ${ticket.category} · ${EthiopianDateTime.dateTime(ticket.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
-                                ),
-                                trailing: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(ticket.status),
-                                    Text(
-                                      ticket.priority,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelSmall,
-                                    ),
-                                  ],
+                      children: <Widget>[
+                        ...[...page.content, ..._additionalTickets].map(
+                          (ticket) => Card(
+                            child: ListTile(
+                              key: ValueKey('support-ticket-${ticket.id}'),
+                              title: Text(ticket.subject),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => SupportTicketDetailScreen(
+                                    ticketId: ticket.id,
+                                  ),
                                 ),
                               ),
+                              subtitle: Text(
+                                '${ticket.ticketNumber} · ${ticket.category} · ${EthiopianDateTime.dateTime(ticket.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                              ),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(ticket.status),
+                                  Text(
+                                    ticket.priority,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
                             ),
-                          )
-                          .toList(),
+                          ),
+                        ),
+                        if (_additionalTickets.isEmpty ? !page.last : _hasMore)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: OutlinedButton(
+                              onPressed: _loadingMore
+                                  ? null
+                                  : () => _loadMore(_nextPage),
+                              child: _loadingMore
+                                  ? const CircularProgressIndicator()
+                                  : Text(localizations.supportLoadMore),
+                            ),
+                          ),
+                      ],
                     ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class SupportTicketDetailScreen extends ConsumerStatefulWidget {
+  const SupportTicketDetailScreen({super.key, required this.ticketId});
+  final int ticketId;
+  @override
+  ConsumerState<SupportTicketDetailScreen> createState() =>
+      _SupportTicketDetailScreenState();
+}
+
+class _SupportTicketDetailScreenState
+    extends ConsumerState<SupportTicketDetailScreen> {
+  final _reply = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  late Future<SupportTicketDetail> _detail;
+  @override
+  void initState() {
+    super.initState();
+    _detail = ref.read(supportApiProvider).getMyTicket(widget.ticketId);
+  }
+
+  @override
+  void dispose() {
+    _reply.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_reply.text.trim().isEmpty || _busy) return;
+    final user = ref.read(authSessionControllerProvider).session?.user;
+    if (user == null) return;
+    final body = _reply.text.trim();
+    final storage = ref.read(pendingSupportTicketStorageProvider);
+    String idempotencyKey;
+    try {
+      final pending = await storage.readReply(user.id, widget.ticketId);
+      final retained = pending != null && pending.body == body
+          ? pending
+          : PendingSupportReply(body, const Uuid().v4());
+      idempotencyKey = retained.key;
+      await storage.writeReply(user.id, widget.ticketId, retained);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = AppLocalizations.of(context)!.supportReplySaveError,
+        );
+      }
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await ref
+          .read(supportApiProvider)
+          .reply(widget.ticketId, body, idempotencyKey: idempotencyKey);
+      try {
+        await storage.clearReply(user.id, widget.ticketId);
+      } catch (_) {
+        // The same key safely replays if a later submission repeats this text.
+      }
+      if (!mounted) return;
+      setState(() {
+        _detail = Future.value(result);
+        _reply.clear();
+      });
+    } catch (error) {
+      final parsed = normalizeApiError(error);
+      if (!parsed.outcomeUnknown && !parsed.cancelled) {
+        try {
+          await storage.clearReply(user.id, widget.ticketId);
+        } catch (_) {
+          // Replacing the stored body on the next attempt creates a fresh key.
+        }
+      }
+      if (mounted) {
+        setState(
+          () => _error = parsed.cancelled
+              ? null
+              : (parsed.userMessage(AppLocalizations.of(context)!) == ''
+                    ? AppLocalizations.of(context)!.supportReplyError
+                    : parsed.userMessage(AppLocalizations.of(context)!)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(localizations.supportConversationTitle)),
+      body: FutureBuilder<SupportTicketDetail>(
+        future: _detail,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text(localizations.supportLoadError));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final ticket = snapshot.data!;
+          final closed = ticket.status == 'CLOSED';
+          final currentUserId = ref
+              .watch(authSessionControllerProvider)
+              .session
+              ?.user
+              .id;
+          return ResponsiveContent(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ticket.ticketNumber,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      Text(
+                        ticket.subject,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(localizations.supportStatus(ticket.status)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: ticket.messages
+                        .map(
+                          (m) => Card(
+                            child: ListTile(
+                              title: Text(m.body),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    m.authorId == currentUserId
+                                        ? localizations.supportYou
+                                        : localizations.supportTeam,
+                                  ),
+                                  Text(
+                                    EthiopianDateTime.dateTime(
+                                      m.createdAt,
+                                      languageCode: Localizations.localeOf(
+                                        context,
+                                      ).languageCode,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+                if (!closed)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _reply,
+                          minLines: 2,
+                          maxLines: 5,
+                          decoration: InputDecoration(
+                            labelText: localizations.supportReply,
+                          ),
+                        ),
+                        if (_error != null)
+                          Text(
+                            _error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton(
+                            onPressed: _busy ? null : _send,
+                            child: _busy
+                                ? const CircularProgressIndicator()
+                                : Text(localizations.supportSendReply),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -153,6 +422,27 @@ class _SupportTicketFormScreenState
   String? _error;
   ApiError? _apiError;
   bool _submitting = false;
+  PendingSupportTicket? _pending;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final user = ref.read(authSessionControllerProvider).session?.user;
+      if (user == null || !mounted) return;
+      final pending = await ref
+          .read(pendingSupportTicketStorageProvider)
+          .read(user.id);
+      if (!mounted || pending == null) return;
+      setState(() {
+        _pending = pending;
+        _subjectController.text = pending.request.subject;
+        _descriptionController.text = pending.request.description;
+        _category = pending.request.category;
+        _priority = pending.request.priority;
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -163,6 +453,30 @@ class _SupportTicketFormScreenState
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final user = ref.read(authSessionControllerProvider).session?.user;
+    if (user == null) return;
+    final request =
+        _pending?.request ??
+        SupportTicketCreateRequest(
+          subject: _subjectController.text.trim(),
+          description: _descriptionController.text.trim(),
+          category: _category,
+          priority: _priority,
+        );
+    final pending =
+        _pending ?? PendingSupportTicket(request, const Uuid().v4());
+    try {
+      await ref
+          .read(pendingSupportTicketStorageProvider)
+          .write(user.id, pending);
+      _pending = pending;
+    } catch (_) {
+      setState(
+        () => _error =
+            'Unable to save this request securely. Try again before submitting.',
+      );
+      return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -172,18 +486,25 @@ class _SupportTicketFormScreenState
     try {
       final ticket = await ref
           .read(supportApiProvider)
-          .createTicket(
-            SupportTicketCreateRequest(
-              subject: _subjectController.text.trim(),
-              description: _descriptionController.text.trim(),
-              category: _category,
-              priority: _priority,
-            ),
-          );
+          .createTicket(request, idempotencyKey: pending.key);
+      try {
+        await ref.read(pendingSupportTicketStorageProvider).clear(user.id);
+      } catch (_) {
+        // Retaining the same key is safe; a later replay returns this ticket.
+      }
+      _pending = null;
       if (mounted) Navigator.of(context).pop(ticket);
     } catch (error) {
       if (mounted) {
         final parsed = normalizeApiError(error);
+        if (!parsed.outcomeUnknown && !parsed.cancelled) {
+          try {
+            await ref.read(pendingSupportTicketStorageProvider).clear(user.id);
+          } catch (_) {
+            // Keep the saved request so retries cannot create a duplicate.
+          }
+          _pending = null;
+        }
         setState(() {
           _submitting = false;
           _apiError = parsed;
@@ -254,7 +575,7 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting
+                  onChanged: _submitting || _pending != null
                       ? null
                       : (value) =>
                             setState(() => _category = value ?? _category),
@@ -272,7 +593,7 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting
+                  onChanged: _submitting || _pending != null
                       ? null
                       : (value) =>
                             setState(() => _priority = value ?? _priority),

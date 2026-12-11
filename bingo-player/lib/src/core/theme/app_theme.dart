@@ -15,6 +15,8 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     outlineVariant: isDark ? const Color(0xFF38445B) : const Color(0xFFE2E7F0),
   );
   final outline = OutlineInputBorder(borderRadius: BorderRadius.circular(14));
+  final inputHighlightColor = isDark ? Colors.white : scheme.secondary;
+  final inputErrorColor = isDark ? Colors.white : scheme.secondary;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -67,7 +69,28 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 16,
+        height: 1.45,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
@@ -106,8 +129,26 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF081D46),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      backgroundColor: isDark
+          ? const Color(0xFF2B3850)
+          : const Color(0xFF081D46),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+      actionTextColor: isDark
+          ? const Color(0xFFFFC078)
+          : const Color(0xFFFFB46A),
+      closeIconColor: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isDark ? const Color(0xFF53627A) : const Color(0xFF081D46),
+        ),
+      ),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Color(0xFF081D46),
@@ -133,13 +174,20 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: outline.copyWith(
-        borderSide: BorderSide(color: scheme.primary, width: 2),
+        borderSide: BorderSide(color: inputHighlightColor, width: 2),
       ),
+      errorBorder: outline.copyWith(
+        borderSide: BorderSide(color: inputErrorColor),
+      ),
+      focusedErrorBorder: outline.copyWith(
+        borderSide: BorderSide(color: inputErrorColor, width: 2),
+      ),
+      floatingLabelStyle: TextStyle(color: inputHighlightColor),
+      errorStyle: TextStyle(color: inputErrorColor),
       errorMaxLines: 4,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        // A deeper orange keeps the original palette and improves white-label contrast.
         backgroundColor: const Color(0xFFBA4900),
         foregroundColor: Colors.white,
         minimumSize: const Size(48, 48),
@@ -158,7 +206,16 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    listTileTheme: ListTileThemeData(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      iconColor: isDark ? scheme.onSurfaceVariant : scheme.secondary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+    ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
 }

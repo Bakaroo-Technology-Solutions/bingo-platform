@@ -1,0 +1,80 @@
+name: Validate application deployment
+
+on:
+  pull_request:
+    paths:
+      - deployment/aws/**
+      - deployment/admin/**
+      - frontend-local.sh
+      - scripts/qa/test_frontend_local.py
+      - deployment/mobile/prepare-store-credentials.py
+      - deployment/mobile/test_prepare_store_credentials.py
+      - deployment/mobile/configure_ios_bundle_id.py
+      - deployment/mobile/test_configure_ios_bundle_id.py
+      - deployment/mobile/release_provenance.py
+      - deployment/mobile/test_release_provenance.py
+      - deployment/mobile/test_fastlane_release_policy.rb
+      - docs/infrastructure/**
+      - deployment/README.md
+      - deployment/mobile/README.md
+      - deployment-guide.md
+      - deployment-steps.txt
+      - scripts/hooks/Invoke-BingoGitChecks.ps1
+      - .githooks/pre-commit
+      - .githooks/pre-push
+      - .github/workflows/deploy.yml
+      - .github/workflows/branch-flow-guard.yml
+      - .github/workflows/pr-validation-pipeline.yml
+      - .github/workflows/bingo-player-android-internal-testing.yml
+      - .github/workflows/bingo-player-android-production.yml
+      - .github/workflows/bingo-player-ios-testflight.yml
+      - .github/workflows/bingo-player-ios-app-store.yml
+      - .github/workflows/validate-application-deployment.yml
+      - .github/BRANCH-AND-DEPLOYMENT-POLICY.md
+      - bingo-player/fastlane/Fastfile
+      - bingo-player/tooling/validate_release_api_base_url.sh
+      - scripts/ci/run-component-checks.mjs
+      - scripts/ci/validate-github-workflows.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate deployment scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install workflow YAML validator dependency
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+
+      - name: Validate application deployment scripts
+        run: node scripts/ci/run-component-checks.mjs deployment --ci
+
+      - name: Validate rendered Nginx configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y nginx gettext-base openssl
+          sudo install -d -m 0755 /etc/letsencrypt/live/bingo-platform
+          sudo openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout /etc/letsencrypt/live/bingo-platform/privkey.pem \
+            -out /etc/letsencrypt/live/bingo-platform/fullchain.pem \
+            -subj '/CN=example.com' -days 1
+          env SITE_DOMAIN=example.com ADMIN_DOMAIN=admin.example.com API_DOMAIN=api.example.com API_PORT=8081 \
+            envsubst '${SITE_DOMAIN} ${ADMIN_DOMAIN} ${API_DOMAIN} ${API_PORT}' \
+            < deployment/aws/nginx-bingo.conf.template \
+            | sudo tee /etc/nginx/sites-available/bingo.conf >/dev/null
+          sudo rm -f /etc/nginx/sites-enabled/default
+          sudo ln -sfn /etc/nginx/sites-available/bingo.conf /etc/nginx/sites-enabled/bingo.conf
+          sudo nginx -t

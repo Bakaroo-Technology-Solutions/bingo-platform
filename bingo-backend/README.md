@@ -15,11 +15,30 @@ $bytes = New-Object byte[] 32
 [Convert]::ToBase64String($bytes)
 ```
 
-Run the backend from this directory:
+Run the normal local backend from the repository root:
 
-```bash
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```powershell
+.\scripts\Start-BingoBackendLocal.ps1
 ```
+
+The launcher uses the `dev` profile, with DevTools restart enabled only for
+that profile. Shared/default configuration keeps restart disabled. In VS Code,
+install the **Extension Pack for Java** (`vscjava.vscode-java-pack`) and open
+the repository as a workspace. Java auto-build is enabled in the workspace
+settings. Saving a Java source file makes the Java extension compile it into
+the Maven output directory; DevTools watches those compiled classes and
+restarts the application. DevTools does not compile source files. Dependency
+changes may require Maven project reimport and a full backend restart. Database
+schema changes still require Flyway migrations; Hibernate validates the schema
+and does not apply schema updates.
+
+The launcher pins the local `dev` profile to `localhost:3306/bingo` even when
+`SPRING_DATASOURCE_URL` is set in the shell or imported `.env` file. QA and test
+databases remain available only through their explicit profiles and guarded
+launchers. To inspect the launcher's resolved target without starting Spring
+or connecting to MySQL, run
+`.\scripts\Start-BingoBackendLocal.ps1 -ShowEffectiveConfig` from the
+repository root.
 
 ### Local email capture with Mailpit (Windows)
 
@@ -54,8 +73,8 @@ only; message bodies, recipients, and activation/reset links are not logged.
 
 The local datasource defaults to `jdbc:mysql://localhost:3306/bingo` and may
 create the development database. Development account seeding is disabled by
-default; enabling it requires unique `DEV_ADMIN_*`, `DEV_AGENT_*`, and
-`DEV_PLAYER_*` values in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
+default; enabling it requires unique `DEV_ADMIN_*` and `DEV_PLAYER_*` values
+in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
 `DEV_PLAYER_THREE_*` settings seed two additional players when each phone and
 six-digit PIN pair is configured. Never use these development
 settings for QA or production.
@@ -71,17 +90,19 @@ the protected runtime environment and secret setup.
 
 ## API, OpenAPI, and live draws
 
-The checked-in [OpenAPI contract](openapi.json) is the source for client
-generation and mocked API fixtures. During local development the live contract
-is at `http://localhost:8080/v3/api-docs`. After an API change, refresh
-`openapi.json` from that endpoint and commit it with the backend change.
-The Admin agent roster uses zero-based Spring Data pages with a default size of
-20 and a maximum size of 100. Search (`query`) and status filtering are applied
-by the database before pagination; results default to `createdAt DESC, id DESC`
-ordering.
-Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Agent consumes
-`/api/v1/agent/**`, `/api/v1/support/**`, and shared auth/game/wallet
-operations; Player consumes public auth/game/wallet/support operations.
+The checked-in [OpenAPI contract](openapi.json) is a documentation and fixture
+snapshot. During local development the live contract is at
+`http://localhost:8080/v3/api-docs`. Backend validation tests required API
+operations, response definitions, schema references, and authentication directly
+from that generated contract. Adding an endpoint does not require updating the
+snapshot to pass validation. Each contract test exports the current specification
+to `target/surefire-reports/openapi-generated.json`, included in CI test artifacts.
+Failures report concise contract problems instead of dumping the full API JSON. Refresh
+`openapi.json` when publishing an API documentation update by running
+`OpenApiContractIntegrationTest` with `-DupdateOpenApi=true` against the
+isolated Maven MySQL test database.
+Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Player
+consumes public auth/game/wallet/support operations.
 
 The Admin-only player verification endpoints provide a manual outcome tracker:
 `GET /api/v1/admin/player-verifications`,
@@ -101,11 +122,16 @@ before delivery. Clients deduplicate by `id` or `sequenceNo` and recover missed
 events with
 `GET /api/v1/sessions/{sessionId}/draws?afterSequence={n}`. Clients must not
 publish authoritative game events; authenticated, subscribe-only access and
-the origin allowlist are enforced by the backend.
+the origin allowlist are enforced by the backend. Authenticated players can
+also subscribe to `/topic/sessions` for committed session state changes; each
+event contains the `sessionId` and new `state`, allowing clients to refresh the
+public session list without polling. Automatic draws are 10 seconds apart;
+after every tenth draw, the next interval is 20 seconds, then 10-second
+intervals resume. Scheduler checks run every second to honor that timing.
 
 ## Security and operations
 
-- Public registration creates only `PLAYER` accounts. Admin and Agent roles
+- Public registration creates only `PLAYER` accounts. Administrative roles
   cannot be assigned through public registration.
 - Password/PIN hashes and JWT secrets are never returned by the API. Login
   attempts are rate-limited with shared MySQL-backed counters.

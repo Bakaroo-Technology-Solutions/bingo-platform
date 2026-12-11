@@ -2,6 +2,8 @@ import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUp(() => EthiopianDateTime.preferredCalendar = 'ETHIOPIAN');
+
   group('Ethiopian calendar', () {
     test('New Year and leap-year Pagume boundaries', () {
       expect(EthiopianDateTime.calendarDate(DateTime.utc(2023, 9, 11)), (
@@ -67,6 +69,33 @@ void main() {
         '1 መስከረም 2017 ዓ.ም.',
       );
     });
+
+    test('Tigrinya month and era', () {
+      expect(
+        EthiopianDateTime.date(DateTime.utc(2024, 9, 11), languageCode: 'ti'),
+        '1 መስከረም 2017 ዓ.ም.',
+      );
+    });
+
+    test(
+      'honors explicit Gregorian and language-based automatic preferences',
+      () {
+        EthiopianDateTime.preferredCalendar = 'GREGORIAN';
+        expect(
+          EthiopianDateTime.date(DateTime.utc(2024, 9, 11)),
+          '11 Sep 2024',
+        );
+        EthiopianDateTime.preferredCalendar = 'AUTO';
+        expect(
+          EthiopianDateTime.date(DateTime.utc(2024, 9, 11), languageCode: 'am'),
+          '1 መስከረም 2017 ዓ.ም.',
+        );
+        expect(
+          EthiopianDateTime.date(DateTime.utc(2024, 9, 11), languageCode: 'en'),
+          '11 Sep 2024',
+        );
+      },
+    );
   });
 
   group('Ethiopian clock', () {
@@ -104,6 +133,39 @@ void main() {
         ),
         '1:30 ሌሊት',
       );
+    });
+
+    test('Tigrinya periods', () {
+      expect(
+        EthiopianDateTime.time(
+          DateTime.utc(2024, 9, 11, 4, 30),
+          languageCode: 'ti',
+        ),
+        '1:30 መዓልቲ',
+      );
+      expect(
+        EthiopianDateTime.time(
+          DateTime.utc(2024, 9, 11, 16, 30),
+          languageCode: 'ti',
+        ),
+        '1:30 ለይቲ',
+      );
+    });
+  });
+
+  group('Device-local clock', () {
+    test('formats API instants in the device timezone and labels that zone', () {
+      final instant = DateTime.utc(2026, 12, 8, 1, 52);
+      final local = instant.toLocal();
+      final day = DateTime.utc(local.year, local.month, local.day, 12);
+      final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+      final period = local.hour < 12 ? 'AM' : 'PM';
+      final expected =
+          '${EthiopianDateTime.date(day)} · '
+          '$hour:${local.minute.toString().padLeft(2, '0')} $period '
+          '${local.timeZoneName}';
+
+      expect(EthiopianDateTime.deviceDateTime(instant), expected);
     });
   });
 }

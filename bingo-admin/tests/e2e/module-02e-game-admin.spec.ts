@@ -23,7 +23,7 @@ test.afterEach(() => {
 });
 
 async function token(page: Page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('bingo-admin-session') ?? '{}').accessToken as string);
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem('bingo-admin-session') ?? '{}').accessToken as string);
 }
 
 async function screenshot(page: Page, name: string) {
@@ -105,7 +105,7 @@ test('S01-S04, S08, S11: admin creates and refreshes a DRAFT session with rule s
       timezone: 'Africa/Addis_Ababa', scheduleRule: 'DAILY', sessionCapacity: 10, maxTicketsPerPlayer: 2,
       ticketSalesCloseOnSessionStart: true, allowMultipleWinnersPerPrize: false, active: true,
       configuredPatterns: ['LINE'],
-      configuredPrizes: [{ prizeType: 'LINE', amount: '5.00', settlementPath: 'PLAYER_WALLET', maxWinners: 1 }],
+      configuredPrizes: [{ prizeType: 'LINE', amount: '5.00', settlementPath: 'PLAYER_WALLET' }],
     },
   });
   expect(roomResponse.status()).toBe(200);
@@ -148,7 +148,7 @@ test('G09: backend rejects session creation for a disabled room without creating
       scheduleRule: 'DAILY', sessionCapacity: 1, maxTicketsPerPlayer: 1,
       ticketSalesCloseOnSessionStart: true, allowMultipleWinnersPerPrize: false, active: false,
       configuredPatterns: ['LINE'],
-      configuredPrizes: [{ prizeType: 'LINE', amount: '1.00', settlementPath: 'PLAYER_WALLET', maxWinners: 1 }],
+      configuredPrizes: [{ prizeType: 'LINE', amount: '1.00', settlementPath: 'PLAYER_WALLET' }],
     },
   });
   expect(createdRoom.status()).toBe(200);
@@ -178,7 +178,7 @@ test('S09-S11: admin cancels a synthetic ticket-free DRAFT session and the state
       scheduleRule: 'DAILY', sessionCapacity: 1, maxTicketsPerPlayer: 1,
       ticketSalesCloseOnSessionStart: true, allowMultipleWinnersPerPrize: false, active: true,
       configuredPatterns: ['LINE'],
-      configuredPrizes: [{ prizeType: 'LINE', amount: '1.00', settlementPath: 'PLAYER_WALLET', maxWinners: 1 }],
+      configuredPrizes: [{ prizeType: 'LINE', amount: '1.00', settlementPath: 'PLAYER_WALLET' }],
     },
   });
   expect(roomResponse.status()).toBe(200);
@@ -226,23 +226,24 @@ test('G02 and S07: anonymous callers cannot view or mutate game administration',
   expect(denied.status()).toBe(401);
 });
 
-test('C11: prize settlement remains blocked in the admin UI and API until finance controls are approved', async ({ page }) => {
+test('legacy prize-entitlements route redirects to claims and removed payout endpoints stay unavailable', async ({ page }) => {
   await loginAdmin(page);
   const accessToken = await token(page);
-  const listPromise = page.waitForResponse(response =>
-    response.url().includes('/api/v1/admin/prize-entitlements') && response.request().method() === 'GET');
+  let oldListRequested = false;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/v1/admin/prize-entitlements') oldListRequested = true;
+  });
   await page.goto('/prize-entitlements');
-  await expect(page.getByRole('heading', { name: 'Prize entitlements' })).toBeVisible();
-  await expect(page.getByText(/Prize settlement is blocked until payout evidence/)).toBeVisible();
-  const list = await listPromise;
-  expect(list.status()).toBe(200);
-  expect((await list.json()).totalElements).toBe(0);
-  await screenshot(page, 'prize-settlement-blocked');
+  await expect(page).toHaveURL(/\/claims$/);
+  await expect(page.getByRole('heading', { name: 'Win claims' })).toBeVisible();
+  expect(oldListRequested).toBeFalsy();
 
+  const collection = await page.request.get(`${backend}/api/v1/admin/prize-entitlements?size=20`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  expect(collection.status()).toBe(404);
   const attempt = await page.request.post(`${backend}/api/v1/admin/prize-entitlements/1/settle`, {
     headers: { Authorization: `Bearer ${accessToken}` },
-    data: { settlementReference: `QA-M02E-BLOCKED-${suffix}`, settlementNote: 'Synthetic guard verification only' },
   });
-  expect(attempt.status()).toBe(409);
-  expect((await attempt.json()).code).toBe('PRIZE_SETTLEMENT_BLOCKED');
+  expect(attempt.status()).toBe(404);
 });

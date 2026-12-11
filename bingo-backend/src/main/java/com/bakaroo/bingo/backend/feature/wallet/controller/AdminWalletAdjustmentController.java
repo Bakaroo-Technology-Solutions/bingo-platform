@@ -11,6 +11,8 @@ import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,10 +49,13 @@ public class AdminWalletAdjustmentController {
 
     @PostMapping("/players/{id}/wallet-adjustments/requests")
     @PreAuthorize("hasRole('SUPPORT')")
-    public WalletAdjustmentRequestResponse submit(@PathVariable Long id,
+    public ResponseEntity<WalletAdjustmentRequestResponse> submit(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody WalletAdjustmentSubmissionRequest request) {
-        return adjustmentService.submit(id, principal, request);
+            @Valid @RequestBody WalletAdjustmentSubmissionRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<WalletAdjustmentRequestResponse> result = adjustmentService.submit(id, principal, request,
+                idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/players/{id}/wallet-adjustments/requests")
@@ -66,17 +71,23 @@ public class AdminWalletAdjustmentController {
 
     @PostMapping("/wallet-adjustment-requests/{requestId}/approve")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public WalletAdjustmentRequestResponse approve(@PathVariable Long requestId,
+    public ResponseEntity<WalletAdjustmentRequestResponse> approve(@PathVariable Long requestId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody WalletAdjustmentReviewRequest request) {
-        return adjustmentService.approve(requestId, principal, request);
+            @Valid @RequestBody WalletAdjustmentReviewRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<WalletAdjustmentRequestResponse> result = adjustmentService.approve(requestId, principal,
+                request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/wallet-adjustment-requests/{requestId}/reject")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
-    public WalletAdjustmentRequestResponse reject(@PathVariable Long requestId,
+    public ResponseEntity<WalletAdjustmentRequestResponse> reject(@PathVariable Long requestId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody WalletAdjustmentReviewRequest request) {
-        return adjustmentService.reject(requestId, principal, request);
+            @Valid @RequestBody WalletAdjustmentReviewRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<WalletAdjustmentRequestResponse> result = adjustmentService.reject(requestId, principal,
+                request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 }

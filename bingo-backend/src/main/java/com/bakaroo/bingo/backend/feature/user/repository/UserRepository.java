@@ -49,7 +49,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.normalizedPhone = :phone")
+    Optional<User> findByNormalizedPhoneForUpdate(@Param("phone") String phone);
+
     Optional<User> findByNormalizedPhone(String normalizedPhone);
+
+    Optional<User> findByReferralCodeIgnoreCase(String referralCode);
 
     @Query("select distinct u from User u join u.roles role where u.normalizedPhone = :phone and role = :role")
     Optional<User> findByNormalizedPhoneAndRole(@Param("phone") String normalizedPhone, @Param("role") UserRole role);

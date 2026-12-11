@@ -6,6 +6,7 @@ interface ConfirmDialogProps {
   description: string;
   confirmLabel: string;
   cancelLabel: string;
+  destructive?: boolean;
   confirming?: boolean;
   disableConfirm?: boolean;
   error?: string;
@@ -19,6 +20,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   cancelLabel,
+  destructive = false,
   confirming,
   disableConfirm,
   error,
@@ -38,7 +40,7 @@ export function ConfirmDialog({
         <Button onClick={onCancel} disabled={confirming}>
           {cancelLabel}
         </Button>
-        <Button variant="contained" color="warning" onClick={onConfirm} disabled={confirming || disableConfirm}>
+        <Button variant="contained" color={destructive ? "error" : "primary"} onClick={onConfirm} disabled={confirming || disableConfirm}>
           {confirming ? "..." : confirmLabel}
         </Button>
       </DialogActions>

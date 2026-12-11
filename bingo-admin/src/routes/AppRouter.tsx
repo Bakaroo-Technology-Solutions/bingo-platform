@@ -5,27 +5,6 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useSession } from "../api/session";
 
-const staleChunkReloadKey = "bingo-admin:stale-chunk-reload";
-
-function lazyWithStaleChunkRecovery<T extends React.ComponentType>(
-  loader: () => Promise<{ default: T }>,
-) {
-  return lazy(async () => {
-    try {
-      const page = await loader();
-      window.sessionStorage.removeItem(staleChunkReloadKey);
-      return page;
-    } catch (error) {
-      if (window.sessionStorage.getItem(staleChunkReloadKey) !== "true") {
-        window.sessionStorage.setItem(staleChunkReloadKey, "true");
-        window.location.reload();
-        return new Promise<never>(() => {});
-      }
-      throw error;
-    }
-  });
-}
-
 const AppShell = lazy(() => import("../components/AppShell").then((module) => ({ default: module.AppShell })));
 const LoginPage = lazy(() => import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
 const AdminAccountActivationPage = lazy(() =>
@@ -45,6 +24,9 @@ const SessionsPage = lazy(() =>
 );
 const SessionCreatePage = lazy(() =>
   import("../features/sessions/SessionCreatePage").then((module) => ({ default: module.SessionCreatePage })),
+);
+const SessionEditPage = lazy(() =>
+  import("../features/sessions/SessionEditPage").then((module) => ({ default: module.SessionEditPage })),
 );
 const SessionDetailPage = lazy(() =>
   import("../features/sessions/SessionDetailPage").then((module) => ({ default: module.SessionDetailPage })),
@@ -69,11 +51,6 @@ const ReportsPage = lazy(() =>
 const ClaimsPage = lazy(() =>
   import("../features/claims/ClaimsPage").then((module) => ({ default: module.ClaimsPage })),
 );
-const PrizeEntitlementsPage = lazyWithStaleChunkRecovery(() =>
-  import("../features/prizeEntitlements/PrizeEntitlementsPage").then((module) => ({
-    default: module.PrizeEntitlementsPage,
-  })),
-);
 const DepositsPage = lazy(() =>
   import("../features/deposits/DepositsPage").then((module) => ({ default: module.DepositsPage })),
 );
@@ -82,12 +59,6 @@ const DepositDetailPage = lazy(() =>
 );
 const AuditLogsPage = lazy(() =>
   import("../features/audit/AuditLogsPage").then((module) => ({ default: module.AuditLogsPage })),
-);
-const AgentsPage = lazy(() =>
-  import("../features/agents/AgentsPage").then((module) => ({ default: module.AgentsPage })),
-);
-const AgentDetailPage = lazy(() =>
-  import("../features/agents/AgentDetailPage").then((module) => ({ default: module.AgentDetailPage })),
 );
 const SupportTicketsPage = lazy(() =>
   import("../features/support/SupportTicketsPage").then((module) => ({ default: module.SupportTicketsPage })),
@@ -104,11 +75,37 @@ const ChangePasswordPage = lazy(() =>
 const WalletPoliciesPage = lazy(() =>
   import("../features/wallet/WalletPoliciesPage").then((module) => ({ default: module.WalletPoliciesPage })),
 );
-const WalletTransfersPage = lazy(() =>
-  import("../features/wallet/WalletTransfersPage").then((module) => ({ default: module.WalletTransfersPage })),
+const PromotionalRewardsPage = lazy(() =>
+  import("../features/wallet/PromotionalRewardsPage").then((module) => ({
+    default: module.PromotionalRewardsPage,
+  })),
 );
-const SignupRewardGrantsPage = lazy(() =>
-  import("../features/wallet/SignupRewardGrantsPage").then((module) => ({ default: module.SignupRewardGrantsPage })),
+const WalletDepositPolicyPage = lazy(() =>
+  import("../features/wallet/WalletDepositPolicyPage").then((module) => ({ default: module.WalletDepositPolicyPage })),
+);
+const ScheduledSessionStartPolicyPage = lazy(() =>
+  import("../features/game/ScheduledSessionStartPolicyPage").then((module) => ({
+    default: module.ScheduledSessionStartPolicyPage,
+  })),
+);
+const WalletTransferManagementPage = lazy(() =>
+  import("../features/wallet/WalletTransferManagementPage").then((module) => ({
+    default: module.WalletTransferManagementPage,
+  })),
+);
+const WalletTransferDetailPage = lazy(() =>
+  import("../features/wallet/WalletTransferDetailPage").then((module) => ({ default: module.WalletTransferDetailPage })),
+);
+const WalletWithdrawalManagementPage = lazy(() =>
+  import("../features/wallet/WalletWithdrawalManagementPage").then((module) => ({
+    default: module.WalletWithdrawalManagementPage,
+  })),
+);
+const BatchJobsPage = lazy(() =>
+  import("../features/batchJobs/BatchJobsPage").then((module) => ({ default: module.BatchJobsPage })),
+);
+const BatchJobDetailPage = lazy(() =>
+  import("../features/batchJobs/BatchJobsPage").then((module) => ({ default: module.BatchJobDetailPage })),
 );
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
@@ -145,6 +142,10 @@ export function AppRouter() {
             <Route path="support/tickets/:ticketId" element={<SupportTicketDetailPage />} />
             <Route path="session-tickets" element={<SessionTicketsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="claims" element={<ClaimsPage />} />
+            <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
+            <Route path="batch-jobs" element={<BatchJobsPage />} />
+            <Route path="batch-jobs/:jobName" element={<BatchJobDetailPage />} />
             <Route path="deposits/:depositId" element={<DepositDetailPage />} />
             <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} />}>
               <Route path="management" element={<Navigate to="/dashboard" replace />} />
@@ -152,16 +153,19 @@ export function AppRouter() {
               <Route path="community" element={<CommunityPage />} />
               <Route path="sessions" element={<SessionsPage />} />
               <Route path="sessions/new" element={<SessionCreatePage />} />
+              <Route path="sessions/:sessionId/edit" element={<SessionEditPage />} />
               <Route path="sessions/:sessionId" element={<SessionDetailPage />} />
               <Route path="players" element={<PlayersPage />} />
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
-              <Route path="agents" element={<AgentsPage />} />
-              <Route path="agents/:agentId" element={<AgentDetailPage />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
-              <Route path="wallet/transfers" element={<WalletTransfersPage />} />
-              <Route path="wallet/signup-reward-grants" element={<SignupRewardGrantsPage />} />
+              <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
+              <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
+              <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
+              <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
+              <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
+              <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
             </Route>
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
               <Route path="player-app" element={<PlayerAppPage />} />
@@ -172,10 +176,15 @@ export function AppRouter() {
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="rooms/new" element={<RoomsPage />} />
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />
-              <Route path="claims" element={<ClaimsPage />} />
-              <Route path="prize-entitlements" element={<PrizeEntitlementsPage />} />
-              <Route path="wallet/signup-reward" element={<WalletPoliciesPage />} />
-              <Route path="wallet/transfer-policy" element={<WalletPoliciesPage />} />
+              <Route path="wallet/promotional-reward" element={<PromotionalRewardsPage />} />
+              <Route path="wallet/promotional-reward/new" element={<WalletPoliciesPage />} />
+              <Route path="wallet/signup-reward" element={<Navigate to="/wallet/promotional-reward" replace />} />
+              <Route path="wallet/signup-reward/new" element={<Navigate to="/wallet/promotional-reward/new" replace />} />
+              <Route path="wallet/transfer-policy" element={<WalletTransferManagementPage />} />
+              <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
+              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
+              <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
+              <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
             </Route>
           </Route>
         </Route>
@@ -192,5 +201,5 @@ function RoleHomeRedirect() {
 function WalletHomeRedirect() {
   const session = useSession();
   const supportOnly = session?.user.roles.includes("SUPPORT") && !session.user.roles.includes("ADMIN");
-  return <Navigate to={supportOnly ? "/wallet/transfers" : "/wallet/signup-reward"} replace />;
+  return <Navigate to={supportOnly ? "/wallet/transfers" : "/wallet/promotional-reward"} replace />;
 }

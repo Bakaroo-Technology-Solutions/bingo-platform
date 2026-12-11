@@ -16,6 +16,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -26,12 +27,22 @@ import java.util.Set;
 })
 public class User {
 
+    private static final String REFERRAL_CODE_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final SecureRandom REFERRAL_CODE_RANDOM = new SecureRandom();
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "normalized_phone", length = 32)
     private String normalizedPhone;
+
+    @Column(name = "referral_code", nullable = false, length = 6, unique = true)
+    private String referralCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "referred_by_user_id")
+    private User referredBy;
 
     @Column(name = "email", length = 255)
     private String email;
@@ -71,11 +82,23 @@ public class User {
     @Column(name = "password_reset_email_status_updated_at")
     private Instant passwordResetEmailStatusUpdatedAt;
 
-    @Column(name = "agent_pin_hash", length = 100)
-    private String agentPinHash;
-
     @Column(name = "preferred_language", length = 8)
     private String preferredLanguage;
+
+    @Column(name = "preferred_calendar", nullable = false, length = 16)
+    private String preferredCalendar = "AUTO";
+
+    @Column(name = "auto_mark_called_numbers", nullable = false)
+    private boolean autoMarkCalledNumbers = true;
+
+    @Column(name = "active_player_session_id", length = 36)
+    private String activePlayerSessionId;
+
+    @Column(name = "active_player_session_expires_at")
+    private Instant activePlayerSessionExpiresAt;
+
+    @Column(name = "security_token_version", nullable = false)
+    private long securityTokenVersion;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "player_verification_status", nullable = false, length = 30)
@@ -133,6 +156,9 @@ public class User {
     @PrePersist
     void prePersist() {
         Instant now = Instant.now();
+        if (referralCode == null) {
+            referralCode = newReferralCode();
+        }
         if (createdAt == null) {
             createdAt = now;
         }
@@ -142,6 +168,14 @@ public class User {
         updatedAt = now;
     }
 
+    public static String newReferralCode() {
+        StringBuilder code = new StringBuilder(6);
+        for (int index = 0; index < 6; index++) {
+            code.append(REFERRAL_CODE_CHARACTERS.charAt(REFERRAL_CODE_RANDOM.nextInt(REFERRAL_CODE_CHARACTERS.length())));
+        }
+        return code.toString();
+    }
+
     @PreUpdate
     void preUpdate() {
         updatedAt = Instant.now();
@@ -149,6 +183,13 @@ public class User {
 
     public Long getId() {
         return id;
+    }
+
+    public String getReferralCode() { return referralCode; }
+    public User getReferredBy() { return referredBy; }
+    public void setReferralDetails(String referralCode, User referredBy) {
+        this.referralCode = referralCode;
+        this.referredBy = referredBy;
     }
 
     public String getNormalizedPhone() {
@@ -277,20 +318,37 @@ public class User {
         accountActivationExpiresAt = null;
     }
 
-    public String getAgentPinHash() {
-        return agentPinHash;
-    }
-
-    public void setAgentPinHash(String agentPinHash) {
-        this.agentPinHash = agentPinHash;
-    }
-
     public String getPreferredLanguage() {
         return preferredLanguage;
     }
 
     public void setPreferredLanguage(String preferredLanguage) {
         this.preferredLanguage = preferredLanguage;
+    }
+
+    public String getPreferredCalendar() { return preferredCalendar; }
+
+    public void setPreferredCalendar(String preferredCalendar) { this.preferredCalendar = preferredCalendar; }
+    public boolean isAutoMarkCalledNumbers() { return autoMarkCalledNumbers; }
+    public void setAutoMarkCalledNumbers(boolean autoMarkCalledNumbers) {
+        this.autoMarkCalledNumbers = autoMarkCalledNumbers;
+    }
+
+    public String getActivePlayerSessionId() { return activePlayerSessionId; }
+    public Instant getActivePlayerSessionExpiresAt() { return activePlayerSessionExpiresAt; }
+    public void startPlayerSession(String sessionId, Instant expiresAt) {
+        this.activePlayerSessionId = sessionId;
+        this.activePlayerSessionExpiresAt = expiresAt;
+    }
+    public void clearPlayerSession() {
+        this.activePlayerSessionId = null;
+        this.activePlayerSessionExpiresAt = null;
+    }
+
+    public long getSecurityTokenVersion() { return securityTokenVersion; }
+
+    public void revokeSecurityTokens() {
+        securityTokenVersion = Math.incrementExact(securityTokenVersion);
     }
 
     public PlayerVerificationStatus getPlayerVerificationStatus() {

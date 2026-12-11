@@ -17,8 +17,6 @@ const adminRoutes = [
   "/players",
   "/players/12",
   "/player-verifications",
-  "/agents",
-  "/agents/12",
   "/rooms",
   "/rooms/new",
   "/rooms/12/edit",
@@ -56,7 +54,7 @@ test("all Admin routes render within the shared shell without touching applicati
     }
   });
   await page.addInitScript(({ user }) => {
-    localStorage.setItem("bingo-admin-session", JSON.stringify({
+    sessionStorage.setItem("bingo-admin-session", JSON.stringify({
       accessToken: "mocked-design-system-token",
       tokenType: "Bearer",
       user,
@@ -70,7 +68,7 @@ test("all Admin routes render within the shared shell without touching applicati
   }
 
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Sunset Bingo Admin" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Sunset Bingo Admin" })).toBeVisible();
   const desktopPath = testInfo.outputPath("login-desktop.png");
   await mkdir(dirname(desktopPath), { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });

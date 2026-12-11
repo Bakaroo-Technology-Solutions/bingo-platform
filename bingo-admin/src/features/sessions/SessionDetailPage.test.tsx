@@ -34,6 +34,7 @@ describe("SessionDetailPage automatic draws", () => {
     sessionState.roles = ["ADMIN"];
     vi.mocked(sessionDetail).mockResolvedValue({
       id: 9,
+      version: 0,
       roomId: 2,
       roomName: "Main Hall",
       sessionName: "Evening Bingo",
@@ -42,6 +43,7 @@ describe("SessionDetailPage automatic draws", () => {
       startedAt: "2026-10-25T10:00:00Z",
       endedAt: null,
       ticketPrice: "4.00",
+      prizePercentage: "10.00",
       currency: "ETB",
       sessionCapacity: 50,
       maxTicketsPerPlayer: 10,
@@ -65,7 +67,8 @@ describe("SessionDetailPage automatic draws", () => {
     });
   });
 
-  it("has no number entry and displays the server-selected result", async () => {
+  it("retries a manual draw after a lost response with the same key and shows the server result", async () => {
+    vi.mocked(postDraw).mockRejectedValueOnce(new Error("Network response lost"));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
@@ -78,11 +81,17 @@ describe("SessionDetailPage automatic draws", () => {
     );
 
     const drawButton = await screen.findByRole("button", { name: "Draw next number" });
+    expect(screen.getByText(/Earliest completion; split ties/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/number drawn/i)).not.toBeInTheDocument();
     fireEvent.click(drawButton);
 
-    await waitFor(() => expect(postDraw).toHaveBeenCalledWith(9));
-    expect(await screen.findByTestId("automatic-draw-result")).toHaveTextContent("Server drew 57 at sequence 1.");
+    await waitFor(() => expect(postDraw).toHaveBeenCalledWith(9, expect.any(String)));
+    await screen.findByText("Something went wrong. Please try again.");
+    const firstKey = vi.mocked(postDraw).mock.calls[0][1];
+    fireEvent.click(screen.getByRole("button", { name: "Draw next number" }));
+    await waitFor(() => expect(postDraw).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(postDraw).mock.calls[1][1]).toBe(firstKey);
+    expect(await screen.findByTestId("automatic-draw-result")).toHaveTextContent("Server drew 57 at sequence 1");
   });
 
   it("prevents a second request while the automatic draw is pending", async () => {
@@ -104,6 +113,47 @@ describe("SessionDetailPage automatic draws", () => {
     expect(pendingButton).toBeDisabled();
     fireEvent.click(pendingButton);
     expect(postDraw).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders draw history as compact, scrollable sequence chips", async () => {
+    vi.mocked(sessionDraws).mockResolvedValue([
+      {
+        id: 41,
+        sessionId: 9,
+        sequenceNo: 1,
+        numberDrawn: 57,
+        operationId: "draw-op-41",
+        drawnAt: "2026-10-25T10:00:10Z",
+      },
+      {
+        id: 42,
+        sessionId: 9,
+        sequenceNo: 2,
+        numberDrawn: 14,
+        operationId: "draw-op-42",
+        drawnAt: "2026-10-25T10:00:20Z",
+      },
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/9"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("draw-history")).toBeInTheDocument();
+    expect(screen.getByTestId("draw-history-chip-1")).toHaveTextContent("#1");
+    expect(screen.getByTestId("draw-history-chip-2")).toHaveTextContent("#2");
+    expect(screen.getByTestId("draw-history-number-1")).toHaveTextContent("57");
+    expect(screen.getByTestId("draw-history-number-2")).toHaveTextContent("14");
+    expect(screen.getByTestId("draw-history-number-1")).toHaveStyle({
+      fontWeight: "800",
+    });
+    expect(screen.queryByText("draw-op-41")).not.toBeInTheDocument();
   });
 
   it("does not allow SUPPORT users to trigger draws", async () => {

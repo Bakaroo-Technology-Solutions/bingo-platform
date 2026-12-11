@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import {
   Alert,
   Box,
-  Chip,
   MenuItem,
   Stack,
   Table,
@@ -23,10 +22,11 @@ import {
 } from "react-router-dom";
 import { searchPlayers } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus } from "../../i18n";
 
@@ -78,18 +78,7 @@ export function PlayersPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Players")}
-          description={t("Search users and review account details.")}
-          refresh={{
-            isFetching: playersQuery.isFetching,
-            failed: playersQuery.isRefetchError,
-            error: playersQuery.error,
-            onRefresh: () => playersQuery.refetch(),
-          }}
-        />
-
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+        <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
           <TextField
             label={t("Search by name, email, or phone")}
             value={query}
@@ -97,7 +86,7 @@ export function PlayersPage() {
               setQuery(event.target.value);
               updateListState({ page: "" });
             }}
-            fullWidth
+            sx={{ flex: 1, minWidth: { xl: 260 } }}
           />
           <TextField
             select
@@ -106,7 +95,7 @@ export function PlayersPage() {
             onChange={(event) => {
               updateListState({ status: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 220 } }}
+            sx={{ flex: 1, minWidth: { xl: 200 } }}
           >
             <MenuItem value="">{t("All statuses")}</MenuItem>
             {statusOptions.map((status) => (
@@ -115,7 +104,19 @@ export function PlayersPage() {
               </MenuItem>
             ))}
           </TextField>
+          <ListRefreshButton
+            refreshing={playersQuery.isFetching}
+            onRefresh={() => playersQuery.refetch()}
+          />
         </Stack>
+
+        {playersQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={playersQuery.isFetching}
+            error={playersQuery.error}
+            onRetry={() => playersQuery.refetch()}
+          />
+        ) : null}
 
         {playersQuery.isLoading ? (
           <StatusState title={t("Loading players")} loading />
@@ -162,11 +163,10 @@ export function PlayersPage() {
                   </TableCell>
                   <TableCell>{player.normalizedPhone}</TableCell>
                   <TableCell>
-                    <Chip
+                    <AdminStatusChip
+                      status={player.status}
                       label={translateAdminStatus(player.status, t)}
                       size="small"
-                      color={player.status === "ACTIVE" ? "success" : "default"}
-                      variant="outlined"
                     />
                   </TableCell>
                   <TableCell align="right">

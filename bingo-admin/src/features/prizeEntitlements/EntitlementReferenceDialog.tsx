@@ -18,11 +18,13 @@ import {
   adminSessionDetail,
   adminTicketDetail,
   adminWinClaimDetail,
+  adminPrizeEntitlement,
   playerDetail,
   type AdminPlayerDetailResponse,
   type GameSessionResponse,
   type TicketResponse,
   type WinClaimResponse,
+  type PrizeEntitlementResponse,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
@@ -31,11 +33,14 @@ import {
   translateAdminStatus,
   translateAdminValue,
 } from "../../i18n";
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import {
+  formatDeviceDateTime,
+  formatEthiopianDateTime,
+} from "../../utils/ethiopianDateTime";
 import { WinningTicketCard } from "../../components/WinningTicketCard";
 
 export type EntitlementReference = {
-  kind: "player" | "claim" | "session" | "ticket";
+  kind: "player" | "claim" | "credit" | "session" | "ticket";
   id: number;
   winningClaimId?: number;
 };
@@ -44,7 +49,9 @@ type ReferenceRecord =
   | AdminPlayerDetailResponse
   | WinClaimResponse
   | GameSessionResponse
-  | TicketResponse;
+  | TicketResponse
+  | PrizeEntitlementResponse;
+
 interface DetailField {
   label: string;
   value: string;
@@ -163,7 +170,7 @@ function detailFields(
       },
       { label: t("Reviewed at"), value: formatDate(claim.reviewedAt, t) },
       {
-        label: t("Entitlement ID"),
+        label: t("Wallet credit ID"),
         value:
           claim.entitlementId == null
             ? t("Not available")
@@ -183,7 +190,7 @@ function detailFields(
       { label: t("State"), value: translateAdminStatus(session.state, t) },
       {
         label: t("Scheduled start"),
-        value: formatDate(session.scheduledStartAt, t),
+        value: formatDeviceDateTime(session.scheduledStartAt, t("Not available")),
       },
       { label: t("Started"), value: formatDate(session.startedAt, t) },
       { label: t("Ended"), value: formatDate(session.endedAt, t) },
@@ -209,6 +216,23 @@ function detailFields(
       { label: t("Prizes"), value: JSON.stringify(session.configuredPrizes) },
       { label: t("Created"), value: formatDate(session.createdAt, t) },
       { label: t("Last updated"), value: formatDate(session.updatedAt, t) },
+    ];
+  }
+
+  if (reference.kind === "credit") {
+    const entitlement = record as PrizeEntitlementResponse;
+    return [
+      { label: t("Wallet credit ID"), value: String(entitlement.id) },
+      { label: t("Claim ID"), value: String(entitlement.winClaimId) },
+      { label: t("Player ID"), value: String(entitlement.claimantId) },
+      { label: t("Prize"), value: `${entitlement.prizeAmount} ${entitlement.currency}` },
+      { label: t("Credit status"), value: entitlement.status === "SETTLED" ? t("Credited") : translateAdminStatus(entitlement.status, t) },
+      { label: t("External reference"), value: entitlement.settlementReference ?? t("Not provided") },
+      { label: t("Credited by"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },
+      { label: t("Credited at"), value: formatDate(entitlement.settledAt, t) },
+      { label: t("Credit note"), value: entitlement.settlementNote ?? t("No credit note") },
+      { label: t("Created"), value: formatDate(entitlement.createdAt, t) },
+      { label: t("Operation ID"), value: entitlement.operationId },
     ];
   }
 
@@ -241,6 +265,8 @@ export function EntitlementReferenceDialog({
           return playerDetail(reference.id);
         case "claim":
           return adminWinClaimDetail(reference.id);
+        case "credit":
+          return adminPrizeEntitlement(reference.id);
         case "session":
           return adminSessionDetail(reference.id);
         case "ticket":
@@ -258,7 +284,9 @@ export function EntitlementReferenceDialog({
     ? t(
         reference.kind === "claim"
           ? "Claim"
-          : reference.kind === "player"
+          : reference.kind === "credit"
+            ? "Wallet credit"
+            : reference.kind === "player"
             ? "Player"
             : reference.kind === "session"
               ? "Session"

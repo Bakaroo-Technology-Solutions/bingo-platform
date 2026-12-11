@@ -29,9 +29,12 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
+import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -40,14 +43,16 @@ const allowedStates: Record<string, string[]> = {
   DRAWING: ["CLOSED"],
   CLOSED: ["SETTLED"],
 };
+const transitionActionLabels: Record<string, string> = {
+  STARTED: "Start",
+  CANCELLED: "Cancel",
+};
 
 function availableTransitions(session: GameSessionResponse) {
   const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
-      state !== "CANCELLED" ||
-      (session.drawCount === 0 &&
-        (session.ticketCount === 0 || session.payoutsEnabled === true)),
+      state !== "CANCELLED" || canCancelSession(session),
   );
 }
 
@@ -68,10 +73,13 @@ export function SessionDetailPage() {
   const { sessionId } = useParams();
   const id = Number(sessionId);
   const queryClient = useQueryClient();
+  const drawKey = useIdempotencyKey(`admin-manual-draw:${id}`);
+  const stateKey = useIdempotencyKey(`admin-session-state:${id}`);
   const authSession = useSession();
   const [draws, setDraws] = useState<DrawEventResponse[]>([]);
   const [lastTriggeredDraw, setLastTriggeredDraw] =
     useState<DrawEventResponse | null>(null);
+  const latestDraw = draws[draws.length - 1] ?? lastTriggeredDraw;
   const [drawError, setDrawError] = useState<string | null>(null);
   const [pendingState, setPendingState] = useState<string | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
@@ -150,8 +158,9 @@ export function SessionDetailPage() {
   }, [authSession?.accessToken, id, queryClient]);
 
   const drawMutation = useMutation({
-    mutationFn: () => postDraw(id),
+    mutationFn: () => postDraw(id, drawKey.getKey(`manual-draw:${id}`)),
     onSuccess: async (draw: DrawEventResponse) => {
+      drawKey.resetKey();
       setLastTriggeredDraw(draw);
       setDraws((current: DrawEventResponse[]) => mergeDraws(current, [draw]));
       liveSequenceRef.current = Math.max(
@@ -170,8 +179,13 @@ export function SessionDetailPage() {
   });
 
   const stateMutation = useMutation({
-    mutationFn: (nextState: string) => updateSessionState(id, nextState),
+    mutationFn: (nextState: string) => {
+      const version = sessionQuery.data?.version ?? -1;
+      return updateSessionState(id, nextState, version,
+        stateKey.getKey(JSON.stringify({ sessionId: id, nextState, version })));
+    },
     onSuccess: async () => {
+      stateKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["session", id] });
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -220,7 +234,8 @@ export function SessionDetailPage() {
   }
 
   return (
-    <Stack spacing={3}>
+    <Box sx={{ height: { xs: "auto", lg: "calc(100dvh - 92px)" }, minHeight: 0 }}>
+      <Stack spacing={2} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0 }}>
       <Box
         display="flex"
         justifyContent="space-between"
@@ -235,9 +250,9 @@ export function SessionDetailPage() {
           </Typography>
         </div>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-          <Chip
+          <AdminStatusChip
+            status={session.state}
             label={translateAdminStatus(session.state, t)}
-            color="primary"
           />
           <Button
             component={RouterLink}
@@ -270,26 +285,27 @@ export function SessionDetailPage() {
         </Alert>
       ) : null}
 
-      <Grid container spacing={2}>
-        <Grid item xs={12} lg={5}>
-          <Card sx={{ border: "1px solid", borderColor: "divider" }}>
-            <CardContent>
+      <Grid container spacing={2} sx={{ flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+        <Grid item xs={12} lg={5} sx={{ order: { xs: 2, lg: 1 }, minHeight: { lg: 0 } }}>
+          <Card sx={{ border: "1px solid", borderColor: "divider", height: { lg: "100%" } }}>
+            <CardContent sx={{ height: { lg: "100%" }, overflowY: { lg: "auto" } }}>
               <Stack spacing={1.5}>
                 <Typography variant="h6">{t("Session details")}</Typography>
                 <Typography>
                   {t("Scheduled start:")}{" "}
-                  {formatEthiopianDateTime(session.scheduledStartAt)}
+                  {formatDeviceDateTime(session.scheduledStartAt)}
                 </Typography>
+                {session.ticketSalesCutoffAt ? <Typography>{t("Sales close:")} {formatDeviceDateTime(session.ticketSalesCutoffAt)}</Typography> : null}
                 <Typography>
                   {t("Started:")}{" "}
                   {session.startedAt
-                    ? formatEthiopianDateTime(session.startedAt)
+                    ? formatDeviceDateTime(session.startedAt)
                     : "n/a"}
                 </Typography>
                 <Typography>
                   {t("Ended:")}{" "}
                   {session.endedAt
-                    ? formatEthiopianDateTime(session.endedAt)
+                    ? formatDeviceDateTime(session.endedAt)
                     : "n/a"}
                 </Typography>
                 <Typography>
@@ -309,10 +325,7 @@ export function SessionDetailPage() {
                   {session.ticketSalesCloseOnSessionStart ? "Yes" : "No"}
                 </Typography>
                 <Typography>
-                  {t("Winner rule:")}{" "}
-                  {session.rulesVersion === "EARLIEST_SPLIT_V1"
-                    ? t("Earliest completion; split ties")
-                    : t("Legacy rules require review")}
+                  {t("Winner rule:")} {t("Earliest completion; split ties")}
                 </Typography>
                 <Typography>
                   {t("Patterns:")}{" "}
@@ -323,24 +336,15 @@ export function SessionDetailPage() {
                 <Typography>
                   {t("Ticket price:")} {session.ticketPrice} {session.currency}
                 </Typography>
-                {session.rulesVersion === "EARLIEST_SPLIT_V1" ? (
-                  <Alert severity="info">
-                    {t(
-                      "The earliest tickets to complete each pattern share its fixed prize pool. Tied shares are determined by the server, regardless of review order.",
-                    )}
-                  </Alert>
-                ) : (
-                  <Alert severity="warning">
-                    {t(
-                      "Legacy game terms require reconciliation before further sales or payments.",
-                    )}
-                  </Alert>
-                )}
+                <Alert severity="info">
+                  {t(
+                    "The earliest tickets to complete each pattern share its fixed prize pool. Tied shares are determined by the server, regardless of review order.",
+                  )}
+                </Alert>
                 {session.configuredPrizes.map((prize) => (
                   <Typography key={prize.prizeType}>
                     {translateAdminValue(prize.prizeType, t)}: {prize.amount}{" "}
-                    {session.currency} ·{" "}
-                    {translateAdminValue(prize.settlementPath, t)}
+                    {session.currency}
                   </Typography>
                 ))}
                 {session.minimumHouseMarginBps != null ? (
@@ -356,8 +360,7 @@ export function SessionDetailPage() {
                     {t("Cash-backed sales:")}{" "}
                     {session.funding.cashBackedRevenue} {session.currency}
                     <br />
-                    {t("Prize pools:")} {session.funding.prizeLiability} ·{" "}
-                    {t("Commissions:")} {session.funding.commissionLiability}
+                    {t("Prize pools:")} {session.funding.prizeLiability}
                     <br />
                     {t("Cost reserve:")} {session.funding.costReserve} ·{" "}
                     {t("Required house retention:")}{" "}
@@ -370,7 +373,7 @@ export function SessionDetailPage() {
                 {session.endedAt && session.claimWindowSeconds ? (
                   <Typography>
                     {t("Claims close:")}{" "}
-                    {formatEthiopianDateTime(
+                    {formatDeviceDateTime(
                       new Date(session.endedAt).getTime() +
                         session.claimWindowSeconds * 1000,
                     )}
@@ -383,25 +386,21 @@ export function SessionDetailPage() {
                       data-testid={`session-transition-${nextState.toLowerCase()}`}
                       size="small"
                       variant="outlined"
-                      disabled={
-                        stateMutation.isPending ||
-                        (nextState === "STARTED" &&
-                          session.funding?.funded === false)
-                      }
+                      disabled={stateMutation.isPending}
                       onClick={() => {
                         setStateError(null);
                         setPendingState(nextState);
                       }}
                     >
-                      {translateAdminStatus(nextState, t)}
+                      {transitionActionLabels[nextState]
+                        ? t(transitionActionLabels[nextState])
+                        : translateAdminStatus(nextState, t)}
                     </Button>
                   ))}
                   {!sessionTransitions.includes("CANCELLED") &&
                   (allowedStates[session.state] ?? []).includes("CANCELLED") ? (
                     <Typography variant="caption" color="text.secondary">
-                      {t(
-                        "Cancellation requires an undrawn game and enabled refunds when tickets have been sold.",
-                      )}
+                      {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
                     </Typography>
                   ) : null}
                 </Stack>
@@ -409,21 +408,37 @@ export function SessionDetailPage() {
             </CardContent>
           </Card>
         </Grid>
-        <Grid item xs={12} lg={7}>
-          <Card sx={{ border: "1px solid", borderColor: "divider" }}>
-            <CardContent>
-              <Stack spacing={2}>
+        <Grid item xs={12} lg={7} sx={{ order: { xs: 1, lg: 2 }, minHeight: { lg: 0 } }}>
+          <Card sx={{ border: "1px solid", borderColor: "divider", height: { lg: "100%" }, minHeight: { xs: 280, lg: 0 }, display: "flex", flexDirection: "column" }}>
+            <CardContent sx={{ p: 2, "&:last-child": { pb: 2 }, height: { lg: "100%" }, minHeight: 0, display: "flex", flexDirection: "column" }}>
+              <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
                   alignItems="center"
                   gap={1}
+                  flexWrap="wrap"
                 >
                   <Typography variant="h6">{t("Live draw")}</Typography>
-                  <ListRefreshButton
-                    refreshing={historyQuery.isFetching}
-                    onRefresh={() => historyQuery.refetch()}
-                  />
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <ListRefreshButton
+                      refreshing={historyQuery.isFetching}
+                      onRefresh={() => historyQuery.refetch()}
+                    />
+                    {canOperateDraws ? (
+                      <Button
+                        data-testid="automatic-draw-button"
+                        size="small"
+                        variant="contained"
+                        onClick={() => drawMutation.mutate()}
+                        disabled={drawMutation.isPending || !sessionCanDraw}
+                      >
+                        {drawMutation.isPending
+                          ? t("Drawing…")
+                          : t("Draw next number")}
+                      </Button>
+                    ) : null}
+                  </Stack>
                 </Stack>
                 {historyQuery.isRefetchError ? (
                   <ListRefreshError
@@ -432,20 +447,8 @@ export function SessionDetailPage() {
                     onRetry={() => historyQuery.refetch()}
                   />
                 ) : null}
-                {canOperateDraws ? (
-                  <Button
-                    data-testid="automatic-draw-button"
-                    variant="contained"
-                    onClick={() => drawMutation.mutate()}
-                    disabled={drawMutation.isPending || !sessionCanDraw}
-                  >
-                    {drawMutation.isPending
-                      ? t("Drawing…")
-                      : t("Draw next number")}
-                  </Button>
-                ) : null}
                 {!sessionCanDraw ? (
-                  <Typography color="text.secondary">
+                  <Typography variant="caption" color="text.secondary">
                     {t(
                       ["CLOSED", "SETTLED", "CANCELLED"].includes(session.state)
                         ? "This game has ended. Drawing is closed."
@@ -453,47 +456,107 @@ export function SessionDetailPage() {
                     )}
                   </Typography>
                 ) : null}
-                {lastTriggeredDraw ? (
-                  <Alert severity="success" data-testid="automatic-draw-result">
-                    {t("Server drew")} {lastTriggeredDraw.numberDrawn}{" "}
-                    {t("at sequence")} {lastTriggeredDraw.sequenceNo}
-                    {t(".")}
+                {latestDraw ? (
+                  <Alert
+                    severity="success"
+                    variant="outlined"
+                    data-testid="automatic-draw-result"
+                    sx={{ py: 0.5, flexShrink: 0, "& .MuiAlert-message": { py: 0.25 } }}
+                  >
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <Typography component="span" variant="body2">
+                        {t("Server drew")} {" "}
+                      </Typography>
+                      <Typography
+                        component="span"
+                        data-testid="latest-draw-number"
+                        sx={{ color: "success.dark", fontSize: "2.25rem", lineHeight: 1, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}
+                      >
+                        {latestDraw.numberDrawn}
+                      </Typography>
+                      {" "}
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        {t("at sequence")} {latestDraw.sequenceNo}
+                      </Typography>
+                    </Stack>
                   </Alert>
                 ) : null}
-                <Alert severity="info">
+                <Typography variant="caption" color="text.secondary">
                   {t(
-                    "Numbers are selected by the server. WebSocket feed and REST replay are merged by sequence number.",
+                    "Numbers are selected by the server. History is synchronized from the live feed.",
                   )}
-                </Alert>
-                <Stack spacing={1}>
-                  {draws.length === 0 ? (
-                    <Typography color="text.secondary">
+                </Typography>
+                {draws.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
                       {t("No draws recorded yet.")}
-                    </Typography>
-                  ) : null}
-                  {draws.map((draw: DrawEventResponse) => (
-                    <Card key={draw.sequenceNo} variant="outlined">
-                      <CardContent>
-                        <Stack
-                          direction="row"
-                          justifyContent="space-between"
-                          alignItems="center"
-                        >
-                          <div>
-                            <Typography fontWeight={700}>
+                  </Typography>
+                ) : (
+                  <Box
+                    data-testid="draw-history"
+                    aria-label={t("Draw history")}
+                    sx={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignContent: "flex-start",
+                      alignItems: "flex-start",
+                      gap: 0.75,
+                      flex: "1 1 auto",
+                      minHeight: 64,
+                      maxHeight: { xs: 112, lg: "none" },
+                      overflowY: "auto",
+                      pr: 0.5,
+                    }}
+                  >
+                    {draws.map((draw: DrawEventResponse) => (
+                      <Chip
+                        key={draw.sequenceNo}
+                        data-testid={`draw-history-chip-${draw.sequenceNo}`}
+                        variant="outlined"
+                        size="small"
+                        sx={{
+                          bgcolor: "success.light",
+                          borderColor: "success.main",
+                          "& .MuiChip-label": { px: 1 },
+                        }}
+                        label={
+                          <Box
+                            component="span"
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 0.5,
+                            }}
+                          >
+                            <Typography
+                              component="span"
+                              variant="caption"
+                              sx={{ color: "text.secondary", fontWeight: 700 }}
+                            >
                               {t("#")}
-                              {draw.sequenceNo} {t("·")} {draw.numberDrawn}
+                              {draw.sequenceNo}
                             </Typography>
-                            <Typography variant="body2" color="text.secondary">
-                              {formatEthiopianDateTime(draw.drawnAt)}
+                            <Typography
+                              component="span"
+                              variant="caption"
+                              sx={{ color: "text.secondary" }}
+                            >
+                              {t("·")}
                             </Typography>
-                          </div>
-                          <Chip label={draw.operationId} size="small" />
-                        </Stack>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </Stack>
+                            <Typography
+                              component="span"
+                              data-testid={`draw-history-number-${draw.sequenceNo}`}
+                              variant="body2"
+                              sx={{ color: "success.dark", fontWeight: 800 }}
+                            >
+                              {draw.numberDrawn}
+                            </Typography>
+                          </Box>
+                        }
+                        title={formatDeviceDateTime(draw.drawnAt)}
+                      />
+                    ))}
+                  </Box>
+                )}
               </Stack>
             </CardContent>
           </Card>
@@ -501,11 +564,13 @@ export function SessionDetailPage() {
       </Grid>
       <ConfirmDialog
         open={Boolean(pendingState)}
-        title={t("Change session state")}
+        title={t("Change session state: {{sessionName}}", {
+          sessionName: session.sessionName,
+        })}
         description={
           pendingState === "CANCELLED" && session.ticketCount > 0
             ? t(
-                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance. Agent ticket refunds go to the player’s wallet.",
+                "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.",
               )
             : t("Transition the session to {{status}}?", {
                 status: translateAdminStatus(pendingState ?? "", t),
@@ -513,6 +578,7 @@ export function SessionDetailPage() {
         }
         confirmLabel={t("Confirm")}
         cancelLabel={t("Back")}
+        destructive={pendingState === "CANCELLED"}
         confirming={stateMutation.isPending}
         error={stateError ? t(stateError) : undefined}
         onCancel={() => {
@@ -521,6 +587,7 @@ export function SessionDetailPage() {
         }}
         onConfirm={() => pendingState && stateMutation.mutate(pendingState)}
       />
-    </Stack>
+      </Stack>
+    </Box>
   );
 }
