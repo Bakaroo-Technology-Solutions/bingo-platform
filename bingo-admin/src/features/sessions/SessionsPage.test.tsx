@@ -119,10 +119,10 @@ describe("SessionsPage", () => {
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Session", "Room", "Ticket price", "Prize (%)", "Prize", "Status", "Tickets", "Capacity", "Draws", "Scheduled start", "State actions", "Actions",
     ]);
-    expect(within(table).getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-    expect(within(table).getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
-    expect(within(table).getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", "/sessions/15/edit");
-    expect(within(table).getByRole("link", { name: "View tickets", exact: true })).toHaveAttribute("href", "/session-tickets?sessionId=15");
+    expect(within(table).getByRole("button", { name: "Start" })).toBeEnabled();
+    expect(within(table).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(within(table).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/sessions/15/edit");
+    expect(within(table).getByRole("link", { name: "View tickets" })).toHaveAttribute("href", "/session-tickets?sessionId=15");
   });
 
   it("loads session rows and forwards search and server-side filters", async () => {
