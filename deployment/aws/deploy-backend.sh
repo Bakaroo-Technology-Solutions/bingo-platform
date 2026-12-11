@@ -350,11 +350,12 @@ fi
 unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"
 if [[ "$unit_load_state" == masked ]]; then
   systemctl unmask "$service_name"
+  systemctl --runtime unmask "$service_name"
   systemctl daemon-reload
   unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"
 fi
 if [[ "$unit_load_state" == masked ]]; then
-  echo "Backend systemd unit remains masked after unmask; inspect $service_unit and systemd unit paths." >&2
+  echo "Backend systemd unit remains masked after persistent and runtime unmask; inspect $service_unit and systemd unit paths." >&2
   exit 1
 fi
 previous_backend_healthy=false
