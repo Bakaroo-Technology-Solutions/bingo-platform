@@ -221,6 +221,7 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/community$/, title: "nav.community" },
   { match: /^\/deposits$/, title: "nav.deposits" },
   { match: /^\/deposits\/[^/]+$/, title: "Deposit details", parent: "nav.deposits", parentTo: "/deposits" },
+  { match: /^\/claims\/[^/]+$/, title: "Review claim", parent: "nav.claims", parentTo: "/claims" },
   { match: /^\/claims$/, title: "nav.claims" },
   { match: /^\/player-verifications$/, title: "nav.verification" },
   { match: /^\/wallet\/promotional-reward\/new$/, title: "Add promotional campaign", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },

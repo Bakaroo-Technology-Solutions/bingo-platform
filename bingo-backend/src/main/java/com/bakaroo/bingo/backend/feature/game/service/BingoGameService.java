@@ -1191,7 +1191,6 @@ public class BingoGameService {
         if (prizeEntitlementRepository.existsByTicketIdAndPrizeType(claim.getTicket().getId(), claim.getClaimedPattern())) {
             throw new ConflictException("TICKET_PRIZE_ALREADY_AWARDED", "This ticket has already received this prize");
         }
-        funding.requireFunded(lockedSession);
         winners.share(claim);
         PrizeEntitlement entitlement = createEntitlementForClaim(claim, reviewer, request.reviewNote());
         entitlement.setStatus(PrizeEntitlementStatus.SETTLED);
