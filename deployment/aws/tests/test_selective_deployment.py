@@ -590,7 +590,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         source = BACKEND_DEPLOY.read_text()
         mask_check = source.index('unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"')
         unmask = source.index('systemctl unmask "$service_name"')
-        reload_units = source.index('systemctl daemon-reload', unmask)
+        runtime_unmask = source.index('systemctl --runtime unmask "$service_name"', unmask)
+        reload_units = source.index('systemctl daemon-reload', runtime_unmask)
         refreshed_mask_check = source.index(
             'unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"',
             mask_check + 1,
@@ -600,7 +601,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
             'install -o bingo -g bingo -m 644 "$incoming/backend.jar"', health_check,
         )
         self.assertLess(mask_check, unmask)
-        self.assertLess(unmask, reload_units)
+        self.assertLess(unmask, runtime_unmask)
+        self.assertLess(runtime_unmask, reload_units)
         self.assertLess(reload_units, refreshed_mask_check)
         self.assertLess(refreshed_mask_check, health_check)
         self.assertLess(reload_units, health_check)
