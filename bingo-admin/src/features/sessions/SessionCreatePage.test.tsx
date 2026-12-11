@@ -160,14 +160,26 @@ describe("SessionCreatePage", () => {
     expect(createSessionMock.mock.calls[1][2]).toBe(firstKey);
   });
 
-  it("offers only wallet settlement for a new session", async () => {
+  it("does not offer settlement choices and credits approved prizes to the player wallet", async () => {
     const user = userEvent.setup();
     render(<SessionCreatePage />, { wrapper: createWrapper });
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
-    await user.click(screen.getByRole("combobox", { name: "Settlement" }));
-    expect(await screen.findByRole("option", { name: "Player wallet" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /cash/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Settlement" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Session name" }), "Wallet Prize Draw");
+    await user.click(screen.getByRole("button", { name: "Create session" }));
+
+    await waitFor(() =>
+      expect(createSessionMock).toHaveBeenCalledWith(
+        4,
+        expect.objectContaining({
+          configuredPrizes: [
+            { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+          ],
+        }),
+        expect.any(String),
+      ),
+    );
   });
 
   it("rejects invalid Ethiopian calendar dates and translates the guidance to Amharic", async () => {

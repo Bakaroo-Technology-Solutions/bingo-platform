@@ -135,7 +135,7 @@ test('every implemented protected route renders live QA data and detail routes r
     ['/sessions', 'Sessions'],
     ['/players', 'Players'],
     ['/claims', 'Win claims'],
-    ['/prize-entitlements', 'Prize entitlements'],
+    ['/prize-entitlements', 'Win claims'],
     ['/deposits', 'Deposits'],
     ['/wallet/signup-reward', 'Wallet policies'],
     ['/wallet/transfer-policy', 'Wallet policies'],

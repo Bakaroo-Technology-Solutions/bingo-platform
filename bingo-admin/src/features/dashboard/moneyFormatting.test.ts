@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmount } from "./DashboardPage";
+import { formatAmount } from "./moneyFormatting";
 
 describe("dashboard BigDecimal formatting", () => {
   it("preserves integer and fractional digits without converting the amount to Number", () => {

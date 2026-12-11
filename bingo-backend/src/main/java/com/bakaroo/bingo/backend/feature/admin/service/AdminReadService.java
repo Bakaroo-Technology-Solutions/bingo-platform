@@ -60,7 +60,6 @@ public class AdminReadService {
         private final BusinessProperties businessProperties;
         private final GameSnapshotMapper gameSnapshotMapper;
         private final GamePolicyProperties gamePolicyProperties;
-        private final com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy;
 
         public AdminReadService(UserRepository userRepository,
                         WalletRepository walletRepository,
@@ -76,8 +75,7 @@ public class AdminReadService {
                         AuditLogRepository auditLogRepository,
                         BusinessProperties businessProperties,
                         GameSnapshotMapper gameSnapshotMapper,
-                        GamePolicyProperties gamePolicyProperties,
-                        com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy) {
+                        GamePolicyProperties gamePolicyProperties) {
                 this.userRepository = userRepository;
                 this.walletRepository = walletRepository;
                 this.walletTransactionRepository = walletTransactionRepository;
@@ -93,7 +91,6 @@ public class AdminReadService {
                 this.businessProperties = businessProperties;
                 this.gameSnapshotMapper = gameSnapshotMapper;
                 this.gamePolicyProperties = gamePolicyProperties;
-                this.prizeSettlementPolicy = prizeSettlementPolicy;
         }
 
         public AdminDashboardMetricsResponse dashboardMetrics() {
@@ -326,7 +323,7 @@ public class AdminReadService {
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),
-                                prizeSettlementPolicy.isSettlementEnabled(),
+                                true,
                                 winClaimRepository.countBySessionId(session.getId()),
                                 supportTicketRepository.countByLinkedEntityTypeAndLinkedEntityId(
                                                 SupportLinkedEntityType.GAME_SESSION, session.getId()),

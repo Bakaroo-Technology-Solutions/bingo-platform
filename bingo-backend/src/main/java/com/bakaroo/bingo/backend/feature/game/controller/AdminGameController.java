@@ -13,8 +13,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
-import com.bakaroo.bingo.backend.feature.game.dto.PayoutConfigurationResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
@@ -59,7 +57,6 @@ import java.util.Locale;
 public class AdminGameController {
 
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
-    private final com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy;
     private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
     private final BingoGameService bingoGameService;
     private final PrizeEntitlementRepository prizeEntitlementRepository;
@@ -68,10 +65,8 @@ public class AdminGameController {
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy,
             ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
         this.policy = policy;
-        this.prizeSettlementPolicy = prizeSettlementPolicy;
         this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.bingoGameService = bingoGameService;
         this.prizeEntitlementRepository = prizeEntitlementRepository;
@@ -79,22 +74,8 @@ public class AdminGameController {
 
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
-            com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService prizeSettlementPolicy) {
-        this(bingoGameService, prizeEntitlementRepository, policy, prizeSettlementPolicy, null);
-    }
-
-    public AdminGameController(BingoGameService bingoGameService,
-            PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy) {
-        this(bingoGameService, prizeEntitlementRepository, policy, null, null);
-    }
-
-    @GetMapping("/game-policy/payouts")
-    @PreAuthorize("hasRole('ADMIN')")
-    public PayoutConfigurationResponse payoutConfiguration() {
-        return new PayoutConfigurationResponse(prizeSettlementPolicy != null
-                && prizeSettlementPolicy.isSettlementEnabled());
+        this(bingoGameService, prizeEntitlementRepository, policy, null);
     }
 
     @GetMapping("/game-policy/scheduled-start")
@@ -142,13 +123,13 @@ public class AdminGameController {
     }
 
     @GetMapping("/sessions/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public GameSessionResponse session(@PathVariable Long id) {
         return bingoGameService.getSession(id);
     }
 
     @GetMapping("/tickets/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public TicketResponse ticket(@PathVariable Long id) {
         return bingoGameService.getAdminTicket(id);
     }
@@ -192,7 +173,7 @@ public class AdminGameController {
     }
 
     @GetMapping("/win-claims")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public PageResponse<WinClaimResponse> winClaims(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) WinClaimStatus status,
@@ -204,13 +185,13 @@ public class AdminGameController {
     }
 
     @GetMapping("/win-claims/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public WinClaimResponse winClaim(@PathVariable Long id) {
         return bingoGameService.getAdminWinClaim(id);
     }
 
     @PostMapping("/win-claims/{id}/approve")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public ResponseEntity<WinClaimResponse> approveWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,
@@ -221,7 +202,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/win-claims/{id}/reject")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public ResponseEntity<WinClaimResponse> rejectWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,
@@ -248,18 +229,8 @@ public class AdminGameController {
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
-    @GetMapping("/prize-entitlements")
-    @PreAuthorize("hasRole('ADMIN')")
-    public PageResponse<PrizeEntitlementResponse> prizeEntitlements(@RequestParam(required = false) String query,
-            @RequestParam(required = false) PrizeEntitlementStatus status,
-            @PageableDefault(size = 20, sort = "createdAt", direction = org.springframework.data.domain.Sort.Direction.DESC) Pageable pageable) {
-        return PageResponse.from(prizeEntitlementRepository
-                .searchAdmin(normalizeQuery(query), parseNumericQuery(query), status, pageable)
-                .map(this::toPrizeEntitlementResponse));
-    }
-
     @GetMapping("/prize-entitlements/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public PrizeEntitlementResponse prizeEntitlement(@PathVariable Long id) {
         return bingoGameService.getPrizeEntitlement(id);
     }
@@ -276,17 +247,6 @@ public class AdminGameController {
         return PageResponse.from(prizeEntitlementRepository
                 .searchReport(from, to, normalizeQuery(query), parseNumericQuery(query), status, pageable)
                 .map(this::toPrizeEntitlementResponse));
-    }
-
-    @PostMapping("/prize-entitlements/{id}/settle")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<PrizeEntitlementResponse> settle(@PathVariable Long id,
-            @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody PrizeEntitlementSettlementRequest request,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        IdempotentResult<PrizeEntitlementResponse> result = bingoGameService.settleEntitlement(id, principal, request,
-                idempotencyKey);
-        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     private PrizeEntitlementResponse toPrizeEntitlementResponse(PrizeEntitlement entitlement) {
@@ -311,7 +271,7 @@ public class AdminGameController {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), prizeSettlementPolicy.isSettlementEnabled());
+                entitlement.getSettlementNote(), true);
     }
 
     private String normalizeQuery(String query) {

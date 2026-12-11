@@ -111,8 +111,7 @@ class AdminReadServiceTest {
                 supportTicketRepository, auditLogRepository,
                 businessProperties, new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()),
                 new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000,
-                        BigDecimal.ZERO, java.time.Duration.ofHours(24)),
-                org.mockito.Mockito.mock(com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService.class));
+                        BigDecimal.ZERO, java.time.Duration.ofHours(24)));
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);

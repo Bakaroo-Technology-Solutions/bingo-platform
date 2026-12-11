@@ -66,7 +66,7 @@ const reportTitles: Record<ReportKind, string> = {
   sessionActivity: "Game session activity",
   playerVerifications: "Player verification activity",
   depositActivity: "Deposit review activity",
-  prizeEntitlements: "Prize entitlement activity",
+  prizeEntitlements: "Prize credit activity",
 };
 
 const reportDateBasis: Record<ReportKind, string> = {
@@ -75,7 +75,7 @@ const reportDateBasis: Record<ReportKind, string> = {
   sessionActivity: "Sessions are filtered by scheduled start date.",
   playerVerifications: "Verification reviews are filtered by review date.",
   depositActivity: "Deposits are filtered by submission date.",
-  prizeEntitlements: "Prize entitlements are filtered by creation date.",
+  prizeEntitlements: "Prize wallet credits are filtered by creation date.",
 };
 
 const reportStatuses: Record<ReportKind, string[]> = {
@@ -281,7 +281,7 @@ export function ReportsPage() {
                   {isAdmin ? <MenuItem value="auditActivity">{t("Admin audit activity")}</MenuItem> : null}
                   {canAccessAdminReports ? <MenuItem value="sessionActivity">{t("Game session activity")}</MenuItem> : null}
                   {canAccessAdminReports ? <MenuItem value="playerVerifications">{t("Player verification activity")}</MenuItem> : null}
-                  {isAdmin ? <MenuItem value="prizeEntitlements">{t("Prize entitlement activity")}</MenuItem> : null}
+                  {isAdmin ? <MenuItem value="prizeEntitlements">{t("Prize credit activity")}</MenuItem> : null}
                   {session?.user.roles.some((role) => ["ADMIN", "SUPPORT", "ADMIN"].includes(role))
                     ? <MenuItem value="depositActivity">{t("Deposit review activity")}</MenuItem>
                     : null}

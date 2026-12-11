@@ -128,7 +128,7 @@ export function ClaimsPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [mode, setMode] = useState<"APPROVE" | "REJECT">("APPROVE");
   const [reference, setReference] = useState<EntitlementReference | null>(null);
-  const [approvedEntitlementId, setApprovedEntitlementId] = useState<number | null>(null);
+  const [approvedCreditId, setApprovedCreditId] = useState<number | null>(null);
   const [dispositionReason, setDispositionReason] = useState("");
   const idempotency = useIdempotencyKey();
   const dispositionKeys = useRef(new Map<string, string>());
@@ -158,7 +158,7 @@ export function ClaimsPage() {
       });
     },
     onSuccess: async (result) => {
-      setApprovedEntitlementId(mode === "APPROVE" ? result.entitlementId ?? null : null);
+      setApprovedCreditId(mode === "APPROVE" ? result.entitlementId ?? null : null);
       await queryClient.invalidateQueries({ queryKey: ["win-claims"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       idempotency.resetKey();
@@ -181,7 +181,6 @@ export function ClaimsPage() {
       dispositionKeys.current.delete(`${variables.ticketId}:${variables.pattern}`);
       setDispositionReason("");
       await queryClient.invalidateQueries({ queryKey: ["unclaimed-wins"] });
-      await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
     },
     onError: (error) => {
       if (!parseApiError(error).outcomeUnknown) dispositionKeys.current.clear();
@@ -197,7 +196,7 @@ export function ClaimsPage() {
         <AdminPageHeader
           title={t("Win claims")}
           description={t(
-            "Server validation establishes claim eligibility. Admin approval creates a prize entitlement; wallet settlement is a separate action.",
+            "Review the server-validated claim. Approving it credits the verified prize amount to the player's wallet.",
           )}
           refresh={{
             isFetching:
@@ -355,13 +354,13 @@ export function ClaimsPage() {
         {claimsQuery.isFetching && !claimsQuery.isLoading ? (
           <Alert severity="info">{t("Updating claim results...")}</Alert>
         ) : null}
-        {approvedEntitlementId != null ? (
+        {approvedCreditId != null ? (
           <Alert severity="success" action={
-            <Button color="inherit" size="small" onClick={() => setReference({ kind: "entitlement", id: approvedEntitlementId })}>
-              {t("View prize entitlement #")}{approvedEntitlementId}
+            <Button color="inherit" size="small" onClick={() => setReference({ kind: "credit", id: approvedCreditId })}>
+              {t("View wallet credit #")}{approvedCreditId}
             </Button>
           }>
-            {t("Claim approved and entitlement created. The player's wallet has not been credited; settlement is separate.")}
+            {t("Claim approved and the prize was credited to the player's wallet.")}
           </Alert>
         ) : null}
 
@@ -375,7 +374,7 @@ export function ClaimsPage() {
                 <TableCell>{t("Pattern")}</TableCell>
                 <TableCell>{t("Status")}</TableCell>
                 <TableCell>{t("Validation")}</TableCell>
-                <TableCell>{t("Entitlement / settlement")}</TableCell>
+                <TableCell>{t("Prize credit")}</TableCell>
                 <TableCell align="right">{t("Draw seq.")}</TableCell>
                 <TableCell>{t("Submitted")}</TableCell>
                 <TableCell align="right">{t("Actions")}</TableCell>
@@ -484,9 +483,9 @@ export function ClaimsPage() {
                     {claim.entitlementId == null ? t("Not approved") : (
                       <Stack spacing={0.5}>
                         <Link component="button" type="button" underline="hover"
-                          aria-label={t("View prize entitlement {{id}}", { id: claim.entitlementId })}
-                          onClick={() => setReference({ kind: "entitlement", id: claim.entitlementId! })}>
-                          {t("Entitlement #")}{claim.entitlementId}
+                          aria-label={t("View wallet credit {{id}}", { id: claim.entitlementId })}
+                          onClick={() => setReference({ kind: "credit", id: claim.entitlementId! })}>
+                          {t("Wallet credit #")}{claim.entitlementId}
                         </Link>
                         <Typography variant="caption" color="text.secondary">
                           {translateAdminStatus(claim.prizeStatus ?? "PENDING", t)}
@@ -604,7 +603,7 @@ export function ClaimsPage() {
                 </Alert>
               ) : null}
               {mode === "APPROVE" ? <Alert severity="info">
-                {t("Approval validates the claim and creates a prize entitlement. It does not credit the player's wallet. Settlement is a separate authorized action.")}
+                {t("Approval validates the claim and credits the verified prize amount to the player's wallet.")}
               </Alert> : null}
               <TextField
                 label={

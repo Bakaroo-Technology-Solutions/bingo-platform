@@ -22,7 +22,6 @@ import {
   replySupportTicket,
   noteSupportTicket,
   updateSupportTicketStatus,
-  prizeEntitlements,
   prizeEntitlementsReport,
   rejectDeposit,
   rejectWinClaim,
@@ -30,7 +29,6 @@ import {
   sessionDetail,
   searchSessionTicketSessions,
   searchSessionTickets,
-  settlePrizeEntitlement,
   verifyDeposit,
   submitWalletAdjustmentRequest,
   walletAdjustmentHistory,
@@ -44,9 +42,6 @@ import {
   setWalletWithdrawalPolicyStatus,
   walletWithdrawalPolicyHistory,
   winClaims,
-  prizeSettlementPolicy,
-  changePrizeSettlementPolicy,
-  approvePrizeSettlementResume,
 } from "./admin";
 import * as adminApi from "./admin";
 
@@ -199,12 +194,10 @@ describe("admin API client", () => {
     );
   });
 
-  it("reviews win claims and lists prize entitlements", async () => {
+  it("reviews win claims", async () => {
     await winClaims(1, 15, "claim", "PENDING_REVIEW", "LINE", true);
     await approveWinClaim(21, { reviewNote: "Validated", idempotencyKey: "claim-key" });
     await rejectWinClaim(22, { reviewNote: "Invalid", idempotencyKey: "reject-key" });
-    await prizeEntitlements(0, 20, "winner", "PENDING");
-    await settlePrizeEntitlement(24, { settlementReference: "PAYOUT-24", settlementNote: "Paid" }, "settlement-key");
 
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/win-claims", {
       params: {
@@ -226,14 +219,6 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/win-claims/22/reject", {
       reviewNote: "Invalid",
     }, { headers: { "Idempotency-Key": "reject-key" } });
-    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/prize-entitlements", {
-      params: { page: 0, size: 20, query: "winner", status: "PENDING" },
-    });
-    expect(httpMock.post).toHaveBeenLastCalledWith(
-      "/api/v1/admin/prize-entitlements/24/settle",
-      { settlementReference: "PAYOUT-24", settlementNote: "Paid" },
-      { headers: { "Idempotency-Key": "settlement-key" } },
-    );
   });
 
   it("requests a date-, search-, and status-filtered prize entitlement report", async () => {
@@ -365,17 +350,6 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/policy/history", { params: { page: 1, size: 10, enabled: true } });
     expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy", policy, { headers: { "Idempotency-Key": "save-key" } });
     expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/policy/7/status", { enabled: false }, { headers: { "Idempotency-Key": "status-key" } });
-  });
-
-  it("loads and changes the Admin prize-settlement policy with idempotency keys", async () => {
-    await prizeSettlementPolicy();
-    await changePrizeSettlementPolicy("pause", "Operational review", "pause-key");
-    await changePrizeSettlementPolicy("resume", "Verified recovery", "resume-key");
-    await approvePrizeSettlementResume("resume-id", "Independent approval", "approve-key");
-    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/wallet/prize-settlement-policy");
-    expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/prize-settlement-policy/pause", { reason: "Operational review" }, { headers: { "Idempotency-Key": "pause-key" } });
-    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/prize-settlement-policy/resume", { reason: "Verified recovery" }, { headers: { "Idempotency-Key": "resume-key" } });
-    expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/wallet/prize-settlement-policy/resume/resume-id/approve", { reason: "Independent approval" }, { headers: { "Idempotency-Key": "approve-key" } });
   });
 
   it("requests the remaining admin, player, room, session, and report resources", async () => {

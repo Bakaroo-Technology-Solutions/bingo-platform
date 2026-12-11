@@ -39,7 +39,7 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
   let preferredLanguage = "en";
   const paginatedEndpoints = new Set([
     "/api/v1/admin/players", "/api/v1/admin/rooms", "/api/v1/admin/sessions", "/api/v1/admin/player-verifications",
-    "/api/v1/admin/win-claims", "/api/v1/admin/prize-entitlements", "/api/v1/admin/deposits",
+    "/api/v1/admin/win-claims", "/api/v1/admin/deposits",
     "/api/v1/admin/wallet/transfers", "/api/v1/admin/audit-logs", "/api/v1/admin/review-queue",
     "/api/v1/admin/users", "/api/v1/admin/support/tickets",
   ]);

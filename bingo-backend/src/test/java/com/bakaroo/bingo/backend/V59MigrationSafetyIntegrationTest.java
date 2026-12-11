@@ -74,7 +74,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
 
         current.migrate();
 
-        assertEquals(MigrationVersion.fromVersion("71"), current.info().current().getVersion());
+        assertEquals(MigrationVersion.fromVersion("72"), current.info().current().getVersion());
         assertEquals("DISABLED", jdbc.queryForObject(
                 "select status from users where id=?", String.class, agentId));
         assertEquals(0, jdbc.queryForObject("""
@@ -113,7 +113,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         Flyway current = flyway(true);
         current.migrate();
 
-        assertEquals(MigrationVersion.fromVersion("71"), current.info().current().getVersion());
+        assertEquals(MigrationVersion.fromVersion("72"), current.info().current().getVersion());
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from user_roles where role='AGENT'", Integer.class));
         assertEquals(1, jdbc.queryForObject(
@@ -335,7 +335,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                     Integer.class, key));
             jdbc.update("delete from idempotency_records where idempotency_key=?", key);
             guarded.migrate();
-            assertEquals(MigrationVersion.fromVersion("71"), guarded.info().current().getVersion());
+            assertEquals(MigrationVersion.fromVersion("72"), guarded.info().current().getVersion());
             assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, agentId));
             assertEquals(1, jdbc.queryForObject("""
                     select count(*) from flyway_schema_history where version='59' and success=1
