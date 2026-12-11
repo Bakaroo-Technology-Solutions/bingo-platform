@@ -418,8 +418,8 @@ systemctl stop "$service_name" || true
 install -o bingo -g bingo -m 644 "$incoming/backend.jar" "$app_root/backend.jar"
 install -o root -g root -m 600 "$incoming/backend.env" "$app_root/.env"
 sed "s|/opt/bingo|$app_root|g; s|bingo-backend|$service_name|g" \
-  "$incoming/bingo-backend.service" > "$incoming/$service_name.service"
-install -o root -g root -m 644 "$incoming/$service_name.service" "$service_unit"
+  "$incoming/bingo-backend.service" > "$incoming/$service_name.rendered.service"
+install -o root -g root -m 644 "$incoming/$service_name.rendered.service" "$service_unit"
 systemctl daemon-reload
 systemctl enable "$service_name"
 systemctl restart "$service_name"
