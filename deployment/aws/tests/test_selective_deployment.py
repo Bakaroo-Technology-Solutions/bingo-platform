@@ -588,17 +588,24 @@ class PinnedSshHostKeyTest(unittest.TestCase):
 class BackendFlywayPreflightTest(unittest.TestCase):
     def test_masked_backend_unit_is_unmasked_before_health_check_and_replacement(self):
         source = BACKEND_DEPLOY.read_text()
-        self.assertIn('for mask_path in "$service_unit" "/run/systemd/system/$service_name.service"; do', source)
-        self.assertIn('[[ -L "$mask_path" && "$(readlink "$mask_path")" == /dev/null ]]', source)
+        mask_check = source.index('unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"')
         unmask = source.index('systemctl unmask "$service_name"')
         reload_units = source.index('systemctl daemon-reload', unmask)
+        refreshed_mask_check = source.index(
+            'unit_load_state="$(systemctl show "$service_name" --property=LoadState --value)"',
+            mask_check + 1,
+        )
         health_check = source.index('previous_backend_healthy=false', reload_units)
         replace_artifact = source.index(
             'install -o bingo -g bingo -m 644 "$incoming/backend.jar"', health_check,
         )
+        self.assertLess(mask_check, unmask)
         self.assertLess(unmask, reload_units)
+        self.assertLess(reload_units, refreshed_mask_check)
+        self.assertLess(refreshed_mask_check, health_check)
         self.assertLess(reload_units, health_check)
         self.assertLess(health_check, replace_artifact)
+        self.assertIn('if [[ "$unit_load_state" == masked ]]; then', source)
 
     def test_test_and_production_deployments_use_isolated_schema_and_ports(self):
         source = BACKEND_DEPLOY.read_text()
