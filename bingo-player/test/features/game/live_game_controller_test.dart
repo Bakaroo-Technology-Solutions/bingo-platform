@@ -210,6 +210,49 @@ void main() {
   );
 
   test(
+    'closed winning ticket can retry a previous failed validation',
+    () async {
+      final repo = _FakeRepo()
+        ..sessionOverride = _session(
+          state: 'CLOSED',
+          endedAt: DateTime.now().subtract(const Duration(minutes: 1)),
+        )
+        ..ownedTickets.add(_ticket(eligibleClaimPatterns: const ['LINE']))
+        ..knownClaims.add(
+          WinClaimRecord(
+            id: 1,
+            ticketId: 101,
+            sessionId: 42,
+            claimantId: 7,
+            claimedPattern: 'LINE',
+            status: 'FAILED_SERVER_VALIDATION',
+            serverValidationPassed: false,
+            drawSequenceSnapshot: 0,
+            calledNumbersSnapshot: const [],
+            operationId: 'failed-claim',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+        );
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authState,
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: _NoopTransport(),
+      );
+      addTearDown(controller.dispose);
+      await controller.start();
+      expect(controller.state.selectedTicket?.id, 101);
+      expect(controller.canSubmitSelectedClaim, isTrue);
+    },
+  );
+
+  test(
     'retains the pending claim idempotency key after a failed submit and reuses it on retry',
     () async {
       final repo = _FakeRepo()..ownedTickets.add(_ticket());
@@ -712,6 +755,7 @@ void main() {
 }
 
 class _FakeRepo implements LiveGameRepository {
+  final List<WinClaimRecord> knownClaims = [];
   final List<String> submittedKeys = <String>[];
   bool settlementEnabled = true;
   var _failNext = true;
@@ -749,11 +793,11 @@ class _FakeRepo implements LiveGameRepository {
     required int size,
   }) async {
     return PageResult<WinClaimRecord>(
-      content: const [],
+      content: knownClaims,
       page: page,
       size: size,
-      totalElements: 0,
-      totalPages: 0,
+      totalElements: knownClaims.length,
+      totalPages: knownClaims.isEmpty ? 0 : 1,
       first: true,
       last: true,
     );

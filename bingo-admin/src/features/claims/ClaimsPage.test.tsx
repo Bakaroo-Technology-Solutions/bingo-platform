@@ -98,8 +98,8 @@ describe("ClaimsPage", () => {
     expect(screen.getByText("Ticket 81")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
-    expect(screen.getByTestId("claim-approve-21")).toHaveClass("MuiButton-containedPrimary");
-    expect(screen.getByTestId("claim-reject-21")).toHaveClass("MuiButton-outlinedError");
+    expect(screen.getByTestId("claim-approve-21")).toHaveClass("MuiButton-containedSuccess");
+    expect(screen.getByTestId("claim-reject-21")).toHaveClass("MuiButton-textError");
     expect(winClaimsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
     expect(screen.getByRole("tab", { name: "Win claims" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Unclaimed eligible wins" })).toHaveAttribute("aria-selected", "false");

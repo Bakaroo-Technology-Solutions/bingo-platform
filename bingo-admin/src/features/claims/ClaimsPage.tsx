@@ -1,3 +1,4 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -506,10 +507,9 @@ export function ClaimsPage() {
                       spacing={1}
                       justifyContent="flex-end"
                     >
-                      <Button
+                      <AdminActionButton action="approve"
                         data-testid={`claim-approve-${claim.id}`}
                         size="small"
-                        variant="contained"
                         disabled={
                           !claim.serverValidationPassed ||
                           claim.status !== "PENDING_REVIEW"
@@ -524,12 +524,10 @@ export function ClaimsPage() {
                         }}
                       >
                         {t("Approve")}
-                      </Button>
-                      <Button
+                      </AdminActionButton>
+                      <AdminActionButton action="reject"
                         data-testid={`claim-reject-${claim.id}`}
                         size="small"
-                        color="error"
-                        variant="outlined"
                         disabled={
                           claim.status !== "PENDING_REVIEW" &&
                           claim.status !== "FAILED_SERVER_VALIDATION"
@@ -544,7 +542,7 @@ export function ClaimsPage() {
                         }}
                       >
                         {t("Reject")}
-                      </Button>
+                      </AdminActionButton>
                     </Stack>
                   </TableCell>
                 </TableRow>

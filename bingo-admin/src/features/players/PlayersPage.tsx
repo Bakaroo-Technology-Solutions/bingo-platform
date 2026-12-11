@@ -1,3 +1,4 @@
+import { PlayerNameLink } from "../../components/PlayerNameLink";
 import { formatEthiopianDate } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -13,10 +14,8 @@ import {
   TableHead,
   TableRow,
   TextField,
-  Typography,
 } from "@mui/material";
 import {
-  Link as RouterLink,
   useLocation,
   useSearchParams,
 } from "react-router-dom";
@@ -153,13 +152,7 @@ export function PlayersPage() {
               {players.map((player) => (
                 <TableRow key={player.id} hover>
                   <TableCell>
-                    <Typography
-                      component={RouterLink}
-                      to={`/players/${player.id}${location.search}`}
-                      fontWeight={600}
-                    >
-                      {player.displayName}
-                    </Typography>
+                    <PlayerNameLink to={`/players/${player.id}${location.search}`}>{player.displayName}</PlayerNameLink>
                   </TableCell>
                   <TableCell>{player.normalizedPhone}</TableCell>
                   <TableCell>

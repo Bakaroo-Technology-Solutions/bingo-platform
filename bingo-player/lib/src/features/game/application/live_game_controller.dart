@@ -305,7 +305,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           claim.ticketId == selectedTicket.id &&
           claim.claimedPattern == selectedPattern &&
           (claim.serverValidationPassed ||
-              claim.drawSequenceSnapshot >= currentDrawSequence),
+              (claim.drawSequenceSnapshot >= currentDrawSequence &&
+                  !(state.session?.state.toUpperCase() == 'CLOSED' &&
+                      state.selectedTicketIsWinner &&
+                      claim.status == 'FAILED_SERVER_VALIDATION'))),
     );
   }
 
@@ -1075,7 +1078,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
             (pattern) => !allClaims.any(
               (claim) =>
                   claim.ticketId == ticket.id &&
-                  claim.claimedPattern == pattern,
+                  claim.claimedPattern == pattern &&
+                  claim.serverValidationPassed,
             ),
           );
 

@@ -19,6 +19,8 @@ import 'package:bingo_player/src/features/player_content/domain/player_content_m
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -308,6 +310,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(localizations.profileTitle),
+        centerTitle: true,
         leading: widget.onOpenMenu == null
             ? null
             : IconButton(
@@ -338,93 +341,40 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
+              if (_hasRefreshError)
+                SectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(localizations.profileLoadError),
+                      TextButton(
+                        key: const ValueKey('profile-retry-button'),
+                        onPressed: _refreshProfile,
+                        child: Text(localizations.retry),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_isRefreshing && _serverProfile == null)
+                const LinearProgressIndicator(
+                  key: ValueKey('profile-loading-indicator'),
+                ),
+              _ProfileIdentityCard(profile: profile),
+              const SizedBox(height: 12),
               if (_walletFuture != null)
                 FutureBuilder<WalletBalance>(
                   future: _walletFuture,
                   builder: (context, snapshot) {
                     final balance = snapshot.data;
                     if (balance == null) return const SizedBox.shrink();
-                    return SectionCard(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  localizations.accountBalance(
-                                    profile.phoneNumber,
-                                  ),
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  '${balance.totalBalance.toStringAsFixed(2)} ${balance.currency}',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.headlineMedium,
-                                ),
-                                Text(localizations.totalBalance),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            width: 132,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  balance.availableBalance.toStringAsFixed(2),
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                Text(
-                                  localizations.withdrawableBalance,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 10),
-                                ),
-                                const SizedBox(height: 6),
-                                const Divider(height: 1),
-                                const SizedBox(height: 6),
-                                Text(
-                                  balance.promotionalBalance.toStringAsFixed(2),
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                Text(
-                                  localizations.promotionalBalanceLabel,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 10),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _refreshProfile,
-                            icon: const Icon(Icons.refresh),
-                            tooltip: localizations.profileRefresh,
-                          ),
-                        ],
-                      ),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _ProfileBalanceCard(balance: balance),
                     );
                   },
                 ),
+              _ProfileReferralCard(profile: profile),
+              const SizedBox(height: 12),
               if (_contentFuture != null)
                 FutureBuilder<PlayerAppContent>(
                   future: _contentFuture,
@@ -534,100 +484,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     );
                   },
                 ),
-              if (_hasRefreshError)
-                SectionCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(localizations.profileLoadError),
-                      TextButton(
-                        key: const ValueKey('profile-retry-button'),
-                        onPressed: _refreshProfile,
-                        child: Text(localizations.retry),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_isRefreshing && _serverProfile == null)
-                const LinearProgressIndicator(
-                  key: ValueKey('profile-loading-indicator'),
-                ),
-              SectionCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.person_rounded,
-                        size: 32,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      profile.displayName,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(profile.phoneNumber),
-                    const SizedBox(height: 12),
-                    Text(
-                      '${localizations.profileMemberSince}: ${EthiopianDateTime.date(profile.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      localizations.inviteFriendsTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(localizations.inviteFriendsDescription),
-                    if (profile.referralCode.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      SelectableText(
-                        '${localizations.yourReferralCode}: ${profile.referralCode}',
-                        key: const ValueKey('profile-referral-code'),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          key: const ValueKey('profile-share-referral'),
-                          onPressed: () async {
-                            final message = localizations.inviteFriendsMessage(
-                              profile.referralCode,
-                              ReferralInvite.link(profile.referralCode),
-                            );
-                            final shared = await ReferralInvite.share(
-                              message,
-                              localizations.inviteFriendsTitle,
-                            );
-                            if (!shared && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(localizations.inviteCopied),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.share_rounded),
-                          label: Text(localizations.shareInvitation),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
               const SizedBox(height: 16),
               SectionCard(
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1109,4 +965,269 @@ class _ProfileBannerCarouselState extends State<_ProfileBannerCarousel> {
       ],
     ),
   );
+}
+
+class _ProfileIdentityCard extends StatelessWidget {
+  const _ProfileIdentityCard({required this.profile});
+  final UserProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context)!;
+    return SectionCard(
+      key: const ValueKey('profile-identity-card'),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Icon(
+              Icons.person_outline_rounded,
+              size: 32,
+              color: theme.colorScheme.onPrimaryContainer,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(profile.displayName, style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 4),
+                Text(profile.phoneNumber),
+                const SizedBox(height: 6),
+                Text(
+                  '${l.profileMemberSince}: ${EthiopianDateTime.date(profile.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileBalanceCard extends StatelessWidget {
+  const _ProfileBalanceCard({required this.balance});
+  final WalletBalance balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context)!;
+    final locale = Localizations.localeOf(context).languageCode;
+    final number = NumberFormat(
+      '#,##0.00',
+      NumberFormat.localeExists(locale) ? locale : 'en',
+    );
+    Widget detail(String label, num amount, {bool highlight = false}) =>
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                number.format(amount),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: highlight ? theme.colorScheme.primary : null,
+                ),
+              ),
+            ],
+          ),
+        );
+    return SectionCard(
+      key: const ValueKey('profile-balance-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l.totalBalance,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.account_balance_wallet_outlined,
+                color: theme.colorScheme.primary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                number.format(balance.totalBalance),
+                style: theme.textTheme.headlineLarge?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(balance.currency, style: theme.textTheme.titleSmall),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1),
+          ),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                detail(
+                  l.withdrawableBalance,
+                  balance.availableBalance,
+                  highlight: true,
+                ),
+                const VerticalDivider(width: 24),
+                detail(l.promotionalBalanceLabel, balance.promotionalBalance),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileReferralCard extends StatelessWidget {
+  const _ProfileReferralCard({required this.profile});
+  final UserProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context)!;
+    Future<void> copyCode() async {
+      await Clipboard.setData(ClipboardData(text: profile.referralCode));
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.referralCodeCopied)));
+      }
+    }
+
+    final shareButton = FilledButton.icon(
+      key: const ValueKey('profile-share-referral'),
+      onPressed: () async {
+        final message = l.inviteFriendsMessage(
+          profile.referralCode,
+          ReferralInvite.link(profile.referralCode),
+        );
+        final shared = await ReferralInvite.share(
+          message,
+          l.inviteFriendsTitle,
+        );
+        if (!shared) {
+          await Clipboard.setData(ClipboardData(text: message));
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l.inviteCopied)));
+          }
+        }
+      },
+      icon: const Icon(Icons.share_outlined, size: 18),
+      label: Text(l.shareReferral),
+    );
+    final codeField = Container(
+      padding: const EdgeInsets.only(left: 12, right: 4),
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SelectableText(
+              profile.referralCode,
+              key: const ValueKey('profile-referral-code'),
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('profile-copy-referral'),
+            tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+            onPressed: copyCode,
+            icon: const Icon(Icons.copy_outlined, size: 20),
+          ),
+        ],
+      ),
+    );
+    return SectionCard(
+      key: const ValueKey('profile-referral-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.card_giftcard_outlined,
+                color: theme.colorScheme.primary,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l.inviteFriendsTitle,
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l.inviteFriendsCompactDescription,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (profile.referralCode.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 260 ||
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      codeField,
+                      const SizedBox(height: 8),
+                      shareButton,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: codeField),
+                    const SizedBox(width: 8),
+                    shareButton,
+                  ],
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

@@ -17,7 +17,7 @@ Stops existing listeners on ports 8080 and 3000 before building.
 
 Configure credentials and JWT_SECRET in bingo-backend/.env, using .env.example.
 --check checks prerequisites and ports without building or starting services.
-Requires Java 25+, Maven 3.9+, Node >=22.13.0 <24, npm 10+, Python 3, lsof.
+Requires Java 25+, Maven 3.9+, Node >=22.13.0 <23, npm 10+, Python 3, lsof.
 EOF
     exit 0 ;;
   ""|--check) ;;
@@ -27,7 +27,7 @@ esac
 
 for tool in java mvn node npm python3 lsof; do require_command "$tool"; done
 [[ -f "$ROOT/bingo-backend/.env" ]] || die "Copy bingo-backend/.env.example to bingo-backend/.env and configure local credentials and JWT_SECRET."
-node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if ((major !== 22 && major !== 23) || (major === 22 && minor < 13)) { console.error("ERROR: Admin requires Node >=22.13.0 <24; found " + process.version); process.exit(1); }'
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major !== 22 || minor < 13) { console.error("ERROR: Admin requires Node >=22.13.0 <23; found " + process.version); process.exit(1); }'
 
 # Check MySQL connectivity and release only the two application ports.
 # --check is read-only and never signals any process.
@@ -138,7 +138,7 @@ try:
         "--spring.profiles.active=dev",
         "--spring.profiles.include=",
         "--spring.config.import=file:.env[.properties]",
-        "--server.address=127.0.0.1", "--server.port=8080",
+        "--server.address=" + os.environ.get("LOCAL_BACKEND_BIND_ADDRESS", "127.0.0.1"), "--server.port=8080",
         "--spring.datasource.url=jdbc:mysql://localhost:3307/bingotest?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
         "--spring.datasource.username=root",
         "--spring.datasource.password=root",

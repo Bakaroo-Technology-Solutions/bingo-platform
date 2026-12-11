@@ -1,3 +1,4 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
 import { formatDualCalendarDateTime, formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import {
@@ -363,10 +364,9 @@ export function DepositsPage() {
                           }
                         >
                           <span>
-                            <Button
+                            <AdminActionButton action="approve"
                               data-testid={`deposit-approve-${deposit.id}`}
                               size="small"
-                              variant="contained"
                               disabled={
                                 !canApproveDeposit(deposit, authSession?.user.id, isAdmin, isSupport)
                               }
@@ -380,25 +380,23 @@ export function DepositsPage() {
                               }}
                             >
                               {t("Approve")}
-                            </Button>
+                            </AdminActionButton>
                           </span>
                         </Tooltip>
                       ) : null}
                       {canVerifyDeposit(deposit, isAdmin, isSupport) ? (
-                        <Button
+                        <AdminActionButton action="review"
                           data-testid={`deposit-verify-${deposit.id}`}
                           size="small"
-                          variant="outlined"
                           onClick={() => navigate(`/deposits/${deposit.id}`)}
                         >
                           {t("Verify deposit")}
-                        </Button>
+                        </AdminActionButton>
                       ) : null}
                       {canRejectDeposits && deposit.status === "PENDING" ? (
-                        <Button
+                        <AdminActionButton action="reject"
                           data-testid={`deposit-reject-${deposit.id}`}
                           size="small"
-                          variant="outlined"
                           disabled={
                             deposit.status !== "PENDING"
                           }
@@ -412,7 +410,7 @@ export function DepositsPage() {
                           }}
                         >
                           {t("Reject")}
-                        </Button>
+                        </AdminActionButton>
                       ) : null}
                     </Stack>
                   </TableCell>

@@ -1,3 +1,4 @@
+import { AdminActionButton, type AdminAction } from "../../components/AdminActionButton";
 import {
   formatDateTimeInTimeZone,
   formatDeviceDateTime,
@@ -47,6 +48,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
@@ -97,7 +99,7 @@ function availableTransitions(session: {
 
 export function SessionsPage() {
   const { t } = useTranslation();
-  const isWideScreen = useMediaQuery("(min-width:1536px)");
+  const isWideScreen = useMediaQuery("(min-width:1200px)");
   const queryClient = useQueryClient();
   const stateKey = useIdempotencyKey("admin-session-state-transition");
   const navigate = useNavigate();
@@ -231,7 +233,7 @@ export function SessionsPage() {
       </Typography>
     );
   const renderStateActions = (session: (typeof sessions)[number]) => (
-    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
+    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0, display: "contents" }}>
       {availableTransitions(session).map((nextState) => {
         const actionLabel = transitionActionLabels[nextState];
         return (
@@ -244,9 +246,8 @@ export function SessionsPage() {
                 : ""
             }
           >
-            <Button
-              size="small"
-              variant="outlined"
+            <AdminActionButton
+              action={({ STARTED: "start", DRAWING: "start", CANCELLED: "cancel", CLOSED: "close", SETTLED: "settle", OPEN: "open" } as Record<string, AdminAction>)[nextState] ?? "review"}
               onClick={() => {
                 setTransitionError(null);
                 setPendingTransition({
@@ -256,10 +257,9 @@ export function SessionsPage() {
                 });
                 setConfirmOpen(true);
               }}
-              sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
             >
               {actionLabel ? t(actionLabel) : translateAdminStatus(nextState, t)}
-            </Button>
+            </AdminActionButton>
           </Tooltip>
         );
       })}
@@ -281,39 +281,33 @@ export function SessionsPage() {
       flexWrap="wrap"
       useFlexGap
       justifyContent="flex-end"
-      sx={{ minWidth: 0 }}
+      sx={{ minWidth: 0, display: "contents" }}
     >
       {session.state === "DRAFT" || session.state === "OPEN" ? (
-        <Button
+        <AdminActionButton action="edit"
           component={RouterLink}
           to={`/sessions/${session.id}/edit${location.search}`}
           size="small"
-          variant="outlined"
-          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
         >
           {t("Edit")}
-        </Button>
+        </AdminActionButton>
       ) : null}
       {session.ticketCount > 0 ? (
-        <Button
+        <AdminActionButton action="tickets"
           component={RouterLink}
           to={`/session-tickets?sessionId=${session.id}`}
           size="small"
-          variant="outlined"
-          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
         >
           {t("View tickets")}
-        </Button>
+        </AdminActionButton>
       ) : null}
       {!["DRAFT", "OPEN", "CANCELLED"].includes(session.state) ? (
-        <Button
+        <AdminActionButton action="view"
           size="small"
-          variant="text"
           onClick={() => navigate(`/sessions/${session.id}${location.search}`)}
-          sx={{ minWidth: 0, maxWidth: "100%", whiteSpace: { xl: "normal" }, overflowWrap: "anywhere", px: { xl: 0.75 } }}
         >
           {t("Open live view")}
-        </Button>
+        </AdminActionButton>
       ) : null}
     </Stack>
   );
@@ -345,8 +339,9 @@ export function SessionsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
+        <AdminPageHeader title={t("Sessions")} actions={<Button component={RouterLink} to={`/sessions/new${location.search}`} variant="contained">{t("Create session")}</Button>} />
         <Stack spacing={1.5}>
-          <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5}>
+          <Box className="admin-filter-bar" sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "minmax(160px, 2fr) repeat(3, minmax(110px, 1fr)) auto" }, gap: 1.5, alignItems: "center" }}>
             <TextField
               label={t("Search sessions")}
               placeholder={t("Name, room, or ID")}
@@ -420,19 +415,12 @@ export function SessionsPage() {
               <MenuItem value="PAST">{t("Past")}</MenuItem>
             </TextField>
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-              <Button
-                component={RouterLink}
-                to={`/sessions/new${location.search}`}
-                variant="contained"
-              >
-                {t("Create session")}
-              </Button>
               <ListRefreshButton
                 refreshing={sessionsQuery.isFetching}
                 onRefresh={() => sessionsQuery.refetch()}
               />
             </Stack>
-          </Stack>
+          </Box>
           {sessionsQuery.isRefetchError ? (
             <ListRefreshError
               retrying={sessionsQuery.isFetching}
@@ -576,6 +564,7 @@ export function SessionsPage() {
                 width: "100%",
                 minWidth: 0,
                 tableLayout: "fixed",
+                "& .MuiTableCell-body": { py: 1.5 },
                 "& .MuiTableCell-root": { px: 0.75, py: 1 },
                 "& .MuiTableCell-head": { whiteSpace: "normal" },
               }}
@@ -583,77 +572,40 @@ export function SessionsPage() {
             >
               <TableHead>
                 <TableRow>
-                  <TableCell>{t("Session")}</TableCell>
-                  <TableCell>{t("Room")}</TableCell>
-                  <TableCell>{t("Ticket price")}</TableCell>
-                  <TableCell>{t("Prize (%)")}</TableCell>
-                  <TableCell>{t("Prize")}</TableCell>
+                  <TableCell sx={{ width: "20%" }}>{t("Session")} / {t("Room")}</TableCell>
+                  <TableCell sx={{ width: "17%" }}>{t("Ticket price")} / {t("Prize")}</TableCell>
+                  <TableCell>{t("Tickets")} / {t("Capacity")}</TableCell>
                   <TableCell>{t("Status")}</TableCell>
-                  <TableCell align="right">{t("Tickets")}</TableCell>
-                  <TableCell align="right">{t("Capacity")}</TableCell>
-                  <TableCell align="right">{t("Draws")}</TableCell>
-                  <TableCell>{t("Scheduled start")}</TableCell>
-                  <TableCell>{t("State actions")}</TableCell>
-                  <TableCell align="right">{t("Actions")}</TableCell>
+                  <TableCell sx={{ width: "17%" }}>{t("Scheduled start")}</TableCell>
+                  <TableCell align="right" sx={{ width: "25%" }}>{t("Actions")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id} hover>
                     <TableCell component="th" scope="row">
-                      <Link
-                        component={RouterLink}
-                        to={`/sessions/${session.id}${location.search}`}
-                        fontWeight={600}
-                      >
-                        {session.sessionName}
-                      </Link>
+                      <Stack spacing={0.5} alignItems="flex-start">
+                        <Link component={RouterLink} to={`/sessions/${session.id}${location.search}`} fontWeight={650}>{session.sessionName}</Link>
+                        <Link component="button" type="button" underline="hover" color="text.secondary" sx={{ fontSize: "0.76rem", textAlign: "left" }} onClick={() => setSelectedRoomId(session.roomId)}>{session.roomName}</Link>
+                      </Stack>
                     </TableCell>
                     <TableCell>
-                      <Link
-                        component="button"
-                        type="button"
-                        underline="hover"
-                        onClick={() => setSelectedRoomId(session.roomId)}
-                      >
-                        {session.roomName}
-                      </Link>
+                      <Stack spacing={0.25}>
+                        <Typography variant="body2" fontWeight={600}>{session.currency} {session.ticketPrice}</Typography>
+                        <Typography variant="caption" color="text.secondary">{t("Prize (%)")}: {session.prizePercentage}%</Typography>
+                        {renderPrizes(session)}
+                      </Stack>
                     </TableCell>
                     <TableCell>
-                      {session.currency} {session.ticketPrice}
+                      <Typography variant="body2" sx={{ fontVariantNumeric: "tabular-nums" }}>{session.ticketCount} / {session.sessionCapacity}</Typography>
+                      <Box role="meter" aria-label={t("Tickets")} aria-valuemin={0} aria-valuemax={session.sessionCapacity || 1} aria-valuenow={session.ticketCount} sx={{ mt: 0.75, mb: 0.5, height: 4, borderRadius: 1, bgcolor: "#e1e7f0", maxWidth: 80, overflow: "hidden" }}><Box sx={{ height: "100%", width: `${Math.min(100, session.sessionCapacity > 0 ? session.ticketCount / session.sessionCapacity * 100 : 0)}%`, bgcolor: "primary.main", borderRadius: 1 }} /></Box>
+                      <Typography variant="caption" color="text.secondary">{t("Draws")}: {session.drawCount}</Typography>
                     </TableCell>
-                    <TableCell>{session.prizePercentage}%</TableCell>
-                    <TableCell>
-                      <Stack spacing={0.25}>{renderPrizes(session)}</Stack>
-                    </TableCell>
-                    <TableCell>
-                      <AdminStatusChip
-                        status={session.state}
-                        label={translateAdminStatus(session.state, t)}
-                        size="small"
-                      />
-                    </TableCell>
-                    <TableCell align="right">{session.ticketCount}</TableCell>
-                    <TableCell align="right">{session.sessionCapacity}</TableCell>
-                    <TableCell align="right">{session.drawCount}</TableCell>
-                    <TableCell>
-                      {renderScheduleTime(session.scheduledStartAt, session.roomId)}
-                    </TableCell>
-                    <TableCell>
-                      {renderStateActions(session)}
-                    </TableCell>
-                    <TableCell align="right">
-                      {renderSessionActions(session)}
-                    </TableCell>
+                    <TableCell><AdminStatusChip status={session.state} label={translateAdminStatus(session.state, t)} size="small" /></TableCell>
+                    <TableCell>{renderScheduleTime(session.scheduledStartAt, session.roomId)}</TableCell>
+                    <TableCell align="right"><Stack direction="row" gap={0.75} flexWrap="wrap" justifyContent="flex-end" alignItems="center">{renderStateActions(session)}{renderSessionActions(session)}</Stack></TableCell>
                   </TableRow>
                 ))}
-                {sessionsQuery.data && sessions.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={12} align="center" sx={{ py: 4 }}>
-                      {t("No sessions match your search and filters.")}
-                    </TableCell>
-                  </TableRow>
-                ) : null}
               </TableBody>
             </Table>
             </TableContainer>

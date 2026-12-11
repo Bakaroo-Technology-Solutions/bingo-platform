@@ -85,6 +85,7 @@ class PlayerGameHistoryItem {
     required this.sessionState,
     required this.ticketCode,
     required this.purchasedAt,
+    this.endedAt,
   });
 
   final int ticketId;
@@ -94,6 +95,7 @@ class PlayerGameHistoryItem {
   final String sessionState;
   final String ticketCode;
   final DateTime purchasedAt;
+  final DateTime? endedAt;
 
   factory PlayerGameHistoryItem.fromJson(Map<String, dynamic> json) =>
       PlayerGameHistoryItem(
@@ -103,6 +105,7 @@ class PlayerGameHistoryItem {
         sessionName: json['sessionName']?.toString() ?? '',
         sessionState: json['sessionState']?.toString() ?? '',
         ticketCode: json['ticketCode']?.toString() ?? '',
+        endedAt: DateTime.tryParse(json['endedAt']?.toString() ?? ''),
         purchasedAt:
             DateTime.tryParse(json['purchasedAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),

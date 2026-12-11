@@ -296,19 +296,6 @@
   "viewGame": "ጨዋታውን ይመልከቱ",
   "gameStarts": "የሚጀምርበት ጊዜ",
   "upcomingGamesTab": "ቀጣይ ጨዋታዎች",
-  "unsettledWinsTab": "ያልተከፈሉ ሽልማቶች",
-  "unsettledWinsEmpty": "ያልተከፈሉ ሽልማቶች የሉዎትም።",
-  "unsettledWinDetails": "ጨዋታ {sessionId} · ቲኬት {ticketCode}",
-  "@unsettledWinDetails": {
-    "placeholders": {
-      "sessionId": {
-        "type": "int"
-      },
-      "ticketCode": {
-        "type": "String"
-      }
-    }
-  },
   "previousGamesTab": "ያለፉ ጨዋታዎች",
   "noLiveGames": "አሁን በቀጥታ የሚካሄድ ጨዋታ የለም።",
   "noUpcomingGames": "የታቀደ ቀጣይ ጨዋታ የለም።",
@@ -750,5 +737,9 @@
         "type": "int"
       }
     }
-  }
+  },
+  "inviteFriendsCompactDescription": "የመጋበዣ ኮድዎን ለጓደኞችዎ ያጋሩ።",
+  "shareReferral": "አጋራ",
+  "referralCodeCopied": "የመጋበዣ ኮድ ተቀድቷል።",
+  "recentCompletedGames": "የተጠናቀቁ · ያለፉት 7 ቀናት"
 }

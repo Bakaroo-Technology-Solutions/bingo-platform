@@ -11,7 +11,7 @@ and **3000**, first with SIGTERM and then SIGKILL if needed. It fails with a
 clear error if a listener requires administrator privileges. MySQL on 3307
 is left running. Ctrl+C stops both services and their child processes.
 
-Prerequisites: Java 25+, Maven 3.9+, Node >=22.13.0 <24, npm 10+, Python 3, lsof,
+Prerequisites: Java 25+, Maven 3.9+, Node >=22.13.0 <23, npm 10+, Python 3, lsof,
 and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Copy
 `bingo-backend/.env.example` to `bingo-backend/.env` if needed, then configure
 `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and a private
@@ -19,7 +19,9 @@ and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Co
 and the account needs permission to run Flyway migrations. Startup applies
 pending migrations; Maven database tests are skipped. The launcher pins the
 database to `localhost:3307/bingotest` and Admin to the local API even when other
-targets are configured in environment files. Both HTTP services bind to loopback.
+targets are configured in environment files. Both HTTP services bind to loopback by default. For physical iPhone access,
+set `LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0` and follow the
+[local mobile installation instructions](mobile/README.md#local-backend-installations).
 
 Use `./deployment/deploy-local.sh --check` to check prerequisites, MySQL TCP
 connectivity, and available application ports without starting services or stopping existing listeners.
