@@ -80,12 +80,12 @@ app:
   qa:
     synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
-  batch:
-    service-token: ${BINGO_BATCH_SERVICE_TOKEN:}
-    backend:
-      service-token: ${BINGO_BATCH_BACKEND_TOKEN:}
-    management:
-      base-url: ${BINGO_BATCH_URL:http://127.0.0.1:8092}
+  jobs:
+    enabled: ${APP_JOBS_ENABLED:true}
+    live-draw-sweep-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_DELAY:1000}
+    live-draw-sweep-initial-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_INITIAL_DELAY:0}
+    unclaimed-win-report-delay: ${APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY:300000}
+    unclaimed-win-report-initial-delay: ${APP_JOBS_UNCLAIMED_WIN_REPORT_INITIAL_DELAY:0}
   security:
     jwt:
       secret: ${JWT_SECRET:}

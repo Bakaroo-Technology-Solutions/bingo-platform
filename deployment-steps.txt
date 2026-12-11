@@ -49,10 +49,6 @@ existing does not prove its value is correct.
       and the matching Environment together.
 - [ ] `JWT_SECRET`: at least 32 characters; generate an independent value per
       Environment with `openssl rand -hex 32`, then preserve it across deploys.
-- [ ] `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN`: generate
-      independent 32+ character values per Environment. Each corresponding
-      backend/batch pair must share its token. These remain required while the
-      batch scheduler is disabled.
 - [ ] Preserve the existing bank encryption key. The workflow accepts
       `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` and currently falls back to the
       existing `BINGO_FLOAT_BANK_ENCRYPTION_KEY`; never replace it without an

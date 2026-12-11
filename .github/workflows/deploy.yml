@@ -11,7 +11,7 @@ on:
         description: Application to redeploy (also applies changed secrets/variables)
         type: choice
         default: all
-        options: [all, backend, batch, frontend, admin, website]
+        options: [all, backend, frontend, admin, website]
       confirm_production:
         description: Required for manual production deployment from release
         type: boolean
@@ -50,8 +50,6 @@ jobs:
       DEPLOY_USER: ${{ secrets.LIGHTSAIL_USER || vars.LIGHTSAIL_USER }}
       DEPLOY_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
-      BINGO_BATCH_SERVICE_TOKEN: ${{ secrets.BINGO_BATCH_SERVICE_TOKEN }}
-      BINGO_BATCH_BACKEND_TOKEN: ${{ secrets.BINGO_BATCH_BACKEND_TOKEN }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       SPRING_MAIL_USERNAME: ${{ secrets.SPRING_MAIL_USERNAME }}
       SPRING_MAIL_PASSWORD: ${{ secrets.SPRING_MAIL_PASSWORD }}
@@ -67,6 +65,9 @@ jobs:
       WEBSOCKET_ALLOWED_ORIGINS: ${{ vars.WEBSOCKET_ALLOWED_ORIGINS }}
       ADMIN_ACCOUNT_ACTIVATION_URL: ${{ vars.ADMIN_ACCOUNT_ACTIVATION_URL }}
       ADMIN_BOOTSTRAP_EMAILS: ${{ vars.ADMIN_BOOTSTRAP_EMAILS }}
+      APP_JOBS_ENABLED: ${{ vars.APP_JOBS_ENABLED }}
+      APP_JOBS_LIVE_DRAW_SWEEP_DELAY: ${{ vars.APP_JOBS_LIVE_DRAW_SWEEP_DELAY }}
+      APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY: ${{ vars.APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY }}
       SPRING_MAIL_HOST: ${{ vars.SPRING_MAIL_HOST }}
       SPRING_MAIL_PORT: ${{ vars.SPRING_MAIL_PORT }}
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -127,7 +128,7 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
         run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Set up Java
-        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.batch == 'true'
+        if: steps.changes.outputs.backend == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -135,7 +136,6 @@ jobs:
           cache: maven
           cache-dependency-path: |
             bingo-backend/pom.xml
-            bingo-batch/pom.xml
       - name: Set up Node.js
         if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
         uses: actions/setup-node@v5
@@ -175,10 +175,6 @@ jobs:
             echo "Maven Central rate limited this build; retrying in ${delay}s."
             sleep "$delay"
           done
-      - name: Build batch
-        if: steps.changes.outputs.batch == 'true'
-        working-directory: bingo-batch
-        run: mvn -B -Dmaven.test.skip=true package
       - name: Build admin
         if: steps.changes.outputs.admin == 'true'
         working-directory: bingo-admin
@@ -229,9 +225,6 @@ jobs:
       - name: Deploy backend
         if: steps.changes.outputs.backend == 'true'
         run: bash deployment/aws/deploy-backend.sh
-      - name: Deploy batch
-        if: steps.changes.outputs.batch == 'true'
-        run: bash deployment/aws/deploy-batch.sh
       - name: Deploy admin and public website
         if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
         env:
