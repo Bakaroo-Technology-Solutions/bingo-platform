@@ -25,9 +25,9 @@ The profile-specific configuration follows the backend's profile names: `dev` us
 
 ## Deployment configuration
 
-The production deployment workflow builds and deploys `bingo-batch` independently when its module or service configuration changes. It installs `bingo-batch.service`, binds management and health endpoints to loopback port `8092`, uses the existing `bingo` schema with `createDatabaseIfNotExist=false`, and waits for `/actuator/health`. The Batch process has no public listener. Batch and backend require the shared `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN` GitHub secrets, each at least 32 characters; the former protects Admin-to-Batch management requests and the latter protects Batch-to-backend game operations.
+The deployment workflow builds and deploys `bingo-batch` independently when its module or service configuration changes. It installs `bingo-batch.service`, binds management and health endpoints to loopback port `8092`, uses the environment's existing schema with `createDatabaseIfNotExist=false`, and waits for `/actuator/health`. The Batch process has no public listener. Batch and backend require the shared `BINGO_BATCH_SERVICE_TOKEN` and `BINGO_BATCH_BACKEND_TOKEN` GitHub secrets, each at least 32 characters; the former protects Admin-to-Batch management requests and the latter protects Batch-to-backend game operations.
 
-Deployment deliberately writes `BINGO_BATCH_SCHEDULER_ENABLED=false`. After confirming the backend has no old triggers, an operator must enable the poller in `/opt/bingo/batch.env`, restart `bingo-batch`, and enable only the intended persisted job schedules from Admin. The Admin schedule pause affects future runs; stopping the poller is the separate application-level cutover switch. The deployment workflow does not contact production unless its existing trusted-ref and manual-confirmation gates are satisfied; do not run it during local verification.
+Test deployment writes `BINGO_BATCH_SCHEDULER_ENABLED=true`, so due sessions and draws run automatically after the backend deploy step removes the former backend triggers. Production deployment deliberately writes `false`; after confirming the old backend triggers are stopped and validating the new Batch service, an operator must enable the poller in `/opt/bingo/batch.env` and restart `bingo-batch`. In both environments, the persisted `liveDrawSweepJob` enabled setting still gates runs and can be paused/resumed from Admin. The deployment workflow does not contact production unless its existing trusted-ref and manual-confirmation gates are satisfied; do not run it during local verification.
 
 ## Admin controls
 
@@ -43,8 +43,8 @@ Schedule changes, enable/pause changes, manual launches, and restarts pass throu
 ## Cutover and recovery
 
 1. Before deployment, stop the old backend process. Its draw trigger was enabled by default and the old unclaimed-win reporter had no enable switch, so setting only the draw flag is not a complete cutover.
-2. Deploy/start the backend version with the scheduler classes removed. Keep the Batch poller disabled (`BINGO_BATCH_SCHEDULER_ENABLED=false`) during backend health and token checks.
-3. Start `bingo-batch`, verify its health endpoint at `http://127.0.0.1:8092/actuator/health`, verify both registered job names and disabled/expected schedule settings, then enable the poller and intended per-job schedules.
+2. Deploy/start the backend version with the scheduler classes removed. Production keeps the Batch poller disabled (`BINGO_BATCH_SCHEDULER_ENABLED=false`) during backend health and token checks.
+3. Start `bingo-batch` and verify its health endpoint at `http://127.0.0.1:8092/actuator/health` and both registered job names. Test deployment enables the poller automatically; for production, enable it only after completing the health/token checks, then enable only the intended persisted job schedules.
 4. Confirm the first `liveDrawSweepJob` completes and connected clients receive draw/state updates. Confirm the report job produces a completed read-only execution.
 5. To roll back, first pause the Batch schedules and stop the Batch service. Only then may an older backend build be started; never run both old backend triggers and the Batch poller concurrently.
 

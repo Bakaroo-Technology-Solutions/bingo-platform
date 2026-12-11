@@ -10,8 +10,8 @@ configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEM
 
 DEPLOY_ENVIRONMENT="${DEPLOY_ENVIRONMENT:-prod}"
 case "$DEPLOY_ENVIRONMENT" in
-  test) expected_database=bingotest; expected_port=8091 ;;
-  prod) expected_database=bingo; expected_port=8081 ;;
+  test) expected_database=bingotest; expected_port=8091; scheduler_enabled=true ;;
+  prod) expected_database=bingo; expected_port=8081; scheduler_enabled=false ;;
   *) echo 'DEPLOY_ENVIRONMENT must be test or prod.' >&2; exit 64 ;;
 esac
 [[ "${MYSQL_DATABASE:-$expected_database}" == "$expected_database" ]] ||
@@ -22,6 +22,8 @@ esac
   { echo 'Batch deployment requires MYSQL_SSL_MODE=VERIFY_IDENTITY.' >&2; exit 1; }
 [[ "${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:-}" == 'false' ]] ||
   { echo 'Batch deployment requires MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL=false.' >&2; exit 1; }
+
+export BINGO_BATCH_SCHEDULER_ENABLED="$scheduler_enabled"
 
 for name in MYSQL_HOST MYSQL_USER MYSQL_PASSWORD BINGO_BATCH_SERVICE_TOKEN BINGO_BATCH_BACKEND_TOKEN; do
   [[ -n "${!name:-}" ]] || { echo "$name is required to deploy bingo-batch." >&2; exit 64; }
@@ -67,7 +69,7 @@ settings = {
     'BINGO_BATCH_BACKEND_URL': 'http://127.0.0.1:' + os.environ['SERVER_PORT'],
     'BINGO_BATCH_SERVER_ADDRESS': '127.0.0.1',
     'BINGO_BATCH_SERVER_PORT': '8092',
-    'BINGO_BATCH_SCHEDULER_ENABLED': 'false',
+    'BINGO_BATCH_SCHEDULER_ENABLED': os.environ['BINGO_BATCH_SCHEDULER_ENABLED'],
     'SPRING_PROFILES_ACTIVE': os.environ.get('SPRING_PROFILES_ACTIVE') or 'prod',
     'JAVA_TOOL_OPTIONS': os.environ.get('JAVA_TOOL_OPTIONS') or '-Xms128m -Xmx384m',
     'BINGO_ENV_IMPORT': '',
@@ -113,7 +115,7 @@ systemctl enable bingo-batch
 systemctl restart bingo-batch
 for attempt in $(seq 1 60); do
   if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8092/actuator/health >/dev/null; then
-    echo 'Bingo batch health check passed; scheduling remains disabled pending cutover.'
+    echo 'Bingo batch health check passed.'
     exit 0
   fi
   sleep 2

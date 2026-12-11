@@ -116,15 +116,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void scheduledStartFailureIsIsolatedAndCutoffStillClosesTicketSales() {
+    void scheduledStartClosesTicketSales() {
         Instant due = Instant.now().minusSeconds(2);
         jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
                 java.sql.Timestamp.from(due), session);
-        assertEquals(0, games.startDueScheduledSessions(due));
-        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
         ConflictException cutoff = assertThrows(ConflictException.class,
                 () -> games.purchaseTicket(session, new BingoUserPrincipal(one), UUID.randomUUID().toString()));
         assertEquals("SESSION_SALES_CUTOFF_REACHED", cutoff.getCode());
+        assertEquals(1, games.startDueScheduledSessions(due.plusSeconds(1)));
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
+        ConflictException afterStart = assertThrows(ConflictException.class,
+                () -> games.purchaseTicket(session, new BingoUserPrincipal(one), UUID.randomUUID().toString()));
+        assertEquals("SESSION_SALES_CUTOFF_REACHED", afterStart.getCode());
     }
 
     @Test
