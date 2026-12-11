@@ -104,12 +104,6 @@ const WalletWithdrawalManagementPage = lazy(() =>
     default: module.WalletWithdrawalManagementPage,
   })),
 );
-const BatchJobsPage = lazy(() =>
-  import("../features/batchJobs/BatchJobsPage").then((module) => ({ default: module.BatchJobsPage })),
-);
-const BatchJobDetailPage = lazy(() =>
-  import("../features/batchJobs/BatchJobsPage").then((module) => ({ default: module.BatchJobDetailPage })),
-);
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
@@ -148,8 +142,6 @@ export function AppRouter() {
             <Route path="claims/:claimId" element={<WinClaimReviewPage />} />
             <Route path="claims" element={<ClaimsPage />} />
             <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
-            <Route path="batch-jobs" element={<BatchJobsPage />} />
-            <Route path="batch-jobs/:jobName" element={<BatchJobDetailPage />} />
             <Route path="deposits/:depositId" element={<DepositDetailPage />} />
             <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} />}>
               <Route path="management" element={<Navigate to="/dashboard" replace />} />
