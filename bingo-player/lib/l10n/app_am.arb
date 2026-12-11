@@ -49,7 +49,7 @@
       }
     }
   },
-  "claimReviewTitle": "{count} ብቁ ቲኬት(ቶች)ን ይመልከቱ",
+  "claimReviewTitle": "የራስ-ሰር ጥያቄ ሁኔታ ({count})",
   "@claimReviewTitle": {
     "placeholders": {
       "count": {
@@ -57,7 +57,7 @@
       }
     }
   },
-  "claimReviewHint": "ቲኬት ይምረጡና የሽልማት ጥያቄውን በተናጠል ይላኩ።",
+  "claimReviewHint": "የአሸናፊ ጥያቄዎች በራስ-ሰር ይቀርባሉ እና በድጋፍ ቡድን ይገመገማሉ።",
   "claimDeadlineReminder": "ይህን ሽልማት እስከ {deadline} ድረስ ይጠይቁ።",
   "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "በዚህ ጨዋታ ውስጥ በቲኬቶች ላይ የተመለከቱ ቁጥሮችን ሁሉ ያጽዱ? አዲስ የሚጠሩ ቁጥሮች በራስ-ሰር መመልከታቸው ይቀጥላል።",
@@ -247,7 +247,8 @@
   "claimPatternLabel": "የጥያቄ አይነት",
   "claimSettlementLabel": "የሽልማት ክፍያ",
   "claimSettlementUnavailableBody": "ክፍያ ሲነቃ የጸደቁ ሽልማቶች ወደ የኪስ ቦርሳዎ ይከፈላሉ። ስለሚጠበቅ ክፍያ ድጋፍን ያነጋግሩ።",
-  "claimSubmitted": "ጥያቄ ተልኳል።",
+  "claimSubmitted": "ጥያቄው ለግምገማ ተልኳል።",
+  "claimAutoSubmitting": "አሸናፊነትዎ ተረጋግጧል። ጥያቄዎ ለግምገማ በራስ-ሰር እየቀረበ ነው።",
   "claimSubmittedSettlementPaused": "ጥያቄ ተልኳል። የሽልማት ክፍያዎች ታግደዋል። ጥያቄዎ አሁንም ሊገመገም ይችላል፤ ከጸደቀ ክፍያው ክፍያዎች ከተጀመሩ በኋላ ይፈጸማል።",
   "submitClaim": "ጥያቄ ላክ",
   "previous": "ቀዳሚ",
@@ -296,19 +297,6 @@
   "viewGame": "ጨዋታውን ይመልከቱ",
   "gameStarts": "የሚጀምርበት ጊዜ",
   "upcomingGamesTab": "ቀጣይ ጨዋታዎች",
-  "unsettledWinsTab": "ያልተከፈሉ ሽልማቶች",
-  "unsettledWinsEmpty": "ያልተከፈሉ ሽልማቶች የሉዎትም።",
-  "unsettledWinDetails": "ጨዋታ {sessionId} · ቲኬት {ticketCode}",
-  "@unsettledWinDetails": {
-    "placeholders": {
-      "sessionId": {
-        "type": "int"
-      },
-      "ticketCode": {
-        "type": "String"
-      }
-    }
-  },
   "previousGamesTab": "ያለፉ ጨዋታዎች",
   "noLiveGames": "አሁን በቀጥታ የሚካሄድ ጨዋታ የለም።",
   "noUpcomingGames": "የታቀደ ቀጣይ ጨዋታ የለም።",
@@ -604,8 +592,8 @@
   "claimAlreadySubmitted": "ጥያቄዎ አስቀድሞ ተልኳል።",
   "liveGameDetails": "የጨዋታ ዝርዝሮች",
   "claimDialogDismiss": "እሺ",
-  "winningTicketReady": "{pattern} አሸንፈዋል! ሽልማትዎን ይጠይቁ።",
-  "claimWaitingForWin": "ጥያቄ ለማቅረብ የማሸነፊያውን ቅርጽ ያሟሉ።",
+  "winningTicketReady": "{pattern} አሸንፈዋል!",
+  "claimWaitingForWin": "አሸናፊ ቅርጹን ሲያጠናቅቁ ጥያቄዎ በራስ-ሰር ይቀርባል።",
   "errorClaimPatternIncomplete": "ይህ ቲኬት የማሸነፊያውን ቅርጽ አላሟላም።",
   "@winningTicketReady": {
     "placeholders": {
@@ -750,5 +738,9 @@
         "type": "int"
       }
     }
-  }
+  },
+  "inviteFriendsCompactDescription": "የመጋበዣ ኮድዎን ለጓደኞችዎ ያጋሩ።",
+  "shareReferral": "አጋራ",
+  "referralCodeCopied": "የመጋበዣ ኮድ ተቀድቷል።",
+  "recentCompletedGames": "የተጠናቀቁ · ያለፉት 7 ቀናት"
 }

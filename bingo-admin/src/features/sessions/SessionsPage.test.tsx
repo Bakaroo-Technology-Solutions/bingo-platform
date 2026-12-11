@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,7 @@ function createWrapper({ children }: PropsWithChildren) {
 describe("SessionsPage", () => {
   afterEach(async () => {
     cleanup();
+    vi.unstubAllGlobals();
     window.sessionStorage.removeItem("admin-list-search:sessions");
     await i18n.changeLanguage("en");
   });
@@ -105,6 +106,23 @@ describe("SessionsPage", () => {
       },
     ]);
     listSessionsMock.mockResolvedValue(sessionPage());
+  });
+
+  it("keeps all twelve desktop columns and every available row action", async () => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: query.includes("min-width:1200px"), media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    render(<SessionsPage />, { wrapper: createWrapper });
+    const table = await screen.findByRole("table", { name: "Sessions" });
+    await within(table).findByRole("link", { name: "Friday Draw" });
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Session", "Room", "Ticket price", "Prize (%)", "Prize", "Status", "Tickets", "Capacity", "Draws", "Scheduled start", "State actions", "Actions",
+    ]);
+    expect(within(table).getByRole("button", { name: "Start" })).toBeEnabled();
+    expect(within(table).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(within(table).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/sessions/15/edit");
+    expect(within(table).getByRole("link", { name: "View tickets" })).toHaveAttribute("href", "/session-tickets?sessionId=15");
   });
 
   it("loads session rows and forwards search and server-side filters", async () => {

@@ -61,7 +61,7 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     @Query(value = """
             select new com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse(
                 t.id, t.session.id, t.session.room.name, t.session.sessionName, t.session.state,
-                t.publicTicketCode, t.purchasedAt)
+                t.publicTicketCode, t.purchasedAt, t.session.endedAt)
             from Ticket t
             where t.owner.id = :ownerId
                 and t.session.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAFT

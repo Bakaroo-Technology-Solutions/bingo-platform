@@ -14,11 +14,17 @@ TARGET_ENVIRONMENT="${2:-prod}"
 API_BASE_URL=""
 API_HOST=""
 API_CONFIG_ARGS=()
+MOBILE_BUILD_MODE=release
+LOCAL_API_PORT=""
+LOCAL_API_LOOPBACK=false
 ANDROID_EMULATOR_DNS_SERVERS="${ANDROID_EMULATOR_DNS_SERVERS:-8.8.8.8,1.1.1.1}"
 
 usage() {
-  echo "Usage: $(basename "$0") {android|ios|ios-physical|both} [test|prod]" >&2
+  echo "Usage: $(basename "$0") {android|ios|ios-physical|both} [local|test|prod]" >&2
   echo "Examples: $(basename "$0") android test | $(basename "$0") android prod | $(basename "$0") ios test | $(basename "$0") ios prod" >&2
+  echo "Local examples: $(basename "$0") android local | $(basename "$0") ios local" >&2
+  echo "Local API: LOCAL_API_BASE_URL (default: http://127.0.0.1:8080); local builds use debug mode." >&2
+  echo "Physical iPhone: set LOCAL_API_BASE_URL=http://<Mac-LAN-IP>:8080 and start the backend with LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0." >&2
   echo "Platform defaults to both; environment defaults to prod." >&2
   echo "Android emulator DNS fallback: ANDROID_EMULATOR_DNS_SERVERS (default: 8.8.8.8,1.1.1.1)" >&2
 }
@@ -95,12 +101,23 @@ refresh_emulator_dns() {
   fi
 }
 
+if [[ "$TARGET_PLATFORM" == "--help" || "$TARGET_PLATFORM" == "-h" ]]; then
+  usage
+  exit 0
+fi
+
 if (( $# > 2 )); then
   usage
   exit 64
 fi
 
 case "$TARGET_ENVIRONMENT" in
+  local)
+    API_BASE_URL="${LOCAL_API_BASE_URL:-http://127.0.0.1:8080}"
+    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
+    MOBILE_BUILD_MODE=debug
+    ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-debug.apk"
+    ;;
   test)
     API_BASE_URL="https://api.test.bingo.bakaroo.com"
     API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
@@ -123,6 +140,41 @@ case "$TARGET_ENVIRONMENT" in
     ;;
 esac
 API_HOST="${API_BASE_URL#https://}"
+if [[ "$TARGET_ENVIRONMENT" == local ]]; then
+  require_command python3
+  local_url_metadata="$(python3 - "$API_BASE_URL" <<'PYURL'
+import ipaddress
+import sys
+from urllib.parse import urlsplit
+url = urlsplit(sys.argv[1])
+try:
+    port = url.port or (443 if url.scheme == 'https' else 80)
+except ValueError:
+    sys.exit('ERROR: Invalid local API port.')
+if (url.scheme not in ('http', 'https') or not url.hostname
+        or url.username is not None or url.password is not None
+        or url.path not in ('', '/') or url.query or url.fragment):
+    sys.exit('ERROR: LOCAL_API_BASE_URL must be an HTTP(S) origin without credentials or a path.')
+host = url.hostname.lower()
+try:
+    address = ipaddress.ip_address(host)
+except ValueError:
+    address = None
+loopback = host == 'localhost' or (address is not None and address.is_loopback)
+local = loopback or host.endswith('.local') or (address is not None and address.is_private
+    and not address.is_unspecified and not address.is_multicast and not address.is_reserved)
+if not local:
+    sys.exit('ERROR: LOCAL_API_BASE_URL must use localhost, a private LAN IP, or a .local hostname.')
+print(host, port, str(bool(loopback)).lower())
+PYURL
+)"
+  read -r API_HOST LOCAL_API_PORT LOCAL_API_LOOPBACK <<<"$local_url_metadata"
+  require_command curl
+  curl --fail --silent --show-error --max-time 5 "${API_BASE_URL%/}/actuator/health" >/dev/null || {
+    echo "ERROR: Local backend is not healthy at $API_BASE_URL. Start deployment/deploy-local.sh first." >&2
+    exit 1
+  }
+fi
 
 case "$TARGET_PLATFORM" in
   android)
@@ -231,12 +283,22 @@ if [[ "$install_ios" == true && $ios_device_count == 0 && $ios_physical_device_c
   exit 1
 fi
 
+if [[ "$TARGET_ENVIRONMENT" == local && "$LOCAL_API_LOOPBACK" == true && $ios_physical_device_count -gt 0 ]]; then
+  echo "ERROR: Physical iPhones cannot reach the Mac through localhost. Set LOCAL_API_BASE_URL=http://<Mac-LAN-IP>:8080 and start the backend with LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0. Keep both devices on the same LAN." >&2
+  exit 1
+fi
+
 echo "Installing for $TARGET_PLATFORM ($TARGET_ENVIRONMENT): discovered $android_emulator_count booted Android emulator(s), $android_physical_device_count attached physical Android device(s), $ios_physical_device_count attached physical iOS device(s), and $ios_device_count booted iOS simulator(s)."
 if [[ "$install_android" == true ]]; then
   for index in "${!android_devices[@]}"; do
     echo "  Android ${android_device_types[$index]}: ${android_devices[$index]}"
     serial="${android_devices[$index]}"
-    if android_api_dns_fails "$serial"; then
+    if [[ "$TARGET_ENVIRONMENT" == local ]]; then
+      if [[ "$LOCAL_API_LOOPBACK" == true ]]; then
+        echo "Forwarding Android $serial port $LOCAL_API_PORT to the Mac backend..."
+        adb -s "$serial" reverse "tcp:$LOCAL_API_PORT" "tcp:$LOCAL_API_PORT"
+      fi
+    elif android_api_dns_fails "$serial"; then
       if [[ "${android_device_types[$index]}" == "emulator" ]]; then
         refresh_emulator_dns "$serial"
       else
@@ -263,15 +325,15 @@ installed_android=0
 installed_ios=0
 
 if [[ "$install_android" == true ]]; then
-  echo "Building Android release APK with $API_BASE_URL..."
-  flutter build apk --release \
+  echo "Building Android $MOBILE_BUILD_MODE APK with $API_BASE_URL..."
+  flutter build apk "--$MOBILE_BUILD_MODE" \
     "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
   for index in "${!android_devices[@]}"; do
     serial="${android_devices[$index]}"
     device_type="${android_device_types[$index]}"
-    echo "Installing Android release on $device_type $serial..."
+    echo "Installing Android $MOBILE_BUILD_MODE on $device_type $serial..."
     if install_output="$(adb -s "$serial" install -r "$ANDROID_APK" 2>&1)"; then
       printf '%s\n' "$install_output"
     elif grep -Fq 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' <<<"$install_output"; then
@@ -333,14 +395,14 @@ if [[ "$install_ios" == true && "$install_ios_simulators" == true && $ios_device
 fi
 
 if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
-  echo "Building signed iOS release app for physical devices with $API_BASE_URL..."
+  echo "Building signed iOS $MOBILE_BUILD_MODE app for physical devices with $API_BASE_URL..."
   echo "Physical iOS installation requires a development team and valid signing configured in Xcode."
-  flutter build ios --release \
+  flutter build ios "--$MOBILE_BUILD_MODE" \
     "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 
   for identifier in "${ios_physical_devices[@]}"; do
-    echo "Installing iOS release on physical device $identifier..."
+    echo "Installing iOS $MOBILE_BUILD_MODE on physical device $identifier..."
     if ! xcrun devicectl device install app --device "$identifier" "$IOS_DEVICE_APP"; then
       failures+=("iOS $identifier: physical device installation failed; check device trust, Developer Mode, and signing")
       continue

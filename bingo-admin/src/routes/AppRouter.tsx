@@ -51,6 +51,9 @@ const ReportsPage = lazy(() =>
 const ClaimsPage = lazy(() =>
   import("../features/claims/ClaimsPage").then((module) => ({ default: module.ClaimsPage })),
 );
+const WinClaimReviewPage = lazy(() =>
+  import("../features/claims/WinClaimReviewPage").then((module) => ({ default: module.WinClaimReviewPage })),
+);
 const DepositsPage = lazy(() =>
   import("../features/deposits/DepositsPage").then((module) => ({ default: module.DepositsPage })),
 );
@@ -142,6 +145,7 @@ export function AppRouter() {
             <Route path="support/tickets/:ticketId" element={<SupportTicketDetailPage />} />
             <Route path="session-tickets" element={<SessionTicketsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="claims/:claimId" element={<WinClaimReviewPage />} />
             <Route path="claims" element={<ClaimsPage />} />
             <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
             <Route path="batch-jobs" element={<BatchJobsPage />} />

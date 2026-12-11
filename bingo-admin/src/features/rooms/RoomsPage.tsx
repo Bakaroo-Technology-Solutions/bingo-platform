@@ -1,3 +1,4 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import {
@@ -638,15 +639,14 @@ export function RoomsPage() {
                         {formatEthiopianDateTime(room.updatedAt)}
                       </TableCell>
                       <TableCell align="right">
-                        <Button
-                          variant="outlined"
+                        <AdminActionButton action="edit"
                           size="small"
                           onClick={() =>
                             navigate(`/rooms/${room.id}/edit${location.search}`)
                           }
                         >
                           {t("Edit")}
-                        </Button>
+                        </AdminActionButton>
                       </TableCell>
                     </TableRow>
                   ))}

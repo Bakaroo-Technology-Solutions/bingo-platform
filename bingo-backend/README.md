@@ -32,7 +32,7 @@ changes may require Maven project reimport and a full backend restart. Database
 schema changes still require Flyway migrations; Hibernate validates the schema
 and does not apply schema updates.
 
-The launcher pins the local `dev` profile to `localhost:3306/bingo` even when
+The launcher pins the local `dev` profile to `localhost:3307/bingotest` even when
 `SPRING_DATASOURCE_URL` is set in the shell or imported `.env` file. QA and test
 databases remain available only through their explicit profiles and guarded
 launchers. To inspect the launcher's resolved target without starting Spring
@@ -71,7 +71,7 @@ confirm it is running with the `dev` profile and that Mailpit is listening on
 1025. SMTP delivery failures are logged with the user ID and exception type
 only; message bodies, recipients, and activation/reset links are not logged.
 
-The local datasource defaults to `jdbc:mysql://localhost:3306/bingo` and may
+The local datasource defaults to `jdbc:mysql://localhost:3307/bingotest` and may
 create the development database. Development account seeding is disabled by
 default; enabling it requires unique `DEV_ADMIN_*` and `DEV_PLAYER_*` values
 in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and

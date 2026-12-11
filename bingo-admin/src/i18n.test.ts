@@ -58,6 +58,11 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("en")("Dashboard")).toBe("Dashboard");
     expect(i18n.getFixedT("am")("Dashboard")).toBe("ዳሽቦርድ");
     expect(i18n.getFixedT("am")("Save")).toBe("አስቀምጥ");
+    expect(i18n.getFixedT("am")("Review claim")).not.toBe("Review claim");
+    expect(i18n.getFixedT("am")("Select a rejection reason")).not.toBe("Select a rejection reason");
+    expect(i18n.getFixedT("am")("Approval credits the verified prize amount directly to the player's withdrawable wallet balance.")).not.toBe(
+      "Approval credits the verified prize amount directly to the player's withdrawable wallet balance.",
+    );
     expect(i18n.getFixedT("am")("Cancellation is available until the first draw, even when tickets have been sold.")).not.toBe("Cancellation is available until the first draw, even when tickets have been sold.");
   });
 
@@ -88,6 +93,13 @@ describe("Admin translations", () => {
       "Search sessions",
       "Search deposit, player, payment reference, or operation",
       "Search claim, player, ticket, or session",
+      "Review & approve",
+      "Review claim",
+      "Game session",
+      "Draw history through claim",
+      "Select a validation note",
+      "Claimed pattern does not match the ticket.",
+      "Approval credits the verified prize amount directly to the player's withdrawable wallet balance.",
       "Approve claim",
       "Full payment reference",
       "Deposit actions",

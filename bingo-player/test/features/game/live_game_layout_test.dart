@@ -778,17 +778,19 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('claim action is visible when reopening a closed winning game', (
+  testWidgets('closed winning games show automatic claim status', (
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
     controller.state = state(0).copyWith(session: game(status: 'CLOSED'));
     await tester.pump();
-    final claim = find.byKey(const ValueKey('claim-submit-button'));
-    expect(claim, findsOneWidget);
-    expect(tester.widget<FilledButton>(claim).onPressed, isNotNull);
+    final claimStatus = find.byKey(
+      const ValueKey('claim-auto-submission-message'),
+    );
+    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+    expect(claimStatus, findsOneWidget);
     expect(
-      tester.getTopLeft(claim).dy,
+      tester.getTopLeft(claimStatus).dy,
       lessThan(
         tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
       ),
@@ -869,64 +871,55 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Claim is disabled before a server-confirmed win and activates for a winner',
-    (tester) async {
-      final controller = await mount(tester, count: 0);
-      final losingTicket = TicketResponse.fromJson({
-        'id': 101,
-        'sessionId': 42,
-        'grid': ticket().grid,
-        'eligibleClaimPatterns': <String>[],
-      });
-      for (final count in [0, 5, 21]) {
-        controller.state = state(count).copyWith(
-          ticketPage: PageResult(
-            content: [losingTicket],
-            page: 0,
-            size: 10,
-            totalElements: 1,
-            totalPages: 1,
-            first: true,
-            last: true,
-          ),
-        );
-        await tester.pump();
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.byKey(const ValueKey('claim-submit-button')),
-              )
-              .onPressed,
-          isNull,
-        );
-        expect(
-          find.byKey(const ValueKey('winning-ticket-message')),
-          findsNothing,
-        );
-        expect(controller.state.canSubmitClaim, false);
-        expect(
-          await controller.submitClaim(),
-          ClaimSubmissionOutcome.notSubmitted,
-        );
-        expect(controller.state.apiError, isNull);
-      }
-      controller.state = state(21);
-      await tester.pump();
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.byKey(const ValueKey('claim-submit-button')),
-            )
-            .onPressed,
-        isNotNull,
+  testWidgets('claims submit automatically only after a server-confirmed win', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    final losingTicket = TicketResponse.fromJson({
+      'id': 101,
+      'sessionId': 42,
+      'grid': ticket().grid,
+      'eligibleClaimPatterns': <String>[],
+    });
+    for (final count in [0, 5, 21]) {
+      controller.state = state(count).copyWith(
+        ticketPage: PageResult(
+          content: [losingTicket],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          first: true,
+          last: true,
+        ),
       );
-      expect(find.text('You won LINE! Claim your prize.'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('winning-ticket-message')),
+        findsNothing,
+      );
+      expect(controller.state.canSubmitClaim, false);
+      expect(
+        await controller.submitClaim(),
+        ClaimSubmissionOutcome.notSubmitted,
+      );
+      expect(controller.state.apiError, isNull);
+    }
+    controller.state = state(21);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+    expect(find.text('You won LINE!'), findsOneWidget);
+    expect(
+      find.text(
+        'Your win is confirmed. Your claim is being submitted automatically for review.',
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
-  testWidgets('already submitted claim disables the submit action', (
+  testWidgets('automatically submitted claim displays its review status', (
     tester,
   ) async {
     final controller = await mount(tester, count: 21);
@@ -951,18 +944,14 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('claim-already-submitted-message')),
-    );
-    await tester.pump();
     expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
     expect(controller.canSubmitSelectedClaim, isFalse);
-    expect(find.text('Your claim has already been submitted.'), findsOneWidget);
+    expect(find.text('Claim submitted for review.'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('claim-already-submitted-dialog')),
       findsNothing,
     );
-    await capture(tester, 'claim-already-submitted-message');
+    await capture(tester, 'claim-auto-submission-message');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -975,12 +964,14 @@ void main() {
     );
     expect(scroll.child, isA<Padding>());
     await tester.ensureVisible(
-      find.byKey(const ValueKey('claim-submit-button')),
+      find.byKey(const ValueKey('claim-auto-submission-message')),
     );
     await tester.pump();
     expect(
       tester
-          .getBottomLeft(find.byKey(const ValueKey('claim-submit-button')))
+          .getBottomLeft(
+            find.byKey(const ValueKey('claim-auto-submission-message')),
+          )
           .dy,
       lessThanOrEqualTo(844),
     );

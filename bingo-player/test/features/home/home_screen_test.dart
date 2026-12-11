@@ -80,6 +80,15 @@ class _CommunityRepository extends CommunityRepository {
 }
 
 void main() {
+  testWidgets('home header omits post-login Bingo and Home headings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_home(onGames: () {}));
+    await tester.pumpAndSettle();
+    expect(find.text('BINGO'), findsNothing);
+    expect(find.text('Home'), findsNothing);
+  });
+
   testWidgets('navy header background covers the status bar safe area', (
     tester,
   ) async {

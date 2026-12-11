@@ -255,12 +255,12 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
         new JoinPrivateGame(code.code()),
         UUID.randomUUID().toString());
     ticket(session, member);
-    // Ticket-only fixtures carry no cash ledger; the funding guard must reject them.
-    postJson("/api/v1/private-games/" + room + "/start", host, Map.of(), 409);
+    // Two ticketed members may start even when their tickets were not cash-backed.
+    postJson("/api/v1/private-games/" + room + "/start", host, Map.of(), 200);
     assertThat(
             jdbc.queryForObject(
                 "select state from bingo_sessions where id=?", String.class, session))
-        .isEqualTo("OPEN");
+        .isEqualTo("STARTED");
     assertThat(
             jdbc.queryForObject(
                 "select ticket_price_snapshot from bingo_sessions where id=?",

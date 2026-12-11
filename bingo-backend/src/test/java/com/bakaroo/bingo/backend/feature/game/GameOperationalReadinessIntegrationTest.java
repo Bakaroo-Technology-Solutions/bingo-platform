@@ -116,15 +116,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void scheduledStartFailureIsIsolatedAndCutoffStillClosesTicketSales() {
+    void scheduledStartClosesTicketSales() {
         Instant due = Instant.now().minusSeconds(2);
         jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
                 java.sql.Timestamp.from(due), session);
-        assertEquals(0, games.startDueScheduledSessions(due));
-        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
         ConflictException cutoff = assertThrows(ConflictException.class,
                 () -> games.purchaseTicket(session, new BingoUserPrincipal(one), UUID.randomUUID().toString()));
         assertEquals("SESSION_SALES_CUTOFF_REACHED", cutoff.getCode());
+        assertEquals(1, games.startDueScheduledSessions(due.plusSeconds(1)));
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
+        ConflictException afterStart = assertThrows(ConflictException.class,
+                () -> games.purchaseTicket(session, new BingoUserPrincipal(one), UUID.randomUUID().toString()));
+        assertEquals("SESSION_SALES_CUTOFF_REACHED", afterStart.getCode());
     }
 
     @Test
@@ -239,6 +242,34 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticClaimsAreCreatedForEveryEarliestWinnerAndRemainPendingReview() {
+        Long first = buy(one), second = buy(two);
+        Ticket firstTicket = tickets.findById(first).orElseThrow();
+        Ticket secondTicket = tickets.findById(second).orElseThrow();
+        secondTicket.setGridJson(firstTicket.getGridJson());
+        tickets.saveAndFlush(secondTicket);
+        state(GameSessionState.STARTED);
+        calls(75);
+        BigDecimal oneBalanceBeforeClaims = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
+        BigDecimal twoBalanceBeforeClaims = wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance();
+
+        assertEquals(2, games.submitAutomaticWinClaimsForSweep());
+
+        List<WinClaim> automaticClaims = claims.findBySessionIdOrderByCreatedAtDesc(session);
+        assertEquals(2, automaticClaims.size());
+        assertTrue(automaticClaims.stream().allMatch(WinClaim::isServerValidationPassed));
+        assertTrue(automaticClaims.stream().allMatch(claim -> claim.getStatus() == WinClaimStatus.PENDING_REVIEW));
+        assertTrue(automaticClaims.stream().noneMatch(claim -> prizes.existsByWinClaimId(claim.getId())));
+        assertEquals(oneBalanceBeforeClaims,
+                wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(twoBalanceBeforeClaims,
+                wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(0, games.submitAutomaticWinClaimsForSweep());
+        assertEquals(2, claims.countBySessionId(session));
+    }
+
     @Test void manuallyStartingAFutureSessionDoesNotWaitForItsScheduledStart() {
         buy(one);
         state(GameSessionState.STARTED);
@@ -344,6 +375,12 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertNotNull(closed.getFirst().claimDeadline());
         assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE,
                 games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).getFirst().resultStatus());
+
+        GameSession closedSession = sessions.findById(session).orElseThrow();
+        closedSession.setClaimWindowSeconds(null);
+        sessions.saveAndFlush(closedSession);
+        assertNull(games.getAdminUnclaimedWins().getFirst().claimDeadline());
+        assertEquals(0, games.countOverdueUnclaimedWinsForSweep().overdueWins());
     }
 
     @Test void failedValidationClaimRequiresAnAuditedStaffDecision() throws Exception {
@@ -491,12 +528,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
-    void configuredMarginAndCostReserveAreEnforcedAndSnapshotted() {
+    void promotionalTicketFundingDoesNotBlockStartAndFundingSummaryIsPreserved() {
+        Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
+        wallet.setAvailableBalance(BigDecimal.ZERO.setScale(2));
+        wallet.setPromotionalBalance(new BigDecimal("100.00"));
+        wallets.saveAndFlush(wallet);
         buy(one);
         GameSession game = sessions.findById(session).orElseThrow();
         assertEquals(1000, game.getMinimumHouseMarginBps());
         game.setMinimumHouseMarginBps(9000); game.setSessionCostReserve(new BigDecimal("0.01")); sessions.saveAndFlush(game);
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
+        assertFalse(games.getSession(session).funding().funded());
+        state(GameSessionState.STARTED);
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
         assertEquals(new BigDecimal("90.00"), games.getSession(session).funding().requiredHouseRetention());
     }
 
