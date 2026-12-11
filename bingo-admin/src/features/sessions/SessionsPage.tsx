@@ -562,48 +562,53 @@ export function SessionsPage() {
               size="small"
               sx={{
                 width: "100%",
-                minWidth: 0,
-                tableLayout: "fixed",
+                minWidth: 1600,
+                tableLayout: "auto",
                 "& .MuiTableCell-body": { py: 1.5 },
                 "& .MuiTableCell-root": { px: 0.75, py: 1 },
-                "& .MuiTableCell-head": { whiteSpace: "normal" },
+                "& .MuiTableCell-head": { whiteSpace: "nowrap" },
               }}
               aria-label={t("Sessions")}
             >
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: "20%" }}>{t("Session")} / {t("Room")}</TableCell>
-                  <TableCell sx={{ width: "17%" }}>{t("Ticket price")} / {t("Prize")}</TableCell>
-                  <TableCell>{t("Tickets")} / {t("Capacity")}</TableCell>
+                  <TableCell>{t("Session")}</TableCell>
+                  <TableCell>{t("Room")}</TableCell>
+                  <TableCell>{t("Ticket price")}</TableCell>
+                  <TableCell>{t("Prize (%)")}</TableCell>
+                  <TableCell>{t("Prize")}</TableCell>
                   <TableCell>{t("Status")}</TableCell>
-                  <TableCell sx={{ width: "17%" }}>{t("Scheduled start")}</TableCell>
-                  <TableCell align="right" sx={{ width: "25%" }}>{t("Actions")}</TableCell>
+                  <TableCell align="right">{t("Tickets")}</TableCell>
+                  <TableCell align="right">{t("Capacity")}</TableCell>
+                  <TableCell align="right">{t("Draws")}</TableCell>
+                  <TableCell>{t("Scheduled start")}</TableCell>
+                  <TableCell>{t("State actions")}</TableCell>
+                  <TableCell align="right">{t("Actions")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id} hover>
                     <TableCell component="th" scope="row">
-                      <Stack spacing={0.5} alignItems="flex-start">
-                        <Link component={RouterLink} to={`/sessions/${session.id}${location.search}`} fontWeight={650}>{session.sessionName}</Link>
-                        <Link component="button" type="button" underline="hover" color="text.secondary" sx={{ fontSize: "0.76rem", textAlign: "left" }} onClick={() => setSelectedRoomId(session.roomId)}>{session.roomName}</Link>
-                      </Stack>
+                      <Link component={RouterLink} to={`/sessions/${session.id}${location.search}`} fontWeight={650}>
+                        {session.sessionName}
+                      </Link>
                     </TableCell>
                     <TableCell>
-                      <Stack spacing={0.25}>
-                        <Typography variant="body2" fontWeight={600}>{session.currency} {session.ticketPrice}</Typography>
-                        <Typography variant="caption" color="text.secondary">{t("Prize (%)")}: {session.prizePercentage}%</Typography>
-                        {renderPrizes(session)}
-                      </Stack>
+                      <Link component="button" type="button" underline="hover" onClick={() => setSelectedRoomId(session.roomId)}>
+                        {session.roomName}
+                      </Link>
                     </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontVariantNumeric: "tabular-nums" }}>{session.ticketCount} / {session.sessionCapacity}</Typography>
-                      <Box role="meter" aria-label={t("Tickets")} aria-valuemin={0} aria-valuemax={session.sessionCapacity || 1} aria-valuenow={session.ticketCount} sx={{ mt: 0.75, mb: 0.5, height: 4, borderRadius: 1, bgcolor: "#e1e7f0", maxWidth: 80, overflow: "hidden" }}><Box sx={{ height: "100%", width: `${Math.min(100, session.sessionCapacity > 0 ? session.ticketCount / session.sessionCapacity * 100 : 0)}%`, bgcolor: "primary.main", borderRadius: 1 }} /></Box>
-                      <Typography variant="caption" color="text.secondary">{t("Draws")}: {session.drawCount}</Typography>
-                    </TableCell>
+                    <TableCell>{session.currency} {session.ticketPrice}</TableCell>
+                    <TableCell>{session.prizePercentage}%</TableCell>
+                    <TableCell><Stack spacing={0.25}>{renderPrizes(session)}</Stack></TableCell>
                     <TableCell><AdminStatusChip status={session.state} label={translateAdminStatus(session.state, t)} size="small" /></TableCell>
+                    <TableCell align="right">{session.ticketCount}</TableCell>
+                    <TableCell align="right">{session.sessionCapacity}</TableCell>
+                    <TableCell align="right">{session.drawCount}</TableCell>
                     <TableCell>{renderScheduleTime(session.scheduledStartAt, session.roomId)}</TableCell>
-                    <TableCell align="right"><Stack direction="row" gap={0.75} flexWrap="wrap" justifyContent="flex-end" alignItems="center">{renderStateActions(session)}{renderSessionActions(session)}</Stack></TableCell>
+                    <TableCell><Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">{renderStateActions(session)}</Stack></TableCell>
+                    <TableCell align="right"><Stack direction="row" gap={0.75} flexWrap="wrap" justifyContent="flex-end" alignItems="center">{renderSessionActions(session)}</Stack></TableCell>
                   </TableRow>
                 ))}
               </TableBody>

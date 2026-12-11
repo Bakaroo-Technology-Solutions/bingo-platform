@@ -1986,7 +1986,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
   }
 }
 
-class _ClaimCard extends ConsumerWidget {
+class _ClaimCard extends StatelessWidget {
   const _ClaimCard({
     required this.state,
     required this.controller,
@@ -2000,10 +2000,8 @@ class _ClaimCard extends ConsumerWidget {
   final AppLocalizations localizations;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final session = state.session;
-    final ticket = state.selectedTicket;
-    final patterns = session?.configuredPatterns ?? const [];
 
     return SectionCard(
       padding: compact
@@ -2018,13 +2016,27 @@ class _ClaimCard extends ConsumerWidget {
             Padding(
               key: const ValueKey('winning-ticket-message'),
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                localizations.winningTicketReady(state.selectedClaimPattern!),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: Column(
+                children: [
+                  Text(
+                    localizations.winningTicketReady(
+                      state.selectedClaimPattern!,
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    key: const ValueKey('claim-auto-submission-message'),
+                    controller.selectedClaimAlreadySubmitted
+                        ? localizations.claimSubmitted
+                        : localizations.claimAutoSubmitting,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ),
             )
           else if (state.isClaimWindowOpen)
@@ -2052,102 +2064,6 @@ class _ClaimCard extends ConsumerWidget {
                   (session!.claimWindowSeconds! / 3600).toStringAsFixed(1),
                 ),
               ),
-          ],
-          if (!compact || patterns.length > 1) const SizedBox(height: 12),
-          if (!compact || patterns.length > 1)
-            DropdownButtonFormField<String>(
-              key: const ValueKey('claim-pattern-field'),
-              initialValue: state.selectedClaimPattern,
-              decoration: InputDecoration(
-                labelText: localizations.claimPatternLabel,
-              ),
-              items: [
-                for (final pattern in patterns)
-                  DropdownMenuItem<String>(
-                    value: pattern,
-                    child: Text(pattern),
-                  ),
-              ],
-              onChanged: patterns.isEmpty
-                  ? null
-                  : (value) => value == null
-                        ? null
-                        : controller.selectClaimPattern(value),
-            ),
-          if (!compact || patterns.length > 1) const SizedBox(height: 12),
-          if (controller.selectedClaimAlreadySubmitted)
-            Padding(
-              key: const ValueKey('claim-already-submitted-message'),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                localizations.claimAlreadySubmitted,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).colorScheme.primary),
-              ),
-            )
-          else
-            FilledButton(
-              key: const ValueKey('claim-submit-button'),
-              onPressed:
-                  state.isSubmittingClaim ||
-                      ticket == null ||
-                      state.selectedClaimPattern == null ||
-                      !controller.canSubmitSelectedClaim
-                  ? null
-                  : () async {
-                      final outcome = await controller.submitClaim();
-                      if (!context.mounted) return;
-                      if (outcome == ClaimSubmissionOutcome.submitted) {
-                        final submittedState = session == null
-                            ? null
-                            : ref.read(liveGameControllerProvider(session.id));
-                        final submittedMessage =
-                            submittedState?.infoMessage ==
-                                'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
-                            ? localizations.claimSubmittedSettlementPaused
-                            : localizations.claimSubmitted;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(submittedMessage)),
-                        );
-                        return;
-                      }
-                      if (outcome != ClaimSubmissionOutcome.alreadySubmitted) {
-                        return;
-                      }
-                      await showDialog<void>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          key: const ValueKey('claim-already-submitted-dialog'),
-                          content: Text(localizations.claimAlreadySubmitted),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(localizations.claimDialogDismiss),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-              child: state.isSubmittingClaim
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(localizations.submitClaim),
-            ),
-          if (!compact &&
-              state.infoMessage != null &&
-              state.infoMessage != 'CLAIM_ALREADY_SUBMITTED') ...[
-            const SizedBox(height: 12),
-            Text(
-              state.infoMessage == 'CLAIM_SUBMITTED'
-                  ? localizations.claimSubmitted
-                  : state.infoMessage == 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED'
-                  ? localizations.claimSubmittedSettlementPaused
-                  : state.infoMessage!,
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            ),
           ],
           if (state.errorMessage != null || state.apiError != null) ...[
             const SizedBox(height: 12),

@@ -31,6 +31,7 @@ public class InternalBatchOperationsController {
         Instant executionAt = request.executionAt();
         int started = bingoGameService.startDueScheduledSessions(executionAt);
         int drawsAdvanced = liveDrawService.advanceDueDraws(executionAt).size();
+        bingoGameService.submitAutomaticWinClaimsForSweep();
         return new LiveDrawSweepResponse(started, drawsAdvanced);
     }
 

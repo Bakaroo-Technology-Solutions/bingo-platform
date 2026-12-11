@@ -43,7 +43,7 @@
       }
     }
   },
-  "claimReviewTitle": "Review {count} eligible ticket(s)",
+  "claimReviewTitle": "Automatic claim status ({count})",
   "@claimReviewTitle": {
     "placeholders": {
       "count": {
@@ -51,7 +51,7 @@
       }
     }
   },
-  "claimReviewHint": "Select a ticket to review and submit its claim individually.",
+  "claimReviewHint": "Winning claims are submitted automatically and reviewed by support.",
   "claimDeadlineReminder": "Claim this prize by {deadline}.",
   "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "Clear all currently marked numbers on tickets in this game? New calls will still be auto-marked.",
@@ -241,7 +241,8 @@
   "claimPatternLabel": "Claim pattern",
   "claimSettlementLabel": "Prize settlement",
   "claimSettlementUnavailableBody": "Approved prizes are paid to your wallet when payouts are enabled. Contact support about a pending payment.",
-  "claimSubmitted": "Claim submitted.",
+  "claimSubmitted": "Claim submitted for review.",
+  "claimAutoSubmitting": "Your win is confirmed. Your claim is being submitted automatically for review.",
   "claimSubmittedSettlementPaused": "Claim submitted. Prize payouts are paused. Your claim can still be reviewed; an approved prize will be paid after payouts resume.",
   "submitClaim": "Submit claim",
   "previous": "Previous",
@@ -591,8 +592,8 @@
   "claimAlreadySubmitted": "Your claim has already been submitted.",
   "liveGameDetails": "Game details",
   "claimDialogDismiss": "OK",
-  "winningTicketReady": "You won {pattern}! Claim your prize.",
-  "claimWaitingForWin": "Complete the winning pattern to enable Claim.",
+  "winningTicketReady": "You won {pattern}!",
+  "claimWaitingForWin": "Your claim will be submitted automatically when you complete a winning pattern.",
   "errorClaimPatternIncomplete": "This ticket has not completed the winning pattern.",
   "@winningTicketReady": {
     "placeholders": {

@@ -631,6 +631,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 Wallet walletBeforePrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 BigDecimal transferableBeforePrize = walletBeforePrize.getAvailableBalance();
                 BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
+                var reviewSession = gameSessionRepository.findById(session.id()).orElseThrow();
+                reviewSession.setMinimumHouseMarginBps(10_000);
+                gameSessionRepository.saveAndFlush(reviewSession);
                 bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal, new WinClaimReviewRequest("approved"),
                                 true);
                 var entitlement = prizeEntitlementRepository.findAll().get(0);
