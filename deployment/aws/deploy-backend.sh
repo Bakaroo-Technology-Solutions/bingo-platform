@@ -376,7 +376,10 @@ rollback() {
   status=$?
   trap - EXIT
   if [[ "$status" != 0 ]]; then
-    systemctl stop "$service_name" || true
+    if ! systemctl stop "$service_name"; then
+      echo 'Cannot stop failed backend; refusing to restart the previous backend or batch runner.' >&2
+      exit "$status"
+    fi
     if [[ "$previous_backend_healthy" == "true" && -f "$app_root/backend.jar.previous" ]]; then
       if [[ -z "$schema_version_before_deploy" ]]; then
         echo 'Skipping automatic JAR rollback because the prior Flyway schema version is unknown.' >&2
