@@ -1,4 +1,6 @@
 export const adminUiTranslations = {
+  "No pages found": "ምንም ገጾች አልተገኙም",
+  "Search pages": "ገጾችን ፈልግ",
   "Campaigns": "Campaigns",
   "Grant history": "Grant history",
   "Promotional rewards sections": "Promotional rewards sections",

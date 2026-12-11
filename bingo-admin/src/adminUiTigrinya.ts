@@ -1,4 +1,6 @@
 export const adminUiTigrinya = {
+  "No pages found": "ገጻት ኣይተረኽቡን",
+  "Search pages": "ገጻት ድለ",
   "Signup rewards are credited once after player registration on a new app installation.": "ኣብ ሓድሽ ናይ መተግበሪ ቅጥዒ ድሕሪ ምዝገባ ተጫዋቲ ሓደ ግዜ ይወሃብ።",
   "Prize (%)": "መቶኛ ሽልማት (%)",
   "Prize percentage (%)": "መቶኛ ሽልማት (%)",

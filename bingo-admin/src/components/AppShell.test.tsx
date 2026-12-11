@@ -55,6 +55,26 @@ describe("AppShell", () => {
     vi.useRealTimers();
   });
 
+  it("opens keyboard page search and navigates to a matching route", () => {
+    render(<MemoryRouter initialEntries={["/dashboard"]}><Routes><Route element={<AppShell />}><Route path="dashboard" element={<div>Dashboard content</div>} /><Route path="sessions" element={<div>Session results</div>} /></Route></Routes></MemoryRouter>);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search pages" }), { target: { value: "Sessions" } });
+    fireEvent.click(within(dialog).getByRole("link", { name: /Sessions/ }));
+    expect(screen.getByText("Session results")).toBeInTheDocument();
+  });
+
+  it("keeps restricted pages out of Support page search", () => {
+    const session = useSessionMock();
+    useSessionMock.mockReturnValue({ ...session, user: { ...session.user, roles: ["SUPPORT"] } });
+    render(<MemoryRouter initialEntries={["/dashboard"]}><Routes><Route element={<AppShell />}><Route path="dashboard" element={<div>Dashboard content</div>} /></Route></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search pages" }), { target: { value: "Rooms" } });
+    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("No pages found")).toBeInTheDocument();
+  });
+
   it("logs out after 15 minutes of inactivity", async () => {
     const queryClient = new QueryClient();
 

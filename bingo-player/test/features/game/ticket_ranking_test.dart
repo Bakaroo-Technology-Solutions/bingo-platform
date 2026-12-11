@@ -224,6 +224,15 @@ void main() {
         expect(rankState('PENDING_REVIEW'), TicketClaimState.submitted);
         expect(rankState('APPROVED'), TicketClaimState.awarded);
         expect(rankState('CLOSED'), TicketClaimState.closed);
+        expect(
+          rankState('FAILED_SERVER_VALIDATION'),
+          TicketClaimState.claimable,
+        );
+        expect(
+          rankState('FAILED_SERVER_VALIDATION', window: false),
+          TicketClaimState.closed,
+        );
+        expect(rankState('REJECTED'), TicketClaimState.rejected);
         expect(rankState(null, window: false), TicketClaimState.closed);
       },
     );

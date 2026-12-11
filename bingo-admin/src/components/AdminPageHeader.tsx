@@ -26,7 +26,7 @@ export function AdminPageHeader({ title, description, actions, refresh }: AdminP
         alignItems={{ xs: "stretch", sm: "center" }}
         justifyContent="space-between"
         gap={1.5}
-        sx={{ minWidth: 0 }}
+        sx={{ minWidth: 0, pb: 2, borderBottom: "1px solid", borderColor: "divider" }}
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h4" component="h1">{title}</Typography>

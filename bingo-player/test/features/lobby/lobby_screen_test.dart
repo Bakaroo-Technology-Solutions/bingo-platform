@@ -62,9 +62,9 @@ void main() {
     expect(find.text('Game 4'), findsOneWidget);
     expect(find.text('Game 1'), findsOneWidget);
     expect(find.text('Game 3'), findsNothing);
-    expect(find.text('Game 5'), findsNothing);
+    expect(find.text('Game 5'), findsOneWidget);
     expect(find.text('Game 6'), findsNothing);
-    expect(find.text('Room'), findsNothing);
+    expect(find.text('Room'), findsOneWidget);
     expect(find.text('Tickets: 2'), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats:'), findsNothing);
@@ -79,10 +79,8 @@ void main() {
     expect(find.byKey(const ValueKey('live-game-1')), findsOneWidget);
     expect(history.pagesRequested, [0, 1]);
 
-    await tester.tap(find.byKey(const ValueKey('my-games-completed-filter')));
-    await tester.pumpAndSettle();
     expect(find.text('Game 5'), findsOneWidget);
-    expect(find.text('Tickets: 1'), findsOneWidget);
+    expect(find.text('Tickets: 1'), findsWidgets);
 
     await _openUpcomingGames(tester);
     expect(find.text('Game 3'), findsOneWidget);
@@ -94,6 +92,8 @@ void main() {
   testWidgets(
     'Completed games show claim action only for server-eligible wins and claim status',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final history = _PlayerContentApi([
         [
           _historyEntry(50, ticketId: 50, sessionState: 'CLOSED'),
@@ -135,8 +135,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('my-games-completed-filter')));
-      await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('completed-game-50')), findsOneWidget);
       expect(find.text('Tickets: 2'), findsOneWidget);
@@ -151,97 +149,122 @@ void main() {
         find.byKey(const ValueKey('completed-game-action-51')),
         findsOneWidget,
       );
-      expect(find.text('View game'), findsOneWidget);
+      expect(find.text('View game'), findsWidgets);
     },
   );
 
   testWidgets(
-    'Unsettled wins lists each ticket-pattern claim and hides settled prizes',
+    'My Games lists active games above only the last seven days of completed games',
     (tester) async {
-      final claims = [
-        _winClaim(
-          id: 1,
-          ticketId: 50,
-          ticketCode: 'T-50',
-          pattern: 'LINE',
-          status: 'PENDING_REVIEW',
-          serverValidationPassed: true,
-          prizeAmount: 100,
-        ),
-        _winClaim(
-          id: 2,
-          ticketId: 50,
-          ticketCode: 'T-50',
-          pattern: 'TWO_LINES',
-          status: 'APPROVED',
-          serverValidationPassed: true,
-          prizeAmount: 50,
-          prizeStatus: 'PENDING',
-        ),
-        _winClaim(
-          id: 3,
-          ticketId: 51,
-          ticketCode: 'T-51',
-          pattern: 'LINE',
-          status: 'APPROVED',
-          serverValidationPassed: true,
-          prizeStatus: 'SETTLED',
-        ),
-        _winClaim(
-          id: 6,
-          ticketId: 50,
-          ticketCode: 'T-50',
-          pattern: 'LINE',
-          status: 'PENDING_REVIEW',
-          serverValidationPassed: true,
-          prizeAmount: 100,
-        ),
-        _winClaim(
-          id: 4,
-          ticketId: 50,
-          ticketCode: 'T-50',
-          pattern: 'LINE',
-          status: 'APPROVED',
-          serverValidationPassed: true,
-          prizeAmount: 100,
-          prizeStatus: 'PENDING',
-        ),
-        _winClaim(
-          id: 5,
-          ticketId: 51,
-          ticketCode: 'T-51',
-          pattern: 'LINE',
-          status: 'PENDING_REVIEW',
-          serverValidationPassed: true,
-          prizeAmount: 100,
-        ),
-      ];
+      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.now();
       await tester.pumpWidget(
         _app(
-          _LobbyRepository(),
-          history: _PlayerContentApi([]),
-          gameRepository: _FakeGameRepository(
-            ownedTicketCount: 0,
-            claims: claims,
+          _LobbyRepository(
+            sessions: [
+              _session(1, 'DRAWING', 0),
+              _session(2, 'OPEN', 1),
+              _session(3, 'DRAWING', 0),
+            ],
           ),
+          history: _PlayerContentApi([
+            [
+              _historyEntry(1),
+              _historyEntry(2),
+              _historyEntry(
+                4,
+                sessionState: 'CLOSED',
+                endedAt: now.subtract(const Duration(days: 1)),
+              ),
+              _historyEntry(
+                5,
+                sessionState: 'SETTLED',
+                endedAt: now.subtract(const Duration(days: 6)),
+              ),
+              _historyEntry(
+                6,
+                sessionState: 'CLOSED',
+                endedAt: now.subtract(const Duration(days: 8)),
+              ),
+              _historyEntry(
+                7,
+                sessionState: 'CLOSED',
+                endedAt: now.add(const Duration(days: 1)),
+              ),
+            ],
+          ]),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Unsettled wins'));
-      await tester.tap(find.text('Unsettled wins'));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('unsettled-win-1')), findsNothing);
-      expect(find.byKey(const ValueKey('unsettled-win-2')), findsOneWidget);
-      expect(find.byKey(const ValueKey('unsettled-win-3')), findsNothing);
-      expect(find.byKey(const ValueKey('unsettled-win-4')), findsOneWidget);
-      expect(find.byKey(const ValueKey('unsettled-win-5')), findsNothing);
-      expect(find.byKey(const ValueKey('unsettled-win-6')), findsNothing);
-      expect(find.textContaining('LINE · 100.00 ETB'), findsOneWidget);
-      expect(find.textContaining('TWO_LINES · 50.00 ETB'), findsOneWidget);
-      expect(find.textContaining('Game 1 · Ticket T-50'), findsNWidgets(2));
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Bingo'), findsNothing);
+      expect(find.text('Game 3'), findsNothing);
+      expect(find.text('Game 6'), findsNothing);
+      expect(find.text('Game 7'), findsNothing);
+      expect(find.text('Game 4'), findsOneWidget);
+      expect(find.text('Game 5'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Game 2')).dy,
+        lessThan(tester.getTopLeft(find.text('Game 4')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Game 4')).dy,
+        lessThan(tester.getTopLeft(find.text('Game 5')).dy),
+      );
     },
   );
+
+  testWidgets('a server-eligible failed claim still offers Claim prize', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        _LobbyRepository(sessions: []),
+        history: _PlayerContentApi([
+          [_historyEntry(50, sessionState: 'CLOSED')],
+        ]),
+        unclaimedWinSessionIds: {50},
+        gameRepository: _FakeGameRepository(
+          ownedTicketCount: 0,
+          claims: [
+            _winClaim(
+              id: 1,
+              ticketId: 50,
+              ticketCode: 'T-50',
+              pattern: 'LINE',
+              status: 'FAILED_SERVER_VALIDATION',
+              serverValidationPassed: false,
+              sessionId: 50,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Claim prize'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('completed-game-action-50')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('lobby exposes only My Games, Upcoming and Live tabs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(_LobbyRepository(), history: _PlayerContentApi([])),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<DefaultTabController>(find.byType(DefaultTabController))
+          .length,
+      3,
+    );
+    expect(find.text('Unsettled wins'), findsNothing);
+    expect(find.byType(Tab), findsNWidgets(3));
+  });
 
   testWidgets(
     'My Games offers a separate Buy more action when sales are open',
@@ -289,7 +312,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(history.pagesRequested, [0, 1]);
-    expect(find.text('Tickets: 1'), findsOneWidget);
+    expect(find.text('Tickets: 1'), findsWidgets);
     expect(find.text('QA Scheduled Session'), findsOneWidget);
   });
 
@@ -1066,6 +1089,7 @@ PlayerGameHistoryItem _historyEntry(
   int sessionId, {
   int? ticketId,
   String sessionState = 'OPEN',
+  DateTime? endedAt,
 }) => PlayerGameHistoryItem(
   ticketId: ticketId ?? sessionId,
   sessionId: sessionId,
@@ -1073,7 +1097,12 @@ PlayerGameHistoryItem _historyEntry(
   sessionName: 'Game $sessionId',
   sessionState: sessionState,
   ticketCode: 'ticket',
-  purchasedAt: DateTime.utc(2029),
+  purchasedAt: DateTime.now().subtract(const Duration(days: 30)),
+  endedAt:
+      endedAt ??
+      (const {'CLOSED', 'SETTLED'}.contains(sessionState)
+          ? DateTime.now().subtract(const Duration(hours: 1))
+          : null),
 );
 
 class _PlayerContentApi extends PlayerContentApi {

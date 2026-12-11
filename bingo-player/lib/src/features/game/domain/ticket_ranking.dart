@@ -248,7 +248,8 @@ class TicketRanking {
       switch (status?.toUpperCase()) {
         'APPROVED' => TicketClaimState.awarded,
         'PENDING_REVIEW' || 'PENDING' => TicketClaimState.submitted,
-        'REJECTED' || 'FAILED_SERVER_VALIDATION' => TicketClaimState.rejected,
+        'REJECTED' => TicketClaimState.rejected,
+        'FAILED_SERVER_VALIDATION' => TicketClaimState.claimable,
         'CLOSED' => TicketClaimState.closed,
         _ => TicketClaimState.claimable,
       };

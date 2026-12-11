@@ -5,6 +5,43 @@ configuration. The canonical [deployment guide](../../deployment-guide.md)
 defines the production API URL, REST/WebSocket paths, and the branch-specific
 test/production URLs used by publishing workflows.
 
+## Local backend installations
+
+Start the local backend, then install to attached Android devices/emulators or
+booted iOS simulators:
+
+```bash
+./deployment/deploy-local.sh
+# In another terminal:
+./localReleaseInstall.sh android local
+./localReleaseInstall.sh ios local
+# Or install to both platforms:
+./localReleaseInstall.sh both local
+```
+
+The default local API is `http://127.0.0.1:8080`. Android uses `adb reverse`
+for each attached device, including physical phones; keep the USB debugging
+connection active and rerun the installer to restore forwarding after a device
+reboot. iOS simulators access the Mac's loopback directly. Local installations
+use **debug** builds so HTTP/localhost is permitted; hosted `test` and `prod`
+Android/physical iOS installations retain release mode and their existing URLs.
+
+For a physical iPhone, put it on the same LAN as the Mac, allow local network
+access when prompted, and use the Mac's LAN address:
+
+```bash
+LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0 ./deployment/deploy-local.sh
+# In another terminal; replace the example IP with the Mac's LAN IP:
+LOCAL_API_BASE_URL=http://192.168.1.20:8080 ./localReleaseInstall.sh ios-physical local
+```
+
+The URL override also works with `android`, `ios`, and `both`. Signing and
+physical-device trust requirements still apply. The installer checks backend
+health before building. Local URLs must use localhost, a private LAN IP, or a
+`.local` hostname. The Admin frontend stays on loopback port 3000, and MySQL
+stays on host port 3307. The backend binds to loopback unless explicitly given
+`LOCAL_BACKEND_BIND_ADDRESS`.
+
 ## Android
 
 From the repository root:

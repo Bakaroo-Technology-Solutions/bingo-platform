@@ -9,11 +9,11 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
-$localDatasourceUrl = 'jdbc:mysql://localhost:3306/bingo'
+$localDatasourceUrl = 'jdbc:mysql://localhost:3307/bingotest'
 $localDatasourceArgument = "--spring.datasource.url=$localDatasourceUrl"
 
 if ($ShowEffectiveConfig) {
-    Write-Output 'profile=dev mysqlHost=localhost mysqlPort=3306 schema=bingo'
+    Write-Output 'profile=dev mysqlHost=localhost mysqlPort=3307 schema=bingotest'
     return
 }
 
@@ -49,7 +49,7 @@ $mavenArguments += @(
     'spring-boot:run'
 )
 
-Write-Host 'Starting the local Bingo backend with profile=dev, schema=bingo, port=8080.'
+Write-Host 'Starting the local Bingo backend with profile=dev, schema=bingotest, port=8080.'
 Push-Location $backendRoot
 try {
     & $maven.Source @mavenArguments
