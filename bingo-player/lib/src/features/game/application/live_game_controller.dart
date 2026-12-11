@@ -330,7 +330,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     if (_disposed) {
       return;
     }
-    if (!state.isTerminalSession) {
+    if (!state.isTerminalSession || state.isClaimWindowOpen) {
       await start();
     }
   }

@@ -235,6 +235,16 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
       expect(repo.sessionRequests, greaterThan(requestsAtClosure));
+      await controller.pause();
+      final requestsAtPause = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      expect(repo.sessionRequests, requestsAtPause);
+      await controller.resume();
+      expect(repo.sessionRequests, greaterThan(requestsAtPause));
+      final requestsAtResume = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(repo.sessionRequests, greaterThan(requestsAtResume));
       controller.dispose();
     },
   );
