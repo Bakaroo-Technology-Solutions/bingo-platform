@@ -249,6 +249,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         tickets.saveAndFlush(secondTicket);
         state(GameSessionState.STARTED);
         calls(75);
+        BigDecimal oneBalanceBeforeClaims = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
+        BigDecimal twoBalanceBeforeClaims = wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance();
 
         assertEquals(2, games.submitAutomaticWinClaimsForSweep());
 
@@ -257,8 +259,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertTrue(automaticClaims.stream().allMatch(WinClaim::isServerValidationPassed));
         assertTrue(automaticClaims.stream().allMatch(claim -> claim.getStatus() == WinClaimStatus.PENDING_REVIEW));
         assertTrue(automaticClaims.stream().noneMatch(claim -> prizes.existsByWinClaimId(claim.getId())));
-        assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(oneBalanceBeforeClaims,
+                wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(twoBalanceBeforeClaims,
+                wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         assertEquals(2, claims.countBySessionId(session));
     }
