@@ -39,13 +39,13 @@ import {
 import {
   Link as RouterLink,
   useLocation,
-  useNavigate,
   useSearchParams,
 } from "react-router-dom";
 import { listRooms, listSessions, updateSessionState } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
+import { isScheduledStartInFuture } from "./sessionScheduleTime";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -87,7 +87,7 @@ function availableTransitions(session: {
   let transitions = allowedStates[session.state] ?? [];
   if (
     session.state === "OPEN" &&
-    !(Date.parse(session.scheduledStartAt) > Date.now())
+    !isScheduledStartInFuture(session.scheduledStartAt)
   ) {
     transitions = transitions.filter((state) => state !== "STARTED");
   }
@@ -99,7 +99,6 @@ export function SessionsPage() {
   const isWideScreen = useMediaQuery("(min-width:1200px)");
   const queryClient = useQueryClient();
   const stateKey = useIdempotencyKey("admin-session-state-transition");
-  const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = usePrivateListSearch("sessions");
@@ -229,9 +228,25 @@ export function SessionsPage() {
         {t("—")}
       </Typography>
     );
-  const renderStateActions = (session: (typeof sessions)[number]) => (
-    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0, display: "contents" }}>
-      {availableTransitions(session).map((nextState) => {
+  const renderStateActions = (session: (typeof sessions)[number]) => {
+    const transitions = availableTransitions(session);
+    const scheduledStartPassed =
+      session.state === "OPEN" &&
+      !isScheduledStartInFuture(session.scheduledStartAt);
+
+    return (
+      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0, display: "contents" }}>
+        {scheduledStartPassed ? (
+          <AdminActionButton
+            action="edit"
+            component={RouterLink}
+            to={`/sessions/${session.id}/edit${location.search}`}
+            size="small"
+          >
+            {t("Edit")}
+          </AdminActionButton>
+        ) : null}
+        {transitions.map((nextState) => {
         const actionLabel = transitionActionLabels[nextState];
         return (
           <Tooltip
@@ -259,56 +274,19 @@ export function SessionsPage() {
             </AdminActionButton>
           </Tooltip>
         );
-      })}
-      {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
-        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
-          {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
-        </Typography>
-      ) : availableTransitions(session).length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          {t("—")}
-        </Typography>
-      ) : null}
-    </Stack>
-  );
-  const renderSessionActions = (session: (typeof sessions)[number]) => (
-    <Stack
-      direction="row"
-      spacing={0.5}
-      flexWrap="wrap"
-      useFlexGap
-      justifyContent="flex-end"
-      sx={{ minWidth: 0, display: "contents" }}
-    >
-      {session.state === "DRAFT" || session.state === "OPEN" ? (
-        <AdminActionButton action="edit"
-          component={RouterLink}
-          to={`/sessions/${session.id}/edit${location.search}`}
-          size="small"
-        >
-          {t("Edit")}
-        </AdminActionButton>
-      ) : null}
-      {session.ticketCount > 0 ? (
-        <AdminActionButton action="tickets"
-          component={RouterLink}
-          to={`/session-tickets?sessionId=${session.id}`}
-          size="small"
-        >
-          {t("View tickets")}
-        </AdminActionButton>
-      ) : null}
-      {!["DRAFT", "OPEN", "CANCELLED"].includes(session.state) ? (
-        <AdminActionButton action="view"
-          size="small"
-          onClick={() => navigate(`/sessions/${session.id}${location.search}`)}
-        >
-          {t("Open live view")}
-        </AdminActionButton>
-      ) : null}
-    </Stack>
-  );
-
+        })}
+        {(allowedStates[session.state] ?? []).includes("CANCELLED") && !canCancelSession(session) ? (
+          <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            {t(sessionCancellationResult(session).reason ?? "SESSION_STATE_NOT_CANCELLABLE")}
+          </Typography>
+        ) : transitions.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            {t("—")}
+          </Typography>
+        ) : null}
+      </Stack>
+    );
+  };
   if (sessionsQuery.isLoading) {
     return (
       <StatusState
@@ -539,12 +517,6 @@ export function SessionsPage() {
                     </Typography>
                     {renderStateActions(session)}
                   </Box>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="caption" color="text.secondary">
-                      {t("Actions")}
-                    </Typography>
-                    {renderSessionActions(session)}
-                  </Box>
                 </Stack>
               </Paper>
             ))}
@@ -582,7 +554,6 @@ export function SessionsPage() {
                   <TableCell align="right">{t("Draws")}</TableCell>
                   <TableCell>{t("Scheduled start")}</TableCell>
                   <TableCell>{t("State actions")}</TableCell>
-                  <TableCell align="right">{t("Actions")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -607,7 +578,6 @@ export function SessionsPage() {
                     <TableCell align="right">{session.drawCount}</TableCell>
                     <TableCell>{renderScheduleTime(session.scheduledStartAt, session.roomId)}</TableCell>
                     <TableCell><Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">{renderStateActions(session)}</Stack></TableCell>
-                    <TableCell align="right"><Stack direction="row" gap={0.75} flexWrap="wrap" justifyContent="flex-end" alignItems="center">{renderSessionActions(session)}</Stack></TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.feature.game.dto.UnclaimedWinResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.SessionWinnerResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -68,6 +69,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -300,6 +303,46 @@ public class BingoGameService {
     public GameSessionResponse getSession(Long sessionId) {
         GameSession session = requireSession(sessionId);
         return toSessionResponse(session);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public List<SessionWinnerResponse> getSessionWinners(Long sessionId) {
+        GameSession session = requireSession(sessionId);
+        if (session.getState() != GameSessionState.CLOSED && session.getState() != GameSessionState.SETTLED) {
+            return List.of();
+        }
+
+        Map<Long, Set<BingoPatternType>> winningPatternsByTicket = new LinkedHashMap<>();
+        for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+            for (Long ticketId : winners.winners(
+                    sessionId, pattern, session.isAllowMultipleWinnersPerPrize()).ticketIds()) {
+                winningPatternsByTicket.computeIfAbsent(ticketId, ignored -> new LinkedHashSet<>()).add(pattern);
+            }
+        }
+        if (winningPatternsByTicket.isEmpty()) return List.of();
+
+        Map<Long, Ticket> ticketsById = new LinkedHashMap<>();
+        ticketRepository.findAllById(winningPatternsByTicket.keySet())
+                .forEach(ticket -> ticketsById.put(ticket.getId(), ticket));
+
+        Map<Long, String> playerNames = new LinkedHashMap<>();
+        Map<Long, Set<BingoPatternType>> winningPatternsByPlayer = new LinkedHashMap<>();
+        for (Map.Entry<Long, Set<BingoPatternType>> entry : winningPatternsByTicket.entrySet()) {
+            Ticket ticket = ticketsById.get(entry.getKey());
+            if (ticket == null) {
+                throw new IllegalStateException("Winning ticket " + entry.getKey() + " was not found");
+            }
+            Long playerId = ticket.getOwner().getId();
+            playerNames.putIfAbsent(playerId, ticket.getOwner().getDisplayName());
+            winningPatternsByPlayer.computeIfAbsent(playerId, ignored -> new LinkedHashSet<>())
+                    .addAll(entry.getValue());
+        }
+
+        return winningPatternsByPlayer.entrySet().stream()
+                .map(entry -> new SessionWinnerResponse(
+                        entry.getKey(), playerNames.get(entry.getKey()), List.copyOf(entry.getValue())))
+                .toList();
     }
 
     @Transactional(readOnly = true)

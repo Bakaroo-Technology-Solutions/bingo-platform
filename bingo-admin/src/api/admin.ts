@@ -494,6 +494,12 @@ export interface GameSessionResponse {
   updatedAt: string;
 }
 
+export interface SessionWinnerResponse {
+  playerId: number;
+  displayName: string;
+  patterns: string[];
+}
+
 export interface DrawEventResponse {
   id: number;
   sessionId: number;
@@ -1168,6 +1174,11 @@ export async function liveSessions() {
 
 export async function sessionDetail(sessionId: number) {
   const { data } = await http.get<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`);
+  return data;
+}
+
+export async function sessionWinners(sessionId: number) {
+  const { data } = await http.get<SessionWinnerResponse[]>(`/api/v1/admin/sessions/${sessionId}/winners`);
   return data;
 }
 

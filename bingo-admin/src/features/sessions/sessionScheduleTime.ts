@@ -12,6 +12,10 @@ export type ScheduleTimeResult =
   | { instant: Date; error: null }
   | { instant: null; error: string };
 
+export function isScheduledStartInFuture(scheduledStartAt: string, now = new Date()) {
+  return Date.parse(scheduledStartAt) > now.getTime();
+}
+
 function wallTimeParts(value: string): DateTimeParts | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match) return null;

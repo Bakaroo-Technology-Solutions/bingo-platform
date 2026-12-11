@@ -62,9 +62,13 @@ class AdminGameAuthorizationTest {
         when(tickets.findById(23L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> controller.session(17L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> controller.sessionWinners(17L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
         assertThatThrownBy(() -> controller.ticket(23L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
         assertThatThrownBy(() -> service.getSession(17L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> service.getSessionWinners(17L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
         assertThatThrownBy(() -> service.getAdminTicket(23L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
@@ -88,6 +92,8 @@ class AdminGameAuthorizationTest {
 
         assertThatThrownBy(() -> controller.session(17L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> controller.sessionWinners(17L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
         assertThatThrownBy(() -> controller.ticket(23L))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
     }
@@ -101,8 +107,10 @@ class AdminGameAuthorizationTest {
         TicketRepository tickets = context.getBean(TicketRepository.class);
 
         assertThatThrownBy(() -> controller.session(17L)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.sessionWinners(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> controller.ticket(23L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getSession(17L)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getSessionWinners(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getAdminTicket(23L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getAdminPlayerTickets(88L, Pageable.unpaged()))
                 .isInstanceOf(AccessDeniedException.class);
