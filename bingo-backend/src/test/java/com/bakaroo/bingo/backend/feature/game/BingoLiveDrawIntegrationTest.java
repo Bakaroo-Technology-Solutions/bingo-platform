@@ -97,9 +97,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Import(BingoLiveDrawIntegrationTest.TestMessagingConfig.class)
 class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
-    // Funding and eligibility have database-backed coverage in GameOperationalReadinessIntegrationTest.
-    @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.bakaroo.bingo.backend.feature.game.service.GameFundingService funding;
+    // Prize eligibility has database-backed coverage in GameOperationalReadinessIntegrationTest.
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.bakaroo.bingo.backend.feature.game.service.GameWinnerService winners;
     @org.junit.jupiter.api.BeforeEach
@@ -518,22 +516,15 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void underfundedDueSessionDoesNotBlockHealthySessionStartOrActiveDraws() {
+        void underfundedDueSessionsStartWithHealthySessionsAndActiveDraws() {
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
-                org.mockito.Mockito.doAnswer(invocation -> {
-                        GameSession candidate = invocation.getArgument(0);
-                        if (candidate.getId().equals(underfunded.id())) {
-                                throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
-                                        "SESSION_UNDERFUNDED", "Synthetic underfunded session");
-                        }
-                        return null;
-                }).when(funding).requireFunded(org.mockito.ArgumentMatchers.any(GameSession.class));
+                assertFalse(bingoGameService.getSession(underfunded.id()).funding().funded());
 
                 Instant due = healthy.scheduledStartAt().plusSeconds(2);
-                assertEquals(1, bingoGameService.startDueScheduledSessions(due));
-                assertEquals(GameSessionState.OPEN,
+                assertEquals(2, bingoGameService.startDueScheduledSessions(due));
+                assertEquals(GameSessionState.STARTED,
                         gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
                 assertEquals(GameSessionState.STARTED,
                         gameSessionRepository.findById(healthy.id()).orElseThrow().getState());

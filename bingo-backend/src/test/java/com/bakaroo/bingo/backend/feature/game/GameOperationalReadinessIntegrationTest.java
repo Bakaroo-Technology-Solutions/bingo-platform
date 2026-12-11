@@ -491,12 +491,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
-    void configuredMarginAndCostReserveAreEnforcedAndSnapshotted() {
+    void promotionalTicketFundingDoesNotBlockStartAndFundingSummaryIsPreserved() {
+        Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
+        wallet.setAvailableBalance(BigDecimal.ZERO.setScale(2));
+        wallet.setPromotionalBalance(new BigDecimal("100.00"));
+        wallets.saveAndFlush(wallet);
         buy(one);
         GameSession game = sessions.findById(session).orElseThrow();
         assertEquals(1000, game.getMinimumHouseMarginBps());
         game.setMinimumHouseMarginBps(9000); game.setSessionCostReserve(new BigDecimal("0.01")); sessions.saveAndFlush(game);
-        assertEquals("SESSION_UNDERFUNDED", assertThrows(ConflictException.class, () -> state(GameSessionState.STARTED)).getCode());
+        assertFalse(games.getSession(session).funding().funded());
+        state(GameSessionState.STARTED);
+        assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
         assertEquals(new BigDecimal("90.00"), games.getSession(session).funding().requiredHouseRetention());
     }
 

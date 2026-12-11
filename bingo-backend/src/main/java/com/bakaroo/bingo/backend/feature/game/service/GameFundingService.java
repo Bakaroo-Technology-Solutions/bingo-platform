@@ -1,6 +1,5 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
-import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.model.BingoPrizeConfig;
 import jakarta.persistence.EntityManager;
@@ -37,16 +36,6 @@ public class GameFundingService {
         BigDecimal required = liability.add(costs).add(retained);
         return new FundingSummary(revenue, liability, costs, retained, required,
                 revenue.signum() > 0 && revenue.compareTo(required) >= 0);
-    }
-
-    public void requireFunded(GameSession session) {
-        FundingSummary summary = summarize(session);
-        if (!summary.funded()) {
-            throw new ConflictException("SESSION_UNDERFUNDED",
-                    "Cash-backed ticket sales do not cover the configured prize pool, cost reserve, and required house margin. "
-                            + "Tickets paid with promotional balance do not count as cash-backed sales. "
-                            + "Increase cash-backed sales or review the prize pool, cost reserve, and margin settings, then try again.");
-        }
     }
 
     private BigDecimal sum(String query, Long id) {
