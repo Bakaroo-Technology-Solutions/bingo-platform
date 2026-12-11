@@ -369,8 +369,8 @@ fi
 batch_was_active=false
 batch_was_enabled=false
 if [[ "$app_root" == /opt/bingo ]]; then
-  systemctl is-active --quiet bingo-batch.service && batch_was_active=true
-  systemctl is-enabled --quiet bingo-batch.service && batch_was_enabled=true
+  if systemctl is-active --quiet bingo-batch.service; then batch_was_active=true; fi
+  if systemctl is-enabled --quiet bingo-batch.service; then batch_was_enabled=true; fi
 fi
 rollback() {
   status=$?
