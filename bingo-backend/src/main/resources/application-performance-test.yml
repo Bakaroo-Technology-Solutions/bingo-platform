@@ -19,6 +19,8 @@ spring:
       mode: never
 
 app:
+  jobs:
+    enabled: false
   performance:
     expected-catalog: ${BINGO_PERF_MYSQL_DATABASE}
     expected-mysql-port: ${BINGO_PERF_MYSQL_PORT:3306}

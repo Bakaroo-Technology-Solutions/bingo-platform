@@ -191,7 +191,7 @@ describe("SessionsPage", () => {
     expect(screen.queryByRole("link", { name: "View tickets" })).not.toBeInTheDocument();
   });
 
-  it("uses an action label for settlement instead of the resulting status", async () => {
+  it("does not offer a settlement action after a session is closed", async () => {
     listSessionsMock.mockResolvedValue(
       sessionPage(sessionFixture({ state: "CLOSED" })),
     );
@@ -199,7 +199,7 @@ describe("SessionsPage", () => {
 
     await screen.findByRole("article", { name: "Friday Draw" });
 
-    expect(screen.getByRole("button", { name: "Settle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settle" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Settled" })).not.toBeInTheDocument();
   });
 
