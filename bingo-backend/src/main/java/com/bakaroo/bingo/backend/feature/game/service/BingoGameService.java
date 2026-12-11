@@ -928,15 +928,22 @@ public class BingoGameService {
     }
 
     public int submitAutomaticWinClaimsForSweep() {
-        List<Long> sessionIds = gameSessionRepository.findByStateInOrderByScheduledStartAtAscIdAsc(
-                List.of(GameSessionState.STARTED, GameSessionState.DRAWING, GameSessionState.CLOSED))
-                .stream().map(GameSession::getId).toList();
         int submitted = 0;
-        for (Long sessionId : sessionIds) {
-            Integer count = isolatedSessionTransaction.execute(status -> createAutomaticWinClaims(sessionId));
-            if (count != null) {
-                submitted += count;
+        long afterId = 0;
+        Instant now = Instant.now();
+        while (true) {
+            List<Long> sessionIds = gameSessionRepository.findAutomaticClaimSessionIds(
+                    afterId, now, org.springframework.data.domain.PageRequest.of(0, 100));
+            if (sessionIds.isEmpty()) break;
+            for (Long sessionId : sessionIds) {
+                try {
+                    Integer count = isolatedSessionTransaction.execute(status -> createAutomaticWinClaims(sessionId));
+                    if (count != null) submitted += count;
+                } catch (RuntimeException failure) {
+                    log.error("Automatic claims failed for session {}", sessionId, failure);
+                }
             }
+            afterId = sessionIds.get(sessionIds.size() - 1);
         }
         return submitted;
     }
@@ -976,11 +983,11 @@ public class BingoGameService {
                 }
                 Ticket ticket = ticketRepository.findById(ticketId)
                         .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Winning ticket not found"));
-                WinClaimResponse claim = createWinClaim(
-                        session, ticket, ticket.getOwner(), pattern, UUID.randomUUID().toString());
-                if (!claim.serverValidationPassed()) {
+                WinClaim claim = persistWinClaim(
+                        session, ticket, ticket.getOwner(), pattern, UUID.randomUUID().toString(), eligible);
+                if (!claim.isServerValidationPassed()) {
                     throw new IllegalStateException(
-                            "Automatic win claim failed server validation: " + claim.serverValidationCode());
+                            "Automatic win claim failed server validation: " + claim.getServerValidationCode());
                 }
                 submitted++;
             }
@@ -990,6 +997,11 @@ public class BingoGameService {
 
     private WinClaimResponse createWinClaim(
             GameSession session, Ticket ticket, User player, BingoPatternType pattern, String operationId) {
+        return toWinClaimResponse(persistWinClaim(session, ticket, player, pattern, operationId, null));
+    }
+
+    private WinClaim persistWinClaim(GameSession session, Ticket ticket, User player,
+            BingoPatternType pattern, String operationId, GameWinnerService.Winners eligible) {
         Long ticketId = ticket.getId();
         Long sessionId = session.getId();
         winClaimSessionValidator.validate(session.getState());
@@ -1033,7 +1045,12 @@ public class BingoGameService {
         } else {
             try {
                 // Reject late-completing tickets as well as unmatched cards.
-                winners.share(claim);
+                if (eligible == null) {
+                    winners.share(claim);
+                } else if (!eligible.ticketIds().contains(ticketId)
+                        || claim.getDrawSequenceSnapshot() < eligible.sequence()) {
+                    throw new ConflictException("NOT_EARLIEST_WINNER", "Ticket is not an earliest winner");
+                }
             } catch (ConflictException invalidWin) {
                 valid = false;
                 validationCode = invalidWin.getCode();
@@ -1044,7 +1061,7 @@ public class BingoGameService {
         claim.setServerValidationCode(validationCode);
         claim.setServerValidationMessage(validationMessage);
         claim.setStatus(valid ? WinClaimStatus.PENDING_REVIEW : WinClaimStatus.FAILED_SERVER_VALIDATION);
-        return toWinClaimResponse(winClaimRepository.save(claim));
+        return winClaimRepository.save(claim);
     }
 
     @Transactional(readOnly = true)

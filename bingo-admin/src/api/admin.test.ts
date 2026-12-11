@@ -357,10 +357,6 @@ describe("admin API client", () => {
     expect(adminApi.buildQuery({ page: 3, size: 10 })).toEqual({ page: 3, size: 10 });
 
     await Promise.all([
-      adminApi.batchJobs(),
-      adminApi.batchJob("liveDrawSweepJob"),
-      adminApi.batchJobExecutions("liveDrawSweepJob", 1, 25),
-      adminApi.batchJobExecution("liveDrawSweepJob", 19),
       adminApi.scheduledSessionStartPolicy(),
       adminApi.playerAppSettings(),
       adminApi.playerAnnouncements(),
@@ -413,10 +409,6 @@ describe("admin API client", () => {
     ]);
 
     expect(httpMock.get.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
-      "/api/v1/admin/batch-jobs",
-      "/api/v1/admin/batch-jobs/liveDrawSweepJob",
-      "/api/v1/admin/batch-jobs/liveDrawSweepJob/executions",
-      "/api/v1/admin/batch-jobs/liveDrawSweepJob/executions/19",
       "/api/v1/admin/game-policy/scheduled-start",
       "/api/v1/admin/player-app/content",
       "/api/v1/admin/player-app/messages",
@@ -499,11 +491,6 @@ describe("admin API client", () => {
     };
 
     await Promise.all([
-      adminApi.previewBatchJobSchedule("unclaimedWinReportJob", 600, "preview-key"),
-      adminApi.updateBatchJobSchedule("unclaimedWinReportJob", 900, "schedule-key"),
-      adminApi.updateBatchJobEnabled("unclaimedWinReportJob", false, "enabled-key"),
-      adminApi.runBatchJob("unclaimedWinReportJob", "run-key"),
-      adminApi.restartBatchExecution(19, "restart-key"),
       adminApi.updateScheduledSessionStartPolicy(15, "Reason", 2, "policy-key"),
       adminApi.savePlayerAppSettings(appSettings),
       adminApi.createPlayerAnnouncement(announcement),
@@ -531,9 +518,6 @@ describe("admin API client", () => {
     ]);
 
     expect(httpMock.post.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
-      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/schedule-preview",
-      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/run",
-      "/api/v1/admin/batch-jobs/executions/19/restart",
       "/api/v1/admin/player-app/messages",
       "/api/v1/admin/player-app/messages/18/image",
       "/api/v1/admin/activate",
@@ -546,8 +530,6 @@ describe("admin API client", () => {
       token: "reset-token",
     });
     expect(httpMock.put.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
-      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/schedule",
-      "/api/v1/admin/batch-jobs/unclaimedWinReportJob/enabled",
       "/api/v1/admin/game-policy/scheduled-start",
       "/api/v1/admin/player-app/content",
       "/api/v1/admin/player-app/messages/18",

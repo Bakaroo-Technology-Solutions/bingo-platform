@@ -48,7 +48,6 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
@@ -61,7 +60,6 @@ const allowedStates: Record<string, string[]> = {
   OPEN: ["STARTED", "CANCELLED"],
   STARTED: ["DRAWING", "CLOSED"],
   DRAWING: ["CLOSED"],
-  CLOSED: ["SETTLED"],
 };
 const sessionStates = [
   "DRAFT",
@@ -77,7 +75,6 @@ const transitionActionLabels: Record<string, string> = {
   STARTED: "Start",
   DRAWING: "Start drawing",
   CLOSED: "Close",
-  SETTLED: "Settle",
   CANCELLED: "Cancel",
 };
 
@@ -247,7 +244,7 @@ export function SessionsPage() {
             }
           >
             <AdminActionButton
-              action={({ STARTED: "start", DRAWING: "start", CANCELLED: "cancel", CLOSED: "close", SETTLED: "settle", OPEN: "open" } as Record<string, AdminAction>)[nextState] ?? "review"}
+              action={({ STARTED: "start", DRAWING: "start", CANCELLED: "cancel", CLOSED: "close", OPEN: "open" } as Record<string, AdminAction>)[nextState] ?? "review"}
               onClick={() => {
                 setTransitionError(null);
                 setPendingTransition({
@@ -339,7 +336,6 @@ export function SessionsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader title={t("Sessions")} actions={<Button component={RouterLink} to={`/sessions/new${location.search}`} variant="contained">{t("Create session")}</Button>} />
         <Stack spacing={1.5}>
           <Box className="admin-filter-bar" sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "minmax(160px, 2fr) repeat(3, minmax(110px, 1fr)) auto" }, gap: 1.5, alignItems: "center" }}>
             <TextField
@@ -415,6 +411,9 @@ export function SessionsPage() {
               <MenuItem value="PAST">{t("Past")}</MenuItem>
             </TextField>
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+              <Button component={RouterLink} to={`/sessions/new${location.search}`} variant="contained">
+                {t("Create session")}
+              </Button>
               <ListRefreshButton
                 refreshing={sessionsQuery.isFetching}
                 onRefresh={() => sessionsQuery.refetch()}

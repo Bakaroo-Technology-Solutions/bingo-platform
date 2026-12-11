@@ -270,6 +270,21 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(2, claims.countBySessionId(session));
     }
 
+    @Test void automaticClaimCandidatesExcludeExpiredSessionsAndHonorKeysetPages() {
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setState(GameSessionState.CLOSED);
+        game.setClaimWindowSeconds(60L);
+        Instant now = Instant.now();
+        game.setEndedAt(now.minusSeconds(120));
+        sessions.saveAndFlush(game);
+        var page = org.springframework.data.domain.PageRequest.of(0, 100);
+        assertFalse(sessions.findAutomaticClaimSessionIds(0L, now, page).contains(session));
+        game.setEndedAt(now.minusSeconds(30));
+        sessions.saveAndFlush(game);
+        assertTrue(sessions.findAutomaticClaimSessionIds(0L, now, page).contains(session));
+        assertFalse(sessions.findAutomaticClaimSessionIds(session, now, page).contains(session));
+    }
+
     @Test void manuallyStartingAFutureSessionDoesNotWaitForItsScheduledStart() {
         buy(one);
         state(GameSessionState.STARTED);
