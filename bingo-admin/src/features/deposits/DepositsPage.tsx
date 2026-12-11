@@ -264,7 +264,7 @@ export function DepositsPage() {
                     <Stack spacing={0.25}>
                       <Button
                         data-testid={`deposit-details-${deposit.id}`}
-                        aria-label={`${t("View details for deposit")} #${deposit.id}`}
+                        aria-label={deposit.operationId}
                         onClick={() => setDetailsDeposit(deposit)}
                         sx={{
                           alignSelf: "flex-start",
@@ -272,25 +272,18 @@ export function DepositsPage() {
                           p: 0,
                           fontWeight: 600,
                           textTransform: "none",
+                          textDecoration: "underline",
                         }}
                       >
-                        {t("Deposit #")}
-                        {deposit.id}
-                      </Button>
-                      <Typography variant="caption" color="text.secondary">
                         {deposit.operationId}
-                      </Typography>
+                      </Button>
                     </Stack>
                   </TableCell>
                   <TableCell>
                     <Stack spacing={0.25}>
                       <Typography fontWeight={600}>
                         {deposit.playerDisplayName ||
-                          `${t("Player")} #${deposit.playerId}`}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {t("Player #")}
-                        {deposit.playerId}
+                          t("Player details unavailable")}
                       </Typography>
                     </Stack>
                   </TableCell>

@@ -122,6 +122,10 @@ describe("DepositsPage", () => {
     expect(screen.getByText("TXN-8842")).toBeInTheDocument();
     expect(screen.getByText("Player Name")).toBeInTheDocument();
     expect(screen.getByText("+251911000014")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "deposit-operation-32" })).toBeInTheDocument();
+    expect(screen.queryByText("View details")).not.toBeInTheDocument();
+    expect(screen.queryByText("Deposit #32")).not.toBeInTheDocument();
+    expect(screen.queryByText("Player #14")).not.toBeInTheDocument();
     expect(screen.getByTestId("deposit-details-32")).toBeInTheDocument();
     expect(screen.queryByTestId("deposit-verify-32")).not.toBeInTheDocument();
     expect(screen.queryByTestId("deposit-review-32")).not.toBeInTheDocument();

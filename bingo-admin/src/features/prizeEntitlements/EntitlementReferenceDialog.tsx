@@ -72,6 +72,8 @@ function detailFields(
   reference: EntitlementReference,
   record: ReferenceRecord,
   t: (key: string) => string,
+  creditClaim?: WinClaimResponse,
+  creditClaimLoading = false,
 ): DetailField[] {
   if (reference.kind === "player") {
     const player = record as AdminPlayerDetailResponse;
@@ -224,7 +226,19 @@ function detailFields(
     return [
       { label: t("Wallet credit ID"), value: String(entitlement.id) },
       { label: t("Claim ID"), value: String(entitlement.winClaimId) },
-      { label: t("Player ID"), value: String(entitlement.claimantId) },
+      {
+        label: t("Player"),
+        value:
+          creditClaim?.claimantDisplayName ??
+          entitlement.claimantDisplayName ??
+          t("Not available"),
+      },
+      {
+        label: t("Phone"),
+        value:
+          creditClaim?.claimantPhoneNumber ??
+          (creditClaimLoading ? t("Loading...") : t("Not available")),
+      },
       { label: t("Prize"), value: `${entitlement.prizeAmount} ${entitlement.currency}` },
       { label: t("Credit status"), value: entitlement.status === "SETTLED" ? t("Credited") : translateAdminStatus(entitlement.status, t) },
       { label: t("External reference"), value: entitlement.settlementReference ?? t("Not provided") },
@@ -275,6 +289,20 @@ export function EntitlementReferenceDialog({
     },
     enabled: reference != null,
   });
+  const creditClaimId =
+    reference?.kind === "credit" && detailQuery.data
+      ? (detailQuery.data as PrizeEntitlementResponse).winClaimId
+      : null;
+  const creditClaimQuery = useQuery({
+    queryKey: ["entitlement-credit-claim", creditClaimId],
+    queryFn: () => {
+      if (creditClaimId == null) {
+        throw new Error("A wallet credit claim is required");
+      }
+      return adminWinClaimDetail(creditClaimId);
+    },
+    enabled: creditClaimId != null,
+  });
   const winningClaimQuery = useQuery({
     queryKey: ["winning-ticket-claim", reference?.winningClaimId],
     queryFn: () => adminWinClaimDetail(reference!.winningClaimId!),
@@ -304,7 +332,13 @@ export function EntitlementReferenceDialog({
       : t("{{kind}} #{{id}}", { kind: referenceType, id: reference.id });
   const fields =
     reference && detailQuery.data
-      ? detailFields(reference, detailQuery.data, t)
+      ? detailFields(
+          reference,
+          detailQuery.data,
+          t,
+          creditClaimQuery.data,
+          creditClaimQuery.isLoading,
+        )
       : [];
 
   return (
@@ -340,6 +374,25 @@ export function EntitlementReferenceDialog({
           >
             {t(
               getUserFacingErrorMessage(detailQuery.error) ??
+                "Unable to load record details.",
+            )}
+          </Alert>
+        ) : null}
+        {reference?.kind === "credit" && creditClaimQuery.error ? (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => creditClaimQuery.refetch()}
+              >
+                {t("Retry")}
+              </Button>
+            }
+          >
+            {t(
+              getUserFacingErrorMessage(creditClaimQuery.error) ??
                 "Unable to load record details.",
             )}
           </Alert>

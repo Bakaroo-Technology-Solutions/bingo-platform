@@ -257,6 +257,7 @@ class WinClaimSessionSecurityTest {
         ticket = mock(Ticket.class);
         GameSession ticketSession = mock(GameSession.class);
         lockedSession = mock(GameSession.class);
+        when(ticket.getId()).thenReturn(TICKET_ID);
         when(ticket.getSession()).thenReturn(ticketSession);
         when(ticketSession.getId()).thenReturn(SESSION_ID);
         when(ticketRepository.findByIdAndOwnerId(TICKET_ID, PLAYER_ID)).thenReturn(Optional.of(ticket));

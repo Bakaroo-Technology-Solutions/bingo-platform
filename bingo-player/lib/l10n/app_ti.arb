@@ -38,7 +38,7 @@
       }
     }
   },
-  "claimReviewTitle": "{count} ብቑዕ ቲኬት ገምግም",
+  "claimReviewTitle": "ናይ ኣውቶማቲክ ጥርዓን ኩነታት ({count})",
   "@claimReviewTitle": {
     "placeholders": {
       "count": {
@@ -46,7 +46,7 @@
       }
     }
   },
-  "claimReviewHint": "ጥርዓኑ ብውልቂ ንምግምጋምን ንምልኣኽን ቲኬት ምረጽ።",
+  "claimReviewHint": "ናይ ዓወት ጥርዓናት ብኣውቶማቲክ ይቐርቡ እና ብጉጅለ ደገፍ ይግምገሙ።",
   "claimDeadlineReminder": "ነዚ ሽልማት ክሳብ {deadline} ጥርዓን ኣቕርብ።",
   "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "ኣብዚ ጸወታ ኣብ ቲኬታት ብኢድካ ምልክት ዝገበርካሎም ኩሎም ቁጽርታት ክትድምስሶም ትደሊ? ሓደስቲ ጻውዒታት ግን ባዕሎም ክምልከቱ እዮም።",
@@ -218,7 +218,8 @@
   "claimPatternLabel": "ቅርጺ ጥርዓን",
   "claimSettlementLabel": "ክፍሊት ሽልማት",
   "claimSettlementUnavailableBody": "ክፍሊት ምስ ዝነቅል ዝተፈቕደሎም ሽልማታት ናብ ቦርሳኻ ይኽፈሉ። ብዛዕባ ዝተደናጐየ ክፍሊት ንደገፍ ተወከስ።",
-  "claimSubmitted": "ጥርዓን ተላኢኹ።",
+  "claimSubmitted": "ጥርዓን ንግምገማ ተላኢኹ።",
+  "claimAutoSubmitting": "ዓወትካ ተረጋጊጹ። ጥርዓንካ ንግምገማ ብኣውቶማቲክ ይቐርብ ኣሎ።",
   "claimSubmittedSettlementPaused": "ጥርዓን ተላኢኹ። ክፍሊት ሽልማት ተኣጊዱ ኣሎ። ጥርዓንካ ክግምገም ይኽእል፤ እንተተፈቒዱ ክፍሊት ድሕሪ ምቕጻል ክፍሊት ይፍጸም።",
   "submitClaim": "ጥርዓን ኣቕርብ",
   "previous": "ዝሓለፈ",
@@ -571,7 +572,7 @@
   "claimAlreadySubmitted": "ጥርዓንካ ድሮ ተላኢኹ ኣሎ።",
   "liveGameDetails": "ዝርዝር ጸወታ",
   "claimDialogDismiss": "ጽቡቕ",
-  "winningTicketReady": "{pattern} ተዓዊትካ! ሽልማትካ ሕተት።",
+  "winningTicketReady": "{pattern} ተዓዊትካ!",
   "@winningTicketReady": {
     "placeholders": {
       "pattern": {
@@ -579,7 +580,7 @@
       }
     }
   },
-  "claimWaitingForWin": "ንምሕታት ሽልማት እቲ ዝዕወት ቅርጺ ምልኣእ ኣለካ።",
+  "claimWaitingForWin": "እቲ ዝዕወት ቅርጺ ምስ ኣማላእካ ጥርዓንካ ብኣውቶማቲክ ይቐርብ።",
   "errorClaimPatternIncomplete": "እዚ ቲኬት እቲ ዝዕወት ቅርጺ ኣየማልአን።",
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
   "oneAwayFromWinHint": "እቲ ዝዕወት ቅርጺ ንምምላእ ሓደ ቁጽሪ ጥራይ ይተርፍ።",

@@ -2,16 +2,12 @@ import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Link,
   MenuItem,
   Stack,
@@ -26,7 +22,7 @@ import {
   Typography,
 } from "@mui/material";
 import { keepPreviousData } from "@tanstack/react-query";
-import { approveWinClaim, expireUnclaimedWin, rejectWinClaim, unclaimedWins, winClaims } from "../../api/admin";
+import { expireUnclaimedWin, unclaimedWins, winClaims } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { StatusState } from "../../components/StatusState";
@@ -34,7 +30,6 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import {
@@ -123,14 +118,8 @@ export function ClaimsPage() {
     placeholderData: keepPreviousData,
   });
   const unclaimedQuery = useQuery({ queryKey: ["unclaimed-wins"], queryFn: unclaimedWins });
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [reason, setReason] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [mode, setMode] = useState<"APPROVE" | "REJECT">("APPROVE");
   const [reference, setReference] = useState<EntitlementReference | null>(null);
-  const [approvedCreditId, setApprovedCreditId] = useState<number | null>(null);
   const [dispositionReason, setDispositionReason] = useState("");
-  const idempotency = useIdempotencyKey();
   const dispositionKeys = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -141,35 +130,6 @@ export function ClaimsPage() {
       );
   }, [searchParams, setStatus]);
 
-  const actionMutation = useMutation({
-    mutationFn: async () => {
-      if (selectedId == null) {
-        throw new Error("Missing claim id");
-      }
-      if (mode === "APPROVE") {
-        return approveWinClaim(selectedId, {
-          reviewNote: reason,
-          idempotencyKey: idempotency.getKey(),
-        });
-      }
-      return rejectWinClaim(selectedId, {
-        reviewNote: reason,
-        idempotencyKey: idempotency.getKey(),
-      });
-    },
-    onSuccess: async (result) => {
-      setApprovedCreditId(mode === "APPROVE" ? result.entitlementId ?? null : null);
-      await queryClient.invalidateQueries({ queryKey: ["win-claims"] });
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      idempotency.resetKey();
-      setConfirmOpen(false);
-      setSelectedId(null);
-      setReason("");
-    },
-    onError: (error) => {
-      if (!parseApiError(error).outcomeUnknown) idempotency.resetKey();
-    },
-  });
   const expireMutation = useMutation({
     mutationFn: ({ ticketId, pattern, reason }: { ticketId: number; pattern: string; reason: string }) => {
       const key = `${ticketId}:${pattern}`;
@@ -186,10 +146,6 @@ export function ClaimsPage() {
       if (!parseApiError(error).outcomeUnknown) dispositionKeys.current.clear();
     },
   });
-  const actionOutcomeUnknown =
-    actionMutation.isError &&
-    parseApiError(actionMutation.error).outcomeUnknown;
-
   return (
     <AdminTablePage>
       <Stack spacing={3}>
@@ -354,16 +310,6 @@ export function ClaimsPage() {
         {claimsQuery.isFetching && !claimsQuery.isLoading ? (
           <Alert severity="info">{t("Updating claim results...")}</Alert>
         ) : null}
-        {approvedCreditId != null ? (
-          <Alert severity="success" action={
-            <Button color="inherit" size="small" onClick={() => setReference({ kind: "credit", id: approvedCreditId })}>
-              {t("View wallet credit #")}{approvedCreditId}
-            </Button>
-          }>
-            {t("Claim approved and the prize was credited to the player's wallet.")}
-          </Alert>
-        ) : null}
-
         <Box sx={{ overflowX: "auto" }}>
           <Table size="small" aria-label={t("win claims table")}>
             <TableHead>
@@ -501,51 +447,17 @@ export function ClaimsPage() {
                     {formatEthiopianDateTime(claim.createdAt)}
                   </TableCell>
                   <TableCell align="right">
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      justifyContent="flex-end"
+                    <Button
+                      component={RouterLink}
+                      to={`/claims/${claim.id}`}
+                      data-testid={`claim-review-${claim.id}`}
+                      size="small"
+                      variant="contained"
                     >
-                      <Button
-                        data-testid={`claim-approve-${claim.id}`}
-                        size="small"
-                        variant="contained"
-                        disabled={
-                          !claim.serverValidationPassed ||
-                          claim.status !== "PENDING_REVIEW"
-                        }
-                        onClick={() => {
-                          idempotency.resetKey();
-                          actionMutation.reset();
-                          setReason("");
-                          setMode("APPROVE");
-                          setSelectedId(claim.id);
-                          setConfirmOpen(true);
-                        }}
-                      >
-                        {t("Approve")}
-                      </Button>
-                      <Button
-                        data-testid={`claim-reject-${claim.id}`}
-                        size="small"
-                        color="error"
-                        variant="outlined"
-                        disabled={
-                          claim.status !== "PENDING_REVIEW" &&
-                          claim.status !== "FAILED_SERVER_VALIDATION"
-                        }
-                        onClick={() => {
-                          idempotency.resetKey();
-                          actionMutation.reset();
-                          setReason("");
-                          setMode("REJECT");
-                          setSelectedId(claim.id);
-                          setConfirmOpen(true);
-                        }}
-                      >
-                        {t("Reject")}
-                      </Button>
-                    </Stack>
+                      {claim.status === "PENDING_REVIEW" || claim.status === "FAILED_SERVER_VALIDATION"
+                        ? t("Review & approve")
+                        : t("View details")}
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -579,65 +491,6 @@ export function ClaimsPage() {
           )}
         </Box>
 
-        <Dialog
-          open={confirmOpen}
-          onClose={() =>
-            !actionOutcomeUnknown &&
-            !actionMutation.isPending &&
-            setConfirmOpen(false)
-          }
-          fullWidth
-          maxWidth="sm"
-        >
-          <DialogTitle>
-            {mode === "APPROVE" ? t("Approve claim") : t("Reject claim")}
-          </DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              {actionMutation.isError ? (
-                <Alert severity="error">
-                  {t(
-                    getUserFacingErrorMessage(actionMutation.error) ??
-                      "Something went wrong. Please try again.",
-                  )}
-                </Alert>
-              ) : null}
-              {mode === "APPROVE" ? <Alert severity="info">
-                {t("Approval validates the claim and credits the verified prize amount to the player's wallet.")}
-              </Alert> : null}
-              <TextField
-                label={
-                  mode === "APPROVE"
-                    ? t("Validation note")
-                    : t("Rejection reason")
-                }
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                disabled={actionOutcomeUnknown}
-                fullWidth
-                multiline
-                minRows={3}
-                required
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button
-              onClick={() => setConfirmOpen(false)}
-              disabled={actionOutcomeUnknown || actionMutation.isPending}
-            >
-              {t("Cancel")}
-            </Button>
-            <Button
-              color={mode === "REJECT" ? "error" : "primary"}
-              variant="contained"
-              onClick={() => actionMutation.mutate()}
-              disabled={!reason.trim() || actionMutation.isPending}
-            >
-              {actionOutcomeUnknown ? t("Retry same decision") : t("Confirm")}
-            </Button>
-          </DialogActions>
-        </Dialog>
         <EntitlementReferenceDialog
           reference={reference}
           onClose={() => setReference(null)}
