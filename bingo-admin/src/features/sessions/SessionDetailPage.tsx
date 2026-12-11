@@ -41,7 +41,6 @@ const allowedStates: Record<string, string[]> = {
   OPEN: ["STARTED", "CANCELLED"],
   STARTED: ["DRAWING", "CLOSED", "CANCELLED"],
   DRAWING: ["CLOSED"],
-  CLOSED: ["SETTLED"],
 };
 const transitionActionLabels: Record<string, string> = {
   STARTED: "Start",
