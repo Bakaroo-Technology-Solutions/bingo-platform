@@ -5,6 +5,11 @@ import {
   Breadcrumbs,
   Button,
   CssBaseline,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  TextField,
+  SvgIcon,
   Divider,
   Drawer,
   IconButton,
@@ -41,7 +46,7 @@ import { clearSession, useSession } from "../api/session";
 import { useTranslation } from "react-i18next";
 import { translateAdminRole } from "../i18n";
 
-const expandedDrawerWidth = 248;
+const expandedDrawerWidth = 236;
 const collapsedDrawerWidth = 72;
 const idleTimeoutMs = 15 * 60 * 1000;
 const activityEvents = ["click", "keydown", "mousemove", "mousedown", "scroll", "touchstart", "pointerdown"];
@@ -249,6 +254,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const [accountMenuAnchor, setAccountMenuAnchor] = useState<null | HTMLElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [pageSearchOpen, setPageSearchOpen] = useState(false);
+  const [pageSearch, setPageSearch] = useState("");
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const [desktopNavCollapsed, setDesktopNavCollapsed] = useState(() => {
     try {
@@ -308,6 +315,20 @@ export function AppShell() {
     },
     [isAdmin, supportOnly],
   );
+  const searchablePages = visibleNavGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.title })))
+    .filter((item) => `${t(item.label)} ${t(item.group)}`.toLocaleLowerCase().includes(pageSearch.trim().toLocaleLowerCase()));
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPageSearch("");
+        setPageSearchOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set(
     visibleNavGroups
       .filter((group) => group.items.some((item) => isNavItemActive(location.pathname, item.to)))
@@ -388,6 +409,19 @@ export function AppShell() {
           "&:focus": { transform: "translateY(0)" },
         }}
       >{t("Skip to main content")}</Link>
+      <Dialog open={pageSearchOpen} onClose={() => setPageSearchOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>{t("Search pages")}</DialogTitle>
+        <DialogContent>
+          <TextField autoFocus fullWidth label={t("Search pages")} value={pageSearch} onChange={(event) => setPageSearch(event.target.value)} sx={{ mt: 1 }} />
+          <List aria-label={t("navigation.primary")} sx={{ maxHeight: "50vh", overflowY: "auto", mt: 1 }}>
+            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={item.to} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
+              <ListItemIcon sx={{ minWidth: 36 }}><NavIcon name={item.icon} size={18} /></ListItemIcon>
+              <ListItemText primary={t(item.label)} secondary={t(item.group)} />
+            </ListItemButton>)}
+            {!searchablePages.length ? <Typography color="text.secondary" sx={{ p: 2 }}>{t("No pages found")}</Typography> : null}
+          </List>
+        </DialogContent>
+      </Dialog>
       <AppBar position="fixed" sx={{ zIndex: (theme: Theme) => theme.zIndex.drawer + 1 }}>
         <TestEnvironmentBanner />
         <Toolbar sx={{ gap: 1, px: { xs: 1, sm: 2 } }}>
@@ -405,7 +439,7 @@ export function AppShell() {
           ) : null}
           <Box
             aria-hidden="true"
-            sx={{ width: 34, height: 34, display: "grid", placeItems: "center", borderRadius: "12px 12px 12px 2px", bgcolor: "primary.main", color: "#fff", fontSize: 17, fontWeight: 800, letterSpacing: "-0.06em", flexShrink: 0 }}
+            sx={{ width: 34, height: 34, display: "grid", placeItems: "center", borderRadius: "8px", background: "linear-gradient(145deg, #d16629, #a6370d)", boxShadow: "inset 0 1px 1px #ffffff55, 0 2px 4px #94380f26", color: "#fff", fontSize: 17, fontWeight: 800, letterSpacing: "-0.06em", flexShrink: 0 }}
           >S</Box>
           <Stack spacing={0} sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" noWrap sx={{ color: "text.primary", fontWeight: 750, lineHeight: 1.2 }}>
@@ -416,6 +450,16 @@ export function AppShell() {
             </Typography>
           </Stack>
           <Button
+            variant="outlined"
+            onClick={() => { setPageSearch(""); setPageSearchOpen(true); }}
+            aria-label={t("Search pages")}
+            startIcon={<SvgIcon sx={{ fontSize: 18 }}><path d="M9.5 3a6.5 6.5 0 1 0 4.06 11.58L19 20l1-1-5.42-5.44A6.5 6.5 0 0 0 9.5 3m0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9" /></SvgIcon>}
+            sx={{ mr: 1, minWidth: 0, width: { xs: 36, md: 230 }, justifyContent: { xs: "center", md: "flex-start" }, bgcolor: "#fff", color: "text.secondary", borderColor: "#d0d9e5", px: { xs: 1, md: 1.5 }, "& .MuiButton-startIcon": { m: { xs: 0, md: undefined }, mr: { md: 1 } } }}
+          >
+            <Box component="span" sx={{ display: { xs: "none", md: "block" }, flex: 1, textAlign: "left" }}>{t("Search pages")}</Box>
+            <Box component="kbd" sx={{ display: { xs: "none", md: "block" }, ml: 2, fontSize: 11, bgcolor: "#eef2f7", border: "1px solid #dbe2ec", borderRadius: 1, px: 0.5 }}>⌘ / Ctrl K</Box>
+          </Button>
+          <Button
             color="inherit"
             onClick={(event) => setAccountMenuAnchor(event.currentTarget)}
             aria-haspopup="menu"
@@ -424,7 +468,7 @@ export function AppShell() {
             sx={{
               px: 1.5,
               py: 0.75,
-              borderRadius: 999,
+              borderRadius: 2,
               border: "1px solid",
               borderColor: "divider",
               textTransform: "none",
@@ -739,7 +783,7 @@ export function AppShell() {
           </Box>
           {!navigationCollapsed ? (
             <Typography variant="caption" sx={{ mx: 0.75, px: 0.25, pt: 1.5, mt: 1, color: "#91a3bd", borderTop: "1px solid rgba(164, 185, 218, 0.16)" }}>
-              {t("navigation.note")}
+              {t("Operations console")}
             </Typography>
           ) : null}
         </Box>
@@ -751,7 +795,8 @@ export function AppShell() {
         sx={{
           flex: 1,
           minWidth: 0,
-          px: { xs: 1.5, sm: 2.5, lg: 3.5 },
+          "--admin-header-height": `${60 + (isTestEnvironment ? testEnvironmentBannerHeight : 0)}px`,
+          px: { xs: 1.5, sm: 2.5, lg: 3 },
           pb: { xs: 3, md: 4 },
         }}
       >
@@ -759,7 +804,7 @@ export function AppShell() {
         <Toolbar />
           <Box className="admin-page-content" sx={{ width: "100%", minWidth: 0, mx: "auto" }}>
           {pageTrail ? (
-            <Breadcrumbs aria-label={t("Breadcrumbs")} sx={{ mb: 1.5, color: "text.secondary", "& .MuiBreadcrumbs-separator": { mx: 1 } }}>
+            <Breadcrumbs aria-label={t("Breadcrumbs")} sx={{ py: 1.75, mb: 0, color: "text.secondary", "& .MuiBreadcrumbs-separator": { mx: 1 } }}>
               {pageTrail.parent && pageTrail.parentTo ? (
                 <Link component={NavLink} to={`${pageTrail.parentTo}${location.search}`} underline="hover" color="inherit" sx={{ fontSize: "0.79rem", fontWeight: 550 }}>
                   {t(pageTrail.parent)}

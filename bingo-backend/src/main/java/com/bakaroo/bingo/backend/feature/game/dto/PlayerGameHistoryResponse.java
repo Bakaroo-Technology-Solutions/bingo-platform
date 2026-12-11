@@ -10,5 +10,6 @@ public record PlayerGameHistoryResponse(
         String sessionName,
         GameSessionState sessionState,
         String ticketCode,
-        Instant purchasedAt) {
+        Instant purchasedAt,
+        Instant endedAt) {
 }

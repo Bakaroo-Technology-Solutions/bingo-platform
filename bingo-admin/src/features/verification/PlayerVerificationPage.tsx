@@ -1,3 +1,5 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
+import { PlayerNameLink } from "../../components/PlayerNameLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -24,7 +26,6 @@ import {
 } from "@mui/material";
 import { useCallback, useState, type FormEvent } from "react";
 import {
-  Link as RouterLink,
   useLocation,
   useSearchParams,
 } from "react-router-dom";
@@ -309,13 +310,7 @@ export function PlayerVerificationPage() {
                     <TableRow key={player.playerId} hover>
                       <TableCell>
                         <Stack spacing={0.25}>
-                          <Typography
-                            component={RouterLink}
-                            to={`/players/${player.playerId}${location.search}`}
-                            fontWeight={600}
-                          >
-                            {player.displayName}
-                          </Typography>
+                          <PlayerNameLink to={`/players/${player.playerId}${location.search}`}>{player.displayName}</PlayerNameLink>
                           <Typography variant="caption" color="text.secondary">
                             {t("Player ID")}: {player.playerId}
                           </Typography>
@@ -337,9 +332,8 @@ export function PlayerVerificationPage() {
                         {formatDate(player.reviewedAt, t("Not reviewed"))}
                       </TableCell>
                       <TableCell align="right">
-                        <Button
+                        <AdminActionButton action="review"
                           size="small"
-                          variant="outlined"
                           onClick={() => openReview(player)}
                           disabled={
                             allowedNextStatuses[player.verificationStatus]
@@ -350,7 +344,7 @@ export function PlayerVerificationPage() {
                             .length > 0
                             ? t("Review player")
                             : t("Review closed")}
-                        </Button>
+                        </AdminActionButton>
                       </TableCell>
                     </TableRow>
                   ))}

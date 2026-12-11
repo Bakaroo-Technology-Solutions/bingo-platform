@@ -16,13 +16,84 @@ import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:bingo_player/src/core/localization/player_localization_delegates.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() async => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'profile puts identity before balance and referral, with working copy',
+    (tester) async {
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedText = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final api = _ProfileApi()..profile = _user(referralCode: 'ABC123');
+      final container = await _mount(tester, api, _ProfileContentApi());
+      addTearDown(container.dispose);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      final identity = find.byKey(const ValueKey('profile-identity-card'));
+      final balance = find.byKey(const ValueKey('profile-balance-card'));
+      final referral = find.byKey(const ValueKey('profile-referral-card'));
+      expect(
+        tester.getTopLeft(identity).dy,
+        lessThan(tester.getTopLeft(balance).dy),
+      );
+      expect(
+        tester.getTopLeft(balance).dy,
+        lessThan(tester.getTopLeft(referral).dy),
+      );
+      expect(find.text('ABC123'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('profile-copy-referral')),
+      );
+      await tester.tap(find.byKey(const ValueKey('profile-copy-referral')));
+      await tester.pumpAndSettle();
+      expect(copiedText, 'ABC123');
+      expect(find.text('Referral code copied.'), findsOneWidget);
+    },
+  );
+
+  for (final language in ['en', 'am', 'ti']) {
+    testWidgets('profile fits a narrow screen with large $language text', (
+      tester,
+    ) async {
+      final api = _ProfileApi()..profile = _user(referralCode: 'ABC123');
+      final container = await _mount(
+        tester,
+        api,
+        _ProfileContentApi(),
+        viewport: const Size(320, 900),
+        textScale: 1.5,
+        locale: Locale(language),
+      );
+      addTearDown(container.dispose);
+      expect(
+        find.byKey(const ValueKey('profile-balance-card')),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('profile-share-referral')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('opens the account deletion request page from profile', (
     tester,
@@ -81,7 +152,8 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(ProfileScreen)))!;
 
     expect(find.text('Server profile'), findsOneWidget);
-    expect(find.text('125.50 ETB'), findsOneWidget);
+    expect(find.text('125.50'), findsOneWidget);
+    expect(find.text('ETB'), findsOneWidget);
     expect(find.text('Welcome to Bingo'), findsOneWidget);
     expect(find.text('Play with friends'), findsOneWidget);
     expect(find.text('Telegram'), findsOneWidget);
@@ -267,7 +339,11 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(ProfileScreen)))!;
 
     final logout = find.text(l.logout);
-    await tester.drag(find.byType(ListView), const Offset(0, -1800));
+    await tester.scrollUntilVisible(
+      logout,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.ensureVisible(logout);
     await tester.tap(logout);
@@ -285,8 +361,11 @@ Future<ProviderContainer> _mount(
   _ProfileContentApi contentApi, {
   PlayerPreferences? preferences,
   bool authenticated = true,
+  Size viewport = const Size(800, 1000),
+  double textScale = 1,
+  Locale? locale,
 }) async {
-  tester.view.physicalSize = const Size(800, 1000);
+  tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -322,12 +401,14 @@ Future<ProviderContainer> _mount(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
+        locale: locale,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        localizationsDelegates: playerLocalizationDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const ProfileScreen(),
       ),

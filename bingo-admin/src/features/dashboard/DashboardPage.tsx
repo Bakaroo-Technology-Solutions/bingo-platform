@@ -15,6 +15,7 @@ import {
   ListItem,
   ListItemText,
   Stack,
+  SvgIcon,
   Typography,
 } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
@@ -86,16 +87,27 @@ function formatTimestamp(
     : formatEthiopianDateTime(value, unavailable);
 }
 
+const metricIcons: Record<string, string> = {
+  deposits: "M3 5h18v14H3zm2 2v10h14V7zm7 1a4 4 0 1 0 0 8 4 4 0 0 0 0-8m0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4",
+  claims: "M7 2h10v3h4v4a5 5 0 0 1-5 5 6 6 0 0 1-3 2v3h4v2H7v-2h4v-3a6 6 0 0 1-3-2 5 5 0 0 1-5-5V5h4zm0 5H5v2a3 3 0 0 0 2 3zm10 0v5a3 3 0 0 0 2-3V7zM9 4v7a3 3 0 0 0 6 0V4z",
+  sessions: "M7 4h10a4 4 0 0 1 4 3l2 10a3 3 0 0 1-5 3l-3-3H9l-3 3a3 3 0 0 1-5-3L3 7a4 4 0 0 1 4-3m0 4v2H5v2h2v2h2v-2h2v-2H9V8zm9 2v2h2v-2z",
+  support: "M12 2a10 10 0 0 0-10 10v6a3 3 0 0 0 3 3h3v-9H4a8 8 0 0 1 16 0h-4v9h3a3 3 0 0 0 3-3v-6A10 10 0 0 0 12 2M4 14h2v5H5a1 1 0 0 1-1-1zm14 0h2v4a1 1 0 0 1-1 1h-1z",
+  wallet: "M3 3h16v4h2v14H3zm2 2v2h12V5zm0 4v10h14v-3h-6v-5h6V9zm10 4v1h4v-1z",
+  players: "M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8m0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4M6 14a4 4 0 0 0-4 4v3h2v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3h2v-3a4 4 0 0 0-4-4zm11-9h5v2h-5zm0 5h5v2h-5z",
+};
+
 function MetricCard({
   label,
   value,
   to,
   priority = false,
+  icon,
 }: {
   label: string;
   value: string | number;
   to: string;
   priority?: boolean;
+  icon?: string;
 }) {
   return (
     <Card
@@ -107,8 +119,9 @@ function MetricCard({
         borderColor: "divider",
         borderLeftWidth: priority ? 3 : 1,
         borderLeftColor: priority ? "primary.main" : "divider",
-        borderRadius: 3,
-        boxShadow: "0 1px 3px rgba(23,36,59,0.045)",
+        borderRadius: 2,
+        background: priority ? "linear-gradient(140deg, #fff, #fff8f3)" : "linear-gradient(140deg, #fff, #f6f9fe)",
+        boxShadow: "0 2px 3px #17243b08, 0 6px 16px #17243b08",
         transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
         "&:hover": {
           borderColor: "primary.main",
@@ -123,7 +136,10 @@ function MetricCard({
         sx={{ height: "100%", minWidth: 0 }}
       >
         <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+          <Stack spacing={0.75} sx={{ minWidth: 0 }}>
+            <Box aria-hidden="true" sx={{ width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: 1, mb: 0.5, bgcolor: priority ? "#ffe7d7" : "#e9eff9", color: priority ? "primary.main" : "#345c92", border: "1px solid", borderColor: priority ? "#f1d0bb" : "#d6e0ef" }}>
+              <SvgIcon sx={{ fontSize: 17 }}><path d={metricIcons[icon ?? to.split("/")[1].split("?")[0]] ?? metricIcons.wallet} /></SvgIcon>
+            </Box>
             <Typography
               variant="body2"
               color="text.secondary"
@@ -247,14 +263,14 @@ export function DashboardPage() {
       spacing={{ xs: 1.5, md: 2 }}
       sx={{ width: "100%", minWidth: 0 }}
     >
-      <Box component="header">
+      <Box component="header" sx={{ p: 2.5, border: "1px solid #ccd5e1", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 2px 6px #17243b08" }}>
         <Stack
           direction={{ xs: "column", sm: "row" }}
           justifyContent="space-between"
           alignItems={{ xs: "flex-start", sm: "center" }}
           gap={1}
         >
-          <Typography variant="h4" fontWeight={700} lineHeight={1.15}>
+          <Typography variant="h4" component="h1" fontWeight={700} lineHeight={1.15}>
             {t("Dashboard")}
           </Typography>
           <Stack
@@ -272,6 +288,7 @@ export function DashboardPage() {
                 timezone: metrics.businessTimezone || unavailable,
               })}
             </Typography>
+            {isAdmin ? <Button component={RouterLink} to="/sessions/new" variant="contained">{t("Create session")}</Button> : null}
             <ListRefreshButton
               refreshing={refreshing}
               label="Refresh dashboard"
@@ -299,7 +316,7 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      <Box component="section" aria-labelledby="needs-attention-title">
+      <Box className="admin-workspace-panel" component="section" aria-labelledby="needs-attention-title">
         <Stack spacing={1}>
           <Typography id="needs-attention-title" variant="h6" fontWeight={700}>
             {t("Needs attention")}
@@ -331,7 +348,7 @@ export function DashboardPage() {
         </Stack>
       </Box>
 
-      <Box component="section" aria-labelledby="operations-title">
+      <Box className="admin-workspace-panel" component="section" aria-labelledby="operations-title">
         <Stack spacing={1}>
           <Typography id="operations-title" variant="h6" fontWeight={700}>
             {t("Operations")}
@@ -356,6 +373,7 @@ export function DashboardPage() {
             />
             <MetricCard
               label={t("Player wallet total")}
+              icon="wallet"
               value={formatAmount(
                 metrics.playerWalletBalanceTotal,
                 locale,
