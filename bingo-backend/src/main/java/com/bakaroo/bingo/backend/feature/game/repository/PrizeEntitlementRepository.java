@@ -21,30 +21,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
     @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
     @Query("""
             select p from PrizeEntitlement p
-            where (:status is null or p.status = :status)
-              and (:query is null
-            or lower(p.operationId) like concat('%', :query, '%')
-            or lower(p.currency) like concat('%', :query, '%')
-            or lower(str(p.prizeType)) like concat('%', :query, '%')
-            or lower(str(p.settlementPath)) like concat('%', :query, '%')
-            or lower(str(p.status)) like concat('%', :query, '%')
-            or lower(coalesce(p.settlementReference, '')) like concat('%', :query, '%')
-            or lower(coalesce(p.settlementNote, '')) like concat('%', :query, '%')
-            or lower(p.claimant.displayName) like concat('%', :query, '%')
-            or lower(p.claimant.normalizedPhone) like concat('%', :query, '%')
-            or lower(coalesce(p.claimant.email, '')) like concat('%', :query, '%')
-            or (:numericQuery is not null and (p.id = :numericQuery
-                or p.winClaim.id = :numericQuery
-                or p.session.id = :numericQuery
-                or p.ticket.id = :numericQuery
-                or p.claimant.id = :numericQuery)))
-            """)
-    Page<PrizeEntitlement> searchAdmin(@Param("query") String query, @Param("numericQuery") Long numericQuery,
-            @Param("status") PrizeEntitlementStatus status, Pageable pageable);
-
-    @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
-    @Query("""
-            select p from PrizeEntitlement p
             where p.createdAt >= :from and p.createdAt < :to
                 and (:status is null or p.status = :status)
                 and (:query is null

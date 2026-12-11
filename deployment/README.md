@@ -1,5 +1,40 @@
 # Application deployment runbook
 
+## Local backend and Admin frontend (macOS/Linux)
+
+Run `./deployment/deploy-local.sh` from the repository root. It packages the
+backend, installs Admin dependencies with `npm ci`, starts the backend with the
+`dev` profile, waits for its health endpoint, and serves Admin through Vite.
+Backend is at <http://localhost:8080> and Admin at <http://localhost:3000>.
+Before building, the launcher stops existing TCP listeners on ports **8080**
+and **3000**, first with SIGTERM and then SIGKILL if needed. It fails with a
+clear error if a listener requires administrator privileges. MySQL on 3307
+is left running. Ctrl+C stops both services and their child processes.
+
+Prerequisites: Java 25+, Maven 3.9+, Node >=22.13.0 <24, npm 10+, Python 3, lsof,
+and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Copy
+`bingo-backend/.env.example` to `bingo-backend/.env` if needed, then configure
+`SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and a private
+`JWT_SECRET` of at least 32 UTF-8 bytes. Local MySQL credentials are `root` / `root`. The `bingotest` schema must already exist
+and the account needs permission to run Flyway migrations. Startup applies
+pending migrations; Maven database tests are skipped. The launcher pins the
+database to `localhost:3307/bingotest` and Admin to the local API even when other
+targets are configured in environment files. Both HTTP services bind to loopback.
+
+Use `./deployment/deploy-local.sh --check` to check prerequisites, MySQL TCP
+connectivity, and available application ports without starting services or stopping existing listeners.
+This does not validate database credentials or the schema. Local email flows
+also need an SMTP sink such as Mailpit on port 1025 (inbox on port 8025).
+Development account seeding remains controlled by `APP_DEV_SEED_ENABLED` in
+the backend environment file. This launcher serves the Admin frontend;
+the public marketing website and Flutter Player are separate applications.
+
+`frontend-local.sh test|prod` serves Admin against a hosted API;
+`deployment/aws/*` and `deployment/admin/deploy-admin.sh` deploy to remote
+hosts. The legacy `deploy-all.sh` references the removed
+`deployment/backend/deploy-backend.sh`; use the local launcher above for local
+work and the GitHub workflow below for hosted deployments.
+
 This file covers deployment operations only. The canonical
 [deployment guide](../deployment-guide.md) is the source of truth for branch
 mapping, public URLs, ports, schemas, host paths, Environment variables and

@@ -237,7 +237,6 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();
                 idempotencyRecordRepository.deleteAll();
-                jdbcTemplate.update("update prize_settlement_policy set changed_by_user_id = null, resume_requested_by_user_id = null where id = 1");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();

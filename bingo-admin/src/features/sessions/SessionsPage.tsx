@@ -744,8 +744,7 @@ export function SessionsPage() {
                     selectedRoom.configuredPrizes.map((prize) => (
                       <Typography key={prize.prizeType} color="text.secondary">
                         {translateAdminValue(prize.prizeType, t)}: {prize.amount}{" "}
-                        {selectedRoom.currency} ·{" "}
-                        {translateAdminValue(prize.settlementPath, t)}
+                        {selectedRoom.currency}
                       </Typography>
                     ))
                   ) : (

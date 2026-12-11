@@ -13,7 +13,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketPurchaseResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -629,16 +628,19 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.code").value("TICKET_NOT_FOUND"));
 
                 var claim = winClaimRepository.findAll().get(0);
+                Wallet walletBeforePrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
+                BigDecimal transferableBeforePrize = walletBeforePrize.getAvailableBalance();
+                BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
                 bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal, new WinClaimReviewRequest("approved"),
                                 true);
                 var entitlement = prizeEntitlementRepository.findAll().get(0);
-                assertEquals(PrizeEntitlementStatus.PENDING, entitlement.getStatus());
+                assertEquals(PrizeEntitlementStatus.SETTLED, entitlement.getStatus());
                 mockMvc.perform(get("/api/v1/admin/prize-entitlements/" + entitlement.getId())
                                 .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.id").value(entitlement.getId()))
-                                .andExpect(jsonPath("$.status").value("PENDING"))
-                                .andExpect(jsonPath("$.payoutsEnabled").value(false))
+                                .andExpect(jsonPath("$.status").value("SETTLED"))
+                                .andExpect(jsonPath("$.payoutsEnabled").value(true))
                                 .andExpect(jsonPath("$.settlementReference").value(org.hamcrest.Matchers.nullValue()));
                 var duplicateReview = assertThrows(ConflictException.class,
                                 () -> bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal,
@@ -646,24 +648,12 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("WIN_CLAIM_ALREADY_REVIEWED", duplicateReview.getCode());
                 assertEquals(1, prizeEntitlementRepository.findAll().size());
 
-                Wallet walletBeforePrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
-                BigDecimal transferableBeforePrize = walletBeforePrize.getAvailableBalance();
-                BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
-                mockMvc.perform(post("/api/v1/admin/prize-entitlements/" + entitlement.getId() + "/settle")
-                                .header("Authorization", "Bearer " + adminToken)
-                                .header("Idempotency-Key", "prize-settlement-1")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(
-                                                new PrizeEntitlementSettlementRequest("SETTLEMENT-1", "wallet payout"))))
-                                .andExpect(status().isConflict())
-                                .andExpect(jsonPath("$.code").value("PRIZE_SETTLEMENT_BLOCKED"));
-                Wallet walletAfterBlockedPrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
-                assertEquals(transferableBeforePrize, walletAfterBlockedPrize.getAvailableBalance());
-                assertEquals(promotionalBeforePrize, walletAfterBlockedPrize.getPromotionalBalance());
-                assertEquals(PrizeEntitlementStatus.PENDING,
-                                prizeEntitlementRepository.findById(entitlement.getId()).orElseThrow().getStatus());
-                assertTrue(walletTransactionRepository.findAll().stream().noneMatch(transaction ->
-                                transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT));
+                Wallet walletAfterPrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
+                assertEquals(transferableBeforePrize.add(entitlement.getPrizeAmount()),
+                                walletAfterPrize.getAvailableBalance());
+                assertEquals(promotionalBeforePrize, walletAfterPrize.getPromotionalBalance());
+                assertEquals(1, walletTransactionRepository.findAll().stream().filter(transaction ->
+                                transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT).count());
         }
 
         @Test

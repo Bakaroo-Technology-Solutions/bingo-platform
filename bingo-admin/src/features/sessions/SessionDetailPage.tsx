@@ -344,8 +344,7 @@ export function SessionDetailPage() {
                 {session.configuredPrizes.map((prize) => (
                   <Typography key={prize.prizeType}>
                     {translateAdminValue(prize.prizeType, t)}: {prize.amount}{" "}
-                    {session.currency} ·{" "}
-                    {translateAdminValue(prize.settlementPath, t)}
+                    {session.currency}
                   </Typography>
                 ))}
                 {session.minimumHouseMarginBps != null ? (

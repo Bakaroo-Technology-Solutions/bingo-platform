@@ -120,7 +120,7 @@ describe("ReportsPage", () => {
     render(<ReportsPage />, { wrapper: createWrapper });
 
     await user.click(screen.getByRole("combobox", { name: "Report type" }));
-    await user.click(await screen.findByText("Prize entitlement activity"));
+    await user.click(await screen.findByText("Prize credit activity"));
     await user.type(screen.getByRole("textbox", { name: "Search" }), "72");
     await user.click(screen.getByRole("combobox", { name: "Status" }));
     await user.click(await screen.findByText("SETTLED"));
@@ -135,6 +135,6 @@ describe("ReportsPage", () => {
       "72",
       "SETTLED",
     );
-    expect(screen.getByRole("heading", { name: "Prize entitlement activity", level: 6 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Prize credit activity", level: 6 })).toBeInTheDocument();
   });
 });

@@ -46,7 +46,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
-    @Autowired PrizeSettlementPolicyService settlementPolicy;
     @Autowired ScheduledSessionStartPolicyService scheduledStartPolicy;
     private User admin;
     private User settler;
@@ -60,7 +59,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         settler = user(UserRole.ADMIN);
         one = user(UserRole.PLAYER);
         two = user(UserRole.PLAYER);
-        jdbc.update("update prize_settlement_policy set enabled=true, reason='Synthetic QA fixture', changed_by_user_id=?, changed_at=now(6), resume_request_id=null, resume_requested_by_user_id=null, resume_reason=null, resume_requested_at=null where id=1", admin.getId());
         room = games.createRoom(new BingoRoomRequest("Test " + UUID.randomUUID(), "Fixture", new BigDecimal("100.00"),
                 "ETB", "Africa/Addis_Ababa", "0 0 * * * *", 10, 10, true, true, true,
                 List.of(BingoPatternType.LINE), List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE,
@@ -247,7 +245,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
 
-    @Test void tiesSplitFixedPoolAndWalletCreditIsExactlyOnce() throws Exception {
+    @Test void approvingClaimsCreditsTheVerifiedSplitToEachWallet() throws Exception {
         Long first = buy(one), second = buy(two);
         // Identical cards ensure the same earliest-completion call without depending on randomness.
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(second).orElseThrow();
@@ -261,96 +259,23 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("ETB",displayA.prizeCurrency());
         WinClaimResponse ca = claim(first, one), cb = claim(second, two);
         assertTrue(ca.serverValidationPassed()); assertTrue(cb.serverValidationPassed());
-        // Review the higher ID first. It must receive the same deterministic share.
+        // Review the higher ID first; the verified share must not depend on review order.
         approve(cb.id()); approve(ca.id());
         var ea = prizes.findAll().stream().filter(p -> p.getWinClaim().getId().equals(ca.id())).findFirst().orElseThrow();
         var eb = prizes.findAll().stream().filter(p -> p.getWinClaim().getId().equals(cb.id())).findFirst().orElseThrow();
         assertEquals(new BigDecimal("5.01"), ea.getPrizeAmount()); assertEquals(new BigDecimal("5.00"), eb.getPrizeAmount());
+        assertEquals(PrizeEntitlementStatus.SETTLED, ea.getStatus());
+        assertEquals(PrizeEntitlementStatus.SETTLED, eb.getStatus());
+        assertNotNull(ea.getSettledAt());
+        assertEquals(admin.getId(), ea.getSettledBy().getId());
         assertEquals("TICKET_PRIZE_ALREADY_AWARDED", assertThrows(ConflictException.class, () -> claim(first, one)).getCode());
-        var request = new PrizeEntitlementSettlementRequest("READY-" + ea.getId(), "Verified wallet credit");
-        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler), request);
-        games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler), request);
-        assertEquals("PAYOUT_ALREADY_SETTLED", assertThrows(ConflictException.class,
-                () -> games.settleEntitlement(ea.getId(), new BingoUserPrincipal(settler),
-                        new PrizeEntitlementSettlementRequest("OTHER-" + ea.getId(), "Different reference"))).getCode());
         assertEquals(new BigDecimal("905.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(new BigDecimal("905.00"), wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
         var prizeLedger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", ea.getId());
         assertEquals(1, prizeLedger.size());
         assertEquals(ea.getPrizeAmount(), prizeLedger.getFirst().getAmount());
         assertEquals(ea.getPrizeAmount(), prizeLedger.getFirst().getTransferableBalanceAfter()
                 .subtract(prizeLedger.getFirst().getTransferableBalanceBefore()));
-    }
-
-    @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void concurrentSameReferenceSettlementsCreditTheWalletOnce() throws Exception {
-        Long ticket = buy(one);
-        state(GameSessionState.STARTED);
-        calls(75);
-        WinClaimResponse approvedClaim = claim(ticket, one);
-        approve(approvedClaim.id());
-        var entitlement = prizes.findByWinClaimId(approvedClaim.id()).orElseThrow();
-        BigDecimal balanceBeforeSettlement = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        var request = new PrizeEntitlementSettlementRequest("CONCURRENT-" + entitlement.getId(), "Concurrent payout");
-        var principal = new BingoUserPrincipal(settler);
-
-        ExecutorService workers = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            Future<PrizeEntitlementResponse> first = workers.submit(() -> settleAttempt(
-                    entitlement.getId(), principal, request, ready, start));
-            Future<PrizeEntitlementResponse> second = workers.submit(() -> settleAttempt(
-                    entitlement.getId(), principal, request, ready, start));
-            assertTrue(ready.await(5, TimeUnit.SECONDS));
-            start.countDown();
-
-            var firstResult = first.get(15, TimeUnit.SECONDS);
-            var secondResult = second.get(15, TimeUnit.SECONDS);
-            assertEquals("SETTLED", firstResult.status().name());
-            assertEquals("SETTLED", secondResult.status().name());
-            assertEquals(request.settlementReference(), firstResult.settlementReference());
-            assertEquals(request.settlementReference(), secondResult.settlementReference());
-        } finally {
-            workers.shutdownNow();
-        }
-
-        assertEquals(balanceBeforeSettlement.add(entitlement.getPrizeAmount()),
-                wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
-                "BINGO_PRIZE", entitlement.getId()).size());
-    }
-
-    @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void transactionRollbackRevertsPrizeAndLedgerTogether() throws Exception {
-        Long ticket = buy(one);
-        state(GameSessionState.STARTED);
-        calls(75);
-        WinClaimResponse approvedClaim = claim(ticket, one);
-        approve(approvedClaim.id());
-        PrizeEntitlement entitlement = prizes.findByWinClaimId(approvedClaim.id()).orElseThrow();
-        BigDecimal before = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler),
-                    new PrizeEntitlementSettlementRequest("ROLLBACK-" + entitlement.getId(), "Rollback fixture"));
-            status.setRollbackOnly();
-        });
-
-        assertEquals(before, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(PrizeEntitlementStatus.PENDING,
-                prizes.findById(entitlement.getId()).orElseThrow().getStatus());
-        assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
-                "BINGO_PRIZE", entitlement.getId()).isEmpty());
-    }
-
-    private PrizeEntitlementResponse settleAttempt(Long entitlementId, BingoUserPrincipal principal,
-            PrizeEntitlementSettlementRequest request, CountDownLatch ready, CountDownLatch start) throws Exception {
-        ready.countDown();
-        if (!start.await(5, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("Timed out waiting to start concurrent prize settlements");
-        }
-        return games.settleEntitlement(entitlementId, principal, request);
     }
 
     @Test
@@ -443,21 +368,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(existingEntitlements, prizes.count());
     }
 
-    @Test void claimReviewerCannotSettleTheirOwnDecision() throws Exception {
-        Long ticket = buy(one);
-        state(GameSessionState.STARTED);
-        calls(75);
-        var approved = games.reviewWinClaim(claim(ticket, one).id(), new BingoUserPrincipal(admin),
-                new WinClaimReviewRequest("Validated against the draw"), true);
-        Long entitlementId = approved.entitlementId();
-        assertEquals("CLAIM_REVIEWER_CANNOT_SETTLE", assertThrows(ConflictException.class,
-                () -> games.settleEntitlement(entitlementId, new BingoUserPrincipal(admin),
-                        new PrizeEntitlementSettlementRequest("SELF-SETTLE", "Must be rejected"))).getCode());
-        assertEquals(PrizeEntitlementStatus.PENDING, prizes.findById(entitlementId).orElseThrow().getStatus());
-        assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
-                "BINGO_PRIZE", entitlementId).isEmpty());
-    }
-
     @Test void pendingClaimsBlockFinalSettlementAndClosedClaimsExpire() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); claim(ticket, one); state(GameSessionState.CLOSED);
         assertEquals("CLAIM_WINDOW_OPEN", assertThrows(ConflictException.class, () -> state(GameSessionState.SETTLED)).getCode());
@@ -493,22 +403,28 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 "CANCELLED_TICKET", ticket).size());
     }
 
-    @Test void pausedPrizeSettlementDoesNotBlockAtomicUndrawnTicketRefund() {
-        Long firstTicket = buy(one);
-        Long secondTicket = buy(one);
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("QA pause"), "policy-pause-refund");
-        assertFalse(settlementPolicy.isSettlementEnabled());
-        state(GameSessionState.CANCELLED);
-        assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        var firstRefund = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", firstTicket);
-        var secondRefund = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", secondTicket);
-        assertEquals(1, firstRefund.size()); assertEquals(1, secondRefund.size());
-        assertEquals(new BigDecimal("100.00"), firstRefund.getFirst().getAmount());
-        assertEquals(new BigDecimal("100.00"), secondRefund.getFirst().getAmount());
-        assertEquals(new BigDecimal("200.00"), firstRefund.getFirst().getAmount().add(secondRefund.getFirst().getAmount()));
-        assertThrows(ConflictException.class, () -> state(GameSessionState.CANCELLED));
-        assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", firstTicket).size());
-        assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", secondTicket).size());
+    @Test void supportCanApproveAClaimAndCreditTheWalletOnce() throws Exception {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        WinClaimResponse submitted = claim(ticket, one);
+        User support = user(UserRole.SUPPORT);
+        var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
+                new WinClaimReviewRequest("Verified by support"), true);
+        PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
+
+        assertEquals(WinClaimStatus.APPROVED, reviewed.status());
+        assertEquals(support.getId(), reviewed.reviewedBy());
+        assertEquals(PrizeEntitlementStatus.SETTLED, entitlement.getStatus());
+        assertEquals(support.getId(), entitlement.getSettledBy().getId());
+        assertEquals(new BigDecimal("910.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
+                "BINGO_PRIZE", entitlement.getId()).size());
+        assertEquals("WIN_CLAIM_ALREADY_REVIEWED", assertThrows(ConflictException.class,
+                () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
+                        new WinClaimReviewRequest("Duplicate review"), true)).getCode());
+        assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
+                "BINGO_PRIZE", entitlement.getId()).size());
     }
 
     @Test void sessionCannotBeCancelledAfterFirstDrawOrReceiveRefund() {
@@ -519,135 +435,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
         assertEquals(before, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("CANCELLED_TICKET", ticket).isEmpty());
-    }
-
-    @Test void productionResumeNeedsDifferentAdminAndNewPauseInvalidatesOutstandingRequest() {
-        int previousPolicyAuditCount = jdbc.queryForObject(
-                "select count(*) from audit_log_entries where target_type='PRIZE_SETTLEMENT_POLICY' and target_id=1",
-                Integer.class);
-        assertThrows(org.springframework.security.access.AccessDeniedException.class,
-                () -> settlementPolicy.pause(new BingoUserPrincipal(one), new PrizeSettlementPolicyRequest("Not an admin"), "policy-player-attempt"));
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Initial pause"), "policy-pause-init");
-        var requested = settlementPolicy.resume(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Resume after review"), "policy-resume-one").body();
-        assertTrue(requested.resumePending());
-        assertFalse(requested.settlementEnabled());
-        assertEquals("PRIZE_SETTLEMENT_SELF_APPROVAL", assertThrows(ConflictException.class,
-                () -> settlementPolicy.approveResume(new BingoUserPrincipal(admin), requested.resumeRequestId(),
-                        new PrizeSettlementPolicyRequest("Self approval"), "policy-approve-self")).getCode());
-
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Superseding safety pause"), "policy-pause-newer");
-        assertEquals("PRIZE_SETTLEMENT_RESUME_STALE", assertThrows(ConflictException.class,
-                () -> settlementPolicy.approveResume(new BingoUserPrincipal(settler), requested.resumeRequestId(),
-                        new PrizeSettlementPolicyRequest("Old approval"), "policy-approve-stale")).getCode());
-
-        var currentRequest = settlementPolicy.resume(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Reviewed resume"), "policy-resume-two").body();
-        var approved = settlementPolicy.approveResume(new BingoUserPrincipal(settler), currentRequest.resumeRequestId(),
-                new PrizeSettlementPolicyRequest("Second Admin approved"), "policy-approve-current").body();
-        assertTrue(approved.adminEnabled());
-        assertTrue(approved.settlementEnabled());
-        assertEquals(previousPolicyAuditCount + 5, jdbc.queryForObject(
-                "select count(*) from audit_log_entries where target_type='PRIZE_SETTLEMENT_POLICY' and target_id=1",
-                Integer.class));
-        assertEquals(1, jdbc.queryForObject("select count(*) from audit_log_entries where action='APPROVE_PRIZE_SETTLEMENT_RESUME' and actor_user_id=? and reason='Second Admin approved' and metadata_json like '%previousEnabled%'", Integer.class, settler.getId()));
-    }
-
-    @Test void committedSettlementReplaysAfterPauseWithoutAnotherWalletCredit() throws Exception {
-        Long ticket = buy(one); state(GameSessionState.STARTED); calls(75);
-        WinClaimResponse submitted = claim(ticket, one); approve(submitted.id());
-        PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
-        var request = new PrizeEntitlementSettlementRequest("REPLAY-" + entitlement.getId(), "Synthetic QA settlement");
-        String key = "settle-before-pause-" + entitlement.getId();
-        var original = games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler), request, key).body();
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Pause after commit"), "policy-pause-after-credit");
-        var replay = games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler), request, key).body();
-        assertEquals(original.id(), replay.id());
-        assertEquals("SETTLED", replay.status().name());
-        var ledger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", entitlement.getId());
-        assertEquals(1, ledger.size());
-        assertEquals(entitlement.getPrizeAmount(), ledger.getFirst().getAmount());
-        assertEquals(entitlement.getPrizeAmount(), ledger.getFirst().getTransferableBalanceAfter().subtract(ledger.getFirst().getTransferableBalanceBefore()));
-    }
-
-    @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void claimSubmissionRemainsAvailableWhilePrizeSettlementIsPaused() {
-        Long ticket = buy(one);
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Hold prize settlement"), "policy-pause-claims");
-        state(GameSessionState.STARTED); calls(75);
-        WinClaimResponse submitted = claim(ticket, one);
-        assertTrue(submitted.serverValidationPassed());
-        assertFalse(submitted.settlementEnabled());
-        assertEquals(WinClaimStatus.PENDING_REVIEW, claims.findById(submitted.id()).orElseThrow().getStatus());
-
-        var pausedPlayerClaim = playerClaim(one, submitted.id());
-        assertFalse(pausedPlayerClaim.settlementEnabled());
-        approve(submitted.id());
-        PrizeEntitlement pending = prizes.findByWinClaimId(submitted.id()).orElseThrow();
-        assertEquals(PrizeEntitlementStatus.PENDING, pending.getStatus());
-        assertEquals("PRIZE_SETTLEMENT_BLOCKED", assertThrows(ConflictException.class,
-                () -> games.settleEntitlement(pending.getId(), new BingoUserPrincipal(settler),
-                        new PrizeEntitlementSettlementRequest("PAUSED-" + pending.getId(), "Hold while paused")))
-                .getCode());
-
-        var resumeRequest = settlementPolicy.resume(new BingoUserPrincipal(admin),
-                new PrizeSettlementPolicyRequest("Resume after claim review"), "policy-resume-claims").body();
-        var resumed = settlementPolicy.approveResume(new BingoUserPrincipal(settler), resumeRequest.resumeRequestId(),
-                new PrizeSettlementPolicyRequest("Second Admin resumed settlement"), "policy-approve-claims").body();
-        assertTrue(resumed.settlementEnabled());
-
-        var resumedPlayerClaim = playerClaim(one, submitted.id());
-        assertTrue(resumedPlayerClaim.settlementEnabled());
-        var settled = games.settleEntitlement(pending.getId(), new BingoUserPrincipal(settler),
-                new PrizeEntitlementSettlementRequest("RESUMED-" + pending.getId(), "Settlement resumed"));
-        assertEquals(PrizeEntitlementStatus.SETTLED, settled.status());
-    }
-
-    @Test void newPrizeCreditIsBlockedWhilePolicyIsPaused() {
-        Long ticket = buy(one); state(GameSessionState.STARTED); calls(75);
-        WinClaimResponse submitted = claim(ticket, one); approve(submitted.id());
-        PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
-        settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Pause before payout"), "policy-pause-before-payout");
-        BigDecimal before = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        assertEquals("PRIZE_SETTLEMENT_BLOCKED", assertThrows(ConflictException.class,
-                () -> games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler),
-                        new PrizeEntitlementSettlementRequest("BLOCKED-" + entitlement.getId(), "Must remain pending"))).getCode());
-        assertEquals(before, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(PrizeEntitlementStatus.PENDING, prizes.findById(entitlement.getId()).orElseThrow().getStatus());
-        assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", entitlement.getId()).isEmpty());
-    }
-
-    @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void concurrentPauseAndSettlementCommitOnlyAnAllowedAtomicOutcome() throws Exception {
-        Long ticket = buy(one); state(GameSessionState.STARTED); calls(75);
-        WinClaimResponse submitted = claim(ticket, one); approve(submitted.id());
-        PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
-        BigDecimal before = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
-        ExecutorService workers = Executors.newFixedThreadPool(2);
-        try {
-            Future<Boolean> settle = workers.submit(() -> {
-                ready.countDown();
-                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out waiting to race policy update");
-                try {
-                    games.settleEntitlement(entitlement.getId(), new BingoUserPrincipal(settler),
-                            new PrizeEntitlementSettlementRequest("POLICY-RACE-" + entitlement.getId(), "Race fixture"));
-                    return true;
-                } catch (ConflictException blocked) { return false; }
-            });
-            Future<?> pause = workers.submit(() -> {
-                ready.countDown();
-                try {
-                    if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out waiting to race settlement");
-                    settlementPolicy.pause(new BingoUserPrincipal(admin), new PrizeSettlementPolicyRequest("Concurrent safety pause"), "policy-race-pause");
-                } catch (InterruptedException exception) { Thread.currentThread().interrupt(); throw new IllegalStateException(exception); }
-            });
-            assertTrue(ready.await(5, TimeUnit.SECONDS)); start.countDown();
-            boolean committed = settle.get(15, TimeUnit.SECONDS); pause.get(15, TimeUnit.SECONDS);
-            assertFalse(settlementPolicy.isSettlementEnabled());
-            var ledger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", entitlement.getId());
-            assertEquals(committed ? 1 : 0, ledger.size());
-            assertEquals(before.add(committed ? entitlement.getPrizeAmount() : BigDecimal.ZERO), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        } finally { workers.shutdownNow(); }
     }
 
     @Test

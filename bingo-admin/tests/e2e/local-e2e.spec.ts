@@ -188,7 +188,7 @@ test('post winning draws', async ({ page, request }) => {
   });
 });
 
-test('review claim and settle prize', async ({ page, request }) => {
+test('review claim and credit prize to player wallet', async ({ page, request }) => {
   if (!phaseEnabled('review-claim')) {
     return;
   }
@@ -200,34 +200,45 @@ test('review claim and settle prize', async ({ page, request }) => {
   await loginUi(page);
   const token = await adminToken(request);
   const claims = (await apiJson(request, token, 'GET', '/api/v1/admin/win-claims?size=50')) as {
-    content: Array<{ id: number; sessionId: number; status: string; ticketId: number; entitlementId: number | null }>;
+    content: Array<{ id: number; sessionId: number; status: string; ticketId: number; claimantId: number }>;
   };
   const claim = claims.content.find((item) => item.sessionId === sessionId && item.status === 'PENDING_REVIEW');
   expect(claim).toBeTruthy();
 
-  await apiJson(request, token, 'POST', `/api/v1/admin/win-claims/${claim!.id}/approve`, {
+  const approval = (await apiJson(request, token, 'POST', `/api/v1/admin/win-claims/${claim!.id}/approve`, {
     reviewNote: `Approved by local E2E ${runId}`,
-  });
+  })) as { entitlementId: number | null };
+  expect(approval.entitlementId).not.toBeNull();
+  const walletCreditId = approval.entitlementId!;
 
-  const entitlements = (await apiJson(request, token, 'GET', '/api/v1/admin/prize-entitlements?size=50')) as {
-    content: Array<{ id: number; winClaimId: number; status: string; prizeAmount: string }>;
+  const walletCredit = (await apiJson(
+    request, token, 'GET', `/api/v1/admin/prize-entitlements/${walletCreditId}`,
+  )) as { id: number; winClaimId: number; claimantId: number; prizeAmount: string };
+  expect(walletCredit.winClaimId).toBe(claim!.id);
+  expect(walletCredit.claimantId).toBe(claim!.claimantId);
+
+  const transactions = (await apiJson(
+    request, token, 'GET', `/api/v1/admin/players/${claim!.claimantId}/wallet-transactions?size=50`,
+  )) as {
+    content: Array<{ transactionType: string; referenceType: string; referenceId: number | null; amount: string }>;
   };
-  const entitlement = entitlements.content.find((item) => item.winClaimId === claim!.id);
-  expect(entitlement).toBeTruthy();
-
-  await apiJson(request, token, 'POST', `/api/v1/admin/prize-entitlements/${entitlement!.id}/settle`, {
-    settlementReference: `SETTLEMENT-${runId}`,
-    settlementNote: `Settled by local E2E ${runId}`,
-  });
+  const prizeCredit = transactions.content.find(transaction =>
+    transaction.transactionType === 'PRIZE_CREDIT'
+      && transaction.referenceType === 'BINGO_PRIZE'
+      && transaction.referenceId === walletCreditId);
+  expect(prizeCredit?.amount).toBe(walletCredit.prizeAmount);
 
   await page.goto('/claims');
   await expect(page.getByTestId(`claim-card-${claim!.id}`)).toBeVisible();
+  await page.getByRole('button', { name: `View wallet credit #${walletCreditId}` }).click();
+  await expect(page.getByRole('dialog')).toContainText('Wallet credit ID');
   await page.goto('/prize-entitlements');
-  await expect(page.getByTestId(`entitlement-card-${entitlement!.id}`)).toBeVisible();
+  await expect(page).toHaveURL(/\/claims$/);
+  await expect(page.getByTestId(`claim-card-${claim!.id}`)).toBeVisible();
 
   await writeManifest({
     claim: { id: claim!.id, ticketId: claim!.ticketId, status: 'APPROVED' },
-    settlement: { reference: `SETTLEMENT-${runId}` },
-    notes: [...(manifest.notes ?? []), 'claim approved and prize settled'],
+    walletCredit: { id: walletCreditId, amount: walletCredit.prizeAmount },
+    notes: [...(manifest.notes ?? []), 'claim approved and prize credited to wallet'],
   });
 });

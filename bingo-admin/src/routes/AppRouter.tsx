@@ -5,27 +5,6 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useSession } from "../api/session";
 
-const staleChunkReloadKey = "bingo-admin:stale-chunk-reload";
-
-function lazyWithStaleChunkRecovery<T extends React.ComponentType>(
-  loader: () => Promise<{ default: T }>,
-) {
-  return lazy(async () => {
-    try {
-      const page = await loader();
-      window.sessionStorage.removeItem(staleChunkReloadKey);
-      return page;
-    } catch (error) {
-      if (window.sessionStorage.getItem(staleChunkReloadKey) !== "true") {
-        window.sessionStorage.setItem(staleChunkReloadKey, "true");
-        window.location.reload();
-        return new Promise<never>(() => {});
-      }
-      throw error;
-    }
-  });
-}
-
 const AppShell = lazy(() => import("../components/AppShell").then((module) => ({ default: module.AppShell })));
 const LoginPage = lazy(() => import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
 const AdminAccountActivationPage = lazy(() =>
@@ -72,11 +51,6 @@ const ReportsPage = lazy(() =>
 const ClaimsPage = lazy(() =>
   import("../features/claims/ClaimsPage").then((module) => ({ default: module.ClaimsPage })),
 );
-const PrizeEntitlementsPage = lazyWithStaleChunkRecovery(() =>
-  import("../features/prizeEntitlements/PrizeEntitlementsPage").then((module) => ({
-    default: module.PrizeEntitlementsPage,
-  })),
-);
 const DepositsPage = lazy(() =>
   import("../features/deposits/DepositsPage").then((module) => ({ default: module.DepositsPage })),
 );
@@ -108,9 +82,6 @@ const PromotionalRewardsPage = lazy(() =>
 );
 const WalletDepositPolicyPage = lazy(() =>
   import("../features/wallet/WalletDepositPolicyPage").then((module) => ({ default: module.WalletDepositPolicyPage })),
-);
-const PrizeSettlementPolicyPage = lazy(() =>
-  import("../features/wallet/PrizeSettlementPolicyPage").then((module) => ({ default: module.PrizeSettlementPolicyPage })),
 );
 const ScheduledSessionStartPolicyPage = lazy(() =>
   import("../features/game/ScheduledSessionStartPolicyPage").then((module) => ({
@@ -171,6 +142,8 @@ export function AppRouter() {
             <Route path="support/tickets/:ticketId" element={<SupportTicketDetailPage />} />
             <Route path="session-tickets" element={<SessionTicketsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="claims" element={<ClaimsPage />} />
+            <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
             <Route path="batch-jobs" element={<BatchJobsPage />} />
             <Route path="batch-jobs/:jobName" element={<BatchJobDetailPage />} />
             <Route path="deposits/:depositId" element={<DepositDetailPage />} />
@@ -203,8 +176,6 @@ export function AppRouter() {
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="rooms/new" element={<RoomsPage />} />
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />
-              <Route path="claims" element={<ClaimsPage />} />
-              <Route path="prize-entitlements" element={<PrizeEntitlementsPage />} />
               <Route path="wallet/promotional-reward" element={<PromotionalRewardsPage />} />
               <Route path="wallet/promotional-reward/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/signup-reward" element={<Navigate to="/wallet/promotional-reward" replace />} />
@@ -213,7 +184,6 @@ export function AppRouter() {
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
-              <Route path="wallet/prize-settlement" element={<PrizeSettlementPolicyPage />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
             </Route>
           </Route>

@@ -59,7 +59,6 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("am")("Dashboard")).toBe("ዳሽቦርድ");
     expect(i18n.getFixedT("am")("Save")).toBe("አስቀምጥ");
     expect(i18n.getFixedT("am")("Cancellation is available until the first draw, even when tickets have been sold.")).not.toBe("Cancellation is available until the first draw, even when tickets have been sold.");
-    expect(i18n.getFixedT("am")("nav.prizeSettlement")).toBe("የሽልማት ክፍያ");
   });
 
   it("translates the reported backend errors in Amharic for the shared API error handler", () => {
@@ -106,7 +105,6 @@ describe("Admin translations", () => {
       "Wallet adjustment requests",
       "Deposit actions",
       "Full payment reference",
-      "Confirm settlement",
     ]) {
       expect(tiBundle[key], `Untranslated Tigrinya fallback: ${key}`).not.toBe(english[key]);
     }
@@ -135,7 +133,8 @@ describe("Admin translations", () => {
       "PAYMENT_REFERENCE_MISMATCH",
       "PAYMENT_NOT_SETTLED",
       "Only create entries from the synthetic QA statement fixture. This does not confirm real settlement.",
-      "Prize settlement is blocked until payout evidence, accounting treatment, and reconciliation controls are approved.",
+      "Prize credit activity",
+      "Prize wallet credits are filtered by creation date.",
       "Prize credit",
       "Record evidence that you verified the external transfer before completing this withdrawal.",
       "Enter the external transfer reference before completing this withdrawal.",

@@ -41,12 +41,10 @@ const prizePatterns = [
   "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS",
 ] as const;
 type PrizePattern = (typeof prizePatterns)[number];
-type PrizeSettlement = "PLAYER_WALLET";
 
 interface PrizeDraft {
   prizeType: PrizePattern;
   amount: string;
-  settlementPath: PrizeSettlement;
 }
 
 interface SessionDraft {
@@ -129,7 +127,7 @@ export function SessionCreatePage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
+          settlementPath: "PLAYER_WALLET",
         })),
       };
       return createSession(Number(body.roomId), payload,
@@ -161,7 +159,6 @@ export function SessionCreatePage() {
       draft.configuredPrizes.length
     && draft.configuredPrizes.every(
       (prize) =>
-        prize.settlementPath === "PLAYER_WALLET" &&
         /^\d+(\.\d{1,2})?$/.test(prize.amount) &&
         Number(prize.amount) >= (draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom.sessionCapacity) / 100,
     )
@@ -200,7 +197,6 @@ export function SessionCreatePage() {
         {
           prizeType: nextPattern,
               amount: String(Math.max(1, draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom?.sessionCapacity ?? 100) / 100),
-          settlementPath: "PLAYER_WALLET",
         },
       ],
     });
@@ -295,7 +291,6 @@ export function SessionCreatePage() {
                             .map((prize) => ({
                               prizeType: prize.prizeType as PrizePattern,
                               amount: String(prize.amount),
-                              settlementPath: "PLAYER_WALLET" as const,
                             }))
                         : [],
                       scheduledDate:
@@ -481,24 +476,6 @@ export function SessionCreatePage() {
                           })}
                           fullWidth
                         />
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <TextField
-                          select
-                          label={t("Settlement")}
-                          value={prize.settlementPath}
-                          onChange={(event) =>
-                            updatePrize(index, {
-                              settlementPath: event.target
-                                .value as PrizeSettlement,
-                            })
-                          }
-                          fullWidth
-                        >
-                          <MenuItem value="PLAYER_WALLET">
-                            {t("Player wallet")}
-                          </MenuItem>
-                        </TextField>
                       </Grid>
                       <Grid item xs={12} sm={2}>
                         <Button

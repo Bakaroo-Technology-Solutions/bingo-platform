@@ -108,6 +108,12 @@ public class SecurityConfig {
                                                 .requestMatchers("/api/v1/admin/me/password").hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/admin/support/**")
                                                 .hasAnyRole("ADMIN", "SUPPORT")
+                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/report")
+                                                .hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/*")
+                                                .hasAnyRole("ADMIN", "SUPPORT")
+                                                .requestMatchers("/api/v1/admin/prize-entitlements/**")
+                                                .hasRole("ADMIN")
                                                 .requestMatchers(
                                                                 "/api/v1/admin/deposits/**",
                                                                 "/api/v1/admin/players/*/wallet-adjustments/requests",
@@ -120,8 +126,6 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/reports/audit-activity",
                                                                 "/api/v1/admin/win-claims", "/api/v1/admin/win-claims/**",
                                                                 "/api/v1/admin/players/*/win-claims",
-                                                                "/api/v1/admin/prize-entitlements",
-                                                                "/api/v1/admin/prize-entitlements/**",
                                                                 "/api/v1/admin/wallet/transfers/settings",
                                                                 "/api/v1/admin/wallet/transfers/settings/**",
                                                                 "/api/v1/admin/users", "/api/v1/admin/users/**")
