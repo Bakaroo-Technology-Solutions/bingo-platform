@@ -22,24 +22,6 @@ export interface AdminUserProfile {
   preferredCalendar?: string;
 }
 
-export interface PrizeSettlementPolicyResponse {
-  adminEnabled: boolean;
-  settlementEnabled: boolean;
-  productionApprovalRequired: boolean;
-  resumePending: boolean;
-  reason: string;
-  changedByUserId: number | null;
-  changedAt: string;
-  resumeRequestId: string | null;
-  resumeRequestedByUserId: number | null;
-  resumeReason: string | null;
-  resumeRequestedAt: string | null;
-  canPause: boolean;
-  canResume: boolean;
-  canRequestResume: boolean;
-  canApproveResume: boolean;
-}
-
 export interface BatchJobSummary {
   name: string;
   description: string;
@@ -206,27 +188,6 @@ export async function updateScheduledSessionStartPolicy(
   const { data } = await http.put<ScheduledSessionStartPolicyResponse>(
     "/api/v1/admin/game-policy/scheduled-start",
     { gracePeriodMinutes, reason, version },
-    { headers: { "Idempotency-Key": idempotencyKey } },
-  );
-  return data;
-}
-
-export async function prizeSettlementPolicy() {
-  const { data } = await http.get<PrizeSettlementPolicyResponse>("/api/v1/admin/wallet/prize-settlement-policy");
-  return data;
-}
-
-export async function changePrizeSettlementPolicy(action: "pause" | "resume", reason: string, idempotencyKey: string) {
-  const { data } = await http.post<PrizeSettlementPolicyResponse>(
-    `/api/v1/admin/wallet/prize-settlement-policy/${action}`, { reason },
-    { headers: { "Idempotency-Key": idempotencyKey } },
-  );
-  return data;
-}
-
-export async function approvePrizeSettlementResume(requestId: string, reason: string, idempotencyKey: string) {
-  const { data } = await http.post<PrizeSettlementPolicyResponse>(
-    `/api/v1/admin/wallet/prize-settlement-policy/resume/${encodeURIComponent(requestId)}/approve`, { reason },
     { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;
@@ -1420,22 +1381,6 @@ export async function prizeEntitlements(page = 0, size = 20, query?: string, sta
 
 export async function adminPrizeEntitlement(entitlementId: number) {
   const { data } = await http.get<PrizeEntitlementResponse>(`/api/v1/admin/prize-entitlements/${entitlementId}`);
-  return data;
-}
-
-export interface PrizeEntitlementSettlementRequest {
-  settlementReference: string;
-  settlementNote?: string;
-}
-
-export async function settlePrizeEntitlement(
-  entitlementId: number,
-  body: PrizeEntitlementSettlementRequest,
-  idempotencyKey: string,
-) {
-  const { data } = await http.post<PrizeEntitlementResponse>(`/api/v1/admin/prize-entitlements/${entitlementId}/settle`, body, {
-    headers: { 'Idempotency-Key': idempotencyKey },
-  });
   return data;
 }
 

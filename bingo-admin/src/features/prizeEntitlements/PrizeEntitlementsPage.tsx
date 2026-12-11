@@ -2,19 +2,13 @@ import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import {
   keepPreviousData,
-  useMutation,
   useQuery,
-  useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   MenuItem,
   Paper,
   Stack,
@@ -27,13 +21,11 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
-import { prizeEntitlements, settlePrizeEntitlement } from "../../api/admin";
-import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { prizeEntitlements } from "../../api/admin";
+import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
@@ -44,9 +36,7 @@ import {
 } from "./EntitlementReferenceDialog";
 
 export function PrizeEntitlementsPage() {
-  const settlementIdempotency = useIdempotencyKey();
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [query, setQuery] = usePrivateListSearch("prize-entitlements");
   const [status, setStatus] = useListSessionState(
     "prize-entitlements:status",
@@ -57,10 +47,6 @@ export function PrizeEntitlementsPage() {
     "prize-entitlements:size",
     20,
   );
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [settlementReference, setSettlementReference] = useState("");
-  const [settlementNote, setSettlementNote] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [reference, setReference] = useState<EntitlementReference | null>(null);
   const normalizedQuery = query.trim();
   const entitlementsQuery = useQuery({
@@ -73,30 +59,6 @@ export function PrizeEntitlementsPage() {
         status || undefined,
       ),
     placeholderData: keepPreviousData,
-  });
-
-  const settleMutation = useMutation({
-    mutationFn: async () => {
-      if (selectedId == null) {
-        throw new Error("Missing entitlement id");
-      }
-      return settlePrizeEntitlement(selectedId, {
-        settlementReference: settlementReference.trim(),
-        settlementNote: settlementNote.trim() || undefined,
-      }, settlementIdempotency.getKey());
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["prize-entitlements"] });
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      setSelectedId(null);
-      setSettlementReference("");
-      setSettlementNote("");
-      setConfirmOpen(false);
-      settlementIdempotency.resetKey();
-    },
-    onError: (error) => {
-      if (!parseApiError(error).outcomeUnknown) settlementIdempotency.resetKey();
-    },
   });
 
   if (entitlementsQuery.isLoading) {
@@ -128,24 +90,6 @@ export function PrizeEntitlementsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <Alert
-          severity="warning"
-          action={
-            <Button
-              component={RouterLink}
-              to="/wallet/prize-settlement"
-              size="small"
-              color="inherit"
-            >
-              {t("Manage prize settlement")}
-            </Button>
-          }
-        >
-          {t(
-            "Claim approval creates an entitlement only; it does not credit the player's wallet. Wallet credit is a separate authorized settlement and remains blocked while payouts are disabled.",
-          )}
-        </Alert>
-
         {entitlementsQuery.isFetching ? (
           <Alert severity="info">{t("Updating entitlement results...")}</Alert>
         ) : null}
@@ -218,7 +162,6 @@ export function PrizeEntitlementsPage() {
                   <TableCell>{t("Created")}</TableCell>
                   <TableCell>{t("Settlement reference")}</TableCell>
                   <TableCell>{t("Settlement audit")}</TableCell>
-                  <TableCell align="right">{t("Action")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -314,8 +257,7 @@ export function PrizeEntitlementsPage() {
                           {entitlement.prizeAmount} {entitlement.currency}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {translateAdminValue(entitlement.prizeType, t)}{" "}
-                          {t("·")} {translateAdminValue(entitlement.settlementPath, t)}
+                          {translateAdminValue(entitlement.prizeType, t)}
                         </Typography>
                       </Stack>
                     </TableCell>
@@ -347,34 +289,11 @@ export function PrizeEntitlementsPage() {
                         </Stack>
                       )}
                     </TableCell>
-                    <TableCell align="right">
-                      <Button
-                        data-testid={`entitlement-settle-${entitlement.id}`}
-                        variant="outlined"
-                        size="small"
-                        disabled={
-                          !entitlement.payoutsEnabled ||
-                          entitlement.status !== "PENDING" ||
-                          entitlement.claimStatus !== "APPROVED" ||
-                          entitlement.settlementPath !== "PLAYER_WALLET" ||
-                          settleMutation.isPending
-                        }
-                        onClick={() => {
-                          settleMutation.reset();
-                          setSelectedId(entitlement.id);
-                          setSettlementReference("");
-                          setSettlementNote("");
-                          setConfirmOpen(true);
-                        }}
-                      >
-                        {t("Settle")}
-                      </Button>
-                    </TableCell>
                   </TableRow>
                 ))}
                 {entitlementsQuery.data && entitlements.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={11}>
+                    <TableCell colSpan={10}>
                       <Alert severity="info">
                         {t("No prize entitlements match the current filters.")}
                       </Alert>
@@ -404,70 +323,6 @@ export function PrizeEntitlementsPage() {
           onClose={() => setReference(null)}
         />
 
-        <Dialog
-          open={confirmOpen}
-          onClose={() => !settleMutation.isPending && setConfirmOpen(false)}
-          fullWidth
-          maxWidth="sm"
-        >
-          <DialogTitle>{t("Settle entitlement")}</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              {settleMutation.isError ? (
-                <Alert
-                  severity="error"
-                  action={
-                    <Button
-                      color="inherit"
-                      size="small"
-                      onClick={() => settleMutation.reset()}
-                    >
-                      {t("Dismiss")}
-                    </Button>
-                  }
-                >
-                  {t(
-                    getUserFacingErrorMessage(settleMutation.error) ??
-                      "Something went wrong. Please try again.",
-                  )}
-                </Alert>
-              ) : null}
-              <TextField
-                label={t("Settlement reference")}
-                inputProps={{ maxLength: 120 }}
-                value={settlementReference}
-                onChange={(event) => setSettlementReference(event.target.value)}
-                fullWidth
-                required
-              />
-              <Alert severity="info">
-                {t("This is a separate wallet credit for an approved wallet-path entitlement. Claim approval itself did not credit the wallet.")}
-              </Alert>
-              <TextField
-                label={t("Settlement note")}
-                inputProps={{ maxLength: 500 }}
-                value={settlementNote}
-                onChange={(event) => setSettlementNote(event.target.value)}
-                fullWidth
-                multiline
-                minRows={3}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setConfirmOpen(false)}>{t("Cancel")}</Button>
-            <Button
-              variant="contained"
-              onClick={() => settleMutation.mutate()}
-              disabled={
-                settleMutation.isPending ||
-                settlementReference.trim().length === 0
-              }
-            >
-              {t("Confirm settlement")}
-            </Button>
-          </DialogActions>
-        </Dialog>
       </Stack>
     </AdminTablePage>
   );

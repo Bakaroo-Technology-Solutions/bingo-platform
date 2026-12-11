@@ -90,12 +90,9 @@ const patternOptions = [
 ] as const;
 
 type PatternValue = (typeof patternOptions)[number]["value"];
-type SettlementPath = "PLAYER_WALLET";
-
 interface PrizeDraft {
   prizeType: PatternValue;
   amount: string;
-  settlementPath: SettlementPath;
 }
 
 interface RoomDraft {
@@ -133,7 +130,6 @@ const emptyDraft: RoomDraft = {
     {
       prizeType: "LINE",
       amount: "100",
-      settlementPath: "PLAYER_WALLET",
     },
   ],
 };
@@ -165,7 +161,6 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
-        settlementPath: "PLAYER_WALLET",
       })),
   };
 }
@@ -362,7 +357,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -403,7 +398,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -474,7 +469,6 @@ export function RoomsPage() {
           {
             prizeType: nextPattern.value,
             amount: "100",
-            settlementPath: "PLAYER_WALLET",
           },
         ],
       };
@@ -986,25 +980,6 @@ export function RoomsPage() {
                                             }}
                                             fullWidth
                                           />
-                                        </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            select
-                                            size="small"
-                                            label={t("Settlement")}
-                                            value={prize.settlementPath}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                settlementPath: event.target
-                                                  .value as SettlementPath,
-                                              })
-                                            }
-                                            fullWidth
-                                          >
-                                            <MenuItem value="PLAYER_WALLET">
-                                              {t("Player wallet")}
-                                            </MenuItem>
-                                          </TextField>
                                         </Grid>
                                       </Grid>
                                     </Stack>

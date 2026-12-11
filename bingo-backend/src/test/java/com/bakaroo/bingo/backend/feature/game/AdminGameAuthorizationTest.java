@@ -43,7 +43,7 @@ class AdminGameAuthorizationTest {
     }
 
     @Test
-    void supportCannotReadAdminGameSessionOrTicketAtApiAndServiceBoundaries() {
+    void supportCanReadGameDetailsNeededForClaimReview() throws Exception {
         authenticate("ROLE_SUPPORT");
         AdminGameController controller = context.getBean(AdminGameController.class);
         BingoGameService service = context.getBean(BingoGameService.class);
@@ -58,15 +58,20 @@ class AdminGameAuthorizationTest {
         assertThat(service.getAdminPlayerTickets(88L, Pageable.unpaged()).getContent()).isEmpty();
         assertThat(service.getAdminSessionTickets(17L, null, Pageable.unpaged()).getContent()).isEmpty();
 
-        // Broad Admin game record endpoints remain Admin-only.
-        assertThatThrownBy(() -> controller.session(17L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> controller.ticket(23L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getSession(17L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getAdminTicket(23L)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.getAdminWinClaim(41L)).isInstanceOf(AccessDeniedException.class);
+        when(sessions.findById(17L)).thenReturn(Optional.empty());
+        when(tickets.findById(23L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> controller.session(17L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> controller.ticket(23L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> service.getSession(17L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThatThrownBy(() -> service.getAdminTicket(23L))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class);
+        assertThat(AdminGameController.class.getMethod("winClaim", Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasAnyRole('ADMIN','SUPPORT')");
 
-        verify(sessions, never()).findById(17L);
-        verify(tickets, never()).findById(23L);
     }
 
     @Test
@@ -181,7 +186,7 @@ class AdminGameAuthorizationTest {
         @Bean
         BingoGameService bingoGameService(GameSessionRepository sessions, TicketRepository tickets) {
             return new BingoGameService(null, sessions, tickets, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null,
                     mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class), null);
         }

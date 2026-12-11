@@ -10,7 +10,6 @@ import {
   adminWinClaimDetail,
   playerDetail,
   prizeEntitlements,
-  settlePrizeEntitlement,
 } from "../../api/admin";
 import { PrizeEntitlementsPage } from "./PrizeEntitlementsPage";
 
@@ -20,7 +19,6 @@ vi.mock("../../api/admin", () => ({
   adminWinClaimDetail: vi.fn(),
   playerDetail: vi.fn(),
   prizeEntitlements: vi.fn(),
-  settlePrizeEntitlement: vi.fn(),
 }));
 
 const adminSessionDetailMock = vi.mocked(adminSessionDetail);
@@ -28,7 +26,6 @@ const adminTicketDetailMock = vi.mocked(adminTicketDetail);
 const adminWinClaimDetailMock = vi.mocked(adminWinClaimDetail);
 const playerDetailMock = vi.mocked(playerDetail);
 const prizeEntitlementsMock = vi.mocked(prizeEntitlements);
-const settlePrizeEntitlementMock = vi.mocked(settlePrizeEntitlement);
 
 const entitlement = {
   id: 24,
@@ -64,7 +61,6 @@ describe("PrizeEntitlementsPage", () => {
 
   beforeEach(() => {
     prizeEntitlementsMock.mockReset();
-    settlePrizeEntitlementMock.mockReset();
     adminSessionDetailMock.mockReset();
     adminTicketDetailMock.mockReset();
     adminWinClaimDetailMock.mockReset();
@@ -78,7 +74,6 @@ describe("PrizeEntitlementsPage", () => {
       first: true,
       last: false,
     });
-    settlePrizeEntitlementMock.mockResolvedValue({ ...entitlement, status: "SETTLED" });
   });
 
   it("forwards search, status, and pagination to the server", async () => {
@@ -99,68 +94,12 @@ describe("PrizeEntitlementsPage", () => {
     await waitFor(() => expect(prizeEntitlementsMock).toHaveBeenLastCalledWith(1, 20, "entitlement-op", "PENDING"));
   });
 
-  it("blocks settlement until payout and accounting policy are approved", async () => {
+  it("shows award records without offering a separate settlement action", async () => {
     render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
 
     await screen.findByTestId("entitlement-row-24");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Claim approval creates an entitlement only",
-    );
-    expect(screen.getByRole("link", { name: "Manage prize settlement" })).toHaveAttribute(
-      "href",
-      "/wallet/prize-settlement",
-    );
-    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
-    expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();
-    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
-  });
-
-  it("does not offer settlement for an unsupported payout path", async () => {
-    prizeEntitlementsMock.mockResolvedValue({
-      content: [{ ...entitlement, settlementPath: "MANUAL_BANK", payoutsEnabled: true }],
-      page: 0,
-      size: 20,
-      totalElements: 1,
-      totalPages: 1,
-      first: true,
-      last: true,
-    });
-    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("entitlement-row-24");
-    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
-    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
-  });
-
-  it("does not offer settlement before the claim is approved", async () => {
-    prizeEntitlementsMock.mockResolvedValue({
-      content: [{ ...entitlement, claimStatus: "PENDING_REVIEW", payoutsEnabled: true }],
-      page: 0,
-      size: 20,
-      totalElements: 1,
-      totalPages: 1,
-      first: true,
-      last: true,
-    });
-    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("entitlement-row-24");
-    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
-    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
-  });
-
-  it("credits only enabled pending wallet prizes", async () => {
-    prizeEntitlementsMock.mockResolvedValueOnce({
-      content: [
-        { ...entitlement, settlementPath: "PLAYER_WALLET", payoutsEnabled: true },
-      ], page: 0, size: 20, totalElements: 1, totalPages: 1, first: true, last: true,
-    });
-    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("entitlement-row-24");
-    expect(screen.getByTestId("entitlement-settle-24")).toBeEnabled();
-    expect(screen.queryByText(/cash/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("entitlement-settle-24"));
-    fireEvent.change(screen.getByRole("textbox", { name: "Settlement reference" }), { target: { value: "CREDIT-24" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm settlement" }));
-    await waitFor(() => expect(settlePrizeEntitlementMock).toHaveBeenCalledWith(24, { settlementReference: "CREDIT-24", settlementNote: undefined }, expect.any(String)));
+    expect(screen.getByRole("table", { name: "prize entitlements table" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settle" })).not.toBeInTheDocument();
   });
 
   it("displays settlement reference and who/when/note audit data", async () => {
@@ -175,28 +114,6 @@ describe("PrizeEntitlementsPage", () => {
     expect(within(row).getByText("BANK-REF-24")).toBeInTheDocument();
     expect(within(row).getByText(/Settled by user #7/)).toBeInTheDocument();
     expect(within(row).getByText("Reconciled")).toBeInTheDocument();
-  });
-
-  it("does not submit a settlement request when an operator activates the disabled action", async () => {
-    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("entitlement-row-24");
-
-    fireEvent.click(screen.getByTestId("entitlement-settle-24"));
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
-  });
-
-  it("keeps settlement blocked after refresh data contains pending and settled entries", async () => {
-    const user = userEvent.setup();
-    render(<PrizeEntitlementsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("entitlement-row-24");
-    await user.click(screen.getByRole("button", { name: "Go to next page" }));
-    await waitFor(() => expect(prizeEntitlementsMock).toHaveBeenLastCalledWith(1, 20, undefined, undefined));
-
-    expect(screen.getByTestId("entitlement-settle-24")).toBeDisabled();
-    expect(screen.getByTestId("entitlement-settle-25")).toBeDisabled();
-    expect(settlePrizeEntitlementMock).not.toHaveBeenCalled();
   });
 
   it("opens player, claim, session, and ticket details in popups", async () => {

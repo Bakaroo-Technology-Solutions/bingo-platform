@@ -59,7 +59,6 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("am")("Dashboard")).toBe("ዳሽቦርድ");
     expect(i18n.getFixedT("am")("Save")).toBe("አስቀምጥ");
     expect(i18n.getFixedT("am")("Cancellation is available until the first draw, even when tickets have been sold.")).not.toBe("Cancellation is available until the first draw, even when tickets have been sold.");
-    expect(i18n.getFixedT("am")("nav.prizeSettlement")).toBe("የሽልማት ክፍያ");
   });
 
   it("translates the reported backend errors in Amharic for the shared API error handler", () => {

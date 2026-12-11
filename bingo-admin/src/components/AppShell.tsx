@@ -96,7 +96,6 @@ const navGroups = [
       { to: "/wallet/promotional-reward/grants", label: "nav.signupRewardGrants", icon: "wallet" },
       { to: "/wallet/transfer-policy", label: "nav.transferPolicy", icon: "transfers" },
       { to: "/wallet/deposit-policy", label: "nav.depositPolicy", icon: "wallet" },
-      { to: "/wallet/prize-settlement", label: "nav.prizeSettlement", icon: "wallet" },
       { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
     ],
@@ -116,12 +115,10 @@ const navGroups = [
 
 const supportRestrictedNavPaths = new Set([
   "/rooms",
-  "/claims",
   "/prize-entitlements",
   "/wallet/promotional-reward",
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
-  "/wallet/prize-settlement",
   "/game-policy/scheduled-start",
   "/admin-users",
   "/player-app",
@@ -242,7 +239,6 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/wallet\/transfers\/[^/]+$/, title: "Transfer detail", parent: "nav.walletTransfers", parentTo: "/wallet/transfers" },
   { match: /^\/wallet\/transfers$/, title: "nav.walletTransfers" },
   { match: /^\/wallet\/withdrawals$/, title: "nav.withdrawals" },
-  { match: /^\/wallet\/prize-settlement$/, title: "nav.prizeSettlement" },
   { match: /^\/game-policy\/scheduled-start$/, title: "nav.scheduledStartPolicy" },
   { match: /^\/admin-users$/, title: "nav.adminUsers" },
   { match: /^\/admin-users\/new$/, title: "Create admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },

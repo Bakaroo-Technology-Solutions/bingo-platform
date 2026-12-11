@@ -253,7 +253,7 @@ describe("ClaimsPage", () => {
     await screen.findByTestId("claim-row-21");
 
     await user.click(screen.getByTestId("claim-approve-21"));
-    expect(screen.getByText(/does not credit the player's wallet/i)).toBeInTheDocument();
+    expect(screen.getByText(/credits the verified prize amount/i)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
     const note = screen.getByRole("textbox", { name: "Validation note" });
@@ -299,23 +299,23 @@ describe("ClaimsPage", () => {
     expect(approveWinClaimMock).toHaveBeenCalledTimes(1);
   });
 
-  it("states approval does not credit the wallet and opens the created entitlement record", async () => {
+  it("confirms approval credits the wallet and opens its audit record", async () => {
     const user = userEvent.setup();
     approveWinClaimMock.mockResolvedValue({ entitlementId: 24 } as Awaited<ReturnType<typeof approveWinClaim>>);
     adminPrizeEntitlementMock.mockResolvedValue({
       id: 24, winClaimId: 21, sessionId: 15, ticketId: 81, claimantId: 10,
-      prizeType: "LINE", settlementPath: "PLAYER_WALLET", status: "PENDING",
+      prizeType: "LINE", settlementPath: "PLAYER_WALLET", status: "SETTLED",
       prizeAmount: "25.00", currency: "ETB", operationId: "entitlement-op-24",
-      createdAt: "2026-10-20T15:07:22Z", settledAt: null, settledBy: null,
-      settlementReference: null, settlementNote: null, payoutsEnabled: false,
+      createdAt: "2026-10-20T15:07:22Z", settledAt: "2026-10-20T15:07:22Z", settledBy: 7,
+      settlementReference: null, settlementNote: null, payoutsEnabled: true,
     });
     render(<ClaimsPage />, { wrapper: createWrapper });
     await screen.findByTestId("claim-row-21");
     await user.click(screen.getByTestId("claim-approve-21"));
-    expect(screen.getByText(/does not credit the player's wallet/i)).toBeInTheDocument();
+    expect(screen.getByText(/credits the verified prize amount/i)).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Validation note" }), "Validated");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
-    const viewEntitlement = await screen.findByRole("button", { name: "View prize entitlement #24" });
+    const viewEntitlement = await screen.findByRole("button", { name: "View wallet credit #24" });
     await user.click(viewEntitlement);
     expect(await screen.findByText("entitlement-op-24")).toBeInTheDocument();
     expect(adminPrizeEntitlementMock).toHaveBeenCalledWith(24);

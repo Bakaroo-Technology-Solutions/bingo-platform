@@ -226,7 +226,6 @@ function detailFields(
       { label: t("Claim ID"), value: String(entitlement.winClaimId) },
       { label: t("Player ID"), value: String(entitlement.claimantId) },
       { label: t("Prize"), value: `${entitlement.prizeAmount} ${entitlement.currency}` },
-      { label: t("Settlement path"), value: translateAdminValue(entitlement.settlementPath, t) },
       { label: t("Entitlement status"), value: translateAdminStatus(entitlement.status, t) },
       { label: t("Settlement reference"), value: entitlement.settlementReference ?? t("Not settled") },
       { label: t("Settled by user"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },

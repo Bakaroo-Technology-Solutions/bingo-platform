@@ -21,7 +21,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementSettlementRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketPurchaseResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseResponse;
@@ -132,7 +131,6 @@ public class BingoGameService {
     private final GameFundingService funding;
     private final GameWinnerService winners;
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
-    private final PrizeSettlementPolicyService prizeSettlementPolicy;
     private final TransactionTemplate scheduledSessionTransaction;
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
@@ -158,7 +156,6 @@ public class BingoGameService {
             com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess,
             GameFundingService funding, GameWinnerService winners, GameRefundService refunds,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            PrizeSettlementPolicyService prizeSettlementPolicy,
             PlatformTransactionManager transactionManager,
             RoomSessionCadenceService roomSessionCadence,
             AuditLogService auditLogService,
@@ -167,7 +164,6 @@ public class BingoGameService {
         this.refunds = refunds;
         this.winners = winners;
         this.policy = policy;
-        this.prizeSettlementPolicy = prizeSettlementPolicy;
         this.scheduledSessionTransaction = new TransactionTemplate(transactionManager);
         this.scheduledSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.roomSessionCadence = roomSessionCadence;
@@ -300,14 +296,14 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public GameSessionResponse getSession(Long sessionId) {
         GameSession session = requireSession(sessionId);
         return toSessionResponse(session);
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public TicketResponse getAdminTicket(Long ticketId) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Ticket not found"));
@@ -315,7 +311,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public WinClaimResponse getAdminWinClaim(Long claimId) {
         WinClaim claim = winClaimRepository.findById(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
@@ -596,10 +592,9 @@ public class BingoGameService {
                 throw new ConflictException("CLAIM_WINDOW_OPEN", "The claim window must expire before final settlement");
             }
             if (winClaimRepository.countBySessionIdAndStatus(sessionId, WinClaimStatus.PENDING_REVIEW) > 0
-                    || winClaimRepository.countBySessionIdAndStatus(sessionId, WinClaimStatus.FAILED_SERVER_VALIDATION) > 0
-                    || prizeEntitlementRepository.countBySessionIdAndStatus(sessionId, PrizeEntitlementStatus.PENDING) > 0) {
+                    || winClaimRepository.countBySessionIdAndStatus(sessionId, WinClaimStatus.FAILED_SERVER_VALIDATION) > 0) {
                 throw new ConflictException("SESSION_HAS_UNRESOLVED_OBLIGATIONS",
-                        "Resolve pending or failed claims and pending prizes before settling the session");
+                        "Resolve pending or failed claims before settling the session");
             }
             if (!unclaimedWinningTickets(session).isEmpty()) {
                 throw new ConflictException("SESSION_HAS_UNCLAIMED_WINS",
@@ -1014,7 +1009,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public Page<WinClaimResponse> getAdminWinClaims(String query, WinClaimStatus status, BingoPatternType pattern,
             Boolean validationPassed, Pageable pageable) {
         String search = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
@@ -1163,7 +1158,7 @@ public class BingoGameService {
     @Transactional
     public WinClaimResponse reviewWinClaim(Long claimId, BingoUserPrincipal principal, WinClaimReviewRequest request,
             boolean approve) {
-        User admin = requireAdmin(principal);
+        User reviewer = requireClaimReviewer(principal);
         Long sessionId = winClaimRepository.findSessionIdById(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
         GameSession lockedSession = gameSessionRepository.findByIdForUpdate(sessionId)
@@ -1181,13 +1176,13 @@ public class BingoGameService {
         if (!claim.getStatus().isReviewable()) {
             throw new ConflictException("WIN_CLAIM_TERMINAL", "This claim is terminal and cannot be reviewed again");
         }
-        if (claim.getClaimant().getId().equals(admin.getId())) {
+        if (claim.getClaimant().getId().equals(reviewer.getId())) {
             throw new ConflictException("CLAIMANT_CANNOT_REVIEW", "A staff member cannot review their own claim");
         }
 
         if (!approve) {
             claim.setStatus(WinClaimStatus.REJECTED);
-            claim.setReviewedBy(admin);
+            claim.setReviewedBy(reviewer);
             claim.setReviewedAt(Instant.now());
             claim.setReviewNote(request.reviewNote());
             return toWinClaimResponse(claim);
@@ -1198,10 +1193,16 @@ public class BingoGameService {
         }
         funding.requireFunded(lockedSession);
         winners.share(claim);
-        PrizeEntitlement entitlement = createEntitlementForClaim(claim, admin, request.reviewNote());
+        PrizeEntitlement entitlement = createEntitlementForClaim(claim, reviewer, request.reviewNote());
+        entitlement.setStatus(PrizeEntitlementStatus.SETTLED);
+        entitlement.setSettledAt(Instant.now());
+        entitlement.setSettledBy(reviewer);
+        entitlement.setSettlementPath(PrizeSettlementPath.PLAYER_WALLET);
+        creditPrizeToWallet(entitlement);
+        entitlement = prizeEntitlementRepository.save(entitlement);
         claim.setEntitlement(entitlement);
         claim.setStatus(WinClaimStatus.APPROVED);
-        claim.setReviewedBy(admin);
+        claim.setReviewedBy(reviewer);
         claim.setReviewedAt(Instant.now());
         claim.setReviewNote(request.reviewNote());
         winClaimRepository.save(claim);
@@ -1211,83 +1212,12 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<WinClaimResponse> reviewWinClaim(Long claimId, BingoUserPrincipal principal,
             WinClaimReviewRequest request, boolean approve, String idempotencyKey) {
-        User admin = requireAdmin(principal);
+        User reviewer = requireClaimReviewer(principal);
         String path = "/api/v1/admin/win-claims/" + claimId + (approve ? "/approve" : "/reject");
         String hash = requestHashService.hash("POST", path, request);
-        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+        return idempotencyService.execute(reviewer.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.OK.value(), WinClaimResponse.class,
                 () -> reviewWinClaim(claimId, principal, request, approve));
-    }
-
-    @Transactional
-    public PrizeEntitlementResponse settleEntitlement(Long entitlementId, BingoUserPrincipal principal,
-            PrizeEntitlementSettlementRequest request) {
-        User admin = requireAdmin(principal);
-        // Match the session -> entitlement -> wallet lock order used by review and finalization.
-        Long sessionId = prizeEntitlementRepository.findSessionIdById(entitlementId)
-                .orElseThrow(() -> new NotFoundException("ENTITLEMENT_NOT_FOUND", "Prize entitlement not found"));
-        GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
-                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
-        PrizeEntitlement entitlement = prizeEntitlementRepository.findByIdForUpdate(entitlementId).orElseThrow();
-        if (entitlement.getStatus() == PrizeEntitlementStatus.SETTLED) {
-            if (request.settlementReference().trim().equals(entitlement.getSettlementReference())) {
-                return toPrizeEntitlementResponse(entitlement);
-            }
-            throw new ConflictException("PAYOUT_ALREADY_SETTLED", "Prize has already been settled");
-        }
-        requirePayoutsEnabled();
-        if (entitlement.getStatus() != PrizeEntitlementStatus.PENDING
-                || entitlement.getWinClaim().getStatus() != WinClaimStatus.APPROVED) {
-            throw new ConflictException("PRIZE_NOT_PAYABLE", "Only pending approved prizes can be paid");
-        }
-        if (entitlement.getSettlementPath() != PrizeSettlementPath.PLAYER_WALLET) {
-            throw new ConflictException("PRIZE_SETTLEMENT_PATH_UNSUPPORTED",
-                    "This prize settlement path is not supported by the wallet settlement flow");
-        }
-        if (entitlement.getWinClaim().getReviewedBy() != null
-                && entitlement.getWinClaim().getReviewedBy().getId().equals(admin.getId())) {
-            throw new ConflictException("CLAIM_REVIEWER_CANNOT_SETTLE",
-                    "A staff member cannot settle a claim they reviewed");
-        }
-        if (entitlement.getClaimant().getId().equals(admin.getId())) {
-            throw new ConflictException("CLAIMANT_CANNOT_SETTLE",
-                    "A staff member cannot settle their own prize claim");
-        }
-        winClaimSessionValidator.validate(session.getState());
-        funding.requireFunded(session);
-        if (entitlement.getPrizeAmount().compareTo(winners.share(entitlement.getWinClaim())) != 0) {
-            throw new ConflictException("PRIZE_SHARE_MISMATCH", "The entitlement differs from the authoritative prize share");
-        }
-        ensureWallet(entitlement.getClaimant());
-        Wallet wallet = walletRepository.findByOwnerIdForUpdate(entitlement.getClaimant().getId()).orElseThrow();
-        if (!wallet.getCurrency().equals(entitlement.getCurrency())) {
-            throw new ConflictException("CURRENCY_MISMATCH", "Prize currency must match the destination wallet");
-        }
-        BigDecimal before = wallet.getAvailableBalance();
-        BigDecimal after = MoneyValues.money(before.add(entitlement.getPrizeAmount()));
-        wallet.setAvailableBalance(after);
-        walletRepository.save(wallet);
-        walletTransactionRepository.save(WalletTransaction.create(wallet, entitlement.getOperationId(),
-                WalletTransactionType.PRIZE_CREDIT, entitlement.getPrizeAmount(), before, after,
-                wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
-                "BINGO_PRIZE", entitlementId, "Bingo prize credit", null, Instant.now()));
-        entitlement.setStatus(PrizeEntitlementStatus.SETTLED);
-        entitlement.setSettledAt(Instant.now());
-        entitlement.setSettledBy(admin);
-        entitlement.setSettlementReference(request.settlementReference().trim());
-        entitlement.setSettlementNote(request.settlementNote());
-        return toPrizeEntitlementResponse(prizeEntitlementRepository.save(entitlement));
-    }
-
-    @Transactional
-    public IdempotentResult<PrizeEntitlementResponse> settleEntitlement(Long entitlementId,
-            BingoUserPrincipal principal, PrizeEntitlementSettlementRequest request, String idempotencyKey) {
-        User admin = requireAdmin(principal);
-        String path = "/api/v1/admin/prize-entitlements/" + entitlementId + "/settle";
-        String hash = requestHashService.hash("POST", path, request);
-        return idempotencyService.execute(admin.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
-                HttpStatus.OK.value(), PrizeEntitlementResponse.class,
-                () -> settleEntitlement(entitlementId, principal, request));
     }
 
     @Transactional(readOnly = true)
@@ -1295,31 +1225,6 @@ public class BingoGameService {
         PrizeEntitlement entitlement = prizeEntitlementRepository.findById(entitlementId)
                 .orElseThrow(() -> new NotFoundException("ENTITLEMENT_NOT_FOUND", "Prize entitlement not found"));
         return toPrizeEntitlementResponse(entitlement);
-    }
-
-    @Transactional
-    public void validatePrizeForPayment(Long entitlementId) {
-        requirePayoutsEnabled();
-        PrizeEntitlement reference = prizeEntitlementRepository.findById(entitlementId)
-                .orElseThrow(() -> new NotFoundException("ENTITLEMENT_NOT_FOUND", "Prize entitlement not found"));
-        GameSession session = gameSessionRepository.findByIdForUpdate(reference.getSession().getId()).orElseThrow();
-        PrizeEntitlement entitlement = prizeEntitlementRepository.findByIdForUpdate(entitlementId).orElseThrow();
-        winClaimSessionValidator.validate(session.getState());
-        funding.requireFunded(session);
-        if (entitlement.getWinClaim().getStatus() != WinClaimStatus.APPROVED
-                || entitlement.getPrizeAmount().compareTo(winners.share(entitlement.getWinClaim())) != 0) {
-            throw new ConflictException("PRIZE_NOT_PAYABLE", "Prize must match an approved authoritative winner share");
-        }
-        if (entitlement.getSettlementPath() != PrizeSettlementPath.PLAYER_WALLET) {
-            throw new ConflictException("PRIZE_SETTLEMENT_PATH_UNSUPPORTED",
-                    "This prize settlement path is not supported by the wallet settlement flow");
-        }
-    }
-
-    public void requirePayoutsEnabled() {
-        if (!prizeSettlementPolicy.settlementEnabledForUpdate()) {
-            throw new ConflictException("PRIZE_SETTLEMENT_BLOCKED", "Prize settlement is paused by Admin policy");
-        }
     }
 
 
@@ -1426,6 +1331,31 @@ public class BingoGameService {
         return principal.getUser();
     }
 
+    private User requireClaimReviewer(BingoUserPrincipal principal) {
+        if (principal == null || !principal.isEnabled() || !principal.getUser().isActive()
+                || !(principal.getUser().hasRole(UserRole.ADMIN)
+                        || principal.getUser().hasRole(UserRole.SUPPORT))) {
+            throw new AccessDeniedException("An active admin or support account is required");
+        }
+        return principal.getUser();
+    }
+
+    private void creditPrizeToWallet(PrizeEntitlement entitlement) {
+        ensureWallet(entitlement.getClaimant());
+        Wallet wallet = walletRepository.findByOwnerIdForUpdate(entitlement.getClaimant().getId()).orElseThrow();
+        if (!wallet.getCurrency().equals(entitlement.getCurrency())) {
+            throw new ConflictException("CURRENCY_MISMATCH", "Prize currency must match the destination wallet");
+        }
+        BigDecimal before = wallet.getAvailableBalance();
+        BigDecimal after = MoneyValues.money(before.add(entitlement.getPrizeAmount()));
+        wallet.setAvailableBalance(after);
+        walletRepository.save(wallet);
+        walletTransactionRepository.save(WalletTransaction.create(wallet, entitlement.getOperationId(),
+                WalletTransactionType.PRIZE_CREDIT, entitlement.getPrizeAmount(), before, after,
+                wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
+                "BINGO_PRIZE", entitlement.getId(), "Bingo prize credit", null, Instant.now()));
+    }
+
     private Wallet ensureWallet(User owner) {
         return walletRepository.findByOwnerId(owner.getId()).orElseGet(() -> {
             Wallet wallet = Wallet.create(owner, "ETB");
@@ -1455,7 +1385,7 @@ public class BingoGameService {
         entitlement.setTicket(claim.getTicket());
         entitlement.setClaimant(claim.getClaimant());
         entitlement.setPrizeType(config.prizeType());
-        entitlement.setSettlementPath(config.settlementPath());
+        entitlement.setSettlementPath(PrizeSettlementPath.PLAYER_WALLET);
         entitlement.setStatus(PrizeEntitlementStatus.PENDING);
         entitlement.setPrizeAmount(winners.share(claim));
         entitlement.setCurrency(claim.getSession().getCurrencySnapshot());
@@ -1635,7 +1565,7 @@ public class BingoGameService {
                 entitlement == null ? null : entitlement.getSettlementPath(),
                 claim.getSession().getEndedAt() == null || claim.getSession().getClaimWindowSeconds() == null
                         ? null : claim.getSession().getEndedAt().plusSeconds(claim.getSession().getClaimWindowSeconds()),
-                claimNextAction(claim, entitlement), prizeSettlementPolicy.isSettlementEnabled());
+                claimNextAction(claim, entitlement), true);
     }
 
     private String claimNextAction(WinClaim claim, PrizeEntitlement entitlement) {
@@ -1671,7 +1601,7 @@ public class BingoGameService {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), prizeSettlementPolicy.isSettlementEnabled());
+                entitlement.getSettlementNote(), true);
     }
 
     private BingoRoomResponse toRoomResponse(BingoRoom room) {
@@ -1747,7 +1677,7 @@ public class BingoGameService {
                 drawEventRepository.countBySessionId(session.getId()),
                 session.getCreatedAt(),
                 session.getUpdatedAt(), session.getMinimumHouseMarginBps(),
-                session.getClaimWindowSeconds(), prizeSettlementPolicy.isSettlementEnabled(), funding.summarize(session),
+                session.getClaimWindowSeconds(), true, funding.summarize(session),
                 session.getVersion());
     }
 
@@ -1771,7 +1701,7 @@ public class BingoGameService {
                 drawEventRepository.countBySessionId(session.getId()),
                 session.getCreatedAt(),
                 session.getUpdatedAt(), session.getClaimWindowSeconds(),
-                readPrizes(session.getPrizesSnapshotJson()), prizeSettlementPolicy.isSettlementEnabled());
+                readPrizes(session.getPrizesSnapshotJson()), true);
     }
 
     private Instant salesCutoffAt(GameSession session) {

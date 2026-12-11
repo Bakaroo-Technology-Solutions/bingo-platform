@@ -19,7 +19,6 @@ import { useIdempotencyKey } from "../common/useIdempotencyKey";
 const patterns = ["LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE", "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE", "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE", "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE", "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H", "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS"];
 type PrizeDraft = Omit<BingoPatternConfig, "amount" | "settlementPath"> & {
   amount: string;
-  settlementPath: "PLAYER_WALLET";
 };
 
 export function SessionEditPage() {
@@ -69,7 +68,6 @@ export function SessionEditPage() {
     setPrizes((session.configuredPrizes ?? []).map((prize) => ({
       ...prize,
       amount: String(prize.amount),
-      settlementPath: "PLAYER_WALLET",
     })));
   }, [session, room, deviceTimeZone]);
 
@@ -101,7 +99,11 @@ export function SessionEditPage() {
       scheduledStartAt: start!.instant!.toISOString(),
       state,
       configuredPatterns: prizes.map((prize) => prize.prizeType),
-      configuredPrizes: prizes.map((prize) => ({ ...prize, amount: Number(prize.amount) })),
+      configuredPrizes: prizes.map((prize) => ({
+        prizeType: prize.prizeType,
+        amount: Number(prize.amount),
+        settlementPath: "PLAYER_WALLET",
+      })),
       ticketPrice: Number(ticketPrice),
       prizePercentage: Number(prizePercentage),
       currency: currency.trim().toUpperCase(),
@@ -184,7 +186,6 @@ export function SessionEditPage() {
                 {patterns.map((pattern) => <MenuItem key={pattern} value={pattern} disabled={prizes.some((item, other) => other !== index && item.prizeType === pattern)}>{translateAdminValue(pattern, t)}</MenuItem>)}
               </TextField></Grid>
               <Grid item xs={12} sm={4}><TextField label={`${t("Prize amount")} (${session.currency})`} type="number" value={prize.amount} inputProps={{ min: session.sessionCapacity / 100, step: 0.01 }} onChange={(event) => changePrize(index, { amount: event.target.value })} fullWidth /></Grid>
-              <Grid item xs={12} sm={4}><TextField select label={t("Settlement")} value="PLAYER_WALLET" fullWidth><MenuItem value="PLAYER_WALLET">{t("Player wallet")}</MenuItem></TextField></Grid>
             </Grid>)}
           </Stack>
           <Stack direction="row" spacing={1} justifyContent="space-between" flexWrap="wrap">

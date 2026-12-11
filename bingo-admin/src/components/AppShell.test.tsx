@@ -234,7 +234,8 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Transfer history" })[0]).toHaveAttribute("href", "/wallet/transfers");
     expect(screen.queryByRole("link", { name: "Audit logs" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Rooms" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Win claims" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Reviews/ }));
+    expect(screen.getByRole("link", { name: "Win claims" })).toHaveAttribute("href", "/claims");
     expect(screen.queryByRole("link", { name: "Prize entitlements" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Promotional rewards" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Promotional reward grants" })[0]).toHaveAttribute(

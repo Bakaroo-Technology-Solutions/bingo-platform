@@ -197,7 +197,7 @@ export function ClaimsPage() {
         <AdminPageHeader
           title={t("Win claims")}
           description={t(
-            "Server validation establishes claim eligibility. Admin approval creates a prize entitlement; wallet settlement is a separate action.",
+            "Review the server-validated claim. Approving it credits the verified prize amount to the player's wallet.",
           )}
           refresh={{
             isFetching:
@@ -358,10 +358,10 @@ export function ClaimsPage() {
         {approvedEntitlementId != null ? (
           <Alert severity="success" action={
             <Button color="inherit" size="small" onClick={() => setReference({ kind: "entitlement", id: approvedEntitlementId })}>
-              {t("View prize entitlement #")}{approvedEntitlementId}
+              {t("View wallet credit #")}{approvedEntitlementId}
             </Button>
           }>
-            {t("Claim approved and entitlement created. The player's wallet has not been credited; settlement is separate.")}
+            {t("Claim approved and the prize was credited to the player's wallet.")}
           </Alert>
         ) : null}
 
@@ -375,7 +375,7 @@ export function ClaimsPage() {
                 <TableCell>{t("Pattern")}</TableCell>
                 <TableCell>{t("Status")}</TableCell>
                 <TableCell>{t("Validation")}</TableCell>
-                <TableCell>{t("Entitlement / settlement")}</TableCell>
+                <TableCell>{t("Prize credit")}</TableCell>
                 <TableCell align="right">{t("Draw seq.")}</TableCell>
                 <TableCell>{t("Submitted")}</TableCell>
                 <TableCell align="right">{t("Actions")}</TableCell>
@@ -604,7 +604,7 @@ export function ClaimsPage() {
                 </Alert>
               ) : null}
               {mode === "APPROVE" ? <Alert severity="info">
-                {t("Approval validates the claim and creates a prize entitlement. It does not credit the player's wallet. Settlement is a separate authorized action.")}
+                {t("Approval validates the claim and credits the verified prize amount to the player's wallet.")}
               </Alert> : null}
               <TextField
                 label={
