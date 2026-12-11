@@ -226,23 +226,24 @@ test('G02 and S07: anonymous callers cannot view or mutate game administration',
   expect(denied.status()).toBe(401);
 });
 
-test('C11: prize settlement remains blocked in the admin UI and API until finance controls are approved', async ({ page }) => {
+test('legacy prize-entitlements route redirects to claims and removed payout endpoints stay unavailable', async ({ page }) => {
   await loginAdmin(page);
   const accessToken = await token(page);
-  const listPromise = page.waitForResponse(response =>
-    response.url().includes('/api/v1/admin/prize-entitlements') && response.request().method() === 'GET');
+  let oldListRequested = false;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/v1/admin/prize-entitlements') oldListRequested = true;
+  });
   await page.goto('/prize-entitlements');
-  await expect(page.getByRole('heading', { name: 'Prize entitlements' })).toBeVisible();
-  await expect(page.getByText(/Prize settlement is blocked until payout evidence/)).toBeVisible();
-  const list = await listPromise;
-  expect(list.status()).toBe(200);
-  expect((await list.json()).totalElements).toBe(0);
-  await screenshot(page, 'prize-settlement-blocked');
+  await expect(page).toHaveURL(/\/claims$/);
+  await expect(page.getByRole('heading', { name: 'Win claims' })).toBeVisible();
+  expect(oldListRequested).toBeFalsy();
 
+  const collection = await page.request.get(`${backend}/api/v1/admin/prize-entitlements?size=20`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  expect(collection.status()).toBe(404);
   const attempt = await page.request.post(`${backend}/api/v1/admin/prize-entitlements/1/settle`, {
     headers: { Authorization: `Bearer ${accessToken}` },
-    data: { settlementReference: `QA-M02E-BLOCKED-${suffix}`, settlementNote: 'Synthetic guard verification only' },
   });
-  expect(attempt.status()).toBe(409);
-  expect((await attempt.json()).code).toBe('PRIZE_SETTLEMENT_BLOCKED');
+  expect(attempt.status()).toBe(404);
 });
