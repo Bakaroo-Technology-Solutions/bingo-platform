@@ -138,7 +138,7 @@ try:
         "--spring.profiles.active=dev",
         "--spring.profiles.include=",
         "--spring.config.import=file:.env[.properties]",
-        "--server.address=" + os.environ.get("LOCAL_BACKEND_BIND_ADDRESS", "127.0.0.1"), "--server.port=8080",
+        "--server.address=" + os.environ.get("LOCAL_BACKEND_BIND_ADDRESS", "0.0.0.0"), "--server.port=8080",
         "--spring.datasource.url=jdbc:mysql://localhost:3307/bingotest?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
         "--spring.datasource.username=root",
         "--spring.datasource.password=root",

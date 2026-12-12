@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Box, Button, Card, CardContent, FormControlLabel, Stack, Switch, Tab, Tabs, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, CardContent, FormControlLabel, LinearProgress, Stack, Switch, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import {
@@ -9,15 +9,19 @@ import {
   playerAnnouncements,
   playerBannerSlides,
   playerAppSettings,
+  playerApkRelease,
   savePlayerAppSettings,
   updatePlayerAnnouncement,
   uploadPlayerBannerImage,
+  uploadPlayerApk,
   type PlayerAnnouncementRequest,
   type PlayerAnnouncementResponse,
+  type PlayerApkReleaseResponse,
   type PlayerAppSettingsRequest,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { TelebirrDepositAccountsPage } from "../wallet/TelebirrDepositAccountsPage";
 
 const emptySettings: PlayerAppSettingsRequest = {
   bannerTitleEn: "", bannerTitleAm: "", bannerBodyEn: "", bannerBodyAm: "",
@@ -35,13 +39,22 @@ export function PlayerAppPage() {
   const settingsQuery = useQuery({ queryKey: ["player-app-settings"], queryFn: playerAppSettings });
   const messagesQuery = useQuery({ queryKey: ["player-app-messages"], queryFn: playerAnnouncements });
   const bannersQuery = useQuery({ queryKey: ["player-app-banners"], queryFn: playerBannerSlides });
+  const apkQuery = useQuery({ queryKey: ["player-app-apk"], queryFn: playerApkRelease });
   const [settings, setSettings] = useState(emptySettings);
   const [message, setMessage] = useState(emptyAnnouncement);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [banner, setBanner] = useState<PlayerAnnouncementRequest>({ ...emptyAnnouncement, showInCarousel: true });
   const [editingBannerId, setEditingBannerId] = useState<number | null>(null);
   const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
-  const [activeTab, setActiveTab] = useState("information");
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).get("tab") === "telebirr"
+      ? "telebirr"
+      : "information",
+  );
+  const [apkFile, setApkFile] = useState<File | null>(null);
+  const [apkProgress, setApkProgress] = useState(0);
+  const [apkNotice, setApkNotice] = useState<string | null>(null);
+  const [apkFileError, setApkFileError] = useState<string | null>(null);
 
   useEffect(() => {
     if (settingsQuery.data) setSettings({
@@ -95,6 +108,15 @@ export function PlayerAppPage() {
       client.invalidateQueries({ queryKey: ["player-app-banners"] }),
     ]),
   });
+  const uploadApk = useMutation({
+    mutationFn: (file: File) => uploadPlayerApk(file, setApkProgress),
+    onSuccess: async (release: PlayerApkReleaseResponse) => {
+      client.setQueryData(["player-app-apk"], release);
+      setApkFile(null);
+      setApkProgress(0);
+      setApkNotice(t("APK uploaded. The public download link now serves this version."));
+    },
+  });
 
   const updateSettingsField = (field: keyof PlayerAppSettingsRequest, value: string) =>
     setSettings(current => ({ ...current, [field]: value }));
@@ -131,6 +153,8 @@ export function PlayerAppPage() {
       <Tab id="player-app-tab-information" aria-controls="player-app-panel-information" value="information" label={t("App information")} />
       <Tab id="player-app-tab-carousel" aria-controls="player-app-panel-carousel" value="carousel" label={t("Carousel slides")} />
       <Tab id="player-app-tab-messages" aria-controls="player-app-panel-messages" value="messages" label={t("Messages and announcements")} />
+      <Tab id="player-app-tab-telebirr" aria-controls="player-app-panel-telebirr" value="telebirr" label={t("nav.telebirrNumbers")} />
+      <Tab id="player-app-tab-apk" aria-controls="player-app-panel-apk" value="apk" label={t("Android APK")} />
     </Tabs>
 
     <Box role="tabpanel" id="player-app-panel-information" aria-labelledby="player-app-tab-information" hidden={activeTab !== "information"}>
@@ -151,6 +175,95 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
+    </Box>
+
+    <Box role="tabpanel" id="player-app-panel-telebirr" aria-labelledby="player-app-tab-telebirr" hidden={activeTab !== "telebirr"}>
+      {activeTab === "telebirr" && <TelebirrDepositAccountsPage embedded />}
+    </Box>
+
+    <Box role="tabpanel" id="player-app-panel-apk" aria-labelledby="player-app-tab-apk" hidden={activeTab !== "apk"}>
+      <Card>
+        <CardContent>
+          <Typography variant="h6" gutterBottom>{t("Android production APK")}</Typography>
+          {apkQuery.isPending && <LinearProgress aria-label={t("Loading APK details")} />}
+          {apkQuery.error && <Alert severity="error">{getUserFacingErrorMessage(apkQuery.error) ?? t("Could not load APK details.")}</Alert>}
+          {uploadApk.error && <Alert severity="error" sx={{ mb: 2 }}>{getUserFacingErrorMessage(uploadApk.error) ?? t("APK upload failed. Please try again.")}</Alert>}
+          {apkNotice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setApkNotice(null)}>{apkNotice}</Alert>}
+          {apkFileError && <Alert severity="error" sx={{ mb: 2 }}>{apkFileError}</Alert>}
+          {apkQuery.data?.enabled === false && <Alert severity="info">{t("APK uploads are disabled on this server.")}</Alert>}
+          {apkQuery.data?.enabled && <>
+            {apkQuery.data.available && apkQuery.data.downloadUrl ? <>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                {t("Current APK")} · {(apkQuery.data.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                {apkQuery.data.uploadedAt ? ` · ${formatEthiopianDateTime(apkQuery.data.uploadedAt)}` : ""}
+              </Typography>
+              <Stack spacing={1} sx={{ mb: 2 }}>
+                <TextField
+                  label={t("Public download link")}
+                  value={apkQuery.data.downloadUrl}
+                  InputProps={{ readOnly: true }}
+                  fullWidth
+                />
+                <Button
+                  variant="outlined"
+                  onClick={async () => {
+                    const downloadUrl = apkQuery.data?.downloadUrl;
+                    if (!downloadUrl) return;
+                    try {
+                      await navigator.clipboard.writeText(downloadUrl);
+                      setApkNotice(t("Download link copied."));
+                    } catch {
+                      setApkFileError(t("Could not copy the download link."));
+                    }
+                  }}
+                  sx={{ alignSelf: "flex-start" }}
+                >
+                  {t("Copy download link")}
+                </Button>
+              </Stack>
+              {apkQuery.data.sha256 && <Typography variant="caption" color="text.secondary" sx={{ display: "block", overflowWrap: "anywhere", mb: 2 }}>
+                SHA-256: {apkQuery.data.sha256}
+              </Typography>}
+            </> : <Typography color="text.secondary" sx={{ mb: 2 }}>{t("No APK is published yet.")}</Typography>}
+            <Typography variant="body2" sx={{ mb: 1 }}>
+              {t("Uploading a new APK replaces the current file at the public link. Maximum size: 100 MB.")}
+            </Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ xs: "stretch", sm: "center" }}>
+              <Button component="label" variant="outlined" disabled={uploadApk.isPending} sx={{ alignSelf: { xs: "flex-start", sm: "center" } }}>
+                {apkFile?.name ?? t("Choose APK")}
+                <input
+                  hidden
+                  type="file"
+                  accept=".apk,application/vnd.android.package-archive"
+                  onChange={event => {
+                    const file = event.target.files?.[0] ?? null;
+                    setApkFileError(null);
+                    setApkNotice(null);
+                      uploadApk.reset();
+                    if (file && file.size > 100 * 1024 * 1024) {
+                      setApkFile(null);
+                      setApkFileError(t("APK files must be 100 MB or smaller."));
+                      return;
+                    }
+                    setApkFile(file);
+                  }}
+                />
+              </Button>
+              <Button
+                variant="contained"
+                disabled={!apkFile || uploadApk.isPending}
+                onClick={() => apkFile && uploadApk.mutate(apkFile)}
+              >
+                {uploadApk.isPending ? t("Uploading...") : t("Upload APK")}
+              </Button>
+            </Stack>
+            {uploadApk.isPending && <Box sx={{ mt: 2 }}>
+              <LinearProgress variant="determinate" value={apkProgress} />
+              <Typography variant="caption" color="text.secondary">{apkProgress}%</Typography>
+            </Box>}
+          </>}
+        </CardContent>
+      </Card>
     </Box>
 
     <Box role="tabpanel" id="player-app-panel-carousel" aria-labelledby="player-app-tab-carousel" hidden={activeTab !== "carousel"}>

@@ -128,6 +128,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  Widget _profileLoadErrorNotice(
+    BuildContext context,
+    AppLocalizations localizations,
+  ) => SectionCard(
+    child: Row(
+      children: [
+        Icon(
+          Icons.error_outline_rounded,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(localizations.profileLoadError)),
+        TextButton(
+          onPressed: _refreshProfile,
+          child: Text(localizations.retry),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _showChangePinDialog() async {
     final localizations = AppLocalizations.of(context)!;
     final formKey = GlobalKey<FormState>();
@@ -365,6 +385,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 FutureBuilder<WalletBalance>(
                   future: _walletFuture,
                   builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _profileLoadErrorNotice(context, localizations),
+                      );
+                    }
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const LinearProgressIndicator();
+                    }
                     final balance = snapshot.data;
                     if (balance == null) return const SizedBox.shrink();
                     return Padding(
@@ -379,8 +408,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 FutureBuilder<PlayerAppContent>(
                   future: _contentFuture,
                   builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _profileLoadErrorNotice(context, localizations);
+                    }
                     final content = snapshot.data;
-                    if (content == null) return const SizedBox.shrink();
+                    if (content == null) {
+                      return const LinearProgressIndicator();
+                    }
                     final isAmharic =
                         Localizations.localeOf(context).languageCode == 'am';
                     final title =
@@ -413,11 +447,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             (body == null || body.isEmpty) &&
                             (content.bannerImageUrl == null ||
                                 content.bannerImageUrl!.isEmpty) &&
-                            announcements.isEmpty) {
+                            announcements.isEmpty &&
+                            !announcementsSnapshot.hasError) {
                           return const SizedBox.shrink();
                         }
                         return Column(
                           children: [
+                            if (announcementsSnapshot.hasError)
+                              _profileLoadErrorNotice(context, localizations),
                             if ((title?.isNotEmpty ?? false) ||
                                 (body?.isNotEmpty ?? false) ||
                                 (content.bannerImageUrl?.isNotEmpty ?? false) ||
@@ -537,7 +574,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(localizations.autoMarkNumbers),
-                      subtitle: Text(localizations.profileAutoMarkDescription),
                       value: profile.autoMarkCalledNumbers,
                       onChanged: _isSavingAutoMark
                           ? null
@@ -629,9 +665,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.delete_outline_rounded),
                   title: Text(localizations.accountDeletionRequest),
-                  subtitle: Text(
-                    localizations.accountDeletionRequestDescription,
-                  ),
                   trailing: const Icon(Icons.open_in_new_rounded),
                   onTap: () => ExternalLink.open(
                     'https://bingo.bakaroo.com/account-deletion/',
@@ -696,6 +729,7 @@ class _CalendarPreferenceSelectorState
         ),
         DropdownButtonFormField<String>(
           key: ValueKey('$calendar-$_saving'),
+          isExpanded: true,
           initialValue: calendar,
           items: [
             DropdownMenuItem(value: 'AUTO', child: Text(l.calendarAutomatic)),

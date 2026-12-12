@@ -161,7 +161,9 @@ void main() {
     final api = _SupportApi()..pages[0] = [_ticket(1, 'First ticket')];
     final container = await _mount(tester, api, _SupportStorage());
     addTearDown(container.dispose);
-    final l = AppLocalizations.of(tester.element(find.byType(SupportScreen)))!;
+    final l = AppLocalizations.of(
+      tester.element(find.byType(SupportScreen, skipOffstage: false)),
+    )!;
     api.ticketFailures.add(ApiError(code: 'NETWORK_ERROR'));
 
     await tester.tap(find.text(l.supportLoadMore));
@@ -228,6 +230,9 @@ void main() {
     addTearDown(container.dispose);
     await tester.tap(find.byKey(const ValueKey('support-create-button')));
     await tester.pumpAndSettle();
+    final l = AppLocalizations.of(
+      tester.element(find.byType(SupportScreen, skipOffstage: false)),
+    )!;
     await tester.enterText(
       find.byKey(const ValueKey('support-subject-field')),
       'Account access',
@@ -240,13 +245,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('support-submit-button')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'Unable to save this request securely. Try again before submitting.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(l.supportRequestSaveError), findsOneWidget);
     expect(api.createRequests, isEmpty);
+  });
+
+  testWidgets('blocks submission until pending request restoration succeeds', (
+    tester,
+  ) async {
+    final api = _SupportApi();
+    final storage = _SupportStorage()
+      ..failReads = true
+      ..pending = const PendingSupportTicket(
+        SupportTicketCreateRequest(
+          subject: 'Restored subject',
+          description: 'Restored description',
+          category: 'WALLET',
+          priority: 'HIGH',
+        ),
+        'restored-key',
+      );
+    final container = await _mount(tester, api, storage);
+    addTearDown(container.dispose);
+    final l = AppLocalizations.of(tester.element(find.byType(SupportScreen)))!;
+
+    await tester.tap(find.byKey(const ValueKey('support-create-button')));
+    await tester.pumpAndSettle();
+    expect(find.text(l.supportPendingRestoreError), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('support-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    storage.failReads = false;
+    await tester.tap(
+      find.byKey(const ValueKey('support-retry-pending-restore')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('support-subject-field')),
+          )
+          .controller!
+          .text,
+      'Restored subject',
+    );
+    await tester.tap(find.byKey(const ValueKey('support-submit-button')));
+    await tester.pumpAndSettle();
+    expect(api.createKeys, ['restored-key']);
   });
 
   testWidgets('keeps the reply key when the server outcome is unknown', (
@@ -411,6 +461,7 @@ class _MemorySessionStorage extends SessionStorage {
 class _SupportStorage extends PendingSupportTicketStorage {
   PendingSupportTicket? pending;
   bool failWrites = false;
+  bool failReads = false;
   final pendingReplies = <(int, int), PendingSupportReply>{};
   final pendingWrites = <({int userId, PendingSupportTicket request})>[];
   final replyWrites =
@@ -419,7 +470,10 @@ class _SupportStorage extends PendingSupportTicketStorage {
   final replyClears = <(int, int)>[];
 
   @override
-  Future<PendingSupportTicket?> read(int userId) async => pending;
+  Future<PendingSupportTicket?> read(int userId) async {
+    if (failReads) throw StateError('secure storage unavailable');
+    return pending;
+  }
 
   @override
   Future<void> write(int userId, PendingSupportTicket value) async {

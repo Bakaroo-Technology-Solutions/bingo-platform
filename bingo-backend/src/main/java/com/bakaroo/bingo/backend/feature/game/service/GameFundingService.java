@@ -28,11 +28,23 @@ public class GameFundingService {
                 .map(BingoPrizeConfig::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal costs = session.getSessionCostReserve() == null ? BigDecimal.ZERO : session.getSessionCostReserve();
         int margin = session.getMinimumHouseMarginBps() == null ? 10000 : session.getMinimumHouseMarginBps();
-        BigDecimal retained = ticketSales.multiply(BigDecimal.valueOf(margin))
+        BigDecimal percentageRetention = ticketSales.multiply(BigDecimal.valueOf(margin))
                 .divide(BigDecimal.valueOf(10000), 2, RoundingMode.CEILING);
+        BigDecimal feeFloor = session.getMinimumPlatformFeeSnapshot() == null
+                ? BigDecimal.ZERO
+                : session.getMinimumPlatformFeeSnapshot();
+        BigDecimal retained = percentageRetention.max(feeFloor);
         BigDecimal required = liability.add(costs).add(retained);
         return new FundingSummary(ticketSales, liability, costs, retained, required,
                 ticketSales.signum() > 0 && ticketSales.compareTo(required) >= 0);
+    }
+
+    public BigDecimal ticketSalesRevenue(Long sessionId) {
+        return sum("""
+                select sum(t.session.ticketPriceSnapshot)
+                from Ticket t
+                where t.session.id = :id
+                """, sessionId);
     }
 
     private BigDecimal sum(String query, Long id) {

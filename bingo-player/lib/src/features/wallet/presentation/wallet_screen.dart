@@ -8,8 +8,10 @@ import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_withdrawal_storage.dart';
+import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
 import 'package:bingo_player/src/features/wallet/domain/deposit_validation.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
@@ -17,6 +19,7 @@ import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -31,6 +34,11 @@ final walletDepositPaymentInstructionsProvider =
     FutureProvider.autoDispose<PaymentInstructions>(
       (ref) =>
           ref.read(walletRepositoryProvider).getDepositPaymentInstructions(),
+    );
+
+final walletDepositReceivingAccountsProvider =
+    FutureProvider.autoDispose<List<DepositReceivingAccount>>(
+      (ref) => ref.read(walletRepositoryProvider).getDepositReceivingAccounts(),
     );
 
 final walletTransactionsProvider = FutureProvider.autoDispose
@@ -318,6 +326,9 @@ class DepositSubmissionScreen extends ConsumerStatefulWidget {
 
 class _DepositSubmissionScreenState
     extends ConsumerState<DepositSubmissionScreen> {
+  bool _restoringPendingDeposit = true;
+  bool _pendingDepositRestoreFailed = false;
+  bool _pendingDepositRestoreStarted = false;
   bool _submittingDeposit = false;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
@@ -327,6 +338,62 @@ class _DepositSubmissionScreenState
   bool _depositOutcomeUnknown = false;
   String? _depositError;
   ApiError? _depositApiError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final userId = ref.read(authSessionControllerProvider).session?.user.id;
+      if (userId == null) {
+        setState(() {
+          _restoringPendingDeposit = false;
+          _pendingDepositRestoreFailed = true;
+          _depositError = AppLocalizations.of(context)!.errorGeneric;
+        });
+        return;
+      }
+      unawaited(_restorePendingDeposit(userId));
+    });
+  }
+
+  Future<void> _restorePendingDeposit(int userId) async {
+    if (_pendingDepositRestoreStarted) return;
+    _pendingDepositRestoreStarted = true;
+    setState(() {
+      _restoringPendingDeposit = true;
+      _pendingDepositRestoreFailed = false;
+      _depositError = null;
+    });
+    try {
+      final pending = await ref
+          .read(pendingWalletMutationStorageProvider)
+          .readDeposit(userId);
+      if (!mounted) return;
+      setState(() {
+        _pendingDeposit = pending?.request;
+        _pendingDepositIdempotencyKey = pending?.idempotencyKey;
+        _depositOutcomeUnknown = pending != null;
+        if (pending != null) {
+          _depositAmountController.text = pending.request.submittedCashAmount
+              .toString();
+          _depositReferenceController.text = pending.request.telebirrReference;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pendingDepositRestoreFailed = true;
+          _depositError = AppLocalizations.of(
+            context,
+          )!.walletPendingRestoreError;
+        });
+      }
+    } finally {
+      _restoringPendingDeposit = false;
+      if (mounted) setState(() {});
+    }
+  }
 
   @override
   void dispose() {
@@ -343,6 +410,7 @@ class _DepositSubmissionScreenState
   }
 
   Future<void> _confirmDeposit(String currency) async {
+    if (_restoringPendingDeposit || _pendingDepositRestoreFailed) return;
     if (_depositOutcomeUnknown && _pendingDeposit != null) {
       await _submitPendingDeposit();
       return;
@@ -361,6 +429,13 @@ class _DepositSubmissionScreenState
   Future<void> _submitPendingDeposit() async {
     final request = _pendingDeposit;
     if (request == null || _submittingDeposit) return;
+    final userId = ref.read(authSessionControllerProvider).session?.user.id;
+    if (userId == null) {
+      setState(
+        () => _depositError = AppLocalizations.of(context)!.errorGeneric,
+      );
+      return;
+    }
     final key = _pendingDepositIdempotencyKey ?? const Uuid().v4();
     setState(() {
       _pendingDepositIdempotencyKey = key;
@@ -369,7 +444,31 @@ class _DepositSubmissionScreenState
       _depositApiError = null;
     });
     try {
+      await ref
+          .read(pendingWalletMutationStorageProvider)
+          .writeDeposit(
+            userId,
+            PendingDeposit(request: request, idempotencyKey: key),
+          );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _depositError = AppLocalizations.of(context)!.walletPendingSaveError;
+          _submittingDeposit = false;
+        });
+      }
+      return;
+    }
+    setState(() => _depositOutcomeUnknown = true);
+    try {
       await ref.read(walletRepositoryProvider).submitDeposit(request, key);
+      try {
+        await ref
+            .read(pendingWalletMutationStorageProvider)
+            .clearDeposit(userId);
+      } catch (_) {
+        // A replay with the same key safely recovers a committed deposit.
+      }
       if (!mounted) return;
       setState(() {
         _pendingDeposit = null;
@@ -393,6 +492,15 @@ class _DepositSubmissionScreenState
         _depositOutcomeUnknown = parsed.outcomeUnknown;
         if (!parsed.outcomeUnknown) _pendingDepositIdempotencyKey = null;
       });
+      if (!parsed.outcomeUnknown) {
+        try {
+          await ref
+              .read(pendingWalletMutationStorageProvider)
+              .clearDeposit(userId);
+        } catch (_) {
+          // A definitive rejection cannot debit funds; a retry writes a fresh key.
+        }
+      }
       if (!parsed.outcomeUnknown) ref.invalidate(walletBalanceProvider);
     } finally {
       if (mounted && _submittingDeposit) {
@@ -408,6 +516,9 @@ class _DepositSubmissionScreenState
     final paymentInstructionsAsync = ref.watch(
       walletDepositPaymentInstructionsProvider,
     );
+    final receivingAccountsAsync = ref.watch(
+      walletDepositReceivingAccountsProvider,
+    );
     final paymentInstructionsReady =
         paymentInstructionsAsync.asData?.value.paymentInstructions
             .trim()
@@ -415,13 +526,21 @@ class _DepositSubmissionScreenState
         false;
 
     return PopScope<bool>(
-      canPop: !_submittingDeposit && !_depositOutcomeUnknown,
+      canPop:
+          !_submittingDeposit &&
+          !_restoringPendingDeposit &&
+          !_pendingDepositRestoreFailed &&
+          !_depositOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-deposit-submission-screen'),
         appBar: AppBar(
           title: Text(localizations.submitDeposit),
           leading: IconButton(
-            onPressed: _submittingDeposit || _depositOutcomeUnknown
+            onPressed:
+                _submittingDeposit ||
+                    _restoringPendingDeposit ||
+                    _pendingDepositRestoreFailed ||
+                    _depositOutcomeUnknown
                 ? null
                 : _cancelDeposit,
             icon: const Icon(Icons.arrow_back),
@@ -438,151 +557,491 @@ class _DepositSubmissionScreenState
                   localizations.errorGeneric,
               onAction: () => ref.invalidate(walletBalanceProvider),
             ),
-            data: (balance) => ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                SectionCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(localizations.balanceDisclaimer),
-                      const SizedBox(height: 12),
-                      if (paymentInstructionsAsync.isLoading)
-                        Text(localizations.depositPaymentInstructionsLoading)
-                      else if (paymentInstructionsAsync.hasError)
-                        Text(
-                          localizations.depositReceivingAccountsUnavailable,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        )
-                      else if (paymentInstructionsAsync.hasValue) ...[
-                        Text(
-                          localizations.depositPaymentInstructionsTitle,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        Text(
-                          '${paymentInstructionsAsync.value!.providerName} · '
-                          '${paymentInstructionsAsync.value!.businessAccount} · '
-                          '${paymentInstructionsAsync.value!.currency}\n'
-                          '${paymentInstructionsAsync.value!.paymentInstructions}',
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Form(
-                        key: _depositFormKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TextFormField(
-                              key: const ValueKey('deposit-amount-field'),
-                              controller: _depositAmountController,
-                              enabled: !_submittingDeposit,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    '${localizations.amountLabel} (${balance.currency})',
-                                errorText: fieldErrorMessage(
-                                  _depositApiError,
-                                  'submittedCashAmount',
-                                  localizations,
-                                ),
-                              ),
-                              validator: (value) => depositAmountError(
-                                value ?? '',
-                                minimum: balance.minimumDepositAmount,
-                                maximum: balance.maximumDepositAmount,
-                                l10n: localizations,
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                localizations.depositAmountMaximum(
-                                  '${NumberFormat.decimalPattern(localizations.localeName).format(num.tryParse(balance.maximumDepositAmount) ?? 0)} ${balance.currency}',
-                                ),
-                                key: const ValueKey('deposit-maximum-hint'),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              key: const ValueKey('deposit-reference-field'),
-                              controller: _depositReferenceController,
-                              enabled: !_submittingDeposit,
-                              decoration: InputDecoration(
-                                labelText: localizations.telebirrReferenceLabel,
-                                errorText: fieldErrorMessage(
-                                  _depositApiError,
-                                  'telebirrReference',
-                                  localizations,
-                                ),
-                              ),
-                              validator: (value) => depositReferenceError(
-                                value ?? '',
-                                localizations,
-                              ),
-                            ),
-                            if (_depositError != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                _depositError!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 12,
-                              children: [
-                                OutlinedButton(
-                                  onPressed:
-                                      _submittingDeposit ||
-                                          _depositOutcomeUnknown
-                                      ? null
-                                      : _cancelDeposit,
-                                  child: Text(localizations.cancel),
-                                ),
-                                FilledButton(
-                                  key: const ValueKey(
-                                    'wallet-confirm-deposit-button',
-                                  ),
-                                  onPressed:
-                                      _submittingDeposit ||
-                                          !paymentInstructionsReady
-                                      ? null
-                                      : () => _confirmDeposit(balance.currency),
-                                  child: _submittingDeposit
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : Text(
-                                          _depositOutcomeUnknown
-                                              ? localizations.retry
-                                              : localizations.confirm,
-                                        ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            data: (balance) => _buildDepositContent(
+              context,
+              localizations,
+              balance,
+              paymentInstructionsAsync,
+              receivingAccountsAsync,
+              paymentInstructionsReady,
             ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildDepositContent(
+    BuildContext context,
+    AppLocalizations localizations,
+    WalletBalance balance,
+    AsyncValue<PaymentInstructions> paymentInstructionsAsync,
+    AsyncValue<List<DepositReceivingAccount>> receivingAccountsAsync,
+    bool paymentInstructionsReady,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final amountFormat = NumberFormat.decimalPattern(localizations.localeName)
+      ..maximumFractionDigits = 2;
+    final minimum = amountFormat.format(
+      num.tryParse(balance.minimumDepositAmount) ?? 0,
+    );
+    final maximum = amountFormat.format(
+      num.tryParse(balance.maximumDepositAmount) ?? 0,
+    );
+    final isFormEnabled =
+        !_submittingDeposit &&
+        !_restoringPendingDeposit &&
+        !_pendingDepositRestoreFailed &&
+        !_depositOutcomeUnknown;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: colorScheme.tertiaryContainer,
+            borderRadius: BorderRadius.circular(PlayerRadii.card),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(Icons.info_outline, color: colorScheme.tertiary, size: 20),
+              const SizedBox(width: PlayerSpacing.sm),
+              Expanded(
+                child: paymentInstructionsAsync.when(
+                  loading: () => Text(
+                    localizations.depositPaymentInstructionsLoading,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  error: (error, stack) => Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          localizations.depositReceivingAccountsUnavailable,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => ref.invalidate(
+                          walletDepositPaymentInstructionsProvider,
+                        ),
+                        child: Text(localizations.retry),
+                      ),
+                    ],
+                  ),
+                  data: (instructions) {
+                    final accountDetails = [
+                      instructions.providerName,
+                      instructions.businessAccount,
+                      instructions.currency,
+                    ].where((value) => value.trim().isNotEmpty).join(' · ');
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (accountDetails.isNotEmpty)
+                          Text(
+                            accountDetails,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        if (instructions.paymentInstructions.trim().isNotEmpty)
+                          Text(
+                            instructions.paymentInstructions,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (instructions.paymentInstructions.trim().isEmpty)
+                          Text(
+                            localizations.depositReceivingAccountsUnavailable,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: PlayerSpacing.sm),
+        SectionCard(
+          padding: const EdgeInsets.all(PlayerSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildDepositStepHeader(
+                context,
+                1,
+                localizations.depositPayWithTelebirrTitle,
+              ),
+              const SizedBox(height: PlayerSpacing.xs),
+              receivingAccountsAsync.when(
+                loading: () => Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: PlayerSpacing.xs,
+                  ),
+                  child: Text(
+                    localizations.telebirrDepositNumbersLoading,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                error: (error, stack) => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        localizations.telebirrDepositNumbersError,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.error,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => ref.invalidate(
+                        walletDepositReceivingAccountsProvider,
+                      ),
+                      child: Text(localizations.retry),
+                    ),
+                  ],
+                ),
+                data: (accounts) {
+                  final telebirrAccounts = accounts
+                      .where(
+                        (account) =>
+                            account.bankName.toLowerCase() == 'telebirr',
+                      )
+                      .toList(growable: false);
+                  if (telebirrAccounts.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: PlayerSpacing.xs,
+                      ),
+                      child: Text(
+                        localizations.telebirrDepositNumbersEmpty,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      for (
+                        var index = 0;
+                        index < telebirrAccounts.length;
+                        index++
+                      ) ...[
+                        if (index > 0) const SizedBox(height: PlayerSpacing.xs),
+                        _buildTelebirrRecipientRow(
+                          telebirrAccounts[index],
+                          localizations,
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: PlayerSpacing.sm),
+        SectionCard(
+          padding: const EdgeInsets.all(PlayerSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildDepositStepHeader(
+                context,
+                2,
+                localizations.depositSubmitPaymentDetailsTitle,
+              ),
+              const SizedBox(height: PlayerSpacing.sm),
+              Form(
+                key: _depositFormKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${localizations.amountLabel} (${balance.currency})',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: PlayerSpacing.xs),
+                    TextFormField(
+                      key: const ValueKey('deposit-amount-field'),
+                      controller: _depositAmountController,
+                      enabled: isFormEnabled,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        suffixText: balance.currency,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: PlayerSpacing.sm,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            PlayerRadii.control,
+                          ),
+                          borderSide: BorderSide(
+                            color: colorScheme.outlineVariant,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            PlayerRadii.control,
+                          ),
+                          borderSide: BorderSide(
+                            color: colorScheme.outlineVariant,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            PlayerRadii.control,
+                          ),
+                          borderSide: BorderSide(
+                            color: colorScheme.secondary,
+                            width: 1.5,
+                          ),
+                        ),
+                        errorText: fieldErrorMessage(
+                          _depositApiError,
+                          'submittedCashAmount',
+                          localizations,
+                        ),
+                      ),
+                      validator: (value) => depositAmountError(
+                        value ?? '',
+                        minimum: balance.minimumDepositAmount,
+                        maximum: balance.maximumDepositAmount,
+                        l10n: localizations,
+                      ),
+                    ),
+                    const SizedBox(height: PlayerSpacing.xs),
+                    Text(
+                      localizations.depositAmountRange(
+                        minimum,
+                        maximum,
+                        balance.currency,
+                      ),
+                      key: const ValueKey('deposit-amount-range'),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                    const SizedBox(height: PlayerSpacing.sm),
+                    TextFormField(
+                      key: const ValueKey('deposit-reference-field'),
+                      controller: _depositReferenceController,
+                      enabled: isFormEnabled,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: PlayerSpacing.sm,
+                          vertical: 12,
+                        ),
+                        labelText: localizations.telebirrReferenceLabel,
+                        errorText: fieldErrorMessage(
+                          _depositApiError,
+                          'telebirrReference',
+                          localizations,
+                        ),
+                      ),
+                      validator: (value) =>
+                          depositReferenceError(value ?? '', localizations),
+                    ),
+                    if (_depositError != null) ...[
+                      const SizedBox(height: PlayerSpacing.sm),
+                      Text(
+                        _depositError!,
+                        style: TextStyle(color: colorScheme.error),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: PlayerSpacing.md),
+              SizedBox(
+                width: double.infinity,
+                height: 54,
+                child: FilledButton(
+                  key: const ValueKey('wallet-confirm-deposit-button'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFEB6500),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(PlayerRadii.control),
+                    ),
+                  ),
+                  onPressed:
+                      _submittingDeposit ||
+                          _restoringPendingDeposit ||
+                          _pendingDepositRestoreFailed ||
+                          !paymentInstructionsReady
+                      ? null
+                      : () => _confirmDeposit(balance.currency),
+                  child: _submittingDeposit
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          _restoringPendingDeposit
+                              ? localizations.loading
+                              : _depositOutcomeUnknown
+                              ? localizations.retry
+                              : localizations.depositSubmitAction,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.titleLarge?.copyWith(color: Colors.white),
+                        ),
+                ),
+              ),
+              if (_pendingDepositRestoreFailed) ...[
+                const SizedBox(height: PlayerSpacing.sm),
+                Center(
+                  child: TextButton(
+                    key: const ValueKey('wallet-retry-pending-deposit-restore'),
+                    onPressed: () {
+                      _pendingDepositRestoreStarted = false;
+                      final userId = ref
+                          .read(authSessionControllerProvider)
+                          .session
+                          ?.user
+                          .id;
+                      if (userId != null) {
+                        unawaited(_restorePendingDeposit(userId));
+                      }
+                    },
+                    child: Text(localizations.retry),
+                  ),
+                ),
+              ],
+              const SizedBox(height: PlayerSpacing.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.verified_user_outlined,
+                    color: colorScheme.secondary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: PlayerSpacing.sm),
+                  Flexible(
+                    child: Text(
+                      localizations.balanceDisclaimer,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDepositStepHeader(BuildContext context, int step, String title) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: colorScheme.primary,
+            shape: BoxShape.circle,
+          ),
+          child: Text(
+            '$step',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: colorScheme.onPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: PlayerSpacing.sm),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTelebirrRecipientRow(
+    DepositReceivingAccount account,
+    AppLocalizations localizations,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      key: ValueKey('telebirr-recipient-${account.id}'),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _telebirrRecipientLabel(account),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: PlayerSpacing.xs),
+          Tooltip(
+            message: localizations.copyPhoneNumber,
+            child: TextButton.icon(
+              onPressed: () => _copyPhoneNumber(account.accountNumber),
+              style: TextButton.styleFrom(
+                foregroundColor: colorScheme.secondary,
+                minimumSize: const Size(64, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: Text(localizations.copyShort),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _telebirrRecipientLabel(DepositReceivingAccount account) {
+    final nameParts = account.accountHolderName.trim().split(RegExp(r'\s+'));
+    final firstName = nameParts.isEmpty ? '' : nameParts.first;
+    return firstName.isEmpty
+        ? account.accountNumber
+        : '${account.accountNumber} ($firstName)';
+  }
+
+  Future<void> _copyPhoneNumber(String phoneNumber) async {
+    final localizations = AppLocalizations.of(context)!;
+    try {
+      await Clipboard.setData(ClipboardData(text: phoneNumber));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(localizations.telebirrNumberCopyFailed)),
+      );
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(localizations.telebirrNumberCopied)));
   }
 }
 
@@ -772,6 +1231,7 @@ class _WithdrawalSubmissionScreenState
   int? _pendingUserId;
   bool _withdrawalOutcomeUnknown = false;
   bool _restoringPending = false;
+  bool _pendingRestoreFailed = false;
   Map<String, dynamic>? _withdrawalLimits;
 
   @override
@@ -792,6 +1252,7 @@ class _WithdrawalSubmissionScreenState
   Future<void> _restorePendingWithdrawal(int userId) async {
     if (_restoringPending) return;
     _restoringPending = true;
+    _pendingRestoreFailed = false;
     try {
       final pending = await ref
           .read(pendingWithdrawalStorageProvider)
@@ -815,7 +1276,8 @@ class _WithdrawalSubmissionScreenState
       if (mounted) {
         setState(() {
           _pendingUserId = userId;
-          _error = 'Unable to restore the pending withdrawal securely.';
+          _pendingRestoreFailed = true;
+          _error = AppLocalizations.of(context)!.walletPendingRestoreError;
         });
       }
     } finally {
@@ -959,13 +1421,21 @@ class _WithdrawalSubmissionScreenState
     }
     _populateTelebirrDetails(user);
     return PopScope<bool>(
-      canPop: !_busy && !_restoringPending && !_withdrawalOutcomeUnknown,
+      canPop:
+          !_busy &&
+          !_restoringPending &&
+          !_pendingRestoreFailed &&
+          !_withdrawalOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-withdrawal-submission-screen'),
         appBar: AppBar(
           title: const Text('Withdraw funds'),
           leading: IconButton(
-            onPressed: _busy || _restoringPending || _withdrawalOutcomeUnknown
+            onPressed:
+                _busy ||
+                    _restoringPending ||
+                    _pendingRestoreFailed ||
+                    _withdrawalOutcomeUnknown
                 ? null
                 : _cancelSubmission,
             icon: const Icon(Icons.arrow_back),
@@ -1135,10 +1605,30 @@ class _WithdrawalSubmissionScreenState
                             color: Theme.of(context).colorScheme.error,
                           ),
                         ),
+                      if (_pendingRestoreFailed)
+                        TextButton(
+                          key: const ValueKey(
+                            'wallet-retry-pending-withdrawal-restore',
+                          ),
+                          onPressed: () {
+                            final userId = ref
+                                .read(authSessionControllerProvider)
+                                .session
+                                ?.user
+                                .id;
+                            if (userId != null) {
+                              unawaited(_restorePendingWithdrawal(userId));
+                            }
+                          },
+                          child: Text(AppLocalizations.of(context)!.retry),
+                        ),
                       const SizedBox(height: 8),
                       FilledButton(
                         key: const ValueKey('wallet-submit-withdrawal-button'),
-                        onPressed: _busy || _restoringPending ? null : _submit,
+                        onPressed:
+                            _busy || _restoringPending || _pendingRestoreFailed
+                            ? null
+                            : _submit,
                         child: _busy
                             ? const SizedBox(
                                 width: 18,
@@ -1159,6 +1649,7 @@ class _WithdrawalSubmissionScreenState
                         onPressed:
                             _busy ||
                                 _restoringPending ||
+                                _pendingRestoreFailed ||
                                 _withdrawalOutcomeUnknown
                             ? null
                             : _cancelSubmission,
@@ -1222,6 +1713,9 @@ class _TransferSubmissionScreenState
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  bool _restoringPendingTransfer = true;
+  bool _pendingTransferRestoreFailed = false;
+  bool _pendingTransferRestoreStarted = false;
   bool _lookingUp = false;
   bool _submitting = false;
   WalletRecipientLookup? _recipient;
@@ -1230,6 +1724,63 @@ class _TransferSubmissionScreenState
   WalletTransferRequest? _pendingTransfer;
   String? _transferIdempotencyKey;
   bool _transferOutcomeUnknown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final userId = ref.read(authSessionControllerProvider).session?.user.id;
+      if (userId == null) {
+        setState(() {
+          _restoringPendingTransfer = false;
+          _pendingTransferRestoreFailed = true;
+          _errorMessage = AppLocalizations.of(context)!.errorGeneric;
+        });
+        return;
+      }
+      unawaited(_restorePendingTransfer(userId));
+    });
+  }
+
+  Future<void> _restorePendingTransfer(int userId) async {
+    if (_pendingTransferRestoreStarted) return;
+    _pendingTransferRestoreStarted = true;
+    setState(() {
+      _restoringPendingTransfer = true;
+      _pendingTransferRestoreFailed = false;
+      _errorMessage = null;
+    });
+    try {
+      final pending = await ref
+          .read(pendingWalletMutationStorageProvider)
+          .readTransfer(userId);
+      if (!mounted) return;
+      setState(() {
+        _pendingTransfer = pending?.request;
+        _recipient = pending?.recipient;
+        _transferIdempotencyKey = pending?.idempotencyKey;
+        _transferOutcomeUnknown = pending != null;
+        if (pending != null) {
+          _phoneController.text = pending.request.recipientPhoneNumber;
+          _amountController.text = pending.request.amount.toString();
+          _noteController.text = pending.request.note ?? '';
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pendingTransferRestoreFailed = true;
+          _errorMessage = AppLocalizations.of(
+            context,
+          )!.walletPendingRestoreError;
+        });
+      }
+    } finally {
+      _restoringPendingTransfer = false;
+      if (mounted) setState(() {});
+    }
+  }
 
   void _cancelTransferForm() {
     if (_submitting || _transferOutcomeUnknown) return;
@@ -1288,7 +1839,11 @@ class _TransferSubmissionScreenState
   }
 
   Future<void> _submitTransfer() async {
-    if (_submitting) return;
+    if (_submitting ||
+        _restoringPendingTransfer ||
+        _pendingTransferRestoreFailed) {
+      return;
+    }
     if (_pendingTransfer == null) {
       final amount = num.tryParse(_amountController.text.trim());
       if (_recipient == null) {
@@ -1359,6 +1914,13 @@ class _TransferSubmissionScreenState
     }
 
     final idempotencyKey = _transferIdempotencyKey ?? const Uuid().v4();
+    final userId = ref.read(authSessionControllerProvider).session?.user.id;
+    if (userId == null) {
+      setState(
+        () => _errorMessage = AppLocalizations.of(context)!.errorGeneric,
+      );
+      return;
+    }
 
     setState(() {
       _submitting = true;
@@ -1369,8 +1931,40 @@ class _TransferSubmissionScreenState
 
     try {
       await ref
+          .read(pendingWalletMutationStorageProvider)
+          .writeTransfer(
+            userId,
+            PendingWalletTransfer(
+              request: request,
+              recipient: recipient,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = AppLocalizations.of(context)!.walletPendingSaveError;
+          _submitting = false;
+          if (!_transferOutcomeUnknown) {
+            _pendingTransfer = null;
+            _transferIdempotencyKey = null;
+          }
+        });
+      }
+      return;
+    }
+    setState(() => _transferOutcomeUnknown = true);
+    try {
+      await ref
           .read(walletRepositoryProvider)
           .submitTransfer(request, idempotencyKey);
+      try {
+        await ref
+            .read(pendingWalletMutationStorageProvider)
+            .clearTransfer(userId);
+      } catch (_) {
+        // A replay with the same key safely recovers a committed transfer.
+      }
       if (!mounted) return;
       setState(() {
         _recipient = null;
@@ -1398,6 +1992,15 @@ class _TransferSubmissionScreenState
           _transferIdempotencyKey = null;
         }
       });
+      if (!parsed.outcomeUnknown) {
+        try {
+          await ref
+              .read(pendingWalletMutationStorageProvider)
+              .clearTransfer(userId);
+        } catch (_) {
+          // A definitive rejection cannot debit funds; the next request saves a new key.
+        }
+      }
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -1416,13 +2019,21 @@ class _TransferSubmissionScreenState
     final amountError = fieldErrorMessage(_apiError, 'amount', localizations);
     final hasInlineError = phoneError != null || amountError != null;
     return PopScope<bool>(
-      canPop: !_submitting && !_transferOutcomeUnknown,
+      canPop:
+          !_submitting &&
+          !_restoringPendingTransfer &&
+          !_pendingTransferRestoreFailed &&
+          !_transferOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-transfer-submission-screen'),
         appBar: AppBar(
           title: Text(localizations.submitTransfer),
           leading: IconButton(
-            onPressed: _submitting || _transferOutcomeUnknown
+            onPressed:
+                _submitting ||
+                    _restoringPendingTransfer ||
+                    _pendingTransferRestoreFailed ||
+                    _transferOutcomeUnknown
                 ? null
                 : _cancelTransferForm,
             icon: const Icon(Icons.arrow_back),
@@ -1445,7 +2056,10 @@ class _TransferSubmissionScreenState
                     TextField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText: localizations.recipientPhoneLabel,
                         errorText: phoneError,
@@ -1455,7 +2069,10 @@ class _TransferSubmissionScreenState
                     TextField(
                       controller: _amountController,
                       keyboardType: TextInputType.number,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText:
                             '${localizations.amountLabel} (${widget.currency})',
@@ -1465,7 +2082,10 @@ class _TransferSubmissionScreenState
                     const SizedBox(height: 12),
                     TextField(
                       controller: _noteController,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText: localizations.transferNoteOptionalLabel,
                       ),
@@ -1477,13 +2097,21 @@ class _TransferSubmissionScreenState
                       runSpacing: 12,
                       children: [
                         OutlinedButton(
-                          onPressed: _submitting || _transferOutcomeUnknown
+                          onPressed:
+                              _submitting ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed ||
+                                  _transferOutcomeUnknown
                               ? null
                               : _cancelTransferForm,
                           child: Text(localizations.cancel),
                         ),
                         OutlinedButton(
-                          onPressed: _lookingUp || _transferOutcomeUnknown
+                          onPressed:
+                              _lookingUp ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed ||
+                                  _transferOutcomeUnknown
                               ? null
                               : _lookupRecipient,
                           child: Text(
@@ -1493,10 +2121,18 @@ class _TransferSubmissionScreenState
                           ),
                         ),
                         FilledButton(
-                          onPressed: _submitting ? null : _submitTransfer,
+                          key: const ValueKey('wallet-submit-transfer-button'),
+                          onPressed:
+                              _submitting ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed
+                              ? null
+                              : _submitTransfer,
                           child: Text(
                             _submitting
                                 ? localizations.sendingTransfer
+                                : _restoringPendingTransfer
+                                ? localizations.loading
                                 : _transferOutcomeUnknown
                                 ? localizations.retry
                                 : localizations.sendTransfer,
@@ -1513,6 +2149,24 @@ class _TransferSubmissionScreenState
                         ),
                       ),
                     ],
+                    if (_pendingTransferRestoreFailed)
+                      TextButton(
+                        key: const ValueKey(
+                          'wallet-retry-pending-transfer-restore',
+                        ),
+                        onPressed: () {
+                          _pendingTransferRestoreStarted = false;
+                          final userId = ref
+                              .read(authSessionControllerProvider)
+                              .session
+                              ?.user
+                              .id;
+                          if (userId != null) {
+                            unawaited(_restorePendingTransfer(userId));
+                          }
+                        },
+                        child: Text(localizations.retry),
+                      ),
                   ],
                 ),
               ),

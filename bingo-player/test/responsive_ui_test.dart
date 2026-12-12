@@ -3,6 +3,7 @@ import 'features/auth/auth_screen_test.dart' show MemoryStorage;
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
+import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'dart:io';
@@ -11,6 +12,8 @@ import 'dart:ui' as ui;
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
+import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/home/presentation/home_shell.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +29,7 @@ const previewDirectory = String.fromEnvironment('UI_PREVIEW_DIR');
 Widget harness({
   Widget? home,
   WalletRepository? walletRepository,
+  bool authenticated = false,
   double scale = 1,
   Locale locale = const Locale('en'),
   double keyboard = 0,
@@ -34,6 +38,14 @@ Widget harness({
     sessionStorageProvider.overrideWithValue(MemoryStorage()),
     if (walletRepository != null)
       walletRepositoryProvider.overrideWithValue(walletRepository),
+    if (authenticated) ...[
+      authSessionControllerProvider.overrideWith(
+        (ref) => _ReadySessionController(),
+      ),
+      pendingWalletMutationStorageProvider.overrideWithValue(
+        _MemoryPendingWalletMutationStorage(),
+      ),
+    ],
     lobbyRoomsProvider.overrideWith((ref) async => []),
     walletBalanceProvider.overrideWith(
       (ref) async => WalletBalance.fromJson({
@@ -185,7 +197,7 @@ void main() {
   testWidgets('home uses light status icons over its navy header', (
     tester,
   ) async {
-    viewport(tester, const Size(390, 680));
+    viewport(tester, const Size(390, 568));
     tester.view.viewPadding = const FakeViewPadding(top: 24);
     addTearDown(tester.view.resetViewPadding);
     await tester.pumpWidget(harness());
@@ -305,7 +317,11 @@ void main() {
     viewport(tester, const Size(400, 800));
     final repository = _TransferConfirmationRepository();
     await tester.pumpWidget(
-      harness(home: const WalletScreen(), walletRepository: repository),
+      harness(
+        home: const WalletScreen(),
+        walletRepository: repository,
+        authenticated: true,
+      ),
     );
     await tester.pumpAndSettle();
     final context = tester.element(find.byType(WalletScreen));
@@ -361,8 +377,13 @@ void main() {
       find.byKey(const ValueKey('wallet-open-deposit-form-button')),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('deposit-reference-field')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+        matching: find.byType(Scrollable),
+      ),
     );
     await tester.enterText(
       find.byKey(const ValueKey('deposit-reference-field')),
@@ -431,5 +452,59 @@ class _TransferConfirmationRepository extends WalletRepository {
       recipientBalanceAfter: 50,
       createdAt: DateTime.utc(2026),
     );
+  }
+}
+
+class _ReadySessionController extends AuthSessionController {
+  _ReadySessionController()
+    : super(const SessionStorage(), restoreOnInit: false) {
+    state = AuthSessionState(
+      isLoading: false,
+      session: AuthSession(
+        accessToken: 'test-token',
+        expiresAt: DateTime.utc(2030),
+        user: UserProfile(
+          id: 7,
+          displayName: 'Player',
+          phoneNumber: '251911000007',
+          roles: const ['PLAYER'],
+          status: 'ACTIVE',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemoryPendingWalletMutationStorage
+    implements PendingWalletMutationStorage {
+  PendingDeposit? _deposit;
+  PendingWalletTransfer? _transfer;
+
+  @override
+  Future<PendingDeposit?> readDeposit(int userId) async => _deposit;
+
+  @override
+  Future<void> writeDeposit(int userId, PendingDeposit pending) async {
+    _deposit = pending;
+  }
+
+  @override
+  Future<void> clearDeposit(int userId) async {
+    _deposit = null;
+  }
+
+  @override
+  Future<PendingWalletTransfer?> readTransfer(int userId) async => _transfer;
+
+  @override
+  Future<void> writeTransfer(int userId, PendingWalletTransfer pending) async {
+    _transfer = pending;
+  }
+
+  @override
+  Future<void> clearTransfer(int userId) async {
+    _transfer = null;
   }
 }

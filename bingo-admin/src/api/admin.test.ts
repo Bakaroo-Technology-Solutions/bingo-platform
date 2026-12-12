@@ -11,6 +11,7 @@ import {
   listRooms,
   login,
   playerWalletTransactions,
+  playerApkRelease,
   playerVerificationHistory,
   recordPlayerVerificationReview,
   searchPlayerVerifications,
@@ -18,6 +19,7 @@ import {
   createSession,
   updateSession,
   updateSessionState,
+  uploadPlayerApk,
   assignSupportTicket,
   replySupportTicket,
   noteSupportTicket,
@@ -81,10 +83,48 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/rooms", {
       params: { page: 0, size: 100, query: undefined, active: undefined },
     });
-
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/rooms", {
       params: { page: 1, size: 100, query: undefined, active: undefined },
     });
+  });
+
+  it("manages Telebirr recipients through the admin-only endpoints", async () => {
+    const recipient = {
+      id: 12,
+      fullName: "Ephrem Tesfaye",
+      phoneNumber: "0914708903",
+      active: true,
+      playerDepositsEnabled: true,
+    };
+    httpMock.get.mockResolvedValueOnce({ data: [recipient] });
+    httpMock.post.mockResolvedValueOnce({ data: recipient });
+    httpMock.put.mockResolvedValueOnce({
+      data: { ...recipient, active: false, playerDepositsEnabled: false },
+    });
+
+    expect(await adminApi.telebirrDepositAccounts()).toEqual([recipient]);
+    expect(await adminApi.createTelebirrDepositAccount({
+      fullName: recipient.fullName,
+      phoneNumber: recipient.phoneNumber,
+    })).toEqual(recipient);
+    expect(await adminApi.setTelebirrDepositAccountActive(recipient.id, false)).toEqual({
+      ...recipient,
+      active: false,
+      playerDepositsEnabled: false,
+    });
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr",
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr",
+      { fullName: recipient.fullName, phoneNumber: recipient.phoneNumber },
+    );
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr/12/enabled",
+      null,
+      { params: { enabled: false } },
+    );
   });
 
   it("validates public activation and password-reset tokens without the session client", async () => {
@@ -102,6 +142,23 @@ describe("admin API client", () => {
       { token: "reset-token" },
     );
     expect(httpMock.post).not.toHaveBeenCalled();
+  });
+
+  it("loads APK metadata and uploads APK bytes through the authenticated admin endpoint", async () => {
+    const file = new File(["apk"], "release.apk", { type: "application/vnd.android.package-archive" });
+
+    await playerApkRelease();
+    await uploadPlayerApk(file);
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/player-app/apk");
+    const [url, form, config] = httpMock.post.mock.calls[0] ?? [];
+    expect(url).toBe("/api/v1/admin/player-app/apk");
+    expect(form).toBeInstanceOf(FormData);
+    expect((form as FormData).get("file")).toBe(file);
+    expect(config).toEqual({
+      timeout: 3600000,
+      onUploadProgress: expect.any(Function),
+    });
   });
 
   it("returns an empty room list when the admin database has no rooms", async () => {

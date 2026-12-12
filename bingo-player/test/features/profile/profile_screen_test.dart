@@ -126,7 +126,12 @@ void main() {
     );
     await tester.ensureVisible(deletionRequest);
     await tester.pumpAndSettle();
-    expect(find.text(localizations.accountDeletionRequest), findsOneWidget);
+    final deletionTile = tester.widget<ListTile>(deletionRequest);
+    expect(
+      (deletionTile.title as Text).data,
+      localizations.accountDeletionRequest,
+    );
+    expect(deletionTile.subtitle, isNull);
     await tester.tap(deletionRequest);
     await tester.pumpAndSettle();
 
@@ -188,6 +193,11 @@ void main() {
 
     final autoMark = find.byType(Switch).first;
     await tester.ensureVisible(autoMark);
+    final autoMarkTile = find.ancestor(
+      of: autoMark,
+      matching: find.byType(SwitchListTile),
+    );
+    expect(tester.widget<SwitchListTile>(autoMarkTile).subtitle, isNull);
     api.failAutoMarkUpdate = true;
     await tester.tap(autoMark);
     await tester.pumpAndSettle();

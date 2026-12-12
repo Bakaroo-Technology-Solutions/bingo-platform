@@ -33,6 +33,8 @@ spring:
 app:
   email:
     from: ${APP_EMAIL_FROM:no-reply@bingo.local}
+  wallet:
+    bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   dev:
     seed-enabled: ${APP_DEV_SEED_ENABLED:false}
   cors:

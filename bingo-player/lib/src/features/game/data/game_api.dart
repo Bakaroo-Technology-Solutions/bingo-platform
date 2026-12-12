@@ -29,8 +29,12 @@ class GameApi {
           ),
         ),
       );
-      return TicketPurchaseResponse.fromJson(
-        response.data ?? const <String, dynamic>{},
+      return await _parsePurchaseResponse(
+        response.data,
+        '/api/v1/sessions/$sessionId/tickets',
+        TicketPurchaseResponse.fromJson,
+        sessionId,
+        1,
       );
     } on DioException catch (error) {
       throw mapDioError(error);
@@ -128,8 +132,12 @@ class GameApi {
           ),
         ),
       );
-      return TicketBulkPurchaseResponse.fromJson(
-        response.data ?? const <String, dynamic>{},
+      return await _parsePurchaseResponse(
+        response.data,
+        '/api/v1/sessions/$sessionId/tickets/bulk',
+        TicketBulkPurchaseResponse.fromJson,
+        sessionId,
+        count,
       );
     } on DioException catch (error) {
       throw mapDioError(error);
@@ -177,6 +185,56 @@ class GameApi {
     }
     return headers;
   }
+
+  T _parsePurchaseResponse<T>(
+    Map<String, dynamic>? data,
+    String path,
+    T Function(Map<String, dynamic>) parse,
+    int sessionId,
+    int expectedCount,
+  ) {
+    try {
+      final result = parse(data ?? const <String, dynamic>{});
+      final tickets = switch (result) {
+        TicketPurchaseResponse single => [single.ticket],
+        TicketResponse ticket => [ticket],
+        TicketBulkPurchaseResponse bulk => bulk.tickets,
+        _ => const <TicketResponse>[],
+      };
+      if (tickets.length == expectedCount &&
+          tickets.every(
+            (ticket) => _isValidPurchasedTicket(ticket, sessionId),
+          )) {
+        return result;
+      }
+    } on Object {
+      // The server may have committed; preserve the idempotency key for recovery.
+    }
+    throw ApiError(
+      code: 'TRANSACTION_RESPONSE_INVALID',
+      requestPath: path,
+      outcomeUnknown: true,
+    );
+  }
+
+  bool _isValidPurchasedTicket(TicketResponse ticket, int sessionId) =>
+      ticket.id > 0 &&
+      ticket.sessionId == sessionId &&
+      ticket.ownerId > 0 &&
+      ticket.publicTicketCode.isNotEmpty &&
+      ticket.operationId.isNotEmpty &&
+      ticket.purchasedAt.millisecondsSinceEpoch > 0 &&
+      ticket.grid.length == 5 &&
+      ticket.grid.asMap().entries.every(
+        (row) =>
+            row.value.length == 5 &&
+            row.value.asMap().entries.every(
+              (cell) => row.key == 2 && cell.key == 2
+                  ? cell.value == 0
+                  : cell.value >= cell.key * 15 + 1 &&
+                        cell.value <= (cell.key + 1) * 15,
+            ),
+      );
 
   Future<GameSession> getSession(int sessionId) async {
     final response = await _dio.get<Map<String, dynamic>>(

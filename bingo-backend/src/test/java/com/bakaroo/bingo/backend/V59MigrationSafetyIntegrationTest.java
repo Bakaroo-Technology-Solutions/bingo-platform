@@ -9,12 +9,15 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -74,7 +77,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
 
         current.migrate();
 
-        assertEquals(MigrationVersion.fromVersion("72"), current.info().current().getVersion());
+        assertEquals(latestVersion(current), current.info().current().getVersion());
         assertEquals("DISABLED", jdbc.queryForObject(
                 "select status from users where id=?", String.class, agentId));
         assertEquals(0, jdbc.queryForObject("""
@@ -113,7 +116,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         Flyway current = flyway(true);
         current.migrate();
 
-        assertEquals(MigrationVersion.fromVersion("72"), current.info().current().getVersion());
+        assertEquals(latestVersion(current), current.info().current().getVersion());
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from user_roles where role='AGENT'", Integer.class));
         assertEquals(1, jdbc.queryForObject(
@@ -335,7 +338,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
                     Integer.class, key));
             jdbc.update("delete from idempotency_records where idempotency_key=?", key);
             guarded.migrate();
-            assertEquals(MigrationVersion.fromVersion("72"), guarded.info().current().getVersion());
+            assertEquals(latestVersion(guarded), guarded.info().current().getVersion());
             assertEquals(0, jdbc.queryForObject("select count(*) from users where id=?", Integer.class, agentId));
             assertEquals(1, jdbc.queryForObject("""
                     select count(*) from flyway_schema_history where version='59' and success=1
@@ -388,6 +391,14 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
             configuration.callbacks(new V59MigrationSafetyCallback());
         }
         return configuration.load();
+    }
+
+    private static MigrationVersion latestVersion(Flyway flyway) {
+        return Arrays.stream(flyway.info().all())
+                .map(MigrationInfo::getVersion)
+                .filter(Objects::nonNull)
+                .max(MigrationVersion::compareTo)
+                .orElseThrow();
     }
 
     private static Flyway flywayThroughV58() {

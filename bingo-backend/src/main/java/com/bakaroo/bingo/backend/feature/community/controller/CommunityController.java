@@ -22,10 +22,20 @@ import org.springframework.web.bind.annotation.*;
 public class CommunityController {
   private final PrivateGameService games;
   private final PlayerProgressService progress;
+  private final PrivateGamePolicyService privateGamePolicy;
 
-  public CommunityController(PrivateGameService games, PlayerProgressService progress) {
+  public CommunityController(
+      PrivateGameService games,
+      PlayerProgressService progress,
+      PrivateGamePolicyService privateGamePolicy) {
     this.games = games;
     this.progress = progress;
+    this.privateGamePolicy = privateGamePolicy;
+  }
+
+  @GetMapping("/private-games/policy")
+  public PrivateGamePolicyResponse privateGamePolicy() {
+    return privateGamePolicy.current();
   }
 
   @GetMapping("/private-games")

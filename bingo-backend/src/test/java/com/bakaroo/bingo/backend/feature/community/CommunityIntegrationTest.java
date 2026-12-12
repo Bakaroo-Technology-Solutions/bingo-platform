@@ -38,6 +38,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   @Autowired UserRepository users;
   @Autowired BingoGameService games;
   @Autowired PrivateGameService privateGames;
+  @Autowired PrivateGamePolicyService privateGamePolicy;
   @Autowired PlayerProgressService progress;
   @Autowired GameAccessService access;
   @Autowired CommunityClock time;
@@ -86,6 +87,10 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
       jdbc.update(
           "delete m from private_game_members m join private_games p on p.room_id=m.room_id where"
               + " p.host_id=?",
+          actor);
+      jdbc.update(
+          "delete i from private_game_invited_players i join private_games p on p.room_id=i.room_id"
+              + " where p.host_id=?",
           actor);
       jdbc.update("delete from private_game_members where player_id=?", actor);
       jdbc.update("delete from private_games where host_id=?", actor);
@@ -138,14 +143,111 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   }
 
   private Long createPrivate() {
+    return createPrivate(
+        new CreatePrivateGame(
+            "Friends",
+            new BigDecimal("10.00"),
+            2,
+            1,
+            BingoPatternType.LINE,
+            PrivateGameStartMode.SCHEDULED,
+            time.now().plusSeconds(600),
+            PrivateGameAccessMode.INVITE_CODE,
+            List.of()));
+  }
+
+  private Long createPrivate(CreatePrivateGame request) {
     return privateGames
         .create(
             new BingoUserPrincipal(host),
-            new CreatePrivateGame(template, "Friends", Instant.now().plusSeconds(600)),
+            request,
             UUID.randomUUID().toString())
         .body()
         .game()
         .roomId();
+  }
+
+  @Test
+  void privateGamesUseHostSettingsInsteadOfPublicRoomTemplate() {
+    Long room =
+        createPrivate(
+            new CreatePrivateGame(
+                "Independent",
+                new BigDecimal("7.25"),
+                3,
+                4,
+                BingoPatternType.FULL_HOUSE,
+                PrivateGameStartMode.MANUAL,
+                null,
+                PrivateGameAccessMode.INVITE_CODE,
+                List.of()));
+    Long session = privateSession(room);
+
+    assertThat(
+            jdbc.queryForObject(
+                "select ticket_price from bingo_rooms where id=?", BigDecimal.class, room))
+        .isEqualByComparingTo("7.25");
+    assertThat(
+            jdbc.queryForObject(
+                "select session_capacity from bingo_rooms where id=?", Integer.class, room))
+        .isEqualTo(3);
+    assertThat(
+            jdbc.queryForObject(
+                "select max_tickets_per_player from bingo_rooms where id=?",
+                Integer.class,
+                room))
+        .isEqualTo(4);
+    assertThat(
+            jdbc.queryForObject(
+                "select patterns_snapshot_json from bingo_sessions where id=?",
+                String.class,
+                session))
+        .contains("FULL_HOUSE")
+        .doesNotContain("LINE\"");
+    assertThat(
+            jdbc.queryForObject(
+                "select prize_percentage_snapshot from bingo_sessions where id=?",
+                BigDecimal.class,
+                session))
+        .isEqualByComparingTo(privateGamePolicy.current().winnerPayoutPercentage());
+    assertThat(
+            jdbc.queryForObject(
+                "select minimum_platform_fee_snapshot from bingo_sessions where id=?",
+                BigDecimal.class,
+                session))
+        .isEqualByComparingTo(privateGamePolicy.current().minimumPlatformFee());
+    assertThat(
+            jdbc.queryForObject(
+                "select host_manual_start from bingo_sessions where id=?",
+                Boolean.class,
+                session))
+        .isTrue();
+    assertThat(
+            jdbc.queryForObject(
+                "select scheduled_start_at from bingo_sessions where id=?",
+                Timestamp.class,
+                session))
+        .isAfter(Timestamp.from(time.now()));
+  }
+
+  @Test
+  void selectedPlayerAccessRejectsAnUnlistedPlayer() throws Exception {
+    Long room =
+        createPrivate(
+            new CreatePrivateGame(
+                "Selected",
+                new BigDecimal("10.00"),
+                3,
+                2,
+                BingoPatternType.LINE,
+                PrivateGameStartMode.MANUAL,
+                null,
+                PrivateGameAccessMode.SELECTED_PLAYERS,
+                List.of(member.getNormalizedPhone())));
+    var code = privateGames.rotate(room, new BingoUserPrincipal(host));
+
+    postJson("/api/v1/private-games/join", outsider, new JoinPrivateGame(code.code()), 404);
+    postJson("/api/v1/private-games/join", member, new JoinPrivateGame(code.code()), 200);
   }
 
   private Long privateSession(Long room) {

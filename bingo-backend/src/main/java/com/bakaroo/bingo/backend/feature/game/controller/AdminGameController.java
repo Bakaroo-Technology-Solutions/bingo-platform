@@ -5,6 +5,9 @@ import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyRequest;
+import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyResponse;
+import com.bakaroo.bingo.backend.feature.community.service.PrivateGamePolicyService;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
@@ -59,6 +62,7 @@ public class AdminGameController {
 
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
     private final ScheduledSessionStartPolicyService scheduledSessionStartPolicy;
+    private final PrivateGamePolicyService privateGamePolicy;
     private final BingoGameService bingoGameService;
     private final PrizeEntitlementRepository prizeEntitlementRepository;
 
@@ -66,9 +70,11 @@ public class AdminGameController {
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
-            ScheduledSessionStartPolicyService scheduledSessionStartPolicy) {
+            ScheduledSessionStartPolicyService scheduledSessionStartPolicy,
+            PrivateGamePolicyService privateGamePolicy) {
         this.policy = policy;
         this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
+        this.privateGamePolicy = privateGamePolicy;
         this.bingoGameService = bingoGameService;
         this.prizeEntitlementRepository = prizeEntitlementRepository;
     }
@@ -76,7 +82,7 @@ public class AdminGameController {
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy) {
-        this(bingoGameService, prizeEntitlementRepository, policy, null);
+        this(bingoGameService, prizeEntitlementRepository, policy, null, null);
     }
 
     @GetMapping("/game-policy/scheduled-start")
@@ -93,6 +99,23 @@ public class AdminGameController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<ScheduledSessionStartPolicyResponse> result =
                 scheduledSessionStartPolicy.update(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @GetMapping("/game-policy/private-games")
+    @PreAuthorize("hasRole('ADMIN')")
+    public PrivateGamePolicyResponse privateGamePolicy() {
+        return privateGamePolicy.current();
+    }
+
+    @PutMapping("/game-policy/private-games")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrivateGamePolicyResponse> updatePrivateGamePolicy(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PrivateGamePolicyRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PrivateGamePolicyResponse> result =
+                privateGamePolicy.update(principal, request, idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 

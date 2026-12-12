@@ -109,6 +109,45 @@ void main() {
   });
 
   test(
+    'fails the pending connection when a subscription cannot be sent',
+    () async {
+      final server = await _startServer((socket) {
+        socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+      });
+      final transport = StompLiveGameTransport(
+        heartbeatOutgoing: Duration.zero,
+        heartbeatIncoming: Duration.zero,
+        connectTimeout: const Duration(seconds: 2),
+        frameSender: (frame) {
+          if (frame.startsWith('SUBSCRIBE\n')) {
+            throw StateError('Subscription send failed');
+          }
+        },
+      );
+      final errors = <Object>[];
+      addTearDown(() async {
+        await transport.disconnect();
+        await server.close();
+      });
+
+      await expectLater(
+        transport.connect(
+          uri: server.uri,
+          accessToken: 'test-token',
+          sessionId: 42,
+          onDraw: (_) {},
+          onError: errors.add,
+          onDisconnected: () {},
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(transport.isConnected, isFalse);
+      expect(errors, isEmpty);
+    },
+  );
+
+  test(
     'reports an idle remote disconnect so the controller can reconnect',
     () async {
       final peerReady = Completer<WebSocket>();
@@ -187,6 +226,50 @@ void main() {
     await sessionChanged.future.timeout(const Duration(seconds: 2));
     expect(transport.isConnected, isTrue);
   });
+
+  test(
+    'reports malformed draw messages through the transport error callback',
+    () async {
+      late WebSocket peer;
+      final server = await _startServer((socket) {
+        peer = socket;
+        socket.listen((dynamic message) {
+          if (message.toString().startsWith('CONNECT\n')) {
+            socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+          }
+        });
+      });
+      final transport = StompLiveGameTransport(
+        heartbeatOutgoing: Duration.zero,
+        heartbeatIncoming: Duration.zero,
+        connectTimeout: const Duration(seconds: 2),
+      );
+      final failed = Completer<Object>();
+      addTearDown(() async {
+        await transport.disconnect();
+        await server.close();
+      });
+
+      await transport.connect(
+        uri: server.uri,
+        accessToken: 'test-token',
+        sessionId: 42,
+        onDraw: (_) {},
+        onError: failed.complete,
+        onDisconnected: () {},
+      );
+      peer.add(
+        'MESSAGE\ndestination:/topic/session/42/draws\n'
+        'content-type:application/json\n\nnot-json\u0000',
+      );
+
+      expect(
+        await failed.future.timeout(const Duration(seconds: 2)),
+        isA<FormatException>(),
+      );
+      expect(transport.isConnected, isFalse);
+    },
+  );
 }
 
 Future<_LocalWebSocketServer> _startServer(
