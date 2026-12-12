@@ -31,6 +31,10 @@ import {
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from "./sessionScheduleTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import {
+  BingoPatternPreviewDialog,
+  type BingoPatternValue,
+} from "../rooms/BingoPatternPreviewDialog";
 
 const prizePatterns = [
   "LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE",
@@ -40,7 +44,7 @@ const prizePatterns = [
   "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H",
   "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS",
 ] as const;
-type PrizePattern = (typeof prizePatterns)[number];
+type PrizePattern = BingoPatternValue;
 
 interface PrizeDraft {
   prizeType: PrizePattern;
@@ -95,6 +99,8 @@ export function SessionCreatePage() {
   const deviceTimeZone = getDeviceTimeZone();
   const [draft, setDraft] = useState<SessionDraft>(createInitialDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const selectedRoom = rooms.find((room) => room.id === Number(draft.roomId));
   const scheduleTime = selectedRoom
     ? resolveEthiopianScheduleTime(draft.scheduledDate, draft.scheduledTime, deviceTimeZone)
@@ -421,31 +427,40 @@ export function SessionCreatePage() {
                   >
                     <Grid container spacing={1.5} alignItems="center">
                       <Grid item xs={12} sm={4}>
-                        <TextField
-                          select
-                          label={t("Pattern")}
-                          value={prize.prizeType}
-                          onChange={(event) =>
-                            updatePrize(index, {
-                              prizeType: event.target.value as PrizePattern,
-                            })
-                          }
-                          fullWidth
-                        >
-                          {prizePatterns.map((pattern) => (
-                            <MenuItem
-                              key={pattern}
-                              value={pattern}
-                              disabled={draft.configuredPrizes.some(
-                                (other, otherIndex) =>
-                                  otherIndex !== index &&
-                                  other.prizeType === pattern,
-                              )}
-                            >
-                              {translateAdminValue(pattern, t)}
-                            </MenuItem>
-                          ))}
-                        </TextField>
+                        <Stack spacing={0.75}>
+                          <TextField
+                            select
+                            label={t("Pattern")}
+                            value={prize.prizeType}
+                            onChange={(event) =>
+                              updatePrize(index, {
+                                prizeType: event.target.value as PrizePattern,
+                              })
+                            }
+                            fullWidth
+                          >
+                            {prizePatterns.map((pattern) => (
+                              <MenuItem
+                                key={pattern}
+                                value={pattern}
+                                disabled={draft.configuredPrizes.some(
+                                  (other, otherIndex) =>
+                                    otherIndex !== index &&
+                                    other.prizeType === pattern,
+                                )}
+                              >
+                                {translateAdminValue(pattern, t)}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <Button
+                            size="small"
+                            sx={{ alignSelf: "flex-start" }}
+                            onClick={() => setPatternPreview(prize.prizeType)}
+                          >
+                            {t("Preview pattern")}
+                          </Button>
+                        </Stack>
                       </Grid>
                       <Grid item xs={12} sm={3}>
                         <TextField
@@ -505,6 +520,16 @@ export function SessionCreatePage() {
           </Stack>
         </Box>
       </Paper>
+      <BingoPatternPreviewDialog
+        pattern={patternPreview}
+        patternLabel={
+          patternPreview
+            ? translateAdminValue(patternPreview, t)
+            : ""
+        }
+        onClose={() => setPatternPreview(null)}
+        t={t}
+      />
       <ConfirmDialog
         open={discardOpen}
         title={t("Discard unsaved changes?")}

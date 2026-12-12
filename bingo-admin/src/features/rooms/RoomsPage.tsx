@@ -50,6 +50,10 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
+import {
+  BingoPatternPreviewDialog,
+  type BingoPatternValue,
+} from "./BingoPatternPreviewDialog";
 
 const scheduleOptions = [
   { value: "HOURLY", label: "Hourly" },
@@ -59,7 +63,7 @@ const scheduleOptions = [
   { value: "MONTHLY", label: "Monthly" },
 ] as const;
 
-const patternOptions = [
+const patternOptions: readonly { value: BingoPatternValue; label: string }[] = [
   { value: "LINE", label: "Line" },
   { value: "TWO_LINES", label: "Two lines" },
   { value: "FOUR_CORNERS", label: "Four corners" },
@@ -90,7 +94,7 @@ const patternOptions = [
   { value: "CORNER_BALLS", label: "Corner balls" },
 ] as const;
 
-type PatternValue = (typeof patternOptions)[number]["value"];
+type PatternValue = BingoPatternValue;
 interface PrizeDraft {
   prizeType: PatternValue;
   amount: string;
@@ -331,6 +335,8 @@ export function RoomsPage() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [pendingSubmit, setPendingSubmit] = useState(false);
   const [pendingError, setPendingError] = useState<string | null>(null);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const [roomSearch, setRoomSearch] = usePrivateListSearch("rooms");
   const roomStatusValue = searchParams.get("status") ?? "all";
   const roomStatusFilter = ["all", "active", "inactive"].includes(
@@ -510,29 +516,6 @@ export function RoomsPage() {
           }
         : current,
     );
-  };
-
-  const addPrize = () => {
-    setDraft((current) => {
-      if (!current) return current;
-      const nextPattern = patternOptions.find(
-        (option) =>
-          !current.configuredPrizes.some(
-            (prize) => prize.prizeType === option.value,
-          ),
-      );
-      if (!nextPattern) return current;
-      return {
-        ...current,
-        configuredPrizes: [
-          ...current.configuredPrizes,
-          {
-            prizeType: nextPattern.value,
-            amount: "100",
-          },
-        ],
-      };
-    });
   };
 
   if (roomsQuery.isLoading || (isEditPage && roomDetailQuery.isLoading)) {
@@ -948,19 +931,6 @@ export function RoomsPage() {
                                   {t("Prize setup")}
                                 </Typography>
                               </div>
-                              {!isCreatePage ? (
-                                <Button
-                                  size="small"
-                                  onClick={addPrize}
-                                  disabled={
-                                    !draft ||
-                                    draft.configuredPrizes.length >=
-                                      patternOptions.length
-                                  }
-                                >
-                                  {t("Add prize")}
-                                </Button>
-                              ) : null}
                             </Box>
                             <Stack spacing={1.5}>
                               {(draft?.configuredPrizes ?? []).map(
@@ -1010,36 +980,47 @@ export function RoomsPage() {
                                       ) : null}
                                       <Grid container spacing={1.25}>
                                         <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            select
-                                            size="small"
-                                            label={t("Pattern")}
-                                            value={prize.prizeType}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                prizeType: event.target
-                                                  .value as PatternValue,
-                                              })
-                                            }
-                                            fullWidth
-                                          >
-                                            {patternOptions.map((option) => (
-                                              <MenuItem
-                                                key={option.value}
-                                                value={option.value}
-                                                disabled={(
-                                                  draft?.configuredPrizes ?? []
-                                                ).some(
-                                                  (other, otherIndex) =>
-                                                    otherIndex !== index &&
-                                                    other.prizeType ===
-                                                      option.value,
-                                                )}
-                                              >
-                                                {t(option.label)}
-                                              </MenuItem>
-                                            ))}
-                                          </TextField>
+                                          <Stack spacing={0.75}>
+                                            <TextField
+                                              select
+                                              size="small"
+                                              label={t("Pattern")}
+                                              value={prize.prizeType}
+                                              onChange={(event) =>
+                                                updatePrize(index, {
+                                                  prizeType: event.target
+                                                    .value as PatternValue,
+                                                })
+                                              }
+                                              fullWidth
+                                            >
+                                              {patternOptions.map((option) => (
+                                                <MenuItem
+                                                  key={option.value}
+                                                  value={option.value}
+                                                  disabled={(
+                                                    draft?.configuredPrizes ?? []
+                                                  ).some(
+                                                    (other, otherIndex) =>
+                                                      otherIndex !== index &&
+                                                      other.prizeType ===
+                                                        option.value,
+                                                  )}
+                                                >
+                                                  {t(option.label)}
+                                                </MenuItem>
+                                              ))}
+                                            </TextField>
+                                            <Button
+                                              size="small"
+                                              sx={{ alignSelf: "flex-start" }}
+                                              onClick={() =>
+                                                setPatternPreview(prize.prizeType)
+                                              }
+                                            >
+                                              {t("Preview pattern")}
+                                            </Button>
+                                          </Stack>
                                         </Grid>
                                         <Grid item xs={12} sm={6}>
                                           <TextField
@@ -1237,6 +1218,16 @@ export function RoomsPage() {
           </>
         ) : null}
 
+        <BingoPatternPreviewDialog
+          pattern={patternPreview}
+          patternLabel={
+            patternPreview
+              ? translateAdminValue(patternPreview, t)
+              : ""
+          }
+          onClose={() => setPatternPreview(null)}
+          t={t}
+        />
         <ConfirmDialog
           open={confirmOpen}
           title={title}

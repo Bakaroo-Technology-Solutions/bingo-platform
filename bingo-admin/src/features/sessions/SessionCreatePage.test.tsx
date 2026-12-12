@@ -106,6 +106,11 @@ describe("SessionCreatePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+    await user.click(screen.getByRole("button", { name: "Preview pattern" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Pattern preview: Line" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
     const prizePercentage = screen.getByRole("spinbutton", { name: "Prize percentage (%)" });
     const ticketPrice = screen.getByRole("spinbutton", { name: "Ticket price (ETB)" });
