@@ -87,7 +87,7 @@ const SAFE_MESSAGES = {
 } as const;
 
 const CODE_MESSAGES: Record<string, string> = {
-  SESSION_UNDERFUNDED: "Cannot start this session yet. Cash-backed ticket sales do not cover the configured prize pool, cost reserve, and required house margin. Tickets paid with promotional balance do not count as cash-backed sales. Increase cash-backed sales or review the prize pool, cost reserve, and margin settings, then try again.",
+  SESSION_UNDERFUNDED: "Cannot start this session yet. Total ticket sales do not cover the configured prize pool, cost reserve, and required house margin. Increase ticket sales or review the prize pool, cost reserve, and margin settings, then try again.",
   SESSION_HAS_UNRESOLVED_OBLIGATIONS: "Resolve pending claims and prize payments before settling this game.",
   SESSION_HAS_UNCLAIMED_WINS: "Record a player claim or an expired-win disposition for each eligible win, then retry settlement.",
   CLAIM_WINDOW_OPEN: "Wait until the claim window closes before settling the session or recording an expired-win disposition.",
