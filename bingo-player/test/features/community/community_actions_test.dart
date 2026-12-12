@@ -47,6 +47,11 @@ class CommunityServer implements HttpClientAdapter {
     'currency': 'ETB',
     'active': true,
     'sessionCapacity': 10,
+    'maxTicketsPerPlayer': 5,
+    'configuredPatterns': ['FULL_HOUSE'],
+    'configuredPrizes': [
+      {'prizeType': 'FULL_HOUSE', 'amount': 1000, 'settlementPath': 'BALANCE'},
+    ],
   };
   Iterable<RequestOptions> calls(String method, String path) =>
       requests.where((r) => r.method == method && r.path == path);
@@ -303,10 +308,11 @@ void main() {
       await mount(t, s, const PrivateGamesScreen());
       await tap(t, 'Create game');
       expect(action(t, 'Create game').onPressed, isNull);
+      expect(find.byType(CreatePrivateGameScreen), findsOneWidget);
       await t.enterText(find.byType(TextField), 'Weekend friends');
       await t.tap(find.byType(DropdownButtonFormField<int>).first);
       await t.pumpAndSettle();
-      await tap(t, 'Approved room · 10 ETB');
+      await tap(t, 'Approved room');
       await tap(t, 'Create game');
       final r = s.calls('POST', '/api/v1/private-games').single;
       expect(r.data['name'], 'Weekend friends');
@@ -324,6 +330,7 @@ void main() {
           return null;
         },
       );
+
       addTearDown(
         () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
@@ -336,6 +343,43 @@ void main() {
       expect(find.byType(PrivateGameScreen), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'private game setup shows inherited rules without offering unsupported controls',
+    (t) async {
+      await mount(t, CommunityServer(), const PrivateGamesScreen());
+      await tap(t, 'Create game');
+      expect(find.text('Access method'), findsOneWidget);
+      expect(find.text('Invitation code'), findsOneWidget);
+      await t.tap(find.byType(DropdownButtonFormField<int>).first);
+      await t.pumpAndSettle();
+      await tap(t, 'Approved room');
+      expect(find.text('Inherited from selected room'), findsOneWidget);
+      expect(find.text('Ticket price'), findsOneWidget);
+      expect(find.text('10 ETB'), findsOneWidget);
+      expect(find.text('Maximum players'), findsOneWidget);
+      expect(find.text('Tickets per player'), findsOneWidget);
+      expect(find.text('Full house'), findsOneWidget);
+      expect(find.text('Invited players only'), findsNothing);
+      await tap(t, 'Advanced settings');
+      expect(find.text('Prizes'), findsOneWidget);
+      expect(find.text('1000 ETB'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('private game setup fits narrow phones with enlarged text', (
+    t,
+  ) async {
+    await mount(
+      t,
+      CommunityServer(),
+      const CreatePrivateGameScreen(),
+      size: const Size(320, 800),
+      scale: 1.5,
+    );
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'start invokes start only and removes host controls after reload',
@@ -521,7 +565,8 @@ void main() {
     final s = CommunityServer();
     await mount(t, s, const PrivateGamesScreen());
     await tap(t, 'Create game');
-    await tap(t, 'Back');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
     await tap(t, 'Join with code');
     await tap(t, 'Back');
     expect(s.requests.where((r) => r.method == 'POST'), isEmpty);
