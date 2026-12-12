@@ -742,5 +742,9 @@
   "inviteFriendsCompactDescription": "የመጋበዣ ኮድዎን ለጓደኞችዎ ያጋሩ።",
   "shareReferral": "አጋራ",
   "referralCodeCopied": "የመጋበዣ ኮድ ተቀድቷል።",
-  "recentCompletedGames": "የተጠናቀቁ · ያለፉት 7 ቀናት"
+  "recentCompletedGames": "የተጠናቀቁ · ያለፉት 7 ቀናት",
+  "availableTicketsTitle": "የሚገኙ ትኬቶች",
+  "buyAvailableTicketsPrompt": "የሚገኙት ትኬቶች {count} ብቻ ናቸው። {count} ትኬቶች መግዛት ይፈልጋሉ?",
+  "buyAvailableTicketsYes": "አዎ፣ {count} ልግዛ",
+  "buyAvailableTicketsNo": "አይ"
 }

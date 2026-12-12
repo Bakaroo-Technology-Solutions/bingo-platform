@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'ticket_availability_purchase.dart';
 import 'dart:async';
 
 import 'live_call_panel.dart';
@@ -328,6 +330,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                       ],
                       if (isPreGame)
                         _SessionSummaryCard(
+                          compact: true,
                           session: session,
                           state: state,
                           controller: controller,
@@ -1083,6 +1086,7 @@ class _RuleMetric extends StatelessWidget {
 
 class _SessionSummaryCard extends ConsumerWidget {
   const _SessionSummaryCard({
+    this.compact = false,
     required this.session,
     required this.state,
     required this.controller,
@@ -1090,6 +1094,7 @@ class _SessionSummaryCard extends ConsumerWidget {
     required this.purchasesEnabled,
   });
 
+  final bool compact;
   final GameSession session;
   final LiveGameState state;
   final LiveGameController controller;
@@ -1101,11 +1106,7 @@ class _SessionSummaryCard extends ConsumerWidget {
     final playerRemaining = session.maxTicketsPerPlayer == null
         ? 10
         : (session.maxTicketsPerPlayer! - owned).clamp(0, 10);
-    final maxQuantity = [
-      10,
-      session.availableSeats,
-      playerRemaining,
-    ].reduce((a, b) => a < b ? a : b);
+    final maxQuantity = [10, playerRemaining].reduce((a, b) => a < b ? a : b);
     if (maxQuantity < 1) {
       final message = session.availableSeats < 1
           ? localizations.ticketsSoldOutTitle
@@ -1164,22 +1165,33 @@ class _SessionSummaryCard extends ConsumerWidget {
       ),
     );
     if (selectedQuantity != null && context.mounted) {
-      final result = await runWithProgressDialog(
+      var confirmedQuantity = selectedQuantity;
+      final result = await purchaseAvailableTickets(
         context: context,
-        message: localizations.loading,
-        operation: () async {
-          final result = await controller.purchaseTickets(selectedQuantity);
-          final purchased = result.purchasedCount;
-          if (purchased > 0 || result.error?.outcomeUnknown == true) {
-            try {
-              await ref.read(walletRepositoryProvider).getBalance();
-            } catch (_) {
-              // Wallet screens fetch a fresh balance when opened.
-            }
-          }
-          return result;
+        requestedCount: selectedQuantity,
+        loadSession: () =>
+            ref.read(gameRepositoryProvider).getSession(session.id),
+        purchase: (count) async {
+          confirmedQuantity = count;
+          return runWithProgressDialog(
+            context: context,
+            message: localizations.loading,
+            operation: () async {
+              final result = await controller.purchaseTickets(count);
+              final purchased = result.purchasedCount;
+              if (purchased > 0 || result.error?.outcomeUnknown == true) {
+                try {
+                  await ref.read(walletRepositoryProvider).getBalance();
+                } catch (_) {
+                  // Wallet screens fetch a fresh balance when opened.
+                }
+              }
+              return result;
+            },
+          );
         },
       );
+      if (result == null) return;
       final purchased = result.purchasedCount;
       final purchaseError = result.error;
       if (!context.mounted) {
@@ -1206,7 +1218,7 @@ class _SessionSummaryCard extends ConsumerWidget {
             content: Text(
               localizations.purchaseOutcomeSummary(
                 purchased,
-                selectedQuantity,
+                confirmedQuantity,
                 result.ticketIds.join(', '),
                 result.remainingCount,
                 (result.chargedAmountMinor / 100).toStringAsFixed(2),
@@ -1222,7 +1234,7 @@ class _SessionSummaryCard extends ConsumerWidget {
         builder: (dialogContext) => AlertDialog(
           title: Text(title ?? localizations.errorGeneric),
           content: Text(
-            '${localizations.purchaseOutcomeSummary(purchased, selectedQuantity, result.ticketIds.join(', '), result.remainingCount, (result.chargedAmountMinor / 100).toStringAsFixed(2), result.currency)}\n\n'
+            '${localizations.purchaseOutcomeSummary(purchased, confirmedQuantity, result.ticketIds.join(', '), result.remainingCount, (result.chargedAmountMinor / 100).toStringAsFixed(2), result.currency)}\n\n'
             '${purchaseError.outcomeUnknown ? localizations.purchaseUnknownOutcome : ''}'
             '${purchaseError.outcomeUnknown ? '\n\n' : ''}'
             '${body ?? purchaseError.userMessage(localizations)}',
@@ -1242,6 +1254,161 @@ class _SessionSummaryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(playerPreferencesProvider);
     final ownedTicketCount = state.ticketPage?.totalElements ?? 0;
+    final purchaseAction = session.state == 'OPEN'
+        ? FilledButton.icon(
+            key: const ValueKey('buy-ticket-button'),
+            onPressed: state.isPurchasingTicket
+                ? null
+                : () {
+                    if (!purchasesEnabled) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            localizations.ticketPurchaseDisabledBody,
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    if (state.purchaseOutcomeUncertain) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(localizations.purchaseUnknownOutcome),
+                        ),
+                      );
+                      return;
+                    }
+                    _confirmPurchase(context, ref);
+                  },
+            icon: state.isPurchasingTicket
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.confirmation_number_outlined),
+            label: Text(localizations.purchaseTicket),
+          )
+        : Text(
+            localizations.purchaseTicketBody,
+            style: Theme.of(context).textTheme.bodyMedium,
+          );
+    void openRules() {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheetContext) => FractionallySizedBox(
+          heightFactor: .8,
+          child: SingleChildScrollView(
+            key: const ValueKey('session-rules-sheet-scroll'),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  session.roomName,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      '${localizations.ticketCountLabel}: ${session.ticketCount}',
+                    ),
+                    Text(
+                      '${localizations.drawCountLabel}: ${state.draws.length}',
+                    ),
+                    Text(
+                      '${localizations.roomCapacityLabel}: ${session.sessionCapacity}',
+                    ),
+                    Text(
+                      localizations.playingCardsCount(
+                        preferences.cardsOnBoard < ownedTicketCount
+                            ? preferences.cardsOnBoard
+                            : ownedTicketCount,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _GameRulesCard(session: session),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final rulesAction = compact
+        ? IconButton(
+            key: const ValueKey('session-rules-button'),
+            tooltip: localizations.liveGameDetails,
+            onPressed: openRules,
+            icon: const Icon(Icons.info_outline, size: 20),
+          )
+        : ListTile(
+            key: const ValueKey('session-rules-button'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Game details & rules'),
+            subtitle: const Text(
+              'How to play, winning patterns, and prize rules',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: openRules,
+          );
+    if (compact && !state.purchaseOutcomeUncertain) {
+      final theme = Theme.of(context);
+      return SectionCard(
+        key: const ValueKey('compact-session-summary'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    session.sessionName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(session.state, style: theme.textTheme.labelSmall),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text(
+                  '${localizations.myTicketsTitle}: $ownedTicketCount',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Text(
+                  '${localizations.availableSeatsLabel}: ${session.availableSeats}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [purchaseAction, rulesAction],
+            ),
+          ],
+        ),
+      );
+    }
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1308,71 +1475,9 @@ class _SessionSummaryCard extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 12),
-          if (session.state == 'OPEN')
-            FilledButton.icon(
-              key: const ValueKey('buy-ticket-button'),
-              onPressed: state.isPurchasingTicket
-                  ? null
-                  : () {
-                      if (!purchasesEnabled) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              localizations.ticketPurchaseDisabledBody,
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-                      if (state.purchaseOutcomeUncertain) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(localizations.purchaseUnknownOutcome),
-                          ),
-                        );
-                        return;
-                      }
-                      _confirmPurchase(context, ref);
-                    },
-              icon: state.isPurchasingTicket
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.confirmation_number_outlined),
-              label: Text(localizations.purchaseTicket),
-            )
-          else
-            Text(
-              localizations.purchaseTicketBody,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+          purchaseAction,
           const SizedBox(height: 8),
-          ListTile(
-            key: const ValueKey('session-rules-button'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.menu_book_outlined),
-            title: const Text('Game details & rules'),
-            subtitle: const Text(
-              'How to play, winning patterns, and prize rules',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              useSafeArea: true,
-              showDragHandle: true,
-              builder: (sheetContext) => FractionallySizedBox(
-                heightFactor: .8,
-                child: SingleChildScrollView(
-                  key: const ValueKey('session-rules-sheet-scroll'),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  child: _GameRulesCard(session: session),
-                ),
-              ),
-            ),
-          ),
+          rulesAction,
           if (state.purchaseOutcomeUncertain) ...[
             const SizedBox(height: 8),
             Text(

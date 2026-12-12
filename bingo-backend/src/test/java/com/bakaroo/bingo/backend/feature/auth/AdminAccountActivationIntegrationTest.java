@@ -134,6 +134,11 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         String activationToken = URI.create(activationLink).getFragment().substring("token=".length());
         String newPassword = "QA-New-Admin-Password-42!";
 
+        mockMvc.perform(post("/api/v1/admin/activate/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("token", activationToken))))
+                .andExpect(status().isOk());
+
         mockMvc.perform(post("/api/v1/admin/activate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
@@ -145,10 +150,15 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         assertNull(activatedUser.getAccountActivationTokenHash());
         assertNull(activatedUser.getAccountActivationExpiresAt());
 
+        mockMvc.perform(post("/api/v1/admin/activate/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("token", activationToken))))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(post("/api/v1/admin/activate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new AdminAccountActivationRequest(activationToken, newPassword))))
+                                new AdminAccountActivationRequest(activationToken, "DifferentPassword-42!"))))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)

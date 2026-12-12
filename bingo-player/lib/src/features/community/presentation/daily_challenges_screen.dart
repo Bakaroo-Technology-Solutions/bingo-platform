@@ -1,3 +1,4 @@
+import 'community_info_button.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -66,9 +67,14 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
       appBar: AppBar(
         title: Text(l.homeDailyChallenge),
         actions: [
+          CommunityInfoButton(
+            title: l.homeDailyChallenge,
+            body:
+                '${l.challengeRules}\n\n${l.challengeFinish}\n${l.challengeFinishBody}\n\n${l.challengeExplore}\n${l.challengeExploreBody}\n\n${l.challengeBingo}\n${l.challengeBingoBody}',
+          ),
           IconButton(
             onPressed: _reload,
-            tooltip: l.retry,
+            tooltip: l.refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -106,39 +112,33 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
               },
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(16),
                 children: [
-                  Card(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Theme.of(context).colorScheme.secondaryContainer
-                        : const Color(0xFFEAF8EE),
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${data.totalPoints} ${l.communityPoints}',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text('${data.businessDate} · ${data.timezone}'),
-                          Text(
-                            '${l.challengeResets}: ${EthiopianDateTime.dateTime(data.resetsAt, languageCode: Localizations.localeOf(context).languageCode)}',
-                          ),
-                        ],
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${data.totalPoints} ${l.communityPoints}',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${l.challengeResets}: ${EthiopianDateTime.dateTime(data.resetsAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(l.challengeRules),
-                  const SizedBox(height: 16),
                   for (final challenge in data.challenges)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.only(bottom: 8),
                       child: Card(
+                        key: ValueKey('challenge-${challenge.code}'),
+                        margin: EdgeInsets.zero,
                         child: Padding(
-                          padding: const EdgeInsets.all(18),
+                          padding: const EdgeInsets.all(12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -155,7 +155,7 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                     },
                                     style: Theme.of(
                                       context,
-                                    ).textTheme.titleMedium,
+                                    ).textTheme.titleSmall,
                                   ),
                                   Text(
                                     '+${challenge.points} ${l.communityPoints}',
@@ -163,12 +163,6 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              Text(switch (challenge.code) {
-                                'FINISH_GAME' => l.challengeFinishBody,
-                                'EXPLORE_ROOMS' => l.challengeExploreBody,
-                                _ => l.challengeBingoBody,
-                              }),
-                              const SizedBox(height: 14),
                               LinearProgressIndicator(
                                 value: challenge.target == 0
                                     ? 0
@@ -176,32 +170,42 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                           .clamp(0.0, 1.0),
                               ),
                               const SizedBox(height: 8),
-                              Text('${challenge.progress}/${challenge.target}'),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: challenge.claimed
-                                    ? Chip(
-                                        avatar: const Icon(
-                                          Icons.check,
-                                          size: 18,
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    '${challenge.progress}/${challenge.target}',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                  challenge.claimed
+                                      ? Chip(
+                                          avatar: const Icon(
+                                            Icons.check,
+                                            size: 18,
+                                          ),
+                                          label: Text(l.challengeClaimed),
+                                        )
+                                      : FilledButton(
+                                          onPressed:
+                                              _busy != null ||
+                                                  !challenge.completed
+                                              ? null
+                                              : () => _claim(
+                                                  challenge,
+                                                  data.businessDate,
+                                                ),
+                                          child: Text(
+                                            _busy == challenge.code
+                                                ? l.loading
+                                                : l.challengeClaim,
+                                          ),
                                         ),
-                                        label: Text(l.challengeClaimed),
-                                      )
-                                    : FilledButton(
-                                        onPressed:
-                                            _busy != null ||
-                                                !challenge.completed
-                                            ? null
-                                            : () => _claim(
-                                                challenge,
-                                                data.businessDate,
-                                              ),
-                                        child: Text(
-                                          _busy == challenge.code
-                                              ? l.loading
-                                              : l.challengeClaim,
-                                        ),
-                                      ),
+                                ],
                               ),
                             ],
                           ),

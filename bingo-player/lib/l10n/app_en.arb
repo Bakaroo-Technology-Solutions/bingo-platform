@@ -742,5 +742,23 @@
   "inviteFriendsCompactDescription": "Share your referral code with friends.",
   "shareReferral": "Share",
   "referralCodeCopied": "Referral code copied.",
-  "recentCompletedGames": "Completed · Last 7 days"
+  "recentCompletedGames": "Completed · Last 7 days",
+  "availableTicketsTitle": "Available tickets",
+  "buyAvailableTicketsPrompt": "Only {count} tickets are available. Do you want to buy {count}?",
+  "buyAvailableTicketsYes": "Yes, buy {count}",
+  "buyAvailableTicketsNo": "No",
+  "@buyAvailableTicketsPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@buyAvailableTicketsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -962,6 +962,10 @@ export async function login(request: LoginRequest) {
   return data;
 }
 
+export async function validateAdminAccountActivationToken(token: string) {
+  await http.post<void>('/api/v1/admin/activate/validate', { token });
+}
+
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {
   await http.post('/api/v1/admin/activate', request);
 }

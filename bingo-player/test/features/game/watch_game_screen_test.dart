@@ -24,7 +24,7 @@ class _Transport implements LiveGameTransport {
 
 void main() {
   testWidgets(
-    'spectator without tickets sees the board and final winning pattern',
+    'spectator sees all 75 numbers, live marks and game closure without a ticket',
     (tester) async {
       final controller = LiveGameController(
         sessionId: 42,
@@ -37,25 +37,10 @@ void main() {
           apiBaseUrlLabel: 'API',
         ),
       )..state = state(5, ownedCount: 0);
-      Map<String, dynamic> board(List<String> patterns) => {
-        'grid': List.generate(
-          5,
-          (r) => List.generate(5, (c) => r + c * 15 + 1),
-        ),
-        'winningPatterns': patterns,
-      };
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             liveGameControllerProvider(42).overrideWith((ref) => controller),
-            spectatorBoardProvider((
-              id: 42,
-              state: 'DRAWING',
-            )).overrideWith((ref) async => board([])),
-            spectatorBoardProvider((
-              id: 42,
-              state: 'CLOSED',
-            )).overrideWith((ref) async => board(['HORIZONTAL_LINE'])),
           ],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -65,15 +50,85 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Spectator ticket'), findsOneWidget);
-      expect(find.textContaining('not eligible'), findsOneWidget);
+      expect(find.text('Full game board'), findsOneWidget);
+      expect(find.textContaining('not eligible'), findsNothing);
+      expect(find.text('Spectator ticket'), findsNothing);
+      for (var number = 1; number <= 75; number++) {
+        expect(
+          find.byKey(ValueKey('spectator-number-$number')),
+          findsOneWidget,
+        );
+      }
+      Color? color(int number) =>
+          (tester
+                      .widget<Container>(
+                        find.byKey(ValueKey('spectator-number-$number')),
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      for (final number in controller.state.calledNumbers) {
+        expect(
+          color(number),
+          number == controller.state.draws.last.numberDrawn
+              ? SpectatorNumberBoard.latestColor
+              : SpectatorNumberBoard.calledColor,
+        );
+      }
+      final uncalled = List.generate(
+        75,
+        (i) => i + 1,
+      ).firstWhere((n) => !controller.state.calledNumbers.contains(n));
+      expect(color(uncalled), SpectatorNumberBoard.uncalledColor);
+      controller.state = state(6, ownedCount: 0);
+      await tester.pump();
+      expect(
+        color(controller.state.draws.last.numberDrawn),
+        SpectatorNumberBoard.latestColor,
+      );
+      expect(find.text('6 / 75'), findsOneWidget);
       controller.state = controller.state.copyWith(
         session: game(status: 'CLOSED'),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Winning ticket'), findsOneWidget);
-      expect(find.text('Winning pattern: HORIZONTAL LINE'), findsOneWidget);
+      expect(find.textContaining('CLOSED'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spectator-number-board')),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('full board remains readable at narrow width and large text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semantics = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SpectatorNumberBoard(
+                calledNumbers: {for (var n = 1; n <= 75; n++) n},
+                latestNumber: 75,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('spectator-number-75')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('spectator-number-75')),
+    );
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 }

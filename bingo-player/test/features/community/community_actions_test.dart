@@ -174,9 +174,11 @@ class CommunityServer implements HttpClientAdapter {
 Future<void> mount(
   WidgetTester tester,
   CommunityServer server,
-  Widget screen,
-) async {
-  tester.view.physicalSize = const Size(1000, 1600);
+  Widget screen, {
+  Size size = const Size(1000, 1600),
+  double scale = 1,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -188,6 +190,12 @@ Future<void> mount(
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         home: screen,
       ),
     ),
@@ -213,6 +221,58 @@ ButtonStyleButton action(WidgetTester tester, String text) =>
     );
 
 void main() {
+  for (final screen in <Widget>[
+    const PrivateGamesScreen(),
+    const PrivateGameScreen(roomId: 7),
+    const LeaderboardScreen(),
+    const DailyChallengesScreen(),
+  ]) {
+    testWidgets(
+      '${screen.runtimeType} keeps compact content and accessible help on phones',
+      (t) async {
+        await mount(t, CommunityServer(), screen, size: const Size(390, 844));
+        final l = AppLocalizations.of(
+          t.element(find.byType(screen.runtimeType)),
+        )!;
+        expect(find.text(l.privateIntro), findsNothing);
+        expect(find.text(l.challengeRules), findsNothing);
+        expect(find.text(l.leaderboardRules), findsNothing);
+        if (screen is DailyChallengesScreen) {
+          expect(
+            t
+                .getSize(find.byKey(const ValueKey('challenge-FINISH_GAME')))
+                .height,
+            lessThan(160),
+          );
+        }
+        if (screen is LeaderboardScreen) {
+          expect(
+            t.getSize(find.byKey(const ValueKey('ranking-1'))).height,
+            lessThan(100),
+          );
+        }
+        expect(t.takeException(), isNull);
+        await t.tap(find.byIcon(Icons.info_outline).first);
+        await t.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+    testWidgets(
+      '${screen.runtimeType} supports narrow phones with enlarged text',
+      (t) async {
+        await mount(
+          t,
+          CommunityServer(),
+          screen,
+          size: const Size(320, 800),
+          scale: 1.5,
+        );
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('join validates input, posts code and opens the joined room', (
     t,
   ) async {

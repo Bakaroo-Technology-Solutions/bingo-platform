@@ -742,5 +742,9 @@
   "inviteFriendsCompactDescription": "ናይ ዕድመ ኮድካ ንመሓዙትካ ኣካፍል።",
   "shareReferral": "ኣካፍል",
   "referralCodeCopied": "ናይ ዕድመ ኮድ ተቐዲሑ።",
-  "recentCompletedGames": "ዝተዛዘሙ · ዝሓለፉ 7 መዓልታት"
+  "recentCompletedGames": "ዝተዛዘሙ · ዝሓለፉ 7 መዓልታት",
+  "availableTicketsTitle": "ዝተረፉ ቲኬታት",
+  "buyAvailableTicketsPrompt": "ዝተረፉ {count} ቲኬታት ጥራይ እዮም። {count} ቲኬታት ክትገዝእ ትደሊ ዶ?",
+  "buyAvailableTicketsYes": "እወ፣ {count} ክገዝእ",
+  "buyAvailableTicketsNo": "ኣይፋል"
 }
