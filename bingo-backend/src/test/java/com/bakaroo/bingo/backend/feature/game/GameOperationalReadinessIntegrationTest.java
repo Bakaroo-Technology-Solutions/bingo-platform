@@ -551,6 +551,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         buy(one);
         GameSession game = sessions.findById(session).orElseThrow();
         assertEquals(1000, game.getMinimumHouseMarginBps());
+        var promotionalFunding = games.getSession(session).funding();
+        assertEquals(new BigDecimal("100.00"), promotionalFunding.ticketSalesRevenue());
+        assertTrue(promotionalFunding.funded());
         game.setMinimumHouseMarginBps(9000); game.setSessionCostReserve(new BigDecimal("0.01")); sessions.saveAndFlush(game);
         assertFalse(games.getSession(session).funding().funded());
         state(GameSessionState.STARTED);

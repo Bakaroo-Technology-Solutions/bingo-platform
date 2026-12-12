@@ -456,7 +456,7 @@ export interface BingoRoomResponse {
 }
 
 export interface GameFundingSummary {
-  cashBackedRevenue: string;
+  ticketSalesRevenue: string;
   prizeLiability: string;
   costReserve: string;
   requiredHouseRetention: string;

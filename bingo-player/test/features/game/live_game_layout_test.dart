@@ -809,6 +809,11 @@ void main() {
     );
     expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
     expect(claimStatus, findsOneWidget);
+    expect(find.textContaining('Claim this prize by'), findsNothing);
+    expect(
+      find.textContaining('Winning claims are submitted automatically'),
+      findsOneWidget,
+    );
     expect(
       tester.getTopLeft(claimStatus).dy,
       lessThan(
