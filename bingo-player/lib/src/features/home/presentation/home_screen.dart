@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/daily_challenges_screen.dart';
@@ -38,13 +39,7 @@ class HomeScreen extends StatelessWidget {
         final header = Container(
           key: const ValueKey('home-header-background'),
           width: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF0B2B5B), bingoNavy],
-            ),
-          ),
+          color: bingoNavy,
           child: SafeArea(
             bottom: false,
             child: Padding(
@@ -73,56 +68,41 @@ class HomeScreen extends StatelessWidget {
         );
         final playButton = Semantics(
           button: true,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFD86800), Color(0xFFC94D00)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFFF7900).withValues(alpha: .22),
-                  blurRadius: 22,
-                  offset: const Offset(0, 9),
+          child: Material(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(PlayerRadii.control),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey('home-play-bingo'),
+              onTap: onGames,
+              borderRadius: BorderRadius.circular(PlayerRadii.control),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 12,
                 ),
-              ],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: const ValueKey('home-play-bingo'),
-                onTap: onGames,
-                borderRadius: BorderRadius.circular(24),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 30,
-                    vertical: 14,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 46,
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          l.homePlayBingo,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -.5,
-                          ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 32,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        l.homePlayBingo,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -163,7 +143,6 @@ class HomeScreen extends StatelessWidget {
             ),
             _FeatureCard(
               title: l.homeLeaderboard,
-              subtitle: l.leaderboardHomeBody,
               icon: Icons.bar_chart_rounded,
               color: const Color(0xFF8739EF),
               background: const Color(0xFFF2ECFF),
@@ -177,12 +156,15 @@ class HomeScreen extends StatelessWidget {
           color: Theme.of(context).brightness == Brightness.dark
               ? colors.tertiaryContainer
               : const Color(0xFFFFF0B0),
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(PlayerRadii.card),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onGames,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: PlayerSpacing.lg,
+                vertical: PlayerSpacing.md,
+              ),
               child: Row(
                 children: [
                   const ExcludeSemantics(child: _GiftArtwork()),
@@ -194,25 +176,13 @@ class HomeScreen extends StatelessWidget {
                         Text(
                           l.homePlayAndWin,
                           style: TextStyle(
-                            fontSize: 26,
+                            fontSize: 20,
                             fontWeight: FontWeight.w900,
                             color:
                                 Theme.of(context).brightness == Brightness.dark
                                 ? colors.onTertiaryContainer
                                 : bingoNavy,
                             letterSpacing: -.8,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          l.homePlayAndWinBody,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.4,
-                            color:
-                                Theme.of(context).brightness == Brightness.dark
-                                ? colors.onTertiaryContainer
-                                : const Color(0xFF5E6575),
                           ),
                         ),
                       ],
@@ -224,7 +194,7 @@ class HomeScreen extends StatelessWidget {
           ),
         );
         final mainContent = Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
             mainAxisSize: fillsViewport ? MainAxisSize.max : MainAxisSize.min,
             children: [
@@ -277,21 +247,21 @@ class _HomeFeatureGrid extends StatelessWidget {
     builder: (context, constraints) {
       final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
       final columns = constraints.maxWidth < 300 || largeText ? 1 : 2;
-      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+      final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
       final rows = (children.length + columns - 1) ~/ columns;
-      final rowSpacing = (rows - 1) * 12;
+      final rowSpacing = (rows - 1) * 10;
       final availableCardHeight = (constraints.maxHeight - rowSpacing) / rows;
-      final minimumGridHeight = rows * 140 + rowSpacing;
+      final minimumGridHeight = rows * 124 + rowSpacing;
       final needsScroll =
           fillSpace &&
           constraints.hasBoundedHeight &&
           constraints.maxHeight < minimumGridHeight;
-      final cardHeight = availableCardHeight < 140
-          ? 140.0
+      final cardHeight = availableCardHeight < 124
+          ? 124.0
           : availableCardHeight;
       final grid = Wrap(
-        spacing: 12,
-        runSpacing: 12,
+        spacing: 10,
+        runSpacing: 10,
         children: [
           for (final child in children)
             SizedBox(
@@ -299,7 +269,7 @@ class _HomeFeatureGrid extends StatelessWidget {
               child: fillSpace && constraints.hasBoundedHeight && !needsScroll
                   ? SizedBox(height: cardHeight, child: child)
                   : ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 140),
+                      constraints: const BoxConstraints(minHeight: 124),
                       child: child,
                     ),
             ),
@@ -318,14 +288,14 @@ class _HomeFeatureGrid extends StatelessWidget {
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.icon,
     required this.color,
     required this.background,
     required this.onTap,
   });
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final IconData icon;
   final Color color;
   final Color background;
@@ -336,14 +306,15 @@ class _FeatureCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final featureColor = isDark ? colors.onSurface : color;
+    final subtitleText = subtitle;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact =
-            constraints.maxWidth < 180 || constraints.maxHeight < 160;
+            constraints.maxWidth < 180 || constraints.maxHeight < 148;
         return Material(
           color: isDark ? colors.surfaceContainerHigh : background,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(19),
+            borderRadius: BorderRadius.circular(PlayerRadii.card),
             side: BorderSide(
               color: isDark
                   ? colors.outlineVariant
@@ -354,7 +325,7 @@ class _FeatureCard extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: EdgeInsets.all(compact ? 12 : 14),
+              padding: EdgeInsets.all(compact ? 10 : 12),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,12 +333,14 @@ class _FeatureCard extends StatelessWidget {
                   Row(
                     children: [
                       Container(
-                        padding: EdgeInsets.all(compact ? 8 : 10),
+                        padding: EdgeInsets.all(compact ? 8 : 9),
                         decoration: BoxDecoration(
                           color: isDark
                               ? colors.surface
                               : Colors.white.withValues(alpha: .85),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                            PlayerRadii.control,
+                          ),
                         ),
                         child: Icon(
                           icon,
@@ -394,17 +367,19 @@ class _FeatureCard extends StatelessWidget {
                       letterSpacing: -.4,
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: compact ? 12 : 13,
-                      height: 1.25,
-                      color: isDark
-                          ? colors.onSurfaceVariant
-                          : const Color(0xFF626C7C),
+                  if (subtitleText != null && subtitleText.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      subtitleText,
+                      style: TextStyle(
+                        fontSize: compact ? 12 : 13,
+                        height: 1.25,
+                        color: isDark
+                            ? colors.onSurfaceVariant
+                            : const Color(0xFF626C7C),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

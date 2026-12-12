@@ -13,50 +13,60 @@ booted iOS simulators:
 ```bash
 ./deployment/deploy-local.sh
 # In another terminal:
-./localReleaseInstall.sh android local
-./localReleaseInstall.sh ios local
-# Or install to both platforms:
 ./localReleaseInstall.sh both local
 ```
 
-The default local API is `http://127.0.0.1:8080`. Android uses `adb reverse`
-for each attached device, including physical phones; keep the USB debugging
-connection active and rerun the installer to restore forwarding after a device
-reboot. iOS simulators access the Mac's loopback directly. Local installations
-use **debug** builds so HTTP/localhost is permitted; hosted `test` and `prod`
-Android/physical iOS installations retain release mode and their existing URLs.
+The backend binds to `0.0.0.0` by default for local device access. The installer
+detects the Mac's private LAN IPv4 address on each run and builds with
+`http://<detected-ip>:8080`; set `LOCAL_API_BASE_URL` only to override it.
+Keep the Mac and phones on a trusted LAN, allow local network access when
+prompted, and allow inbound backend traffic through macOS Firewall. The
+installer checks backend health before building; that check does not guarantee
+that a phone can reach the Mac if the Wi-Fi blocks device-to-device traffic.
 
-For a physical iPhone, put it on the same LAN as the Mac, allow local network
-access when prompted, and use the Mac's LAN address:
-
-```bash
-LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0 ./deployment/deploy-local.sh
-# In another terminal; replace the example IP with the Mac's LAN IP:
-LOCAL_API_BASE_URL=http://192.168.1.20:8080 ./localReleaseInstall.sh ios-physical local
-```
-
-The URL override also works with `android`, `ios`, and `both`. Signing and
-physical-device trust requirements still apply. The installer checks backend
-health before building. Local URLs must use localhost, a private LAN IP, or a
-`.local` hostname. The Admin frontend stays on loopback port 3000, and MySQL
-stays on host port 3307. The backend binds to loopback unless explicitly given
-`LOCAL_BACKEND_BIND_ADDRESS`.
+Android installs target every authorized connected emulator and physical
+device. Physical iPhones must be discoverable by Flutter and require signing,
+device trust, and Developer Mode. Local Android and iOS simulator builds use
+**debug** mode; physical iOS uses **profile** mode with the local-development
+flag so it can launch from the home screen. Hosted `test` and `prod` builds
+retain their release mode and configured URLs. The Admin frontend stays on
+loopback port 3000, and MySQL stays on host port 3307. To restrict the backend
+to this computer, set `LOCAL_BACKEND_BIND_ADDRESS=127.0.0.1` when starting it;
+in that case, local installs need an explicit reachable URL or Android ADB
+reverse forwarding.
 
 ## Android
 
 From the repository root:
 
 ```bash
-bash deployment/mobile/build-packages.sh android
+bash deployment/mobile/build-production-apk.sh
 ```
 
-Output is `artifacts/bingo-player-android.apk`, with a SHA-256 checksum file.
-It is a universal release APK suitable for file sharing, not a Play Store AAB.
-Recipients permit installation from the app they use to open the APK.
+Output is `deployment/mobile/artifacts/bingo-player-android.apk`, with a
+SHA-256 checksum file alongside it. It is a universal production release APK
+suitable for file sharing, not a Play Store AAB. Recipients permit installation
+from the app they use to open the APK. Each successful build increments the
+tracked `android-production-build-number` file and uses that value as Android's
+version code; failed builds do not advance it. Commit the updated counter after
+building so future checkouts continue from the same number. The script only
+builds locally and does not require production SSH credentials. Upload the
+generated APK from **Admin → Player app → Android APK**. A successful upload
+replaces the file served at <https://bingo.bakaroo.com/download-apk>; the
+backend calculates the SHA-256 checksum and displays it with the current
+release details. On the first production rollout, apply the updated Nginx
+template on the Bingo host with
+`sudo bash deployment/aws/setup-web-host.sh` so the public route and large
+upload request limit are active. Before replacing the current release, the
+backend also parses the binary Android manifest and verifies the Player package,
+API 24 minimum, v2 APK signature, and pinned signing certificate from
+`android-signing-certificates.json`.
 
-The helper creates or reuses the Player release keystore if no
-`android/key.properties` exists. Back up `signing/` securely and keep the same
-key for future updates. Signing files and build outputs are ignored by Git.
+The production script requires the existing Player release keystore and refuses
+to generate a replacement. Back up `deployment/mobile/signing/` securely and
+keep the same key for future updates. Signing files and build outputs are
+ignored by Git. The generic `build-packages.sh` helper remains available for
+other local package builds.
 The production Player Android application ID is `com.bakaroo.bingo_app`.
 Previously installed debug/demo builds may need uninstalling if signing differs.
 

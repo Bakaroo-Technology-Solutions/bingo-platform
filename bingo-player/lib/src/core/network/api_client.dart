@@ -16,6 +16,7 @@ final dioProvider = Provider<Dio>((ref) {
     BaseOptions(
       baseUrl: apiBaseUri.toString(),
       connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 20),
       headers: const {'Content-Type': 'application/json'},
     ),

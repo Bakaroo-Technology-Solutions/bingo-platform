@@ -30,6 +30,35 @@ export interface ScheduledSessionStartPolicyResponse {
   changedAt: string;
 }
 
+export interface PrivateGamePolicyResponse {
+  winnerPayoutPercentage: number | string;
+  minimumPlatformFee: number | string;
+  version: number;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+}
+
+export async function privateGamePolicy() {
+  const { data } = await http.get<PrivateGamePolicyResponse>("/api/v1/admin/game-policy/private-games");
+  return data;
+}
+
+export async function updatePrivateGamePolicy(
+  winnerPayoutPercentage: number,
+  minimumPlatformFee: number,
+  reason: string,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.put<PrivateGamePolicyResponse>(
+    "/api/v1/admin/game-policy/private-games",
+    { winnerPayoutPercentage, minimumPlatformFee, reason, version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
 export async function scheduledSessionStartPolicy() {
   const { data } = await http.get<ScheduledSessionStartPolicyResponse>("/api/v1/admin/game-policy/scheduled-start");
   return data;
@@ -64,6 +93,15 @@ export interface PlayerAppSettingsResponse {
   tiktokUrl: string | null;
   supportPhoneNumbers: string | null;
   updatedAt: string;
+}
+
+export interface PlayerApkReleaseResponse {
+  enabled: boolean;
+  available: boolean;
+  downloadUrl: string | null;
+  sizeBytes: number;
+  sha256: string | null;
+  uploadedAt: string | null;
 }
 
 export interface PlayerAnnouncementResponse {
@@ -125,6 +163,27 @@ export async function uploadPlayerBannerImage(id: number, file: File) {
   const { data } = await http.post<PlayerAnnouncementResponse>(
     `/api/v1/admin/player-app/messages/${id}/image`,
     form,
+  );
+  return data;
+}
+
+export async function playerApkRelease() {
+  const { data } = await http.get<PlayerApkReleaseResponse>("/api/v1/admin/player-app/apk");
+  return data;
+}
+
+export async function uploadPlayerApk(file: File, onProgress?: (percentage: number) => void) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await http.post<PlayerApkReleaseResponse>(
+    "/api/v1/admin/player-app/apk",
+    form,
+    {
+      timeout: 3600000,
+      onUploadProgress: event => {
+        if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+      },
+    },
   );
   return data;
 }
@@ -853,6 +912,19 @@ export interface DepositBankAccountResponse {
   playerDepositsEnabled: boolean;
 }
 
+export interface TelebirrDepositAccountResponse {
+  id: number;
+  fullName: string;
+  phoneNumber: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+}
+
+export interface TelebirrDepositAccountRequest {
+  fullName: string;
+  phoneNumber: string;
+}
+
 export interface DepositStatementEntryResponse {
   id: number;
   receivingBankAccountId: number;
@@ -1295,6 +1367,35 @@ export async function verifyDeposit(depositId: number, statementEntryId: number,
 
 export async function depositReceivingAccounts() {
   const { data } = await http.get<DepositBankAccountResponse[]>('/api/v1/admin/deposit-bank-accounts');
+  return data;
+}
+
+export async function telebirrDepositAccounts() {
+  const { data } = await http.get<TelebirrDepositAccountResponse[]>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+  );
+  return data;
+}
+
+export async function createTelebirrDepositAccount(
+  request: TelebirrDepositAccountRequest,
+) {
+  const { data } = await http.post<TelebirrDepositAccountResponse>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+    request,
+  );
+  return data;
+}
+
+export async function setTelebirrDepositAccountActive(
+  accountId: number,
+  active: boolean,
+) {
+  const { data } = await http.put<TelebirrDepositAccountResponse>(
+    `/api/v1/admin/deposit-bank-accounts/telebirr/${accountId}/enabled`,
+    null,
+    { params: { enabled: active } },
+  );
   return data;
 }
 

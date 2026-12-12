@@ -20,6 +20,13 @@ with open(os.environ['INSTALLER_TEST_LOG'], 'a') as log:
 if name == 'flutter' and args == ['devices', '--machine']:
     print(json.dumps([{'id': 'iphone-id', 'targetPlatform': 'ios', 'emulator': False}]
                      if os.environ.get('INSTALLER_TEST_IPHONE') else []))
+elif name == 'uname':
+    print('Darwin')
+elif name == 'route':
+    print('interface: en0')
+elif name == 'ipconfig' and args[:1] == ['getifaddr']:
+    if not os.environ.get('INSTALLER_TEST_NO_LAN_IP') and args[1] == 'en0':
+        print('192.168.1.50')
 elif name == 'adb':
     if args == ['devices']:
         print('List of devices attached\nemulator-5554\tdevice\nusb-phone\tdevice')
@@ -49,7 +56,7 @@ class LocalReleaseInstallerTest(unittest.TestCase):
         shutil.copy(ROOT / 'deployment/mobile/production.json', config)
         self.bin = self.root / 'bin'
         self.bin.mkdir()
-        for name in ('flutter', 'adb', 'xcrun', 'curl'):
+        for name in ('flutter', 'adb', 'xcrun', 'curl', 'uname', 'route', 'ipconfig'):
             tool = self.bin / name
             tool.write_text(f'#!{sys.executable}\n' + FAKE_TOOL)
             tool.chmod(0o755)
@@ -65,8 +72,19 @@ class LocalReleaseInstallerTest(unittest.TestCase):
         calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return result, calls
 
-    def test_local_android_debug_and_reverse_for_emulator_and_phone(self):
+    def test_local_android_auto_detects_lan_ip_for_emulator_and_phone(self):
         result, calls = self.run_installer('android', 'local')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        build = next(c for c in calls if c[:3] == ['flutter', 'build', 'apk'])
+        self.assertIn('--debug', build)
+        self.assertIn('--dart-define=API_BASE_URL=http://192.168.1.50:8080', build)
+        self.assertFalse(any('reverse' in c for c in calls))
+        installs = [c for c in calls if c[0] == 'adb' and 'install' in c]
+        self.assertTrue(all(c[-1].endswith('/app-debug.apk') for c in installs))
+
+    def test_local_android_loopback_override_uses_reverse_for_emulator_and_phone(self):
+        result, calls = self.run_installer(
+            'android', 'local', LOCAL_API_BASE_URL='http://127.0.0.1:8080')
         self.assertEqual(result.returncode, 0, result.stderr)
         build = next(c for c in calls if c[:3] == ['flutter', 'build', 'apk'])
         self.assertIn('--debug', build)
@@ -94,12 +112,31 @@ class LocalReleaseInstallerTest(unittest.TestCase):
         build = next(c for c in calls if c[:3] == ['flutter', 'build', 'ios'])
         self.assertIn('--simulator', build)
         self.assertIn('--debug', build)
-        self.assertIn('--dart-define=API_BASE_URL=http://127.0.0.1:8080', build)
+        self.assertIn('--dart-define=API_BASE_URL=http://192.168.1.50:8080', build)
 
-    def test_physical_iphone_requires_lan_url(self):
-        result, calls = self.run_installer('ios-physical', 'local', INSTALLER_TEST_IPHONE='1')
+    def test_both_local_uses_detected_lan_ip_for_all_device_builds(self):
+        result, calls = self.run_installer(
+            'both', 'local', INSTALLER_TEST_IPHONE='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        builds = [call for call in calls if call[:2] == ['flutter', 'build']]
+        self.assertEqual(len(builds), 3)
+        for build in builds:
+            self.assertIn(
+                '--dart-define=API_BASE_URL=http://192.168.1.50:8080', build)
+
+    def test_physical_iphone_rejects_loopback_url(self):
+        result, calls = self.run_installer(
+            'ios-physical', 'local', INSTALLER_TEST_IPHONE='1',
+            LOCAL_API_BASE_URL='http://127.0.0.1:8080')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Physical iPhones cannot reach', result.stderr)
+        self.assertFalse(any(c[:2] == ['flutter', 'build'] for c in calls))
+
+    def test_missing_lan_ip_fails_before_build(self):
+        result, calls = self.run_installer(
+            'android', 'local', INSTALLER_TEST_NO_LAN_IP='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Could not detect a private LAN IPv4 address', result.stderr)
         self.assertFalse(any(c[:2] == ['flutter', 'build'] for c in calls))
 
     def test_physical_iphone_lan_uses_explicit_local_profile(self):

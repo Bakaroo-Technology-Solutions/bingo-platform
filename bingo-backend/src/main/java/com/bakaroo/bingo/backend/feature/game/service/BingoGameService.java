@@ -613,6 +613,10 @@ public class BingoGameService {
             throw new ConflictException("INVALID_SESSION_STATE_TRANSITION",
                     "Cannot transition session from " + current + " to " + next);
         }
+        if (next == GameSessionState.STARTED) {
+            preparePrivateGamePrizePool(session);
+            validateSessionPrizeConfiguration(session);
+        }
         if (next == GameSessionState.CANCELLED) {
             if (drawEventRepository.countBySessionId(sessionId) > 0) {
                 throw new ConflictException("SESSION_ALREADY_DRAWN", "A game cannot be cancelled after the first draw");
@@ -693,6 +697,7 @@ public class BingoGameService {
                     if (session == null || session.getState() != GameSessionState.OPEN
                             || session.getScheduledStartAt().isAfter(now)
                             || session.getScheduledStartAt().isBefore(graceCutoff)) return false;
+                    preparePrivateGamePrizePool(session);
                     validateSessionPrizeConfiguration(session);
                     session.setState(GameSessionState.STARTED);
                     session.setStartedAt(session.getScheduledStartAt());
@@ -1560,13 +1565,75 @@ public class BingoGameService {
         if (!selected.equals(configured)) {
             throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Prizes must match the selected patterns");
         }
-        BigDecimal minimumPool = BigDecimal.valueOf(session.getSessionCapacitySnapshot(), 2);
+        long minimumWinnerCount =
+                session.getRoom().isPrivateRoom()
+                        && session.getMinimumPlatformFeeSnapshot() != null
+                        ? (session.isAllowMultipleWinnersPerPrize()
+                                ? ticketRepository.countBySessionId(session.getId())
+                                : 1)
+                        : session.getSessionCapacitySnapshot();
+        BigDecimal minimumPool = BigDecimal.valueOf(minimumWinnerCount, 2);
         if (prizes.stream().anyMatch(prize -> prize.amount().compareTo(minimumPool) < 0)) {
             throw new BadRequestException("PRIZE_POOL_TOO_SMALL", "Prize pools must allow at least one cent per possible tied ticket");
         }
         // Late sales expose already-called numbers and invalidate earliest-completion eligibility.
         if (!session.isTicketSalesCloseOnSessionStart()) {
             throw new BadRequestException("LATE_TICKET_SALES_NOT_ALLOWED", "Ticket sales must close when the game starts");
+        }
+    }
+
+    private void preparePrivateGamePrizePool(GameSession session) {
+        BigDecimal feeFloor = session.getMinimumPlatformFeeSnapshot();
+        if (!session.getRoom().isPrivateRoom() || feeFloor == null) {
+            return;
+        }
+
+        long ticketCount = ticketRepository.countBySessionId(session.getId());
+        if (ticketCount < 2) {
+            throw new ConflictException(
+                    "PRIVATE_GAME_NEEDS_PLAYERS",
+                    "At least two members must have tickets before the game starts");
+        }
+
+        BigDecimal ticketSales = funding.ticketSalesRevenue(session.getId());
+        int marginBps =
+                session.getMinimumHouseMarginBps() == null
+                        ? 10000
+                        : session.getMinimumHouseMarginBps();
+        BigDecimal costs =
+                session.getSessionCostReserve() == null
+                        ? BigDecimal.ZERO
+                        : session.getSessionCostReserve();
+        long minimumWinners =
+                session.isAllowMultipleWinnersPerPrize() ? ticketCount : 1;
+        BigDecimal prizePool =
+                PrivateGamePayoutCalculator.calculate(
+                        ticketSales,
+                        session.getPrizePercentageSnapshot(),
+                        feeFloor,
+                        marginBps,
+                        costs,
+                        minimumWinners);
+
+        List<BingoPrizeConfig> configured =
+                snapshotMapper.readPrizes(session.getPrizesSnapshotJson());
+        if (configured.size() != 1) {
+            throw new IllegalStateException(
+                    "A private-game payout snapshot must contain exactly one prize");
+        }
+        BingoPrizeConfig previous = configured.get(0);
+        session.setPrizesSnapshotJson(
+                snapshotMapper.writePrizes(
+                        List.of(
+                                new BingoPrizeConfig(
+                                        previous.prizeType(),
+                                        prizePool,
+                                        previous.settlementPath(),
+                                        previous.maxWinners()))));
+        if (!funding.summarize(session).funded()) {
+            throw new ConflictException(
+                    "PRIVATE_GAME_NOT_FUNDED",
+                    "Ticket sales do not cover the configured prize and platform reserves");
         }
     }
 

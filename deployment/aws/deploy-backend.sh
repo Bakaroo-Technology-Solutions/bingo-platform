@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-python3 "$ROOT/deployment/aws/validate-config.py"
+DEPLOY_REUSE_REMOTE_ENV="${DEPLOY_REUSE_REMOTE_ENV:-false}"
+case "$DEPLOY_REUSE_REMOTE_ENV" in
+  true|false) ;;
+  *) echo 'DEPLOY_REUSE_REMOTE_ENV must be true or false.' >&2; exit 64 ;;
+esac
+if [[ "$DEPLOY_REUSE_REMOTE_ENV" != true ]]; then
+  python3 "$ROOT/deployment/aws/validate-config.py"
+fi
 : "${SERVER:?Set SERVER to user@host}"
 : "${SSH_KEY:?Set SSH_KEY}"
 [[ -f "$SSH_KEY" ]] || { echo 'SSH key not found' >&2; exit 1; }
@@ -13,6 +20,11 @@ case "$DEPLOY_ENVIRONMENT" in
   prod) expected_database=bingo; expected_port=8081; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
   *) echo 'DEPLOY_ENVIRONMENT must be test or prod.' >&2; exit 64 ;;
 esac
+if [[ "$DEPLOY_REUSE_REMOTE_ENV" == true ]]; then
+  MYSQL_SSL_MODE="${MYSQL_SSL_MODE:-$expected_ssl_mode}"
+  MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL="${MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:-$allow_public_key_retrieval}"
+  export MYSQL_SSL_MODE MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL
+fi
 if [[ "${MYSQL_SSL_MODE:-}" != "$expected_ssl_mode" ]]; then
   echo "MYSQL_SSL_MODE must be explicitly set to $expected_ssl_mode for $DEPLOY_ENVIRONMENT." >&2
   exit 64
@@ -32,6 +44,7 @@ fi
 export DEPLOY_ENVIRONMENT MYSQL_DATABASE="$expected_database"
 export SPRING_PROFILES_ACTIVE=prod SERVER_PORT="$expected_port"
 export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+export DEPLOY_REUSE_REMOTE_ENV
 work_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 if ! mkdir -p "$work_root" 2>/dev/null || [[ ! -w "$work_root" ]]; then
   work_root="$ROOT/.tmp"
@@ -42,6 +55,9 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 python3 - "$work/backend.env" <<'PYENV'
 import os, sys, base64
+if os.environ.get('DEPLOY_REUSE_REMOTE_ENV') == 'true':
+    open(sys.argv[1], 'w').close()
+    raise SystemExit(0)
 required=['MYSQL_HOST','MYSQL_USER','MYSQL_PASSWORD','JWT_SECRET','CORS_ALLOWED_ORIGINS','WEBSOCKET_ALLOWED_ORIGINS','ADMIN_ACCOUNT_ACTIVATION_URL','BINGO_DEPOSIT_BANK_ENCRYPTION_KEY']
 settings={k:os.environ.get(k,'') for k in required}
 missing=[k for k,v in settings.items() if not v or v.startswith(('REPLACE_','YOUR_'))]
@@ -50,8 +66,9 @@ if len(settings['JWT_SECRET']) < 32: raise SystemExit('JWT_SECRET must contain a
 try:
     if len(base64.b64decode(settings['BINGO_DEPOSIT_BANK_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
 except Exception: raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of 32 bytes')
-defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true','APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000','APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000','ADMIN_BOOTSTRAP_EMAILS':'','APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', '')}
-fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_DEV_SEED_ENABLED'}
+is_production=os.environ['DEPLOY_ENVIRONMENT'] == 'prod'
+defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true','APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000','APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000','ADMIN_BOOTSTRAP_EMAILS':'','APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', ''),'APP_PLAYER_APK_ENABLED':'true' if is_production else 'false','APP_PLAYER_APK_STORAGE_DIRECTORY':'/opt/bingo-apk' if is_production else '/opt/bingotest-apk','APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''}
+fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_DEV_SEED_ENABLED','APP_PLAYER_APK_ENABLED','APP_PLAYER_APK_STORAGE_DIRECTORY','APP_PLAYER_APK_DOWNLOAD_URL'}
 for k,v in defaults.items(): settings[k]=v if k in fixed else os.environ.get(k) or v
 for k in ['APP_PAYMENT_PROVIDER_NAME','APP_PAYMENT_BUSINESS_ACCOUNT','APP_PAYMENT_INSTRUCTIONS']:
     if os.environ.get(k): settings[k]=os.environ[k]
@@ -85,16 +102,50 @@ cleanup() {
 trap cleanup EXIT
 scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$jar" "$SERVER:$remote/backend.jar"
 scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$work/backend.env" "$ROOT/deployment/aws/bingo-backend.service" "$ROOT/deployment/aws/setup-rds-truststore.sh" "$ROOT/deployment/aws/verify-test-database.py" "$ROOT/deployment/aws/flyway-deployment-checks.py" "$SERVER:$remote/"
-ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$SERVER_PORT' '$DEPLOY_ENVIRONMENT'" <<'REMOTE'
+ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$remote' '$SERVER_PORT' '$DEPLOY_ENVIRONMENT' '$DEPLOY_REUSE_REMOTE_ENV'" <<'REMOTE'
 set -euo pipefail
 incoming="$1"
 server_port="$2"
 deployment_environment="$3"
+reuse_remote_env="$4"
 [[ "$server_port" =~ ^[0-9]{4,5}$ ]] || { echo 'Invalid backend health-check port' >&2; exit 1; }
 case "$deployment_environment" in
-  test) app_root=/opt/bingotest; service_name=bingo-backend-test ;;
-  prod) app_root=/opt/bingo; service_name=bingo-backend ;;
+  test) app_root=/opt/bingotest; apk_root=/opt/bingotest-apk; service_name=bingo-backend-test ;;
+  prod) app_root=/opt/bingo; apk_root=/opt/bingo-apk; service_name=bingo-backend ;;
   *) echo 'Invalid deployment environment' >&2; exit 1 ;;
+esac
+case "$reuse_remote_env" in
+  true)
+    [[ -s "$app_root/.env" ]] || { echo 'Cannot reuse a missing backend environment file.' >&2; exit 1; }
+    cp -p "$app_root/.env" "$incoming/backend.env"
+    python3 - "$incoming/backend.env" "$deployment_environment" <<'PY'
+import os
+import stat
+import sys
+from pathlib import Path
+
+environment_file = Path(sys.argv[1])
+deployment_environment = sys.argv[2]
+overrides = {
+    'APP_PLAYER_APK_ENABLED': 'true' if deployment_environment == 'prod' else 'false',
+    'APP_PLAYER_APK_STORAGE_DIRECTORY': '/opt/bingo-apk' if deployment_environment == 'prod' else '/opt/bingotest-apk',
+    'APP_PLAYER_APK_DOWNLOAD_URL': 'https://bingo.bakaroo.com/download-apk' if deployment_environment == 'prod' else '',
+}
+original_stat = environment_file.stat()
+lines = [
+    line for line in environment_file.read_text().splitlines()
+    if line.split('=', 1)[0].strip() not in overrides
+]
+lines.extend(f'{key}="{value}"' for key, value in overrides.items())
+temporary_file = environment_file.with_name(environment_file.name + '.apk-settings')
+temporary_file.write_text('\n'.join(lines) + '\n')
+os.chmod(temporary_file, stat.S_IMODE(original_stat.st_mode))
+os.chown(temporary_file, original_stat.st_uid, original_stat.st_gid)
+os.replace(temporary_file, environment_file)
+PY
+    ;;
+  false) ;;
+  *) echo 'Invalid remote-environment reuse option' >&2; exit 1 ;;
 esac
 service_unit="/etc/systemd/system/$service_name.service"
 java -version
@@ -104,7 +155,7 @@ if [[ "$deployment_environment" == test ]]; then
   python3 "$incoming/verify-test-database.py" "$incoming/backend.env"
 fi
 id bingo >/dev/null 2>&1 || useradd --system --home /opt/bingo --shell /usr/sbin/nologin bingo
-install -d -o bingo -g bingo -m 755 "$app_root" "$app_root/logs"
+install -d -o bingo -g bingo -m 755 "$app_root" "$app_root/logs" "$apk_root"
 # Keep relative config imports away from the root-only systemd environment file.
 install -d -o root -g root -m 755 "$app_root/runtime"
 

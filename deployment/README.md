@@ -15,12 +15,16 @@ Prerequisites: Java 25+, Maven 3.9+, Node >=22.13.0 <23, npm 10+, Python 3, lsof
 and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Copy
 `bingo-backend/.env.example` to `bingo-backend/.env` if needed, then configure
 `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and a private
-`JWT_SECRET` of at least 32 UTF-8 bytes. Local MySQL credentials are `root` / `root`. The `bingotest` schema must already exist
+`JWT_SECRET` of at least 32 UTF-8 bytes. Also configure
+`BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` using a stable Base64-encoded 32-byte key
+for deposit receiving accounts. Local MySQL credentials are `root` / `root`. The `bingotest` schema must already exist
 and the account needs permission to run Flyway migrations. Startup applies
 pending migrations; Maven database tests are skipped. The launcher pins the
 database to `localhost:3307/bingotest` and Admin to the local API even when other
-targets are configured in environment files. Both HTTP services bind to loopback by default. For physical iPhone access,
-set `LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0` and follow the
+targets are configured in environment files. The backend binds to `0.0.0.0`
+for local mobile-device access; Admin remains on loopback. Use a trusted private
+LAN and allow the backend through macOS Firewall. To restrict backend access to
+this computer, start it with `LOCAL_BACKEND_BIND_ADDRESS=127.0.0.1`. Follow the
 [local mobile installation instructions](mobile/README.md#local-backend-installations).
 
 Use `./deployment/deploy-local.sh --check` to check prerequisites, MySQL TCP
@@ -109,6 +113,10 @@ The workflow establishes strict SSH host checking from a runner-local
 directories, and removes those artifacts during cleanup. The SSH deployment
 account requires passwordless `sudo`. The workflow does not alter Nginx or
 certificates, and it does not migrate database data or create DB users/grants.
+For a manual backend rollout from a trusted host when production settings are
+already installed on the server, `DEPLOY_REUSE_REMOTE_ENV=true` preserves the
+remote environment file and updates only the deployment-managed APK settings;
+the normal Flyway preflight, health check, and rollback safeguards still run.
 Test API, Admin, website, CORS, WebSocket, and mobile publishing URLs must use
 HTTPS. After the test certificate and Nginx vhosts are installed and verified,
 update the `test` GitHub Environment URL/origin variables to their HTTPS

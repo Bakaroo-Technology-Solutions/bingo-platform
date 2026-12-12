@@ -15,6 +15,12 @@ $bytes = New-Object byte[] 32
 [Convert]::ToBase64String($bytes)
 ```
 
+For local deposit receiving accounts, generate a separate 32-byte AES key with
+`openssl rand -base64 32` and add it as
+`BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` in `.env`. Keep this key stable while any
+receiving-account data is stored; replacing it without re-encrypting existing
+records makes those phone numbers unreadable.
+
 Run the normal local backend from the repository root:
 
 ```powershell

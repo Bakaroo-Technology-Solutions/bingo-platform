@@ -136,6 +136,14 @@ class WalletTransferRequest {
     'currency': currency,
     'note': note,
   };
+
+  factory WalletTransferRequest.fromJson(Map<String, dynamic> json) =>
+      WalletTransferRequest(
+        recipientPhoneNumber: json['recipientPhoneNumber'] as String,
+        amount: json['amount'] as num,
+        currency: json['currency'] as String,
+        note: json['note'] as String?,
+      );
 }
 
 class WalletTransferResponse {

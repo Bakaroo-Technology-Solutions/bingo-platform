@@ -7,6 +7,7 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
+import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -19,14 +20,26 @@ class GameHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
-  late final Future<
+  late Future<
     ({
       List<PlayerGameHistoryItem> entries,
       List<WinClaimRecord> claims,
       List<PlayerPrizeEntitlement> entitlements,
     })
   >
-  _history = _loadHistoryAndClaims();
+  _history;
+
+  @override
+  void initState() {
+    super.initState();
+    _history = _loadHistoryAndClaims();
+  }
+
+  void _retryHistory() {
+    setState(() {
+      _history = _loadHistoryAndClaims();
+    });
+  }
 
   Future<void> _openGame(PlayerGameHistoryItem entry) async {
     final l = AppLocalizations.of(context)!;
@@ -127,8 +140,12 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return Center(
-            child: Text(AppLocalizations.of(context)!.gameHistoryLoadError),
+          final localizations = AppLocalizations.of(context)!;
+          return AppStatusView(
+            title: localizations.gameHistoryTitle,
+            message: localizations.gameHistoryLoadError,
+            actionLabel: localizations.retry,
+            onAction: _retryHistory,
           );
         }
         final data = snapshot.data;

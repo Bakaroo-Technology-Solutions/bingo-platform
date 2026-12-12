@@ -6,6 +6,8 @@ import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerDepositReceivingAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -70,6 +72,48 @@ public class DepositBankAccountService {
                 principal.getUser().getId(), principal.getUser().getId(), Timestamp.from(now), Timestamp.from(now));
         Long id = jdbc.queryForObject("select last_insert_id()", Long.class);
         return find(id);
+    }
+
+    @Transactional
+    public TelebirrDepositAccountResponse createTelebirrRecipient(
+            BingoUserPrincipal principal, TelebirrDepositAccountRequest request) {
+        requireAuthorizedStaff(principal.getUser());
+        String phoneNumber = normalizeTelebirrPhone(request.phoneNumber());
+        String encrypted = encrypt(phoneNumber);
+        String masked = "••••" + phoneNumber.substring(Math.max(0, phoneNumber.length() - 4));
+        Instant now = Instant.now();
+        jdbc.update("""
+                insert into deposit_receiving_bank_accounts
+                (bank_name, account_number_ciphertext, masked_account_number, account_holder_name, currency,
+                 active, player_deposits_enabled, created_by_user_id, updated_by_user_id, created_at, updated_at)
+                values ('Telebirr', ?, ?, ?, 'ETB', true, true, ?, ?, ?, ?)
+                """, encrypted, masked, request.fullName().trim(), principal.getUser().getId(),
+                principal.getUser().getId(), Timestamp.from(now), Timestamp.from(now));
+        Long id = jdbc.queryForObject("select last_insert_id()", Long.class);
+        return findTelebirrRecipient(id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TelebirrDepositAccountResponse> telebirrRecipients() {
+        return jdbc.query("""
+                select id, account_number_ciphertext, account_holder_name, active, player_deposits_enabled
+                from deposit_receiving_bank_accounts
+                where lower(bank_name)='telebirr'
+                order by id
+                """, this::mapTelebirrRecipient);
+    }
+
+    @Transactional
+    public TelebirrDepositAccountResponse setTelebirrRecipientEnabled(
+            BingoUserPrincipal principal, Long id, boolean enabled) {
+        requireAuthorizedStaff(principal.getUser());
+        findTelebirrRecipient(id);
+        jdbc.update("""
+                update deposit_receiving_bank_accounts
+                set active=?, player_deposits_enabled=?, updated_by_user_id=?, updated_at=?
+                where id=? and lower(bank_name)='telebirr'
+                """, enabled, enabled, principal.getUser().getId(), Timestamp.from(Instant.now()), id);
+        return findTelebirrRecipient(id);
     }
 
     @Transactional
@@ -151,6 +195,17 @@ public class DepositBankAccountService {
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found"));
     }
 
+    @Transactional(readOnly = true)
+    public TelebirrDepositAccountResponse findTelebirrRecipient(Long id) {
+        return jdbc.query("""
+                select id, account_number_ciphertext, account_holder_name, active, player_deposits_enabled
+                from deposit_receiving_bank_accounts
+                where id=? and lower(bank_name)='telebirr'
+                """, this::mapTelebirrRecipient, id).stream().findFirst()
+                .orElseThrow(() -> new NotFoundException(
+                        "TELEBIRR_RECIPIENT_NOT_FOUND", "Telebirr receiving number not found"));
+    }
+
     private String encrypt(String value) {
         if (encryptionKey.length != 32) {
             throw new ConflictException("BANK_ACCOUNT_ENCRYPTION_NOT_CONFIGURED",
@@ -193,6 +248,26 @@ public class DepositBankAccountService {
                 rs.getString("masked_account_number"), rs.getString("account_holder_name"),
                 rs.getString("currency"), rs.getBoolean("active"), rs.getBoolean("player_deposits_enabled"),
                 instant(rs, "created_at"), instant(rs, "updated_at"));
+    }
+
+    private TelebirrDepositAccountResponse mapTelebirrRecipient(ResultSet rs, int row) throws SQLException {
+        return new TelebirrDepositAccountResponse(
+                rs.getLong("id"),
+                rs.getString("account_holder_name"),
+                decrypt(rs.getString("account_number_ciphertext")),
+                rs.getBoolean("active"),
+                rs.getBoolean("player_deposits_enabled"));
+    }
+
+    private String normalizeTelebirrPhone(String value) {
+        String normalized = value.trim().replaceAll("[ -]", "");
+        String digits = normalized.startsWith("+") ? normalized.substring(1) : normalized;
+        if (!digits.matches("\\d{9,15}")) {
+            throw new BadRequestException(
+                    "INVALID_TELEBIRR_PHONE_NUMBER",
+                    "Telebirr phone numbers must contain 9 to 15 digits");
+        }
+        return normalized;
     }
 
     private Instant instant(ResultSet rs, String column) throws SQLException {

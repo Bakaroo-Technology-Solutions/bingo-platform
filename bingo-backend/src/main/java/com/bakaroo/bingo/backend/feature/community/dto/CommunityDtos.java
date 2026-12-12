@@ -1,8 +1,10 @@
 package com.bakaroo.bingo.backend.feature.community.dto;
 
+import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerRoomResponse;
 import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -11,9 +13,42 @@ public final class CommunityDtos {
   private CommunityDtos() {}
 
   public record CreatePrivateGame(
-      @NotNull Long templateRoomId,
       @NotBlank @Size(max = 80) String name,
-      @NotNull Instant scheduledStartAt) {}
+      @NotNull @DecimalMin(value = "0.01") @Digits(integer = 17, fraction = 2)
+          BigDecimal ticketPrice,
+      @Min(2) @Max(50) int sessionCapacity,
+      @Min(1) @Max(50) int maxTicketsPerPlayer,
+      @NotNull BingoPatternType winningPattern,
+      @NotNull PrivateGameStartMode startMode,
+      @Future Instant scheduledStartAt,
+      @NotNull PrivateGameAccessMode accessMode,
+      @Size(max = 49) List<@NotBlank @Size(max = 32) String> invitedPlayerPhoneNumbers) {}
+
+  public enum PrivateGameStartMode {
+    MANUAL,
+    SCHEDULED
+  }
+
+  public enum PrivateGameAccessMode {
+    INVITE_CODE,
+    SELECTED_PLAYERS
+  }
+
+  public record PrivateGamePolicyRequest(
+      @NotNull @DecimalMin(value = "0.01") @DecimalMax(value = "100.00")
+          @Digits(integer = 3, fraction = 2) BigDecimal winnerPayoutPercentage,
+      @NotNull @DecimalMin(value = "0.00") @Digits(integer = 17, fraction = 2)
+          BigDecimal minimumPlatformFee,
+      @Min(0) long version,
+      @NotBlank @Size(max = 500) String reason) {}
+
+  public record PrivateGamePolicyResponse(
+      BigDecimal winnerPayoutPercentage,
+      BigDecimal minimumPlatformFee,
+      long version,
+      String reason,
+      Long changedByUserId,
+      Instant changedAt) {}
 
   public record JoinPrivateGame(
       @NotBlank @Pattern(regexp = "[A-Za-z2-9\\s-]{12,24}") String code) {}
@@ -28,6 +63,8 @@ public final class CommunityDtos {
       int memberCount,
       int capacity,
       Instant inviteExpiresAt,
+      PrivateGameStartMode startMode,
+      PrivateGameAccessMode accessMode,
       Instant scheduledStartAt) {}
 
   public record PrivateGameCreated(PrivateGame game) {}

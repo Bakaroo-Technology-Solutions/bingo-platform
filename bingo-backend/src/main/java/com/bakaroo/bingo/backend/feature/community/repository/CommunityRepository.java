@@ -21,14 +21,22 @@ public class CommunityRepository {
     jdbc.queryForObject("select id from users where id=? for update", Long.class, id);
   }
 
-  public record PrivateRow(Long roomId, Long sessionId, Long hostId, Instant expiresAt) {}
+  public record PrivateRow(
+      Long roomId,
+      Long sessionId,
+      Long hostId,
+      Instant expiresAt,
+      PrivateGameStartMode startMode,
+      PrivateGameAccessMode accessMode) {}
 
   private PrivateRow privateRow(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new PrivateRow(
         rs.getLong("room_id"),
         rs.getLong("session_id"),
         rs.getLong("host_id"),
-        rs.getTimestamp("invite_expires_at").toInstant());
+        rs.getTimestamp("invite_expires_at").toInstant(),
+        PrivateGameStartMode.valueOf(rs.getString("start_mode")),
+        PrivateGameAccessMode.valueOf(rs.getString("access_mode")));
   }
 
   public Optional<PrivateRow> privateGame(Long roomId, boolean lock) {
@@ -55,18 +63,47 @@ public class CommunityRepository {
   }
 
   public void createPrivate(
-      Long room, Long session, Long host, String hash, Instant expires, Instant now) {
+      Long room,
+      Long session,
+      Long host,
+      String hash,
+      Instant expires,
+      Instant now,
+      PrivateGameStartMode startMode,
+      PrivateGameAccessMode accessMode) {
     jdbc.update(
         "insert into"
-            + " private_games(room_id,session_id,host_id,invite_hash,invite_expires_at,created_at)"
-            + " values(?,?,?,?,?,?)",
+            + " private_games(room_id,session_id,host_id,invite_hash,invite_expires_at,created_at,"
+            + "start_mode,access_mode)"
+            + " values(?,?,?,?,?,?,?,?)",
         room,
         session,
         host,
         hash,
         Timestamp.from(expires),
-        Timestamp.from(now));
+        Timestamp.from(now),
+        startMode.name(),
+        accessMode.name());
     addMember(room, host, now);
+  }
+
+  public void addInvitedPlayers(Long room, List<Long> players, Instant now) {
+    for (Long player : players) {
+      jdbc.update(
+          "insert into private_game_invited_players(room_id,player_id,invited_at) values(?,?,?)",
+          room,
+          player,
+          Timestamp.from(now));
+    }
+  }
+
+  public boolean invited(Long room, Long player) {
+    return jdbc.queryForObject(
+            "select count(*) from private_game_invited_players where room_id=? and player_id=?",
+            Integer.class,
+            room,
+            player)
+        > 0;
   }
 
   public boolean member(Long room, Long user) {

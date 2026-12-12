@@ -624,12 +624,15 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertNotIn('Environment=SERVER_PORT=8081', service)
         self.assertNotIn('-Xmx1g', service)
         self.assertIn('EnvironmentFile=/opt/bingo/.env', service)
+        self.assertIn('ReadWritePaths=/opt/bingo/logs /opt/bingo-apk', service)
         deployment = BACKEND_DEPLOY.read_text()
         self.assertIn('/opt/bingotest', deployment)
         self.assertIn('service_name=bingo-backend-test', deployment)
+        self.assertIn("APP_PLAYER_APK_ENABLED':'true' if is_production else 'false'", deployment)
+        self.assertIn("APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''", deployment)
 
         nginx = (AWS / 'nginx-bingo.conf.template').read_text()
-        self.assertEqual(nginx.count('http://127.0.0.1:${API_PORT}'), 3)
+        self.assertEqual(nginx.count('http://127.0.0.1:${API_PORT}'), 4)
         test_nginx = (AWS / 'nginx-bingo-test.conf.template').read_text()
         self.assertEqual(test_nginx.count('http://127.0.0.1:${API_PORT}'), 3)
         self.assertIn('/var/www/bingotest/admin', test_nginx)
@@ -642,6 +645,11 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn('wss://api.test.bingo.bakaroo.com', test_nginx)
         self.assertIn('/var/www/bingo/admin', nginx)
         self.assertIn('/var/www/bingo/website', nginx)
+        self.assertIn('location = /download-apk {', nginx)
+        self.assertIn('alias /opt/bingo-apk/bingo-player-android.apk;', nginx)
+        self.assertIn('location = /api/v1/admin/player-app/apk {', nginx)
+        self.assertIn('client_max_body_size 110m;', nginx)
+        self.assertNotIn('location = /download-apk.sha256 {', nginx)
         production_setup = (AWS / 'setup-web-host.sh').read_text()
         for production_domain in ('bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'api.bingo.bakaroo.com'):
             self.assertIn(production_domain, production_setup)
@@ -739,8 +747,9 @@ class BackendUnitRenderingTest(unittest.TestCase):
         render_and_install = source[start:end]
         rendering = render_and_install[:render_and_install.index('install -o')]
         template = (AWS / 'bingo-backend.service').read_text()
-        for app_root, service_name in [('/opt/bingo', 'bingo-backend'),
-                                       ('/opt/bingotest', 'bingo-backend-test')]:
+        for app_root, service_name, apk_root in [
+                ('/opt/bingo', 'bingo-backend', '/opt/bingo-apk'),
+                ('/opt/bingotest', 'bingo-backend-test', '/opt/bingotest-apk')]:
             with self.subTest(service_name=service_name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / 'bingo-backend.service').write_text(template)
@@ -753,6 +762,7 @@ class BackendUnitRenderingTest(unittest.TestCase):
                 rendered = unit.read_text()
                 self.assertIn('[Service]', rendered)
                 self.assertIn(f'WorkingDirectory={app_root}', rendered)
+                self.assertIn(f'ReadWritePaths={app_root}/logs {apk_root}', rendered)
 
 
 if __name__ == '__main__':

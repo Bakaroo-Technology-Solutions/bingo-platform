@@ -24,18 +24,36 @@ class CommunityRepository {
         .map((v) => PrivateGame.fromJson(Map<String, dynamic>.from(v as Map)))
         .toList();
   });
-  Future<Map<String, dynamic>> create(
-    int templateId,
-    String name,
-    DateTime start,
-    String key,
-  ) => _guard(() async {
+  Future<PrivateGamePolicy> privateGamePolicy() => _guard(() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/private-games/policy',
+    );
+    return PrivateGamePolicy.fromJson(response.data!);
+  });
+  Future<Map<String, dynamic>> create({
+    required String name,
+    required double ticketPrice,
+    required int sessionCapacity,
+    required int maxTicketsPerPlayer,
+    required String winningPattern,
+    required String startMode,
+    required DateTime? scheduledStartAt,
+    required String accessMode,
+    required List<String> invitedPlayerPhoneNumbers,
+    required String key,
+  }) => _guard(() async {
     final r = await _dio.post<Map<String, dynamic>>(
       '/api/v1/private-games',
       data: {
-        'templateRoomId': templateId,
         'name': name,
-        'scheduledStartAt': start.toUtc().toIso8601String(),
+        'ticketPrice': ticketPrice,
+        'sessionCapacity': sessionCapacity,
+        'maxTicketsPerPlayer': maxTicketsPerPlayer,
+        'winningPattern': winningPattern,
+        'startMode': startMode,
+        'scheduledStartAt': scheduledStartAt?.toUtc().toIso8601String(),
+        'accessMode': accessMode,
+        'invitedPlayerPhoneNumbers': invitedPlayerPhoneNumbers,
       },
       options: Options(headers: {'Idempotency-Key': key}),
     );

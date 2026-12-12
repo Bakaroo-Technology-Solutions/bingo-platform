@@ -99,10 +99,9 @@ void main() {
 
     final header = find.byKey(const ValueKey('home-header-background'));
     expect(tester.getTopLeft(header).dy, 0);
-    final decoration =
-        tester.widget<Container>(header).decoration! as BoxDecoration;
-    expect(decoration.gradient, isA<LinearGradient>());
-    expect(decoration.borderRadius, isNull);
+    final background = tester.widget<Container>(header);
+    expect(background.color, bingoNavy);
+    expect(background.decoration, isNull);
     expect(tester.takeException(), isNull);
   });
 

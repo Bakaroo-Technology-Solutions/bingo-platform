@@ -22,9 +22,27 @@
         <jjwt.version>0.12.5</jjwt.version>
         <springdoc.version>3.1.1</springdoc.version>
         <jacoco.version>0.8.14</jacoco.version>
+        <apksig.version>8.13.2</apksig.version>
     </properties>
 
+    <repositories>
+        <repository>
+            <id>google-android</id>
+            <url>https://dl.google.com/dl/android/maven2/</url>
+        </repository>
+    </repositories>
+
     <dependencies>
+        <dependency>
+            <groupId>net.dongliu</groupId>
+            <artifactId>apk-parser</artifactId>
+            <version>2.6.10</version>
+        </dependency>
+        <dependency>
+            <groupId>com.android.tools.build</groupId>
+            <artifactId>apksig</artifactId>
+            <version>${apksig.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
@@ -134,6 +152,17 @@
 
     <build>
         <directory>${bingo.build.directory}</directory>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>../deployment/mobile</directory>
+                <includes>
+                    <include>android-signing-certificates.json</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

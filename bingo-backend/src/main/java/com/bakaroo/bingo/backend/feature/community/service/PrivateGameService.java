@@ -11,8 +11,14 @@ import com.bakaroo.bingo.backend.feature.community.repository.CommunityRepositor
 import com.bakaroo.bingo.backend.feature.game.dto.*;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
+import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
+import com.bakaroo.bingo.backend.feature.game.model.BingoPrizeConfig;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
+import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
 import com.bakaroo.bingo.backend.feature.user.entity.*;
+import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.*;
@@ -29,6 +35,11 @@ public class PrivateGameService {
   private final BingoRoomRepository rooms;
   private final GameSessionRepository sessions;
   private final BingoGameService games;
+  private final GameSnapshotMapper snapshots;
+  private final PrivateGamePolicyService payoutPolicy;
+  private final EthiopianPhoneNormalizer phoneNormalizer;
+  private final UserRepository users;
+  private final GamePolicyProperties gamePolicy;
   private final CommunityClock time;
   private final IdempotencyService idempotency;
   private final RequestHashService hashes;
@@ -40,6 +51,11 @@ public class PrivateGameService {
       BingoRoomRepository rooms,
       GameSessionRepository sessions,
       BingoGameService games,
+      GameSnapshotMapper snapshots,
+      PrivateGamePolicyService payoutPolicy,
+      EthiopianPhoneNormalizer phoneNormalizer,
+      UserRepository users,
+      GamePolicyProperties gamePolicy,
       CommunityClock time,
       IdempotencyService idempotency,
       RequestHashService hashes,
@@ -49,6 +65,11 @@ public class PrivateGameService {
     this.rooms = rooms;
     this.sessions = sessions;
     this.games = games;
+    this.snapshots = snapshots;
+    this.payoutPolicy = payoutPolicy;
+    this.phoneNormalizer = phoneNormalizer;
+    this.users = users;
+    this.gamePolicy = gamePolicy;
     this.time = time;
     this.idempotency = idempotency;
     this.hashes = hashes;
@@ -78,53 +99,82 @@ public class PrivateGameService {
           if (repo.openPrivateCount(actor.getId()) >= 5)
             throw new ConflictException(
                 "PRIVATE_GAME_LIMIT", "You can host up to five unfinished private games");
-          if (request.scheduledStartAt().isBefore(time.now())
-              || request.scheduledStartAt().isAfter(time.now().plus(Duration.ofDays(7))))
-            throw new BadRequestException(
-                "INVALID_PRIVATE_SCHEDULE", "Choose a start time within the next seven days");
-          BingoRoom template =
-              rooms
-                  .findByIdAndActiveTrue(request.templateRoomId())
-                  .filter(r -> !r.isPrivateRoom())
-                  .orElseThrow(
-                      () ->
-                          new NotFoundException(
-                              "ROOM_NOT_FOUND", "Public room template not found"));
+          Instant now = time.now();
+          Instant scheduledStartAt = scheduledStartAt(request, now);
+          PrivateGamePolicyResponse policy = payoutPolicy.current();
+          validatePayoutFeasibility(request, policy);
+          List<Long> invitedPlayerIds = resolveInvitees(actor, request);
+
           BingoRoom room = new BingoRoom();
           room.setPrivateRoom(true);
           room.setName(request.name().trim());
-          room.setDescription("Invite-only Bingo game");
-          room.setTicketPrice(template.getTicketPrice());
-          room.setCurrency(template.getCurrency());
-          room.setTimezone(template.getTimezone());
+          room.setDescription("Private Bingo game");
+          room.setTicketPrice(request.ticketPrice());
+          room.setPrizePercentage(policy.winnerPayoutPercentage());
+          room.setCurrency("ETB");
+          room.setTimezone("Africa/Addis_Ababa");
           room.setScheduleRule("PRIVATE_HOST_START");
-          room.setSessionCapacity(Math.min(50, template.getSessionCapacity()));
-          room.setMaxTicketsPerPlayer(template.getMaxTicketsPerPlayer());
+          room.setSessionCapacity(request.sessionCapacity());
+          room.setMaxTicketsPerPlayer(request.maxTicketsPerPlayer());
           room.setTicketSalesCloseOnSessionStart(true);
-          room.setAllowMultipleWinnersPerPrize(template.isAllowMultipleWinnersPerPrize());
-          room.setConfiguredPatternsJson(template.getConfiguredPatternsJson());
-          room.setConfiguredPrizesJson(template.getConfiguredPrizesJson());
+          room.setAllowMultipleWinnersPerPrize(true);
+          room.setConfiguredPatternsJson(
+              snapshots.writePatterns(List.of(request.winningPattern())));
+          BigDecimal placeholderPrize =
+              BigDecimal.valueOf(request.sessionCapacity(), 2);
+          room.setConfiguredPrizesJson(
+              snapshots.writePrizes(
+                  List.of(
+                      new BingoPrizeConfig(
+                          request.winningPattern(),
+                          placeholderPrize,
+                          PrizeSettlementPath.PLAYER_WALLET,
+                          1))));
           room.setActive(true);
           room = rooms.saveAndFlush(room);
+
+          List<BingoPrizeConfigRequest> prizeRequests =
+              List.of(
+                  new BingoPrizeConfigRequest(
+                      request.winningPattern(),
+                      placeholderPrize,
+                      PrizeSettlementPath.PLAYER_WALLET));
           var session =
               games.createSession(
                   room.getId(),
                   new GameSessionRequest(
                       request.name().trim(),
-                      request.scheduledStartAt(),
+                      scheduledStartAt,
                       GameSessionState.OPEN,
-                      null,
-                      null,
-                      null,
-                      null,
-                      null,
-                      null,
-                      null,
-                      null));
+                      request.ticketPrice(),
+                      "ETB",
+                      request.sessionCapacity(),
+                      request.maxTicketsPerPlayer(),
+                      true,
+                      true,
+                      List.of(request.winningPattern()),
+                      prizeRequests,
+                      policy.winnerPayoutPercentage()));
+          GameSession sessionSnapshot =
+              sessions.findByIdForUpdate(session.id()).orElseThrow(PrivateGameService::missing);
+          sessionSnapshot.setMinimumPlatformFeeSnapshot(policy.minimumPlatformFee());
+          sessionSnapshot.setHostManualStart(
+              request.startMode() == PrivateGameStartMode.MANUAL);
+          sessions.saveAndFlush(sessionSnapshot);
           String code = code();
-          Instant expiry = time.now().plus(Duration.ofHours(24));
+          Instant expiry = now.plus(Duration.ofHours(24));
           repo.createPrivate(
-              room.getId(), session.id(), actor.getId(), hash(code), expiry, time.now());
+              room.getId(),
+              session.id(),
+              actor.getId(),
+              hash(code),
+              expiry,
+              now,
+              request.startMode(),
+              request.accessMode());
+          if (!invitedPlayerIds.isEmpty()) {
+            repo.addInvitedPlayers(room.getId(), invitedPlayerIds, now);
+          }
           audit.record(
               actor,
               "PRIVATE_GAME_CREATED",
@@ -132,7 +182,13 @@ public class PrivateGameService {
               room.getId(),
               null,
               null,
-              Map.of("templateRoomId", template.getId()));
+              Map.of(
+                  "accessMode", request.accessMode().name(),
+                  "startMode", request.startMode().name(),
+                  "ticketPrice", request.ticketPrice(),
+                  "sessionCapacity", request.sessionCapacity(),
+                  "maxTicketsPerPlayer", request.maxTicketsPerPlayer(),
+                  "winningPattern", request.winningPattern().name()));
           return new PrivateGameCreated(view(room.getId(), actor.getId()));
         });
   }
@@ -178,6 +234,8 @@ public class PrivateGameService {
           if (!MessageDigest.isEqual(
               digest.getBytes(StandardCharsets.US_ASCII),
               repo.inviteHash(roomId).getBytes(StandardCharsets.US_ASCII))) throw missing();
+          if (row.accessMode() == PrivateGameAccessMode.SELECTED_PLAYERS
+              && !repo.invited(roomId, actor.getId())) throw missing();
           var session =
               sessions.findByIdForUpdate(row.sessionId()).orElseThrow(PrivateGameService::missing);
           if (!session.getRoom().isActive()
@@ -273,7 +331,108 @@ public class PrivateGameService {
         repo.members(roomId),
         s.getSessionCapacitySnapshot(),
         row.expiresAt(),
-        s.getScheduledStartAt());
+        row.startMode(),
+        row.accessMode(),
+        row.startMode() == PrivateGameStartMode.SCHEDULED
+            ? s.getScheduledStartAt()
+            : null);
+  }
+
+  private Instant scheduledStartAt(CreatePrivateGame request, Instant now) {
+    if (request.startMode() == PrivateGameStartMode.MANUAL) {
+      if (request.scheduledStartAt() != null) {
+        throw new BadRequestException(
+            "INVALID_PRIVATE_SCHEDULE", "Manual-start games cannot include a scheduled time");
+      }
+      return now.plus(Duration.ofDays(7));
+    }
+    Instant scheduled = request.scheduledStartAt();
+    if (scheduled == null
+        || !scheduled.isAfter(now)
+        || scheduled.isAfter(now.plus(Duration.ofDays(7)))) {
+      throw new BadRequestException(
+          "INVALID_PRIVATE_SCHEDULE", "Choose a start time within the next seven days");
+    }
+    return scheduled;
+  }
+
+  private List<Long> resolveInvitees(User host, CreatePrivateGame request) {
+    List<String> supplied = request.invitedPlayerPhoneNumbers();
+    if (request.accessMode() == PrivateGameAccessMode.INVITE_CODE) {
+      if (supplied != null && !supplied.isEmpty()) {
+        throw new BadRequestException(
+            "UNEXPECTED_PRIVATE_GAME_INVITEES",
+            "Choose selected-player access to add invited players");
+      }
+      return List.of();
+    }
+    if (supplied == null || supplied.isEmpty()) {
+      throw new BadRequestException(
+          "PRIVATE_GAME_INVITEES_REQUIRED",
+          "Add at least one player for selected-player access");
+    }
+    LinkedHashSet<String> phones = new LinkedHashSet<>();
+    for (String phone : supplied) {
+      phones.add(phoneNormalizer.normalize(phone));
+    }
+    if (phones.size() != supplied.size()) {
+      throw new BadRequestException(
+          "DUPLICATE_PRIVATE_GAME_INVITEE", "Each invited player can only be listed once");
+    }
+    if (phones.size() > request.sessionCapacity() - 1) {
+      throw new BadRequestException(
+          "TOO_MANY_PRIVATE_GAME_INVITEES",
+          "Invited players cannot exceed the game capacity");
+    }
+    List<Long> ids = new ArrayList<>();
+    for (String phone : phones) {
+      User player =
+          users
+              .findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+              .filter(User::isActive)
+              .orElseThrow(
+                  () ->
+                      new BadRequestException(
+                          "PRIVATE_GAME_INVITEE_NOT_FOUND",
+                          "One or more invited players could not be verified"));
+      if (player.getId().equals(host.getId())) {
+        throw new BadRequestException(
+            "HOST_CANNOT_BE_INVITEE", "The host is already included in the game");
+      }
+      ids.add(player.getId());
+    }
+    return List.copyOf(ids);
+  }
+
+  private void validatePayoutFeasibility(
+      CreatePrivateGame request, PrivateGamePolicyResponse policy) {
+    BigDecimal minimumSales = request.ticketPrice().multiply(BigDecimal.valueOf(2));
+    BigDecimal percentagePrize =
+        minimumSales
+            .multiply(policy.winnerPayoutPercentage())
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
+    BigDecimal percentageRetention =
+        minimumSales
+            .multiply(BigDecimal.valueOf(gamePolicy.minimumHouseMarginBps()))
+            .divide(BigDecimal.valueOf(10000), 2, RoundingMode.CEILING);
+    BigDecimal retained = percentageRetention.max(policy.minimumPlatformFee());
+    BigDecimal available =
+        minimumSales
+            .subtract(retained)
+            .subtract(gamePolicy.sessionCostReserve())
+            .max(BigDecimal.ZERO);
+    BigDecimal minimumPrize = percentagePrize.min(available);
+    BigDecimal perTicketPrize =
+        request
+            .ticketPrice()
+            .multiply(policy.winnerPayoutPercentage())
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
+    if (minimumPrize.compareTo(new BigDecimal("0.02")) < 0
+        || perTicketPrize.compareTo(new BigDecimal("0.01")) < 0) {
+      throw new BadRequestException(
+          "PRIVATE_GAME_TICKET_PRICE_TOO_LOW",
+          "Ticket price is too low for the current payout and minimum platform fee");
+    }
   }
 
   @Transactional(readOnly = true)

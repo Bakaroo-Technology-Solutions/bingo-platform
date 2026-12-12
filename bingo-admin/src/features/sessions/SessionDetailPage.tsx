@@ -44,6 +44,11 @@ import { isScheduledStartInFuture } from "./sessionScheduleTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import {
+  BingoPatternPreviewDialog,
+  isBingoPatternValue,
+  type BingoPatternValue,
+} from "../rooms/BingoPatternPreviewDialog";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],
@@ -177,6 +182,8 @@ export function SessionDetailPage() {
   const [pendingState, setPendingState] = useState<string | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
   const [selectedWinnerId, setSelectedWinnerId] = useState<number | null>(null);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const liveSequenceRef = useRef(0);
 
   const sessionQuery = useQuery({
@@ -496,12 +503,32 @@ export function SessionDetailPage() {
                 <Typography>
                   {t("Winner rule:")} {t("Earliest completion; split ties")}
                 </Typography>
-                <Typography>
-                  {t("Patterns:")}{" "}
-                  {session.configuredPatterns
-                    .map((pattern) => translateAdminValue(pattern, t))
-                    .join(", ")}
-                </Typography>
+                <Stack spacing={0.75}>
+                  <Typography>{t("Patterns:")}</Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {session.configuredPatterns.map((pattern) => (
+                      <Stack
+                        key={pattern}
+                        direction="row"
+                        spacing={0.5}
+                        alignItems="center"
+                      >
+                        <Chip
+                          size="small"
+                          label={translateAdminValue(pattern, t)}
+                        />
+                        {isBingoPatternValue(pattern) ? (
+                          <Button
+                            size="small"
+                            onClick={() => setPatternPreview(pattern)}
+                          >
+                            {t("Preview pattern")}
+                          </Button>
+                        ) : null}
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Stack>
                 <Typography>
                   {t("Ticket price:")} {session.ticketPrice} {session.currency}
                 </Typography>
@@ -772,6 +799,16 @@ export function SessionDetailPage() {
           onClose={() => setSelectedWinnerId(null)}
         />
       ) : null}
+      <BingoPatternPreviewDialog
+        pattern={patternPreview}
+        patternLabel={
+          patternPreview
+            ? translateAdminValue(patternPreview, t)
+            : ""
+        }
+        onClose={() => setPatternPreview(null)}
+        t={t}
+      />
       </Stack>
     </Box>
   );

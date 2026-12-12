@@ -23,8 +23,8 @@ usage() {
   echo "Usage: $(basename "$0") {android|ios|ios-physical|both} [local|test|prod]" >&2
   echo "Examples: $(basename "$0") android test | $(basename "$0") android prod | $(basename "$0") ios test | $(basename "$0") ios prod" >&2
   echo "Local examples: $(basename "$0") android local | $(basename "$0") ios local" >&2
-  echo "Local API: LOCAL_API_BASE_URL (default: http://127.0.0.1:8080); local builds use debug mode." >&2
-  echo "Physical iPhone: set LOCAL_API_BASE_URL=http://<Mac-LAN-IP>:8080 and start the backend with LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0." >&2
+  echo "Local API: auto-detects the Mac's private LAN IPv4 address on port 8080; set LOCAL_API_BASE_URL to override." >&2
+  echo "The local backend launcher binds to 0.0.0.0 by default; local builds use debug mode (physical iOS uses profile mode)." >&2
   echo "Platform defaults to both; environment defaults to prod." >&2
   echo "Android emulator DNS fallback: ANDROID_EMULATOR_DNS_SERVERS (default: 8.8.8.8,1.1.1.1)" >&2
 }
@@ -34,6 +34,73 @@ require_command() {
     echo "ERROR: Required command '$1' is not available on PATH." >&2
     exit 1
   fi
+}
+
+detect_local_lan_ip() {
+  local default_interface interface lan_ip
+  local interfaces=()
+
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    require_command route
+    require_command ipconfig
+    default_interface="$(route -n get default 2>/dev/null | awk '$1 == "interface:" { print $2; exit }' || true)"
+    if [[ "$default_interface" =~ ^en[0-9]+$ ]]; then
+      interfaces+=("$default_interface")
+    fi
+    for interface in en0 en1 en2 en3 en4 en5 en6 en7 en8 en9; do
+      if [[ "$interface" != "$default_interface" ]]; then
+        interfaces+=("$interface")
+      fi
+    done
+    for interface in "${interfaces[@]}"; do
+      lan_ip="$(ipconfig getifaddr "$interface" 2>/dev/null || true)"
+      if [[ -n "$lan_ip" ]] && python3 - "$lan_ip" <<'PYIP'
+import ipaddress
+import sys
+
+try:
+    address = ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+sys.exit(0 if isinstance(address, ipaddress.IPv4Address)
+         and address.is_private and not address.is_loopback
+         and not address.is_link_local and not address.is_reserved
+         and not address.is_unspecified and not address.is_multicast else 1)
+PYIP
+      then
+        printf '%s\n' "$lan_ip"
+        return 0
+      fi
+    done
+  else
+    lan_ip="$(python3 - <<'PYIP'
+import ipaddress
+import socket
+
+try:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.connect(("192.0.2.1", 80))
+    address = ipaddress.ip_address(sock.getsockname()[0])
+    sock.close()
+except (OSError, ValueError):
+    raise SystemExit(1)
+if (isinstance(address, ipaddress.IPv4Address) and address.is_private
+        and not address.is_loopback and not address.is_link_local
+        and not address.is_reserved and not address.is_unspecified
+        and not address.is_multicast):
+    print(address)
+else:
+    raise SystemExit(1)
+PYIP
+    )" || true
+    if [[ -n "$lan_ip" ]]; then
+      printf '%s\n' "$lan_ip"
+      return 0
+    fi
+  fi
+
+  echo "ERROR: Could not detect a private LAN IPv4 address for this Mac. Connect to Wi-Fi or Ethernet, or set LOCAL_API_BASE_URL explicitly." >&2
+  return 1
 }
 
 android_api_dns_fails() {
@@ -113,7 +180,13 @@ fi
 
 case "$TARGET_ENVIRONMENT" in
   local)
-    API_BASE_URL="${LOCAL_API_BASE_URL:-http://127.0.0.1:8080}"
+    if [[ -n "${LOCAL_API_BASE_URL:-}" ]]; then
+      API_BASE_URL="$LOCAL_API_BASE_URL"
+    else
+      require_command python3
+      API_BASE_URL="http://$(detect_local_lan_ip):8080"
+      echo "Using detected local API: $API_BASE_URL"
+    fi
     API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
     MOBILE_BUILD_MODE=debug
     ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-debug.apk"
@@ -284,7 +357,7 @@ if [[ "$install_ios" == true && $ios_device_count == 0 && $ios_physical_device_c
 fi
 
 if [[ "$TARGET_ENVIRONMENT" == local && "$LOCAL_API_LOOPBACK" == true && $ios_physical_device_count -gt 0 ]]; then
-  echo "ERROR: Physical iPhones cannot reach the Mac through localhost. Set LOCAL_API_BASE_URL=http://<Mac-LAN-IP>:8080 and start the backend with LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0. Keep both devices on the same LAN." >&2
+  echo "ERROR: Physical iPhones cannot reach the Mac through localhost. Unset LOCAL_API_BASE_URL to use the detected LAN address, or set it to the Mac's private LAN IPv4 address. The backend must be started with its LAN bind enabled; deployment/deploy-local.sh does this by default." >&2
   exit 1
 fi
 
