@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bingo_player/src/features/auth/data/auth_api.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/game/data/game_api.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
@@ -307,6 +308,36 @@ void main() {
         );
       },
     );
+
+    test(
+      'treats a malformed successful transfer response as unknown outcome',
+      () async {
+        adapter.response = <String, dynamic>{};
+        await expectLater(
+          WalletApi(dio).submitTransfer(
+            const WalletTransferRequest(
+              recipientPhoneNumber: '0922000000',
+              amount: 10,
+              currency: 'ETB',
+            ),
+            'transfer-key',
+          ),
+          throwsA(
+            isA<ApiError>()
+                .having(
+                  (error) => error.outcomeUnknown,
+                  'outcomeUnknown',
+                  isTrue,
+                )
+                .having(
+                  (error) => error.code,
+                  'code',
+                  'TRANSACTION_RESPONSE_INVALID',
+                ),
+          ),
+        );
+      },
+    );
   });
 
   group('SupportApi conversation contract', () {
@@ -383,7 +414,7 @@ void main() {
             'ownerId': 3,
             'publicTicketCode': 'T-42',
             'operationId': 'purchase-op',
-            'grid': [],
+            'grid': _validTicketGrid(),
             'purchasedAt': '2026-05-01T10:00:00Z',
           },
         };
@@ -398,6 +429,23 @@ void main() {
     );
 
     test(
+      'treats malformed successful ticket purchase as unknown outcome',
+      () async {
+        adapter.response = {'tickets': []};
+        await expectLater(
+          GameApi(dio).purchaseTickets(7, 1, 'purchase-key'),
+          throwsA(
+            isA<ApiError>().having(
+              (error) => error.outcomeUnknown,
+              'outcomeUnknown',
+              isTrue,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
       'routes a single-ticket quantity through the compatible endpoint',
       () async {
         adapter.response = {
@@ -407,7 +455,7 @@ void main() {
             'ownerId': 3,
             'publicTicketCode': 'T-43',
             'operationId': 'purchase-op-43',
-            'grid': [],
+            'grid': _validTicketGrid(),
             'purchasedAt': '2026-05-01T10:00:00Z',
           },
         };
@@ -446,7 +494,7 @@ void main() {
                 'ownerId': 3,
                 'publicTicketCode': 'T-44',
                 'operationId': 'legacy-op',
-                'grid': [],
+                'grid': _validTicketGrid(),
                 'purchasedAt': '2026-05-01T10:00:00Z',
               },
             ],
@@ -482,7 +530,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-54',
               'operationId': 'purchase-op-54',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -493,7 +541,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-55',
               'operationId': 'purchase-op-55',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -531,7 +579,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-51',
               'operationId': 'purchase-op-51',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -542,7 +590,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-52',
               'operationId': 'purchase-op-52',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -579,7 +627,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-56',
               'operationId': 'purchase-op-56',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -590,7 +638,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-57',
               'operationId': 'purchase-op-57',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -645,7 +693,7 @@ void main() {
               'ownerId': 3,
               'publicTicketCode': 'T-53',
               'operationId': 'purchase-op-53',
-              'grid': [],
+              'grid': _validTicketGrid(),
               'purchasedAt': '2026-05-01T10:00:00Z',
             },
           },
@@ -713,3 +761,11 @@ void main() {
     });
   });
 }
+
+List<List<int>> _validTicketGrid() => [
+  [1, 16, 31, 46, 61],
+  [2, 17, 32, 47, 62],
+  [3, 18, 0, 48, 63],
+  [4, 19, 34, 49, 64],
+  [5, 20, 35, 50, 65],
+];

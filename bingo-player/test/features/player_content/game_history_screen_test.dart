@@ -82,9 +82,7 @@ void main() {
     expect(find.text(l.gameHistoryEmpty), findsOneWidget);
   });
 
-  testWidgets('shows a load error when history cannot be fetched', (
-    tester,
-  ) async {
+  testWidgets('retries a history load error', (tester) async {
     final historyApi = _HistoryApi()..failHistory = true;
     final container = await _mount(tester, historyApi, _ClaimsApi());
     addTearDown(container.dispose);
@@ -93,6 +91,11 @@ void main() {
     )!;
 
     expect(find.text(l.gameHistoryLoadError), findsOneWidget);
+    historyApi.failHistory = false;
+    await tester.tap(find.text(l.retry));
+    await tester.pumpAndSettle();
+    expect(find.text(l.gameHistoryEmpty), findsOneWidget);
+    expect(historyApi.requestedPages, [0, 0, 0]);
   });
 }
 

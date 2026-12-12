@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'player_design_tokens.dart';
 
 /// Shared, inexpensive Material styling; system fonts retain native text scaling.
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
@@ -14,7 +15,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     onSurface: isDark ? const Color(0xFFE5EAF3) : const Color(0xFF081D46),
     outlineVariant: isDark ? const Color(0xFF38445B) : const Color(0xFFE2E7F0),
   );
-  final outline = OutlineInputBorder(borderRadius: BorderRadius.circular(14));
+  final outline = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(PlayerRadii.control),
+  );
   final inputHighlightColor = isDark ? Colors.white : scheme.secondary;
   final inputErrorColor = isDark ? Colors.white : scheme.secondary;
   return ThemeData(
@@ -65,7 +68,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       color: scheme.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
@@ -85,7 +88,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         height: 1.45,
       ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
@@ -94,7 +97,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(PlayerRadii.sheet),
+        ),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -144,7 +149,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       closeIconColor: isDark ? const Color(0xFFF4F6FA) : Colors.white,
       elevation: 8,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
         side: BorderSide(
           color: isDark ? const Color(0xFF53627A) : const Color(0xFF081D46),
         ),
@@ -168,7 +173,10 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: PlayerSpacing.lg,
+        vertical: PlayerSpacing.lg,
+      ),
       border: outline,
       enabledBorder: outline.copyWith(
         borderSide: BorderSide(color: scheme.outlineVariant),
@@ -192,7 +200,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         foregroundColor: Colors.white,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PlayerRadii.control),
+        ),
         textStyle: const TextStyle(
           fontFamily: 'Roboto',
           fontSize: 16,
@@ -207,9 +217,14 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
     listTileTheme: ListTileThemeData(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: PlayerSpacing.lg,
+        vertical: 6,
+      ),
       iconColor: isDark ? scheme.onSurfaceVariant : scheme.secondary,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
+      ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: scheme.primary,

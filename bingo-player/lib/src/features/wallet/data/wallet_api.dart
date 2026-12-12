@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/models/page_result.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:dio/dio.dart';
 
@@ -68,7 +69,17 @@ class WalletApi {
       data: request.toJson(),
       options: Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
-    return DepositClaim.fromJson(response.data ?? const <String, dynamic>{});
+    return _parseMutationResponse<DepositClaim>(
+      response.data,
+      '/api/v1/wallet/deposits',
+      DepositClaim.fromJson,
+      (claim) =>
+          claim.id > 0 &&
+          claim.operationId.isNotEmpty &&
+          claim.submittedCashAmount == request.submittedCashAmount &&
+          claim.currency == request.currency &&
+          claim.status.isNotEmpty,
+    );
   }
 
   Future<WalletRecipientLookup> lookupRecipient(String phoneNumber) async {
@@ -90,8 +101,17 @@ class WalletApi {
       data: request.toJson(),
       options: Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
-    return WalletTransferResponse.fromJson(
-      response.data ?? const <String, dynamic>{},
+    return _parseMutationResponse<WalletTransferResponse>(
+      response.data,
+      '/api/v1/wallet/transfers',
+      WalletTransferResponse.fromJson,
+      (transfer) =>
+          transfer.id > 0 &&
+          transfer.operationId.isNotEmpty &&
+          transfer.amount == request.amount &&
+          transfer.currency == request.currency &&
+          transfer.recipientPhoneNumber == request.recipientPhoneNumber &&
+          transfer.status.isNotEmpty,
     );
   }
 
@@ -139,6 +159,34 @@ class WalletApi {
       data: request.toJson(),
       options: Options(headers: {'Idempotency-Key': key}),
     );
-    return WalletWithdrawal.fromJson(response.data ?? const {});
+    return _parseMutationResponse<WalletWithdrawal>(
+      response.data,
+      '/api/v1/wallet/withdrawals',
+      WalletWithdrawal.fromJson,
+      (withdrawal) =>
+          withdrawal.id > 0 &&
+          withdrawal.amount == request.amount &&
+          withdrawal.currency == request.currency &&
+          withdrawal.status.isNotEmpty,
+    );
+  }
+
+  T _parseMutationResponse<T>(
+    Map<String, dynamic>? data,
+    String path,
+    T Function(Map<String, dynamic>) parse,
+    bool Function(T) isValid,
+  ) {
+    try {
+      final result = parse(data ?? const <String, dynamic>{});
+      if (isValid(result)) return result;
+    } on Object {
+      // The server may have committed; preserve the idempotency key for recovery.
+    }
+    throw ApiError(
+      code: 'TRANSACTION_RESPONSE_INVALID',
+      requestPath: path,
+      outcomeUnknown: true,
+    );
   }
 }

@@ -10,6 +10,7 @@ import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_withdrawal_storage.dart';
+import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
 import 'package:bingo_player/src/features/wallet/domain/deposit_validation.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
@@ -318,6 +319,9 @@ class DepositSubmissionScreen extends ConsumerStatefulWidget {
 
 class _DepositSubmissionScreenState
     extends ConsumerState<DepositSubmissionScreen> {
+  bool _restoringPendingDeposit = true;
+  bool _pendingDepositRestoreFailed = false;
+  bool _pendingDepositRestoreStarted = false;
   bool _submittingDeposit = false;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
@@ -327,6 +331,62 @@ class _DepositSubmissionScreenState
   bool _depositOutcomeUnknown = false;
   String? _depositError;
   ApiError? _depositApiError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final userId = ref.read(authSessionControllerProvider).session?.user.id;
+      if (userId == null) {
+        setState(() {
+          _restoringPendingDeposit = false;
+          _pendingDepositRestoreFailed = true;
+          _depositError = AppLocalizations.of(context)!.errorGeneric;
+        });
+        return;
+      }
+      unawaited(_restorePendingDeposit(userId));
+    });
+  }
+
+  Future<void> _restorePendingDeposit(int userId) async {
+    if (_pendingDepositRestoreStarted) return;
+    _pendingDepositRestoreStarted = true;
+    setState(() {
+      _restoringPendingDeposit = true;
+      _pendingDepositRestoreFailed = false;
+      _depositError = null;
+    });
+    try {
+      final pending = await ref
+          .read(pendingWalletMutationStorageProvider)
+          .readDeposit(userId);
+      if (!mounted) return;
+      setState(() {
+        _pendingDeposit = pending?.request;
+        _pendingDepositIdempotencyKey = pending?.idempotencyKey;
+        _depositOutcomeUnknown = pending != null;
+        if (pending != null) {
+          _depositAmountController.text = pending.request.submittedCashAmount
+              .toString();
+          _depositReferenceController.text = pending.request.telebirrReference;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pendingDepositRestoreFailed = true;
+          _depositError = AppLocalizations.of(
+            context,
+          )!.walletPendingRestoreError;
+        });
+      }
+    } finally {
+      _restoringPendingDeposit = false;
+      if (mounted) setState(() {});
+    }
+  }
 
   @override
   void dispose() {
@@ -343,6 +403,7 @@ class _DepositSubmissionScreenState
   }
 
   Future<void> _confirmDeposit(String currency) async {
+    if (_restoringPendingDeposit || _pendingDepositRestoreFailed) return;
     if (_depositOutcomeUnknown && _pendingDeposit != null) {
       await _submitPendingDeposit();
       return;
@@ -361,6 +422,13 @@ class _DepositSubmissionScreenState
   Future<void> _submitPendingDeposit() async {
     final request = _pendingDeposit;
     if (request == null || _submittingDeposit) return;
+    final userId = ref.read(authSessionControllerProvider).session?.user.id;
+    if (userId == null) {
+      setState(
+        () => _depositError = AppLocalizations.of(context)!.errorGeneric,
+      );
+      return;
+    }
     final key = _pendingDepositIdempotencyKey ?? const Uuid().v4();
     setState(() {
       _pendingDepositIdempotencyKey = key;
@@ -369,7 +437,31 @@ class _DepositSubmissionScreenState
       _depositApiError = null;
     });
     try {
+      await ref
+          .read(pendingWalletMutationStorageProvider)
+          .writeDeposit(
+            userId,
+            PendingDeposit(request: request, idempotencyKey: key),
+          );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _depositError = AppLocalizations.of(context)!.walletPendingSaveError;
+          _submittingDeposit = false;
+        });
+      }
+      return;
+    }
+    setState(() => _depositOutcomeUnknown = true);
+    try {
       await ref.read(walletRepositoryProvider).submitDeposit(request, key);
+      try {
+        await ref
+            .read(pendingWalletMutationStorageProvider)
+            .clearDeposit(userId);
+      } catch (_) {
+        // A replay with the same key safely recovers a committed deposit.
+      }
       if (!mounted) return;
       setState(() {
         _pendingDeposit = null;
@@ -393,6 +485,15 @@ class _DepositSubmissionScreenState
         _depositOutcomeUnknown = parsed.outcomeUnknown;
         if (!parsed.outcomeUnknown) _pendingDepositIdempotencyKey = null;
       });
+      if (!parsed.outcomeUnknown) {
+        try {
+          await ref
+              .read(pendingWalletMutationStorageProvider)
+              .clearDeposit(userId);
+        } catch (_) {
+          // A definitive rejection cannot debit funds; a retry writes a fresh key.
+        }
+      }
       if (!parsed.outcomeUnknown) ref.invalidate(walletBalanceProvider);
     } finally {
       if (mounted && _submittingDeposit) {
@@ -415,13 +516,21 @@ class _DepositSubmissionScreenState
         false;
 
     return PopScope<bool>(
-      canPop: !_submittingDeposit && !_depositOutcomeUnknown,
+      canPop:
+          !_submittingDeposit &&
+          !_restoringPendingDeposit &&
+          !_pendingDepositRestoreFailed &&
+          !_depositOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-deposit-submission-screen'),
         appBar: AppBar(
           title: Text(localizations.submitDeposit),
           leading: IconButton(
-            onPressed: _submittingDeposit || _depositOutcomeUnknown
+            onPressed:
+                _submittingDeposit ||
+                    _restoringPendingDeposit ||
+                    _pendingDepositRestoreFailed ||
+                    _depositOutcomeUnknown
                 ? null
                 : _cancelDeposit,
             icon: const Icon(Icons.arrow_back),
@@ -477,7 +586,11 @@ class _DepositSubmissionScreenState
                             TextFormField(
                               key: const ValueKey('deposit-amount-field'),
                               controller: _depositAmountController,
-                              enabled: !_submittingDeposit,
+                              enabled:
+                                  !_submittingDeposit &&
+                                  !_restoringPendingDeposit &&
+                                  !_pendingDepositRestoreFailed &&
+                                  !_depositOutcomeUnknown,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
@@ -511,7 +624,11 @@ class _DepositSubmissionScreenState
                             TextFormField(
                               key: const ValueKey('deposit-reference-field'),
                               controller: _depositReferenceController,
-                              enabled: !_submittingDeposit,
+                              enabled:
+                                  !_submittingDeposit &&
+                                  !_restoringPendingDeposit &&
+                                  !_pendingDepositRestoreFailed &&
+                                  !_depositOutcomeUnknown,
                               decoration: InputDecoration(
                                 labelText: localizations.telebirrReferenceLabel,
                                 errorText: fieldErrorMessage(
@@ -541,6 +658,8 @@ class _DepositSubmissionScreenState
                                 OutlinedButton(
                                   onPressed:
                                       _submittingDeposit ||
+                                          _restoringPendingDeposit ||
+                                          _pendingDepositRestoreFailed ||
                                           _depositOutcomeUnknown
                                       ? null
                                       : _cancelDeposit,
@@ -552,6 +671,8 @@ class _DepositSubmissionScreenState
                                   ),
                                   onPressed:
                                       _submittingDeposit ||
+                                          _restoringPendingDeposit ||
+                                          _pendingDepositRestoreFailed ||
                                           !paymentInstructionsReady
                                       ? null
                                       : () => _confirmDeposit(balance.currency),
@@ -564,13 +685,33 @@ class _DepositSubmissionScreenState
                                           ),
                                         )
                                       : Text(
-                                          _depositOutcomeUnknown
+                                          _restoringPendingDeposit
+                                              ? localizations.loading
+                                              : _depositOutcomeUnknown
                                               ? localizations.retry
                                               : localizations.confirm,
                                         ),
                                 ),
                               ],
                             ),
+                            if (_pendingDepositRestoreFailed)
+                              TextButton(
+                                key: const ValueKey(
+                                  'wallet-retry-pending-deposit-restore',
+                                ),
+                                onPressed: () {
+                                  _pendingDepositRestoreStarted = false;
+                                  final userId = ref
+                                      .read(authSessionControllerProvider)
+                                      .session
+                                      ?.user
+                                      .id;
+                                  if (userId != null) {
+                                    unawaited(_restorePendingDeposit(userId));
+                                  }
+                                },
+                                child: Text(localizations.retry),
+                              ),
                           ],
                         ),
                       ),
@@ -772,6 +913,7 @@ class _WithdrawalSubmissionScreenState
   int? _pendingUserId;
   bool _withdrawalOutcomeUnknown = false;
   bool _restoringPending = false;
+  bool _pendingRestoreFailed = false;
   Map<String, dynamic>? _withdrawalLimits;
 
   @override
@@ -792,6 +934,7 @@ class _WithdrawalSubmissionScreenState
   Future<void> _restorePendingWithdrawal(int userId) async {
     if (_restoringPending) return;
     _restoringPending = true;
+    _pendingRestoreFailed = false;
     try {
       final pending = await ref
           .read(pendingWithdrawalStorageProvider)
@@ -815,7 +958,8 @@ class _WithdrawalSubmissionScreenState
       if (mounted) {
         setState(() {
           _pendingUserId = userId;
-          _error = 'Unable to restore the pending withdrawal securely.';
+          _pendingRestoreFailed = true;
+          _error = AppLocalizations.of(context)!.walletPendingRestoreError;
         });
       }
     } finally {
@@ -959,13 +1103,21 @@ class _WithdrawalSubmissionScreenState
     }
     _populateTelebirrDetails(user);
     return PopScope<bool>(
-      canPop: !_busy && !_restoringPending && !_withdrawalOutcomeUnknown,
+      canPop:
+          !_busy &&
+          !_restoringPending &&
+          !_pendingRestoreFailed &&
+          !_withdrawalOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-withdrawal-submission-screen'),
         appBar: AppBar(
           title: const Text('Withdraw funds'),
           leading: IconButton(
-            onPressed: _busy || _restoringPending || _withdrawalOutcomeUnknown
+            onPressed:
+                _busy ||
+                    _restoringPending ||
+                    _pendingRestoreFailed ||
+                    _withdrawalOutcomeUnknown
                 ? null
                 : _cancelSubmission,
             icon: const Icon(Icons.arrow_back),
@@ -1135,10 +1287,30 @@ class _WithdrawalSubmissionScreenState
                             color: Theme.of(context).colorScheme.error,
                           ),
                         ),
+                      if (_pendingRestoreFailed)
+                        TextButton(
+                          key: const ValueKey(
+                            'wallet-retry-pending-withdrawal-restore',
+                          ),
+                          onPressed: () {
+                            final userId = ref
+                                .read(authSessionControllerProvider)
+                                .session
+                                ?.user
+                                .id;
+                            if (userId != null) {
+                              unawaited(_restorePendingWithdrawal(userId));
+                            }
+                          },
+                          child: Text(AppLocalizations.of(context)!.retry),
+                        ),
                       const SizedBox(height: 8),
                       FilledButton(
                         key: const ValueKey('wallet-submit-withdrawal-button'),
-                        onPressed: _busy || _restoringPending ? null : _submit,
+                        onPressed:
+                            _busy || _restoringPending || _pendingRestoreFailed
+                            ? null
+                            : _submit,
                         child: _busy
                             ? const SizedBox(
                                 width: 18,
@@ -1159,6 +1331,7 @@ class _WithdrawalSubmissionScreenState
                         onPressed:
                             _busy ||
                                 _restoringPending ||
+                                _pendingRestoreFailed ||
                                 _withdrawalOutcomeUnknown
                             ? null
                             : _cancelSubmission,
@@ -1222,6 +1395,9 @@ class _TransferSubmissionScreenState
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  bool _restoringPendingTransfer = true;
+  bool _pendingTransferRestoreFailed = false;
+  bool _pendingTransferRestoreStarted = false;
   bool _lookingUp = false;
   bool _submitting = false;
   WalletRecipientLookup? _recipient;
@@ -1230,6 +1406,63 @@ class _TransferSubmissionScreenState
   WalletTransferRequest? _pendingTransfer;
   String? _transferIdempotencyKey;
   bool _transferOutcomeUnknown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final userId = ref.read(authSessionControllerProvider).session?.user.id;
+      if (userId == null) {
+        setState(() {
+          _restoringPendingTransfer = false;
+          _pendingTransferRestoreFailed = true;
+          _errorMessage = AppLocalizations.of(context)!.errorGeneric;
+        });
+        return;
+      }
+      unawaited(_restorePendingTransfer(userId));
+    });
+  }
+
+  Future<void> _restorePendingTransfer(int userId) async {
+    if (_pendingTransferRestoreStarted) return;
+    _pendingTransferRestoreStarted = true;
+    setState(() {
+      _restoringPendingTransfer = true;
+      _pendingTransferRestoreFailed = false;
+      _errorMessage = null;
+    });
+    try {
+      final pending = await ref
+          .read(pendingWalletMutationStorageProvider)
+          .readTransfer(userId);
+      if (!mounted) return;
+      setState(() {
+        _pendingTransfer = pending?.request;
+        _recipient = pending?.recipient;
+        _transferIdempotencyKey = pending?.idempotencyKey;
+        _transferOutcomeUnknown = pending != null;
+        if (pending != null) {
+          _phoneController.text = pending.request.recipientPhoneNumber;
+          _amountController.text = pending.request.amount.toString();
+          _noteController.text = pending.request.note ?? '';
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pendingTransferRestoreFailed = true;
+          _errorMessage = AppLocalizations.of(
+            context,
+          )!.walletPendingRestoreError;
+        });
+      }
+    } finally {
+      _restoringPendingTransfer = false;
+      if (mounted) setState(() {});
+    }
+  }
 
   void _cancelTransferForm() {
     if (_submitting || _transferOutcomeUnknown) return;
@@ -1288,7 +1521,11 @@ class _TransferSubmissionScreenState
   }
 
   Future<void> _submitTransfer() async {
-    if (_submitting) return;
+    if (_submitting ||
+        _restoringPendingTransfer ||
+        _pendingTransferRestoreFailed) {
+      return;
+    }
     if (_pendingTransfer == null) {
       final amount = num.tryParse(_amountController.text.trim());
       if (_recipient == null) {
@@ -1359,6 +1596,13 @@ class _TransferSubmissionScreenState
     }
 
     final idempotencyKey = _transferIdempotencyKey ?? const Uuid().v4();
+    final userId = ref.read(authSessionControllerProvider).session?.user.id;
+    if (userId == null) {
+      setState(
+        () => _errorMessage = AppLocalizations.of(context)!.errorGeneric,
+      );
+      return;
+    }
 
     setState(() {
       _submitting = true;
@@ -1369,8 +1613,36 @@ class _TransferSubmissionScreenState
 
     try {
       await ref
+          .read(pendingWalletMutationStorageProvider)
+          .writeTransfer(
+            userId,
+            PendingWalletTransfer(
+              request: request,
+              recipient: recipient,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = AppLocalizations.of(context)!.walletPendingSaveError;
+          _submitting = false;
+        });
+      }
+      return;
+    }
+    setState(() => _transferOutcomeUnknown = true);
+    try {
+      await ref
           .read(walletRepositoryProvider)
           .submitTransfer(request, idempotencyKey);
+      try {
+        await ref
+            .read(pendingWalletMutationStorageProvider)
+            .clearTransfer(userId);
+      } catch (_) {
+        // A replay with the same key safely recovers a committed transfer.
+      }
       if (!mounted) return;
       setState(() {
         _recipient = null;
@@ -1398,6 +1670,15 @@ class _TransferSubmissionScreenState
           _transferIdempotencyKey = null;
         }
       });
+      if (!parsed.outcomeUnknown) {
+        try {
+          await ref
+              .read(pendingWalletMutationStorageProvider)
+              .clearTransfer(userId);
+        } catch (_) {
+          // A definitive rejection cannot debit funds; the next request saves a new key.
+        }
+      }
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -1416,13 +1697,21 @@ class _TransferSubmissionScreenState
     final amountError = fieldErrorMessage(_apiError, 'amount', localizations);
     final hasInlineError = phoneError != null || amountError != null;
     return PopScope<bool>(
-      canPop: !_submitting && !_transferOutcomeUnknown,
+      canPop:
+          !_submitting &&
+          !_restoringPendingTransfer &&
+          !_pendingTransferRestoreFailed &&
+          !_transferOutcomeUnknown,
       child: Scaffold(
         key: const ValueKey('wallet-transfer-submission-screen'),
         appBar: AppBar(
           title: Text(localizations.submitTransfer),
           leading: IconButton(
-            onPressed: _submitting || _transferOutcomeUnknown
+            onPressed:
+                _submitting ||
+                    _restoringPendingTransfer ||
+                    _pendingTransferRestoreFailed ||
+                    _transferOutcomeUnknown
                 ? null
                 : _cancelTransferForm,
             icon: const Icon(Icons.arrow_back),
@@ -1445,7 +1734,10 @@ class _TransferSubmissionScreenState
                     TextField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText: localizations.recipientPhoneLabel,
                         errorText: phoneError,
@@ -1455,7 +1747,10 @@ class _TransferSubmissionScreenState
                     TextField(
                       controller: _amountController,
                       keyboardType: TextInputType.number,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText:
                             '${localizations.amountLabel} (${widget.currency})',
@@ -1465,7 +1760,10 @@ class _TransferSubmissionScreenState
                     const SizedBox(height: 12),
                     TextField(
                       controller: _noteController,
-                      readOnly: _transferOutcomeUnknown,
+                      readOnly:
+                          _transferOutcomeUnknown ||
+                          _restoringPendingTransfer ||
+                          _pendingTransferRestoreFailed,
                       decoration: InputDecoration(
                         labelText: localizations.transferNoteOptionalLabel,
                       ),
@@ -1477,13 +1775,21 @@ class _TransferSubmissionScreenState
                       runSpacing: 12,
                       children: [
                         OutlinedButton(
-                          onPressed: _submitting || _transferOutcomeUnknown
+                          onPressed:
+                              _submitting ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed ||
+                                  _transferOutcomeUnknown
                               ? null
                               : _cancelTransferForm,
                           child: Text(localizations.cancel),
                         ),
                         OutlinedButton(
-                          onPressed: _lookingUp || _transferOutcomeUnknown
+                          onPressed:
+                              _lookingUp ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed ||
+                                  _transferOutcomeUnknown
                               ? null
                               : _lookupRecipient,
                           child: Text(
@@ -1493,10 +1799,18 @@ class _TransferSubmissionScreenState
                           ),
                         ),
                         FilledButton(
-                          onPressed: _submitting ? null : _submitTransfer,
+                          key: const ValueKey('wallet-submit-transfer-button'),
+                          onPressed:
+                              _submitting ||
+                                  _restoringPendingTransfer ||
+                                  _pendingTransferRestoreFailed
+                              ? null
+                              : _submitTransfer,
                           child: Text(
                             _submitting
                                 ? localizations.sendingTransfer
+                                : _restoringPendingTransfer
+                                ? localizations.loading
                                 : _transferOutcomeUnknown
                                 ? localizations.retry
                                 : localizations.sendTransfer,
@@ -1513,6 +1827,24 @@ class _TransferSubmissionScreenState
                         ),
                       ),
                     ],
+                    if (_pendingTransferRestoreFailed)
+                      TextButton(
+                        key: const ValueKey(
+                          'wallet-retry-pending-transfer-restore',
+                        ),
+                        onPressed: () {
+                          _pendingTransferRestoreStarted = false;
+                          final userId = ref
+                              .read(authSessionControllerProvider)
+                              .session
+                              ?.user
+                              .id;
+                          if (userId != null) {
+                            unawaited(_restorePendingTransfer(userId));
+                          }
+                        },
+                        child: Text(localizations.retry),
+                      ),
                   ],
                 ),
               ),

@@ -831,7 +831,6 @@ class _GameSettingsSheet extends ConsumerWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(strings.selectMultipleCards),
-            subtitle: Text(strings.selectMultipleCardsDescription),
             value: preferences.multipleCardSelection,
             onChanged: (enabled) => settings.setMultipleCardSelection(
               enabled,
@@ -1146,8 +1145,6 @@ class _SessionSummaryCard extends ConsumerWidget {
                   session.currency,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(localizations.purchaseTicketBody),
             ],
           ),
           actions: [
@@ -1294,10 +1291,7 @@ class _SessionSummaryCard extends ConsumerWidget {
                 : const Icon(Icons.confirmation_number_outlined),
             label: Text(localizations.purchaseTicket),
           )
-        : Text(
-            localizations.purchaseTicketBody,
-            style: Theme.of(context).textTheme.bodyMedium,
-          );
+        : const SizedBox.shrink();
     void openRules() {
       showModalBottomSheet<void>(
         context: context,

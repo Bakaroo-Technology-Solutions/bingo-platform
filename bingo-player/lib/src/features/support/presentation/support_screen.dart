@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -422,26 +424,54 @@ class _SupportTicketFormScreenState
   String? _error;
   ApiError? _apiError;
   bool _submitting = false;
+  bool _restoringPending = true;
+  bool _pendingRestoreFailed = false;
+  bool _pendingRestoreStarted = false;
   PendingSupportTicket? _pending;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_restorePendingTicket());
+    });
+  }
+
+  Future<void> _restorePendingTicket() async {
+    if (_pendingRestoreStarted) return;
+    _pendingRestoreStarted = true;
+    setState(() {
+      _restoringPending = true;
+      _pendingRestoreFailed = false;
+      _error = null;
+    });
+    try {
       final user = ref.read(authSessionControllerProvider).session?.user;
-      if (user == null || !mounted) return;
+      if (user == null) throw StateError('No authenticated player');
       final pending = await ref
           .read(pendingSupportTicketStorageProvider)
           .read(user.id);
-      if (!mounted || pending == null) return;
+      if (!mounted) return;
       setState(() {
         _pending = pending;
-        _subjectController.text = pending.request.subject;
-        _descriptionController.text = pending.request.description;
-        _category = pending.request.category;
-        _priority = pending.request.priority;
+        if (pending != null) {
+          _subjectController.text = pending.request.subject;
+          _descriptionController.text = pending.request.description;
+          _category = pending.request.category;
+          _priority = pending.request.priority;
+        }
       });
-    });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pendingRestoreFailed = true;
+          _error = AppLocalizations.of(context)!.supportPendingRestoreError;
+        });
+      }
+    } finally {
+      _restoringPending = false;
+      if (mounted) setState(() {});
+    }
   }
 
   @override
@@ -452,6 +482,7 @@ class _SupportTicketFormScreenState
   }
 
   Future<void> _submit() async {
+    if (_submitting || _restoringPending || _pendingRestoreFailed) return;
     if (!_formKey.currentState!.validate()) return;
     final user = ref.read(authSessionControllerProvider).session?.user;
     if (user == null) return;
@@ -472,8 +503,7 @@ class _SupportTicketFormScreenState
       _pending = pending;
     } catch (_) {
       setState(
-        () => _error =
-            'Unable to save this request securely. Try again before submitting.',
+        () => _error = AppLocalizations.of(context)!.supportRequestSaveError,
       );
       return;
     }
@@ -538,6 +568,7 @@ class _SupportTicketFormScreenState
                 TextFormField(
                   key: const ValueKey('support-subject-field'),
                   controller: _subjectController,
+                  enabled: !_restoringPending && !_pendingRestoreFailed,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: InputDecoration(
                     labelText: localizations.supportSubject,
@@ -551,6 +582,7 @@ class _SupportTicketFormScreenState
                 TextFormField(
                   key: const ValueKey('support-description-field'),
                   controller: _descriptionController,
+                  enabled: !_restoringPending && !_pendingRestoreFailed,
                   minLines: 4,
                   maxLines: 7,
                   textCapitalization: TextCapitalization.sentences,
@@ -575,7 +607,11 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting || _pending != null
+                  onChanged:
+                      _submitting ||
+                          _restoringPending ||
+                          _pendingRestoreFailed ||
+                          _pending != null
                       ? null
                       : (value) =>
                             setState(() => _category = value ?? _category),
@@ -593,7 +629,11 @@ class _SupportTicketFormScreenState
                             DropdownMenuItem(value: value, child: Text(value)),
                       )
                       .toList(),
-                  onChanged: _submitting || _pending != null
+                  onChanged:
+                      _submitting ||
+                          _restoringPending ||
+                          _pendingRestoreFailed ||
+                          _pending != null
                       ? null
                       : (value) =>
                             setState(() => _priority = value ?? _priority),
@@ -610,14 +650,30 @@ class _SupportTicketFormScreenState
                 const SizedBox(height: 24),
                 FilledButton(
                   key: const ValueKey('support-submit-button'),
-                  onPressed: _submitting ? null : _submit,
+                  onPressed:
+                      _submitting || _restoringPending || _pendingRestoreFailed
+                      ? null
+                      : _submit,
                   child: _submitting
                       ? const SizedBox.square(
                           dimension: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(localizations.supportSubmit),
+                      : Text(
+                          _restoringPending
+                              ? localizations.loading
+                              : localizations.supportSubmit,
+                        ),
                 ),
+                if (_pendingRestoreFailed)
+                  TextButton(
+                    key: const ValueKey('support-retry-pending-restore'),
+                    onPressed: () {
+                      _pendingRestoreStarted = false;
+                      unawaited(_restorePendingTicket());
+                    },
+                    child: Text(localizations.retry),
+                  ),
               ],
             ),
           ),

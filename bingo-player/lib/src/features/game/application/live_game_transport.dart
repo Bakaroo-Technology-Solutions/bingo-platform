@@ -223,6 +223,14 @@ class StompLiveGameTransport
     if (_disconnecting || _failureReported) {
       return;
     }
+    try {
+      _processMessage(message);
+    } on Object catch (error) {
+      _signalConnectedError(error);
+    }
+  }
+
+  void _processMessage(dynamic message) {
     _lastServerActivity = DateTime.now();
     final text = message.toString().replaceFirst(RegExp(r'^(?:\r?\n)+'), '');
     if (text.isEmpty) {
@@ -270,8 +278,21 @@ class StompLiveGameTransport
             _onSessionChanged?.call();
             break;
           }
-          final decoded = jsonDecode(frame.body) as Map<String, dynamic>;
-          _onDraw?.call(LiveDrawEvent.fromJson(decoded));
+          final decoded = jsonDecode(frame.body);
+          if (decoded is! Map) {
+            throw const FormatException('Live draw payload must be an object');
+          }
+          final event = LiveDrawEvent.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+          if (event.sessionId != _sessionId ||
+              event.sequenceNo < 1 ||
+              event.numberDrawn < 1 ||
+              event.numberDrawn > 75 ||
+              event.drawnAt.millisecondsSinceEpoch == 0) {
+            throw const FormatException('Live draw payload is invalid');
+          }
+          _onDraw?.call(event);
           break;
         case 'ERROR':
           final error = StateError(
@@ -325,10 +346,20 @@ class StompLiveGameTransport
     if (_failureReported || _disconnecting) {
       return;
     }
+    final wasConnected = _connected;
     _failureReported = true;
     _connected = false;
     _stopHeartbeat();
-    _onError?.call(error);
+    if (wasConnected) {
+      _onError?.call(error);
+      return;
+    }
+    final completer = _connectCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(error);
+    } else {
+      _onError?.call(error);
+    }
   }
 
   void _negotiateHeartbeats(String? header) {
@@ -388,8 +419,13 @@ class StompLiveGameTransport
     final now = DateTime.now();
     if (_negotiatedOutgoing > Duration.zero &&
         now.difference(_lastClientActivity ?? now) >= _negotiatedOutgoing) {
-      _channel?.sink.add('\n');
-      _lastClientActivity = now;
+      try {
+        _channel?.sink.add('\n');
+        _lastClientActivity = now;
+      } on Object catch (error) {
+        _signalConnectedError(error);
+        return;
+      }
     }
 
     if (_negotiatedIncoming > Duration.zero &&
@@ -421,8 +457,12 @@ class StompLiveGameTransport
     buffer.write('\n');
     buffer.write(body);
     buffer.write('\u0000');
-    _channel?.sink.add(buffer.toString());
-    _lastClientActivity = DateTime.now();
+    try {
+      _channel?.sink.add(buffer.toString());
+      _lastClientActivity = DateTime.now();
+    } on Object catch (error) {
+      _signalConnectedError(error);
+    }
   }
 
   _ParsedFrames _consumeFrames(String input) {
