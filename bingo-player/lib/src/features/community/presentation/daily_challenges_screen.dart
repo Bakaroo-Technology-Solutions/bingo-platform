@@ -125,7 +125,7 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${l.challengeResets}: ${EthiopianDateTime.dateTime(data.resetsAt, languageCode: Localizations.localeOf(context).languageCode)} (UTC+3)',
+                          '${l.challengeResets}: ${EthiopianDateTime.dateTime(data.resetsAt, languageCode: Localizations.localeOf(context).languageCode)} (${data.timezone}, UTC+3)',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
