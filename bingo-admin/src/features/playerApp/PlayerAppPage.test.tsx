@@ -6,11 +6,13 @@ import {
   createPlayerAnnouncement,
   deletePlayerAnnouncement,
   playerAnnouncements,
+  playerApkRelease,
   playerAppSettings,
   playerBannerSlides,
   savePlayerAppSettings,
   updatePlayerAnnouncement,
   uploadPlayerBannerImage,
+  uploadPlayerApk,
 } from "../../api/admin";
 import i18n from "../../i18n";
 import { PlayerAppPage } from "./PlayerAppPage";
@@ -19,11 +21,13 @@ vi.mock("../../api/admin", () => ({
   createPlayerAnnouncement: vi.fn(),
   deletePlayerAnnouncement: vi.fn(),
   playerAnnouncements: vi.fn(),
+  playerApkRelease: vi.fn(),
   playerBannerSlides: vi.fn(),
   playerAppSettings: vi.fn(),
   savePlayerAppSettings: vi.fn(),
   updatePlayerAnnouncement: vi.fn(),
   uploadPlayerBannerImage: vi.fn(),
+  uploadPlayerApk: vi.fn(),
 }));
 
 function renderPage() {
@@ -44,6 +48,14 @@ describe("PlayerAppPage", () => {
     });
     vi.mocked(playerAnnouncements).mockResolvedValue([]);
     vi.mocked(playerBannerSlides).mockResolvedValue([]);
+    vi.mocked(playerApkRelease).mockResolvedValue({
+      enabled: true,
+      available: false,
+      downloadUrl: "https://bingo.bakaroo.com/download-apk",
+      sizeBytes: 0,
+      sha256: null,
+      uploadedAt: null,
+    });
   });
 
   afterEach(async () => {
@@ -60,6 +72,7 @@ describe("PlayerAppPage", () => {
     expect(document.querySelector("#player-app-panel-information")).not.toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-carousel")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).toHaveAttribute("hidden");
+    expect(document.querySelector("#player-app-panel-apk")).toHaveAttribute("hidden");
 
     await user.click(screen.getByRole("tab", { name: "Carousel slides" }));
     expect(document.querySelector("#player-app-panel-information")).toHaveAttribute("hidden");
@@ -71,6 +84,59 @@ describe("PlayerAppPage", () => {
     expect(document.querySelector("#player-app-panel-carousel")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).not.toHaveAttribute("hidden");
     expect(screen.getByRole("heading", { name: "Player messages and announcements" })).toBeInTheDocument();
+  });
+
+  it("uploads a production APK and shows its stable public download link", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const release = {
+      enabled: true,
+      available: true,
+      downloadUrl: "https://bingo.bakaroo.com/download-apk",
+      sizeBytes: 2048,
+      sha256: "abc123",
+      uploadedAt: "2026-12-06T12:00:00Z",
+    };
+    vi.mocked(uploadPlayerApk).mockResolvedValue(release);
+    renderPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Android APK" }));
+    const file = new File(["valid apk"], "bingo-player.apk", {
+      type: "application/vnd.android.package-archive",
+    });
+    const fileInput = document.querySelector('input[accept=".apk,application/vnd.android.package-archive"]');
+    if (!(fileInput instanceof HTMLInputElement)) {
+      throw new Error("APK upload input was not rendered");
+    }
+    await user.upload(fileInput, file);
+    await user.click(screen.getByRole("button", { name: "Upload APK" }));
+
+    await waitFor(() => expect(uploadPlayerApk).toHaveBeenCalledWith(file, expect.any(Function)));
+    expect(await screen.findByRole("textbox", { name: "Public download link" }))
+      .toHaveValue("https://bingo.bakaroo.com/download-apk");
+    expect(screen.getByText("SHA-256: abc123")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy download link" }));
+    expect(writeText).toHaveBeenCalledWith("https://bingo.bakaroo.com/download-apk");
+    expect(await screen.findByText("Download link copied.")).toBeInTheDocument();
+  });
+
+  it("does not offer upload controls when the server disables production APK management", async () => {
+    vi.mocked(playerApkRelease).mockResolvedValue({
+      enabled: false,
+      available: false,
+      downloadUrl: null,
+      sizeBytes: 0,
+      sha256: null,
+      uploadedAt: null,
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Android APK" }));
+
+    expect(await screen.findByText("APK uploads are disabled on this server.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload APK" })).not.toBeInTheDocument();
   });
 
   it("saves updated app information", async () => {
@@ -147,7 +213,7 @@ describe("PlayerAppPage", () => {
     await user.type(screen.getByRole("textbox", { name: "Title (English)" }), "Revised slide");
 
     const file = new File(["image"], "slide.png", { type: "image/png" });
-    const fileInput = document.querySelector('input[type="file"]');
+    const fileInput = document.querySelector('input[accept="image/jpeg,image/png,image/webp"]');
     if (!(fileInput instanceof HTMLInputElement)) {
       throw new Error("Carousel upload input was not rendered");
     }

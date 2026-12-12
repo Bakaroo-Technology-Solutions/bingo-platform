@@ -11,6 +11,7 @@ import {
   listRooms,
   login,
   playerWalletTransactions,
+  playerApkRelease,
   playerVerificationHistory,
   recordPlayerVerificationReview,
   searchPlayerVerifications,
@@ -18,6 +19,7 @@ import {
   createSession,
   updateSession,
   updateSessionState,
+  uploadPlayerApk,
   assignSupportTicket,
   replySupportTicket,
   noteSupportTicket,
@@ -102,6 +104,20 @@ describe("admin API client", () => {
       { token: "reset-token" },
     );
     expect(httpMock.post).not.toHaveBeenCalled();
+  });
+
+  it("loads APK metadata and uploads APK bytes through the authenticated admin endpoint", async () => {
+    const file = new File(["apk"], "release.apk", { type: "application/vnd.android.package-archive" });
+
+    await playerApkRelease();
+    await uploadPlayerApk(file);
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/player-app/apk");
+    const [url, form, config] = httpMock.post.mock.calls[0] ?? [];
+    expect(url).toBe("/api/v1/admin/player-app/apk");
+    expect(form).toBeInstanceOf(FormData);
+    expect((form as FormData).get("file")).toBe(file);
+    expect(config).toEqual({ onUploadProgress: expect.any(Function) });
   });
 
   it("returns an empty room list when the admin database has no rooms", async () => {

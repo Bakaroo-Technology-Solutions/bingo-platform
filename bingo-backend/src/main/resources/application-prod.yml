@@ -55,6 +55,10 @@ logging:
         max-throwable-depth: 12
 
 app:
+  player-apk:
+    enabled: ${APP_PLAYER_APK_ENABLED:false}
+    storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:/opt/bingo-apk}
+    download-url: ${APP_PLAYER_APK_DOWNLOAD_URL:}
   wallet:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false

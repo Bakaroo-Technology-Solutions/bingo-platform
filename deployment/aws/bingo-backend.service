@@ -35,7 +35,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/bingo/logs
+ReadWritePaths=/opt/bingo/logs /opt/bingo-apk
 
 LimitNOFILE=65535
 

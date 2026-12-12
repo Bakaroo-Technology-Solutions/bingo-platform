@@ -56,7 +56,15 @@ suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
 tracked `android-production-build-number` file and uses that value as Android's
 version code; failed builds do not advance it. Commit the updated counter after
-building so future checkouts continue from the same number.
+building so future checkouts continue from the same number. The script only
+builds locally and does not require production SSH credentials. Upload the
+generated APK from **Admin → Player app → Android APK**. A successful upload
+replaces the file served at <https://bingo.bakaroo.com/download-apk>; the
+backend calculates the SHA-256 checksum and displays it with the current
+release details. On the first production rollout, apply the updated Nginx
+template on the Bingo host with
+`sudo bash deployment/aws/setup-web-host.sh` so the public route and large
+upload request limit are active.
 
 The production script requires the existing Player release keystore and refuses
 to generate a replacement. Back up `deployment/mobile/signing/` securely and

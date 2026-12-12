@@ -66,6 +66,15 @@ export interface PlayerAppSettingsResponse {
   updatedAt: string;
 }
 
+export interface PlayerApkReleaseResponse {
+  enabled: boolean;
+  available: boolean;
+  downloadUrl: string | null;
+  sizeBytes: number;
+  sha256: string | null;
+  uploadedAt: string | null;
+}
+
 export interface PlayerAnnouncementResponse {
   id: number;
   titleEn: string;
@@ -125,6 +134,26 @@ export async function uploadPlayerBannerImage(id: number, file: File) {
   const { data } = await http.post<PlayerAnnouncementResponse>(
     `/api/v1/admin/player-app/messages/${id}/image`,
     form,
+  );
+  return data;
+}
+
+export async function playerApkRelease() {
+  const { data } = await http.get<PlayerApkReleaseResponse>("/api/v1/admin/player-app/apk");
+  return data;
+}
+
+export async function uploadPlayerApk(file: File, onProgress?: (percentage: number) => void) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await http.post<PlayerApkReleaseResponse>(
+    "/api/v1/admin/player-app/apk",
+    form,
+    {
+      onUploadProgress: event => {
+        if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+      },
+    },
   );
   return data;
 }

@@ -109,6 +109,10 @@ The workflow establishes strict SSH host checking from a runner-local
 directories, and removes those artifacts during cleanup. The SSH deployment
 account requires passwordless `sudo`. The workflow does not alter Nginx or
 certificates, and it does not migrate database data or create DB users/grants.
+For a manual backend rollout from a trusted host when production settings are
+already installed on the server, `DEPLOY_REUSE_REMOTE_ENV=true` preserves the
+remote environment file and updates only the deployment-managed APK settings;
+the normal Flyway preflight, health check, and rollback safeguards still run.
 Test API, Admin, website, CORS, WebSocket, and mobile publishing URLs must use
 HTTPS. After the test certificate and Nginx vhosts are installed and verified,
 update the `test` GitHub Environment URL/origin variables to their HTTPS
