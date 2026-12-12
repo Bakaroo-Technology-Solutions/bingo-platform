@@ -63,6 +63,25 @@ secrets, and mobile publishing configuration.
 4. Require the repository's PR validation checks before promoting code. The
    deploy package step does not run backend tests.
 
+### Recreate an empty production database
+
+The backend deployment does not create database/catalogs; Flyway creates tables
+after the existing `bingo` database is reachable. If the production database is
+absent, `python3 deployment/aws/provision-production-database.py` performs a
+read-only connection check using the ignored `deployment/resources.txt` file.
+To create `bingo` if absent and grant the connected MySQL account privileges
+scoped to that database, run:
+
+```sh
+python3 deployment/aws/provision-production-database.py --apply --confirm-production
+```
+
+The script never drops a database or its data. It requires the EC2 host key to
+be present in `~/.ssh/known_hosts`, uses TLS identity verification for RDS, and
+streams the temporary MySQL client configuration over the pinned SSH connection.
+After provisioning, deploy the backend from `release` to apply Flyway migrations.
+Do not use the test ref or `bingotest` for this production operation.
+
 ## Deployment operation
 
 `.github/workflows/deploy.yml` deploys application changes after pushes to the
