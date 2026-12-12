@@ -752,5 +752,19 @@
   "purchaseTermsChangedBody": "የትኬት ዋጋ ወይም ምንዛሬ ተቀይሯል። ከማረጋገጥዎ በፊት አዲሱን ጠቅላላ ዋጋ ይመልከቱ።",
   "buyAvailableTicketsPrompt": "የሚገኙት ትኬቶች {count} ብቻ ናቸው። {count} ትኬቶች መግዛት ይፈልጋሉ?",
   "buyAvailableTicketsYes": "አዎ፣ {count} ልግዛ",
-  "buyAvailableTicketsNo": "አይ"
+  "buyAvailableTicketsNo": "አይ",
+  "@buyAvailableTicketsPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@buyAvailableTicketsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

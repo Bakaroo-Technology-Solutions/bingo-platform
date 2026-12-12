@@ -752,5 +752,19 @@
   "purchaseTermsChangedBody": "ዋጋ ወይ ባጤራ ቲኬት ተቐይሩ። ቅድሚ ምርግጋጽካ ሓድሽ ጠቕላላ ዋጋ ርአ።",
   "buyAvailableTicketsPrompt": "ዝተረፉ {count} ቲኬታት ጥራይ እዮም። {count} ቲኬታት ክትገዝእ ትደሊ ዶ?",
   "buyAvailableTicketsYes": "እወ፣ {count} ክገዝእ",
-  "buyAvailableTicketsNo": "ኣይፋል"
+  "buyAvailableTicketsNo": "ኣይፋል",
+  "@buyAvailableTicketsPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@buyAvailableTicketsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
