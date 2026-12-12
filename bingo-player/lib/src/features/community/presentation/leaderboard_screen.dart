@@ -199,7 +199,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                         const SizedBox(height: 12),
                         for (final row in data.entries)
                           Card(
-                            key: ValueKey('ranking-${row.rank}'),
+                            key: ValueKey('ranking-${row.alias}'),
                             margin: const EdgeInsets.only(bottom: 6),
                             color: row.me
                                 ? Theme.of(context).colorScheme.primaryContainer

@@ -41,6 +41,9 @@ void main() {
         ProviderScope(
           overrides: [
             liveGameControllerProvider(42).overrideWith((ref) => controller),
+            spectatorWinningPatternsProvider(
+              42,
+            ).overrideWith((ref) async => ['LINE']),
           ],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -92,6 +95,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('CLOSED'), findsOneWidget);
+      expect(find.text('Winning patterns'), findsOneWidget);
+      expect(find.text('LINE'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('spectator-number-board')),
         findsOneWidget,
@@ -99,6 +104,50 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('closed spectator shows the server no-winner result', (
+    tester,
+  ) async {
+    final controller =
+        LiveGameController(
+            sessionId: 42,
+            repository: _Repository(),
+            transport: _Transport(),
+            readAuthSession: () => const AuthSessionState(isLoading: false),
+            clearAuthSession: ({String? reason}) async {},
+            appConfig: const AppConfig(
+              apiBaseUrl: 'https://example.invalid',
+              apiBaseUrlLabel: 'API',
+            ),
+          )
+          ..state = state(
+            5,
+            ownedCount: 0,
+          ).copyWith(session: game(status: 'SETTLED'));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          liveGameControllerProvider(42).overrideWith((ref) => controller),
+          spectatorWinningPatternsProvider(
+            42,
+          ).overrideWith((ref) async => const <String>[]),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WatchGameScreen(session: game()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('No winning pattern was completed in this game.'),
+      findsOneWidget,
+    );
+    expect(find.text('Spectator ticket'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('full board remains readable at narrow width and large text', (
     tester,
   ) async {

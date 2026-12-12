@@ -69,18 +69,31 @@ The backend deployment does not create database/catalogs; Flyway creates tables
 after the existing `bingo` database is reachable. If the production database is
 absent, `python3 deployment/aws/provision-production-database.py` performs a
 read-only connection check using the ignored `deployment/resources.txt` file.
-To create `bingo` if absent and grant the connected MySQL account privileges
-scoped to that database, run:
+Before using it, configure the file with the production `db url`, `db port`,
+`db username`, and `db password`; a separate privileged `db bootstrap username`
+and `db bootstrap password`; the explicit `db app account host`; and the
+trusted `production db host`, `production db port`, `production db app username`,
+and `production db app account host`. Those production values must match the
+runtime database target and application account. The URL may name only the
+`bingo` schema. The bootstrap account needs permission to create the database
+and grant schema privileges; the application account must be a separate,
+pre-created MySQL account.
+
+To create `bingo` if absent and grant the explicit application account
+privileges scoped to that database, run:
 
 ```sh
 python3 deployment/aws/provision-production-database.py --apply --confirm-production
 ```
 
 The script never drops a database or its data. It requires the EC2 host key to
-be present in `~/.ssh/known_hosts`, uses TLS identity verification for RDS, and
-streams the temporary MySQL client configuration over the pinned SSH connection.
-After provisioning, deploy the backend from `release` to apply Flyway migrations.
-Do not use the test ref or `bingotest` for this production operation.
+be present in `~/.ssh/known_hosts`, ignores ambient MySQL option and login-path
+files, uses TLS identity verification for RDS, and streams a temporary MySQL
+client configuration over the pinned SSH connection. It verifies the explicit
+schema grant and then tests connectivity with the application credentials.
+After provisioning, deploy the backend from `release` to apply Flyway
+migrations. Do not use the test ref or `bingotest` for this production
+operation.
 
 ## Deployment operation
 

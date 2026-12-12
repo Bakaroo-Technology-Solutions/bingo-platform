@@ -107,6 +107,9 @@ class ApiError implements Exception {
     if (code == 'SESSION_SALES_CUTOFF_REACHED') {
       return localizations.errorTicketSalesCutoffReached;
     }
+    if (code == 'TICKET_PRICE_CHANGED') {
+      return localizations.errorTicketPriceChanged;
+    }
     if (code == 'PLAYER_TICKET_LIMIT_REACHED') {
       return localizations.errorPlayerTicketLimitReached;
     }

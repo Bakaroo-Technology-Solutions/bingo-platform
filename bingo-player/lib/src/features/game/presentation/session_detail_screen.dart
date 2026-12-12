@@ -1168,16 +1168,21 @@ class _SessionSummaryCard extends ConsumerWidget {
       var confirmedQuantity = selectedQuantity;
       final result = await purchaseAvailableTickets(
         context: context,
+        initialSession: session,
         requestedCount: selectedQuantity,
         loadSession: () =>
             ref.read(gameRepositoryProvider).getSession(session.id),
-        purchase: (count) async {
+        purchase: (count, quote) async {
           confirmedQuantity = count;
           return runWithProgressDialog(
             context: context,
             message: localizations.loading,
             operation: () async {
-              final result = await controller.purchaseTickets(count);
+              final result = await controller.purchaseTickets(
+                count,
+                expectedTicketPrice: quote.ticketPrice,
+                expectedCurrency: quote.currency,
+              );
               final purchased = result.purchasedCount;
               if (purchased > 0 || result.error?.outcomeUnknown == true) {
                 try {

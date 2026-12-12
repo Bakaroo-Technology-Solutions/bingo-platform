@@ -6,19 +6,26 @@ import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-GameSession inventory(int available) => GameSession.fromJson({
+GameSession inventory(
+  int available, {
+  String state = 'OPEN',
+  num price = 5,
+  String currency = 'ETB',
+  DateTime? cutoff,
+}) => GameSession.fromJson({
   'id': 42,
-  'state': 'OPEN',
+  'state': state,
   'sessionCapacity': 10,
   'ticketCount': 10 - available,
-  'ticketPrice': 5,
-  'currency': 'ETB',
+  'ticketPrice': price,
+  'currency': currency,
+  if (cutoff != null) 'ticketSalesCutoffAt': cutoff.toIso8601String(),
 });
 
 Future<void> mount(
   WidgetTester tester, {
   required Future<GameSession> Function() loadSession,
-  required Future<PurchaseFlowResult?> Function(int) purchase,
+  required Future<PurchaseFlowResult?> Function(int, GameSession) purchase,
   required void Function(PurchaseFlowResult?) onDone,
 }) async {
   await tester.pumpWidget(
@@ -31,6 +38,7 @@ Future<void> mount(
             onPressed: () async => onDone(
               await purchaseAvailableTickets(
                 context: context,
+                initialSession: inventory(3),
                 requestedCount: 3,
                 loadSession: loadSession,
                 purchase: purchase,
@@ -57,7 +65,7 @@ void main() {
         await mount(
           tester,
           loadSession: () async => inventory(2),
-          purchase: (count) async {
+          purchase: (count, _) async {
             purchases.add(count);
             return PurchaseFlowResult(purchasedCount: count);
           },
@@ -95,7 +103,7 @@ void main() {
     await mount(
       tester,
       loadSession: () async => inventory(reads++ == 0 ? 3 : 2),
-      purchase: (count) async {
+      purchase: (count, _) async {
         purchases.add(count);
         return purchases.length == 1
             ? PurchaseFlowResult(
@@ -121,7 +129,7 @@ void main() {
     await mount(
       tester,
       loadSession: () async => inventory(0),
-      purchase: (_) async {
+      purchase: (_, _) async {
         attempts++;
         return null;
       },
@@ -129,7 +137,121 @@ void main() {
     );
     expect(attempts, 0);
     expect(result?.error?.code, 'SESSION_CAPACITY_REACHED');
+    expect(result?.remainingCount, 3);
+    expect(result?.currency, 'ETB');
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('refresh failure preserves attempted quantity and currency', (
+    tester,
+  ) async {
+    PurchaseFlowResult? result;
+    await mount(
+      tester,
+      loadSession: () => Future.error(ApiError(code: 'UNAVAILABLE')),
+      purchase: (_, _) async => null,
+      onDone: (value) => result = value,
+    );
+
+    expect(result?.remainingCount, 3);
+    expect(result?.currency, 'ETB');
+    expect(result?.error?.code, 'UNAVAILABLE');
+  });
+
+  testWidgets(
+    'closed session blocks the purchase before availability prompts',
+    (tester) async {
+      var attempts = 0;
+      PurchaseFlowResult? result;
+      await mount(
+        tester,
+        loadSession: () async => inventory(1, state: 'CLOSED'),
+        purchase: (_, _) async {
+          attempts++;
+          return null;
+        },
+        onDone: (value) => result = value,
+      );
+
+      expect(attempts, 0);
+      expect(result?.error?.code, 'SESSION_CLOSED');
+      expect(result?.remainingCount, 3);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  testWidgets('sales cutoff blocks purchase before availability prompts', (
+    tester,
+  ) async {
+    var attempts = 0;
+    PurchaseFlowResult? result;
+    await mount(
+      tester,
+      loadSession: () async => inventory(
+        1,
+        cutoff: DateTime.now().toUtc().subtract(const Duration(seconds: 1)),
+      ),
+      purchase: (_, _) async {
+        attempts++;
+        return null;
+      },
+      onDone: (value) => result = value,
+    );
+
+    expect(attempts, 0);
+    expect(result?.error?.code, 'SESSION_SALES_CUTOFF_REACHED');
+    expect(result?.remainingCount, 3);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('changed price is shown and reconfirmed before purchase', (
+    tester,
+  ) async {
+    GameSession? purchaseQuote;
+    await mount(
+      tester,
+      loadSession: () async => inventory(3, price: 7),
+      purchase: (count, quote) async {
+        expect(count, 3);
+        purchaseQuote = quote;
+        return PurchaseFlowResult(purchasedCount: count);
+      },
+      onDone: (_) {},
+    );
+
+    expect(
+      find.text(
+        'The ticket price or currency changed. Review the updated total before confirming.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Total: 21.00 ETB'), findsOneWidget);
+    expect(purchaseQuote, isNull);
+    await tester.tap(find.byKey(const ValueKey('accept-available-tickets')));
+    await tester.pumpAndSettle();
+    expect(purchaseQuote?.ticketPrice, 7);
+    expect(purchaseQuote?.currency, 'ETB');
+  });
+
+  testWidgets('changed currency is shown and reconfirmed before purchase', (
+    tester,
+  ) async {
+    GameSession? purchaseQuote;
+    await mount(
+      tester,
+      loadSession: () async => inventory(3, currency: 'USD'),
+      purchase: (_, quote) async {
+        purchaseQuote = quote;
+        return const PurchaseFlowResult(purchasedCount: 3);
+      },
+      onDone: (_) {},
+    );
+
+    expect(find.text('Total: 15.00 USD'), findsOneWidget);
+    expect(purchaseQuote, isNull);
+    await tester.tap(find.byKey(const ValueKey('accept-available-tickets')));
+    await tester.pumpAndSettle();
+    expect(purchaseQuote?.currency, 'USD');
   });
 
   for (final partial in [false, true]) {
@@ -140,7 +262,7 @@ void main() {
         await mount(
           tester,
           loadSession: () async => inventory(3),
-          purchase: (_) async {
+          purchase: (_, _) async {
             attempts++;
             return PurchaseFlowResult(
               purchasedCount: partial ? 1 : 0,

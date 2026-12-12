@@ -487,15 +487,32 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 String adminToken = loginToken("0911000201", "123456");
 
                 Wallet ticketWalletBefore = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
+                long ticketsBeforeStaleQuote = ticketRepository.countBySessionId(session.id());
                 ticketWalletBefore.setPromotionalBalance(new BigDecimal("1.00"));
                 walletRepository.save(ticketWalletBefore);
                 BigDecimal transferableBeforeTicket = ticketWalletBefore.getAvailableBalance();
                 BigDecimal promotionalBeforeTicket = ticketWalletBefore.getPromotionalBalance();
                 BigDecimal totalBeforeTicket = transferableBeforeTicket.add(promotionalBeforeTicket);
 
+                mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets/bulk")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "stale-ticket-quote")
+                                .header("X-Expected-Ticket-Price", "4.01")
+                                .header("X-Expected-Currency", "ETB")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"count\":1}"))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("TICKET_PRICE_CHANGED"));
+                Wallet walletAfterStaleQuote = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
+                assertEquals(transferableBeforeTicket, walletAfterStaleQuote.getAvailableBalance());
+                assertEquals(promotionalBeforeTicket, walletAfterStaleQuote.getPromotionalBalance());
+                assertEquals(ticketsBeforeStaleQuote, ticketRepository.countBySessionId(session.id()));
+
                 String purchaseResponseJson = mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "ticket-1")
+                                .header("X-Expected-Ticket-Price", "4.00")
+                                .header("X-Expected-Currency", "ETB")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"ticketPrice\":0.01,\"amount\":0.01}"))
                                 .andExpect(status().isCreated())
@@ -524,6 +541,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 String purchaseAgainJson = mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "ticket-1")
+                                .header("X-Expected-Ticket-Price", "999999.99")
+                                .header("X-Expected-Currency", "USD")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"ticketPrice\":999999.99}"))
                                 .andExpect(status().isCreated())

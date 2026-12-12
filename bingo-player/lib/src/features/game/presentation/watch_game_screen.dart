@@ -1,5 +1,6 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
+import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,12 @@ class WatchGameScreen extends ConsumerWidget {
     final live = ref.watch(liveGameControllerProvider(session.id));
     final current = live.session ?? session;
     final localizations = AppLocalizations.of(context)!;
+    final isTerminal =
+        current.state.toUpperCase() == 'CLOSED' ||
+        current.state.toUpperCase() == 'SETTLED';
+    final winningPatterns = isTerminal
+        ? ref.watch(spectatorWinningPatternsProvider(session.id))
+        : null;
     final theme = Theme.of(context);
     final called = live.calledNumbers.toSet();
     final latest = live.draws.isEmpty ? null : live.draws.last.numberDrawn;
@@ -44,16 +51,39 @@ class WatchGameScreen extends ConsumerWidget {
             LiveCallPanel(
               draws: live.draws,
               soundEnabled: false,
-              isLive: !live.isTerminalSession,
+              isLive: !isTerminal,
               connected:
                   live.connectionState == LiveGameConnectionState.connected,
-              finished: live.isTerminalSession,
+              finished: isTerminal,
             ),
             if (live.apiError != null || live.errorMessage != null)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text('Unable to update the game. Pull down to retry.'),
               ),
+            if (winningPatterns != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                localizations.spectatorWinningPatterns,
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              winningPatterns.when(
+                data: (patterns) => Text(
+                  patterns.isEmpty
+                      ? localizations.spectatorNoWinner
+                      : patterns
+                            .map((pattern) => pattern.replaceAll('_', ' '))
+                            .join(' · '),
+                  style: theme.textTheme.bodySmall,
+                ),
+                error: (error, stackTrace) => Text(
+                  localizations.spectatorResultsUnavailable,
+                  style: theme.textTheme.bodySmall,
+                ),
+                loading: () => const LinearProgressIndicator(),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [

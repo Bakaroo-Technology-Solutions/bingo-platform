@@ -149,6 +149,22 @@ void main() {
         find.byKey(const ValueKey('completed-game-action-51')),
         findsOneWidget,
       );
+      Color? badgeColor(String key) =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: find.byKey(ValueKey(key)),
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      expect(badgeColor('game-status-51-pending-0'), const Color(0xFFFFF3CD));
+      expect(badgeColor('game-status-51-paid-1'), const Color(0xFFE6F4EA));
+      expect(badgeColor('game-status-52-completed'), const Color(0xFFE8F0FE));
       expect(find.byTooltip('View game'), findsWidgets);
       expect(
         tester.getSize(find.byKey(const ValueKey('completed-game-50'))).height,

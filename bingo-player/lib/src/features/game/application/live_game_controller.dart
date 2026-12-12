@@ -86,6 +86,8 @@ class LiveGameState {
     this.pendingPurchaseIdempotencyKey,
     this.pendingPurchaseAccountId,
     this.pendingPurchaseCount,
+    this.pendingPurchaseExpectedPrice,
+    this.pendingPurchaseExpectedCurrency,
     this.selectedClaimPattern,
     this.pendingClaimIdempotencyKey,
     this.infoMessage,
@@ -110,6 +112,8 @@ class LiveGameState {
   final String? pendingPurchaseIdempotencyKey;
   final int? pendingPurchaseAccountId;
   final int? pendingPurchaseCount;
+  final String? pendingPurchaseExpectedPrice;
+  final String? pendingPurchaseExpectedCurrency;
   final String? selectedClaimPattern;
   final String? pendingClaimIdempotencyKey;
   final String? infoMessage;
@@ -177,6 +181,8 @@ class LiveGameState {
     Object? pendingPurchaseIdempotencyKey = _stateUnset,
     Object? pendingPurchaseAccountId = _stateUnset,
     Object? pendingPurchaseCount = _stateUnset,
+    Object? pendingPurchaseExpectedPrice = _stateUnset,
+    Object? pendingPurchaseExpectedCurrency = _stateUnset,
     Object? selectedClaimPattern = _stateUnset,
     Object? pendingClaimIdempotencyKey = _stateUnset,
     Object? infoMessage = _stateUnset,
@@ -214,6 +220,13 @@ class LiveGameState {
       pendingPurchaseCount: pendingPurchaseCount == _stateUnset
           ? this.pendingPurchaseCount
           : pendingPurchaseCount as int?,
+      pendingPurchaseExpectedPrice: pendingPurchaseExpectedPrice == _stateUnset
+          ? this.pendingPurchaseExpectedPrice
+          : pendingPurchaseExpectedPrice as String?,
+      pendingPurchaseExpectedCurrency:
+          pendingPurchaseExpectedCurrency == _stateUnset
+          ? this.pendingPurchaseExpectedCurrency
+          : pendingPurchaseExpectedCurrency as String?,
       selectedClaimPattern: selectedClaimPattern == _stateUnset
           ? this.selectedClaimPattern
           : selectedClaimPattern as String?,
@@ -365,7 +378,15 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     return result.error;
   }
 
-  Future<PurchaseFlowResult> purchaseTickets(int count) async {
+  Future<PurchaseFlowResult> purchaseTickets(
+    int count, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async {
+    final quotePrice =
+        expectedTicketPrice?.toStringAsFixed(2) ??
+        state.session?.ticketPrice.toStringAsFixed(2);
+    final quoteCurrency = expectedCurrency ?? state.session?.currency;
     if (_purchaseFlowInProgress || state.isPurchasingTicket) {
       return PurchaseFlowResult(
         purchasedCount: 0,
@@ -405,14 +426,21 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     var ticketIds = <int>[];
     ApiError? error;
     try {
-      error = await _purchaseBulk(count);
+      error = await _purchaseBulk(
+        count,
+        expectedTicketPrice: quotePrice,
+        expectedCurrency: quoteCurrency,
+      );
       ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
       purchasedCount = ticketIds.length;
     } finally {
       _purchaseFlowInProgress = false;
       if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
     }
-    final priceMinor = ((state.session?.ticketPrice ?? 0) * 100).round();
+    final priceMinor =
+        ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
+                100)
+            .round();
     return PurchaseFlowResult(
       purchasedCount: purchasedCount,
       error: error,
@@ -420,7 +448,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       remainingCount: count - purchasedCount,
       chargedAmountMinor:
           _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
-      currency: _lastConfirmedPurchaseCurrency ?? state.session?.currency ?? '',
+      currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
     );
   }
 
@@ -464,7 +492,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       _lastConfirmedPurchaseChargeMinor = null;
       _lastConfirmedPurchaseCurrency = null;
       final count = state.pendingPurchaseCount ?? 1;
-      final error = await _purchaseBulk(count);
+      final error = await _purchaseBulk(
+        count,
+        expectedTicketPrice: state.pendingPurchaseExpectedPrice,
+        expectedCurrency: state.pendingPurchaseExpectedCurrency,
+      );
       final purchased = _lastConfirmedPurchaseTicketIds.length;
       return PurchaseFlowResult(
         purchasedCount: purchased,
@@ -472,9 +504,17 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         remainingCount: count - purchased,
         chargedAmountMinor:
             _lastConfirmedPurchaseChargeMinor ??
-            purchased * (((state.session?.ticketPrice ?? 0) * 100).round()),
+            purchased *
+                ((num.tryParse(state.pendingPurchaseExpectedPrice ?? '') ??
+                            state.session?.ticketPrice ??
+                            0) *
+                        100)
+                    .round(),
         currency:
-            _lastConfirmedPurchaseCurrency ?? state.session?.currency ?? '',
+            _lastConfirmedPurchaseCurrency ??
+            state.pendingPurchaseExpectedCurrency ??
+            state.session?.currency ??
+            '',
         error: error,
       );
     } finally {
@@ -483,7 +523,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     }
   }
 
-  Future<ApiError?> _purchaseBulk(int requestedCount) async {
+  Future<ApiError?> _purchaseBulk(
+    int requestedCount, {
+    String? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async {
     if (_disposed) {
       return null;
     }
@@ -499,20 +543,37 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     }
 
     final accountId = authSession.user.id;
-    final idempotencyKey = state.pendingPurchaseAccountId == accountId
+    final hasPendingForAccount =
+        state.pendingPurchaseAccountId == accountId &&
+        state.pendingPurchaseIdempotencyKey != null;
+    final idempotencyKey = hasPendingForAccount
         ? state.pendingPurchaseIdempotencyKey ?? _uuid.v4()
         : _uuid.v4();
-    final count =
-        state.pendingPurchaseAccountId == accountId &&
-            state.pendingPurchaseIdempotencyKey != null
+    final count = hasPendingForAccount
         ? state.pendingPurchaseCount ?? 1
         : requestedCount;
+    final purchaseExpectedPrice = hasPendingForAccount
+        ? state.pendingPurchaseExpectedPrice
+        : expectedTicketPrice;
+    final purchaseExpectedCurrency = hasPendingForAccount
+        ? state.pendingPurchaseExpectedCurrency
+        : expectedCurrency;
+    final expectedPriceValue = purchaseExpectedPrice == null
+        ? null
+        : num.tryParse(purchaseExpectedPrice);
+    if (hasPendingForAccount &&
+        (expectedPriceValue == null || purchaseExpectedCurrency == null)) {
+      state = state.copyWith(purchaseRecoveryBlocked: true);
+      return ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true);
+    }
     final storageKey = _purchaseStorageKey(accountId);
     state = state.copyWith(
       isPurchasingTicket: true,
       pendingPurchaseIdempotencyKey: idempotencyKey,
       pendingPurchaseAccountId: accountId,
       pendingPurchaseCount: count,
+      pendingPurchaseExpectedPrice: purchaseExpectedPrice,
+      pendingPurchaseExpectedCurrency: purchaseExpectedCurrency,
       infoMessage: null,
       errorMessage: null,
     );
@@ -520,12 +581,21 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final strategy = prefs.getString('$storageKey.strategy') ?? 'auto';
-      await _savePendingPurchaseKey(accountId, idempotencyKey, count, strategy);
+      await _savePendingPurchaseKey(
+        accountId,
+        idempotencyKey,
+        count,
+        strategy,
+        purchaseExpectedPrice,
+        purchaseExpectedCurrency,
+      );
       final purchase = await _repository.purchaseTicketsWithFallback(
         sessionId,
         count,
         idempotencyKey,
         strategy: strategy,
+        expectedTicketPrice: expectedPriceValue,
+        expectedCurrency: purchaseExpectedCurrency,
         onSequentialFallback: () async {
           await prefs.setString('$storageKey.strategy', 'sequential');
         },
@@ -545,6 +615,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         pendingPurchaseIdempotencyKey: null,
         pendingPurchaseAccountId: null,
         pendingPurchaseCount: null,
+        pendingPurchaseExpectedPrice: null,
+        pendingPurchaseExpectedCurrency: null,
         purchaseOutcomeUncertain: false,
         purchaseRecoveryBlocked: false,
         allTickets: [
@@ -572,6 +644,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           pendingPurchaseIdempotencyKey: null,
           pendingPurchaseAccountId: null,
           pendingPurchaseCount: null,
+          pendingPurchaseExpectedPrice: null,
+          pendingPurchaseExpectedCurrency: null,
           purchaseOutcomeUncertain: false,
           purchaseRecoveryBlocked: false,
           infoMessage: purchaseFailure == null
@@ -585,7 +659,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         await _expireSession(reason: _sessionExpiryReason(error));
         state = state.copyWith(
           pendingPurchaseIdempotencyKey: null,
+          pendingPurchaseAccountId: null,
           pendingPurchaseCount: null,
+          pendingPurchaseExpectedPrice: null,
+          pendingPurchaseExpectedCurrency: null,
           purchaseOutcomeUncertain: false,
         );
         return normalizeApiError(error);
@@ -600,7 +677,13 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         }
       } else {
         await _removePendingPurchaseKey(accountId);
-        state = state.copyWith(pendingPurchaseAccountId: null);
+        state = state.copyWith(
+          pendingPurchaseIdempotencyKey: null,
+          pendingPurchaseAccountId: null,
+          pendingPurchaseCount: null,
+          pendingPurchaseExpectedPrice: null,
+          pendingPurchaseExpectedCurrency: null,
+        );
       }
       state = state.copyWith(
         isPurchasingTicket: true,
@@ -620,6 +703,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     String key,
     int count,
     String strategy,
+    String? expectedPrice,
+    String? expectedCurrency,
   ) async {
     final storageKey = _purchaseStorageKey(accountId);
     final prefs = await SharedPreferences.getInstance();
@@ -632,6 +717,17 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     if (!await prefs.setString('$storageKey.strategy', strategy)) {
       throw StateError('Unable to save the pending purchase strategy.');
     }
+    if (expectedPrice != null && expectedCurrency != null) {
+      if (!await prefs.setString('$storageKey.price', expectedPrice)) {
+        throw StateError('Unable to save the pending purchase price.');
+      }
+      if (!await prefs.setString('$storageKey.currency', expectedCurrency)) {
+        throw StateError('Unable to save the pending purchase currency.');
+      }
+    } else {
+      await prefs.remove('$storageKey.price');
+      await prefs.remove('$storageKey.currency');
+    }
   }
 
   Future<void> _removePendingPurchaseKey(int accountId) async {
@@ -641,6 +737,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       await prefs.remove(storageKey);
       await prefs.remove('$storageKey.count');
       await prefs.remove('$storageKey.strategy');
+      await prefs.remove('$storageKey.price');
+      await prefs.remove('$storageKey.currency');
     } catch (_) {}
   }
 
@@ -652,13 +750,18 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       final prefs = await SharedPreferences.getInstance();
       final key = prefs.getString(storageKey);
       final count = prefs.getInt('$storageKey.count') ?? 1;
+      final expectedPrice = prefs.getString('$storageKey.price');
+      final expectedCurrency = prefs.getString('$storageKey.currency');
       if (key != null && key.isNotEmpty) {
         state = state.copyWith(
           pendingPurchaseIdempotencyKey: key,
           pendingPurchaseAccountId: accountId,
           pendingPurchaseCount: count,
+          pendingPurchaseExpectedPrice: expectedPrice,
+          pendingPurchaseExpectedCurrency: expectedCurrency,
           purchaseOutcomeUncertain: true,
-          purchaseRecoveryBlocked: false,
+          purchaseRecoveryBlocked:
+              expectedPrice == null || expectedCurrency == null,
           apiError: ApiError(
             code: 'PURCHASE_OUTCOME_UNKNOWN',
             outcomeUnknown: true,

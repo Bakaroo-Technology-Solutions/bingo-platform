@@ -757,16 +757,16 @@ class _CompletedGameCard extends StatelessWidget {
         : null;
     final claimSummaries = claims
         .map(
-          (claim) =>
-              '${claim.claimedPattern}: ${_playerWinClaimStatus(localizations, claim)}',
+          (claim) => (
+            label:
+                '${claim.claimedPattern.replaceAll('_', ' ')}: ${_playerWinClaimStatus(localizations, claim)}',
+            tone: _claimStatusTone(claim),
+          ),
         )
         .toSet()
         .toList();
-
     final theme = Theme.of(context);
-    final status = claimSummaries.isNotEmpty
-        ? claimSummaries.join(' · ')
-        : unclaimedWin
+    final fallbackStatus = unclaimedWin
         ? claimDeadline != null
               ? '${localizations.claimAvailableUntil} · ${EthiopianDateTime.deviceDateTime(claimDeadline, languageCode: Localizations.localeOf(context).languageCode)}'
               : localizations.claimAvailable
@@ -824,15 +824,31 @@ class _CompletedGameCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        status,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: unclaimedWin
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: claimSummaries.isNotEmpty
+                            ? [
+                                for (var i = 0; i < claimSummaries.length; i++)
+                                  _GameStatusBadge(
+                                    key: ValueKey(
+                                      'game-status-$sessionId-${claimSummaries[i].tone.name}-$i',
+                                    ),
+                                    label: claimSummaries[i].label,
+                                    tone: claimSummaries[i].tone,
+                                  ),
+                              ]
+                            : [
+                                _GameStatusBadge(
+                                  key: ValueKey(
+                                    'game-status-$sessionId-${unclaimedWin ? 'available' : 'completed'}',
+                                  ),
+                                  label: fallbackStatus,
+                                  tone: unclaimedWin
+                                      ? _GameStatusTone.available
+                                      : _GameStatusTone.completed,
+                                ),
+                              ],
                       ),
                       if (unclaimedWin)
                         Text(
@@ -859,6 +875,98 @@ class _CompletedGameCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+enum _GameStatusTone {
+  pending,
+  paid,
+  completed,
+  approved,
+  rejected,
+  expired,
+  available,
+}
+
+_GameStatusTone _claimStatusTone(WinClaimRecord claim) {
+  switch (claim.prizeStatus?.toUpperCase()) {
+    case 'SETTLED':
+      return _GameStatusTone.paid;
+    case 'EXPIRED':
+    case 'VOID':
+      return _GameStatusTone.expired;
+  }
+  return switch (claim.status.toUpperCase()) {
+    'REJECTED' || 'FAILED_SERVER_VALIDATION' => _GameStatusTone.rejected,
+    'EXPIRED' || 'VOID' => _GameStatusTone.expired,
+    'APPROVED' =>
+      claim.prizeStatus?.toUpperCase() == 'PENDING'
+          ? _GameStatusTone.pending
+          : _GameStatusTone.approved,
+    _ => _GameStatusTone.pending,
+  };
+}
+
+class _GameStatusBadge extends StatelessWidget {
+  const _GameStatusBadge({super.key, required this.label, required this.tone});
+  final String label;
+  final _GameStatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (background, foreground, icon) = switch (tone) {
+      _GameStatusTone.pending || _GameStatusTone.available => (
+        dark ? const Color(0xFF493814) : const Color(0xFFFFF3CD),
+        dark ? const Color(0xFFFFE199) : const Color(0xFF7A4700),
+        tone == _GameStatusTone.available
+            ? Icons.emoji_events_outlined
+            : Icons.schedule,
+      ),
+      _GameStatusTone.paid || _GameStatusTone.approved => (
+        dark ? const Color(0xFF153C2A) : const Color(0xFFE6F4EA),
+        dark ? const Color(0xFF90DFA9) : const Color(0xFF146C43),
+        Icons.check_circle_outline,
+      ),
+      _GameStatusTone.completed => (
+        dark ? const Color(0xFF142F50) : const Color(0xFFE8F0FE),
+        dark ? const Color(0xFFABCAFF) : const Color(0xFF1A4C8B),
+        Icons.task_alt,
+      ),
+      _GameStatusTone.rejected => (
+        dark ? const Color(0xFF4E2020) : const Color(0xFFFEE2E2),
+        dark ? const Color(0xFFFFB4AB) : const Color(0xFF991B1B),
+        Icons.cancel_outlined,
+      ),
+      _GameStatusTone.expired => (
+        dark ? const Color(0xFF2D3440) : const Color(0xFFE8EBEF),
+        dark ? const Color(0xFFC3C9D3) : const Color(0xFF465362),
+        Icons.event_busy_outlined,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: foreground),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1296,15 +1404,18 @@ Future<void> _buyTickets(
   );
   if (selected == null || !context.mounted) return;
   var confirmedQuantity = selected;
+  var confirmedSession = session;
   var insufficientBalance = false;
   try {
     final result = await purchaseAvailableTickets(
       context: context,
+      initialSession: session,
       requestedCount: selected,
       loadSession: () =>
           ref.read(gameRepositoryProvider).getSession(session.id),
-      purchase: (count) async {
+      purchase: (count, quote) async {
         confirmedQuantity = count;
+        confirmedSession = quote;
         return runWithProgressDialog<PurchaseFlowResult?>(
           context: context,
           message: localizations.loading,
@@ -1312,7 +1423,7 @@ Future<void> _buyTickets(
             final wallet = await ref
                 .read(walletRepositoryProvider)
                 .getBalance();
-            final total = session.ticketPrice * count;
+            final total = quote.ticketPrice * count;
             if (wallet.totalBalance < total) {
               insufficientBalance = true;
               return null;
@@ -1324,7 +1435,11 @@ Future<void> _buyTickets(
             try {
               return await ref
                   .read(liveGameControllerProvider(session.id).notifier)
-                  .purchaseTickets(count);
+                  .purchaseTickets(
+                    count,
+                    expectedTicketPrice: quote.ticketPrice,
+                    expectedCurrency: quote.currency,
+                  );
             } finally {
               controllerSubscription.close();
             }
@@ -1335,7 +1450,7 @@ Future<void> _buyTickets(
     if (!context.mounted) return;
     if (result == null) {
       if (!insufficientBalance) return;
-      final total = session.ticketPrice * confirmedQuantity;
+      final total = confirmedSession.ticketPrice * confirmedQuantity;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) {
@@ -1366,7 +1481,7 @@ Future<void> _buyTickets(
                   Text(
                     localizations.insufficientTicketBalance(
                       total.toStringAsFixed(2),
-                      session.currency,
+                      confirmedSession.currency,
                     ),
                   ),
                   const SizedBox(height: 16),

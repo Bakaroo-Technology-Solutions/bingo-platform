@@ -16,6 +16,7 @@ class CommunityServer implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool host = true, active = true, claimed = false, visible = false;
   bool failList = false, failClaim = false, failRooms = false;
+  bool tiedRanks = false;
   String state = 'OPEN', alias = 'BingoStar';
   Completer<void>? holdPage, holdJoin;
   Map<String, dynamic> get game => {
@@ -140,9 +141,14 @@ class CommunityServer implements HttpClientAdapter {
           await holdPage!.future;
         }
         data = {
-          'entries': [
-            {'rank': 1, 'alias': alias, 'points': 20, 'me': true},
-          ],
+          'entries': tiedRanks
+              ? [
+                  {'rank': 1, 'alias': alias, 'points': 20, 'me': true},
+                  {'rank': 1, 'alias': 'TiedStar', 'points': 20, 'me': false},
+                ]
+              : [
+                  {'rank': 1, 'alias': alias, 'points': 20, 'me': true},
+                ],
           'totalPlayers': 26,
           'page': r.queryParameters['page'],
           'size': 25,
@@ -247,7 +253,7 @@ void main() {
         }
         if (screen is LeaderboardScreen) {
           expect(
-            t.getSize(find.byKey(const ValueKey('ranking-1'))).height,
+            t.getSize(find.byKey(const ValueKey('ranking-BingoStar'))).height,
             lessThan(100),
           );
         }
@@ -402,6 +408,7 @@ void main() {
     (t) async {
       final s = CommunityServer();
       await mount(t, s, const DailyChallengesScreen());
+      expect(find.textContaining('UTC+3'), findsOneWidget);
       final buttons = find.widgetWithText(FilledButton, 'Claim points');
       expect(buttons, findsNWidgets(2));
       expect(t.widget<FilledButton>(buttons.last).onPressed, isNull);
@@ -454,6 +461,13 @@ void main() {
       'page': 0,
       'size': 25,
     });
+  });
+  testWidgets('equal ranks render separate leaderboard entries', (t) async {
+    final s = CommunityServer()..tiedRanks = true;
+    await mount(t, s, const LeaderboardScreen());
+
+    expect(find.byKey(const ValueKey('ranking-BingoStar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ranking-TiedStar')), findsOneWidget);
   });
   testWidgets(
     'profile Back discards edits; Save posts alias and visibility then reloads',

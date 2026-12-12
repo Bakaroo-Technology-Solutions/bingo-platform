@@ -5,13 +5,15 @@ import 'package:bingo_player/src/features/game/application/live_game_controller.
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
 
-/// Rechecks inventory and obtains consent before reducing a purchase quantity.
+/// Rechecks sales, inventory, and quote before requesting purchase consent.
 /// Unknown outcomes and partially committed purchases are never retried here.
 Future<PurchaseFlowResult?> purchaseAvailableTickets({
   required BuildContext context,
+  required GameSession initialSession,
   required int requestedCount,
   required Future<GameSession> Function() loadSession,
-  required Future<PurchaseFlowResult?> Function(int count) purchase,
+  required Future<PurchaseFlowResult?> Function(int count, GameSession quote)
+  purchase,
 }) async {
   var quantity = requestedCount;
   ApiError? refreshError;
@@ -32,25 +34,79 @@ Future<PurchaseFlowResult?> purchaseAvailableTickets({
   var session = await refresh();
   if (!context.mounted) return null;
   if (session == null) {
-    return PurchaseFlowResult(purchasedCount: 0, error: refreshError);
+    return PurchaseFlowResult(
+      purchasedCount: 0,
+      remainingCount: quantity,
+      currency: initialSession.currency,
+      error: refreshError,
+    );
   }
   while (context.mounted) {
-    final available = session!.availableSeats;
-    if (session.state == 'OPEN' && available < quantity) {
-      if (available <= 0) {
-        return PurchaseFlowResult(
-          purchasedCount: 0,
-          error: ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409),
-        );
-      }
+    final salesCutoff =
+        session!.ticketSalesCutoffAt ??
+        (session.ticketSalesCloseOnSessionStart == true
+            ? session.scheduledStartAt
+            : null);
+    if (session.state.toUpperCase() != 'OPEN') {
+      return PurchaseFlowResult(
+        purchasedCount: 0,
+        remainingCount: quantity,
+        currency: session.currency,
+        error: ApiError(code: 'SESSION_CLOSED', statusCode: 409),
+      );
+    }
+    if (salesCutoff != null &&
+        !DateTime.now().toUtc().isBefore(salesCutoff.toUtc())) {
+      return PurchaseFlowResult(
+        purchasedCount: 0,
+        remainingCount: quantity,
+        currency: session.currency,
+        error: ApiError(code: 'SESSION_SALES_CUTOFF_REACHED', statusCode: 409),
+      );
+    }
+    final available = session.availableSeats;
+    final quantityReduced = available < quantity;
+    if (quantityReduced && available <= 0) {
+      return PurchaseFlowResult(
+        purchasedCount: 0,
+        remainingCount: quantity,
+        currency: session.currency,
+        error: ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409),
+      );
+    }
+    final termsChanged =
+        session.ticketPrice != initialSession.ticketPrice ||
+        session.currency != initialSession.currency;
+    if (quantityReduced || termsChanged) {
       if (!context.mounted) return null;
       final l = AppLocalizations.of(context)!;
+      final purchaseQuantity = quantityReduced ? available : quantity;
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           key: const ValueKey('available-tickets-confirmation'),
-          title: Text(l.availableTicketsTitle),
-          content: Text(l.buyAvailableTicketsPrompt(available)),
+          title: Text(
+            termsChanged
+                ? l.purchaseTermsChangedTitle
+                : l.availableTicketsTitle,
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (quantityReduced) Text(l.buyAvailableTicketsPrompt(available)),
+              if (termsChanged) ...[
+                Text(l.purchaseTermsChangedBody),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                l.purchaseTotalLabel(
+                  (session!.ticketPrice * purchaseQuantity).toStringAsFixed(2),
+                  session.currency,
+                ),
+              ),
+            ],
+          ),
           actions: [
             TextButton(
               key: const ValueKey('decline-available-tickets'),
@@ -60,15 +116,28 @@ Future<PurchaseFlowResult?> purchaseAvailableTickets({
             FilledButton(
               key: const ValueKey('accept-available-tickets'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(l.buyAvailableTicketsYes(available)),
+              child: Text(
+                quantityReduced
+                    ? l.buyAvailableTicketsYes(available)
+                    : l.buyTicketsButton,
+              ),
             ),
           ],
         ),
       );
       if (accepted != true || !context.mounted) return null;
-      quantity = available;
+      quantity = purchaseQuantity;
     }
-    final result = await purchase(quantity);
+    if (salesCutoff != null &&
+        !DateTime.now().toUtc().isBefore(salesCutoff.toUtc())) {
+      return PurchaseFlowResult(
+        purchasedCount: 0,
+        remainingCount: quantity,
+        currency: session.currency,
+        error: ApiError(code: 'SESSION_SALES_CUTOFF_REACHED', statusCode: 409),
+      );
+    }
+    final result = await purchase(quantity, session);
     if (!context.mounted ||
         result == null ||
         result.purchasedCount > 0 ||

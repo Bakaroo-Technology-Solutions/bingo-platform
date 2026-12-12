@@ -151,6 +151,7 @@
   "errorGameNotOpen": "ይህ ጨዋታ አሁን ለዕጣ ማውጣት ክፍት አይደለም።",
   "errorGameFull": "ይህ ጨዋታ ሞልቷል። ሌላ ጨዋታ ይምረጡ።",
   "errorTicketSalesCutoffReached": "ትኬት ሽያጭ በታቀደው የጨዋታ መጀመሪያ ሰዓት ተዘግቷል።",
+  "errorTicketPriceChanged": "የትኬት ዋጋ ወይም ምንዛሬ ተቀይሯል። አዲሱን ዋጋ ይመልከቱና እንደገና ይሞክሩ።",
   "errorPlayerTicketLimitReached": "ለዚህ ሴሽን የተፈቀደውን የቲኬት ገደብ ደርሰዋል።",
   "ticketLimitReachedTitle": "የቲኬት ገደብ ደርሰዋል",
   "ticketLimitReachedBody": "ለዚህ ሴሽን እስከ {maxTickets} ቲኬቶች መግዛት ይችላሉ።",
@@ -317,6 +318,9 @@
   "sessionsLoadError": "ሴሽኖችን መጫን አልተቻለም። ግንኙነትዎን ይመርምሩና ይድገሙ።",
   "sessionSchedule": "የተያዘበት ጊዜ (UTC)",
   "gamePatterns": "የጨዋታ ንድፎች",
+  "spectatorWinningPatterns": "አሸናፊ ንድፎች",
+  "spectatorNoWinner": "በዚህ ጨዋታ ምንም የአሸናፊነት ንድፍ አልተጠናቀቀም።",
+  "spectatorResultsUnavailable": "የመጨረሻ የጨዋታ ውጤቶችን መጫን አልተቻለም።",
   "sessionStatus": "ሁኔታ፦ {state}",
   "@sessionStatus": {
     "placeholders": {
@@ -744,6 +748,8 @@
   "referralCodeCopied": "የመጋበዣ ኮድ ተቀድቷል።",
   "recentCompletedGames": "የተጠናቀቁ · ያለፉት 7 ቀናት",
   "availableTicketsTitle": "የሚገኙ ትኬቶች",
+  "purchaseTermsChangedTitle": "የትኬት ዋጋ ተቀይሯል",
+  "purchaseTermsChangedBody": "የትኬት ዋጋ ወይም ምንዛሬ ተቀይሯል። ከማረጋገጥዎ በፊት አዲሱን ጠቅላላ ዋጋ ይመልከቱ።",
   "buyAvailableTicketsPrompt": "የሚገኙት ትኬቶች {count} ብቻ ናቸው። {count} ትኬቶች መግዛት ይፈልጋሉ?",
   "buyAvailableTicketsYes": "አዎ፣ {count} ልግዛ",
   "buyAvailableTicketsNo": "አይ"

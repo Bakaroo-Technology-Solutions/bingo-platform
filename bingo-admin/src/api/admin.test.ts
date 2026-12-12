@@ -51,8 +51,11 @@ const httpMock = vi.hoisted(() => ({
   put: vi.fn(),
   delete: vi.fn(),
 }));
+const publicHttpMock = vi.hoisted(() => ({
+  post: vi.fn(),
+}));
 
-vi.mock("./http", () => ({ http: httpMock }));
+vi.mock("./http", () => ({ http: httpMock, publicHttp: publicHttpMock }));
 
 describe("admin API client", () => {
   beforeEach(() => {
@@ -60,6 +63,7 @@ describe("admin API client", () => {
     httpMock.post.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.put.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.delete.mockReset().mockResolvedValue({ data: { result: true } });
+    publicHttpMock.post.mockReset().mockResolvedValue({ data: { result: true } });
   });
 
   afterEach(() => vi.clearAllMocks());
@@ -77,9 +81,27 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/rooms", {
       params: { page: 0, size: 100, query: undefined, active: undefined },
     });
+
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/rooms", {
       params: { page: 1, size: 100, query: undefined, active: undefined },
     });
+  });
+
+  it("validates public activation and password-reset tokens without the session client", async () => {
+    await adminApi.validateAdminAccountActivationToken("activation-token");
+    await adminApi.validateAdminPasswordResetToken("reset-token");
+
+    expect(publicHttpMock.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/admin/activate/validate",
+      { token: "activation-token" },
+    );
+    expect(publicHttpMock.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/admin/reset-password/validate",
+      { token: "reset-token" },
+    );
+    expect(httpMock.post).not.toHaveBeenCalled();
   });
 
   it("returns an empty room list when the admin database has no rooms", async () => {
@@ -506,7 +528,6 @@ describe("admin API client", () => {
       adminApi.resendAdminUserActivation(18),
       adminApi.resetAdminUserPassword(18),
       adminApi.resetAdminAccountPassword({ token: "reset-token", newPassword: "replacement-password" }),
-      adminApi.validateAdminPasswordResetToken("reset-token"),
       adminApi.updateAdminUser(18, user),
       adminApi.createRoom({ name: "Test room" }),
       adminApi.updateRoom(12, { name: "Updated room" }),
@@ -523,12 +544,8 @@ describe("admin API client", () => {
       "/api/v1/admin/activate",
       "/api/v1/admin/users",
       "/api/v1/admin/reset-password",
-      "/api/v1/admin/reset-password/validate",
       "/api/v1/admin/wallet/signup-rewards/grants",
     ]));
-    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/reset-password/validate", {
-      token: "reset-token",
-    });
     expect(httpMock.put.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
       "/api/v1/admin/game-policy/scheduled-start",
       "/api/v1/admin/player-app/content",
