@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PRODUCTION_CONFIG="$ROOT/deployment/mobile/production.json"
+BUILD_NUMBER_FILE="$ROOT/deployment/mobile/android-production-build-number"
+PREVIOUS_REPORT="$ROOT/deployment/mobile/artifacts/bingo-player-android.compatibility.json"
+API_BASE_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("API_BASE_URL", ""))' "$PRODUCTION_CONFIG")"
+
+if [[ "$API_BASE_URL" != "https://api.bingo.bakaroo.com" ]]; then
+  echo 'ERROR: production.json must target the production Bingo API.' >&2
+  exit 1
+fi
+
+CURRENT_BUILD_NUMBER="$(sed -n 's/^version: .*+\([0-9][0-9]*\)$/\1/p' "$ROOT/bingo-player/pubspec.yaml")"
+[[ "$CURRENT_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
+  echo 'ERROR: Could not read a positive Android build number from bingo-player/pubspec.yaml.' >&2
+  exit 1
+}
+
+if [[ -f "$BUILD_NUMBER_FILE" ]]; then
+  TRACKED_BUILD_NUMBER="$(<"$BUILD_NUMBER_FILE")"
+  [[ "$TRACKED_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
+    echo "ERROR: Invalid build number in $BUILD_NUMBER_FILE." >&2
+    exit 1
+  }
+  if (( TRACKED_BUILD_NUMBER > CURRENT_BUILD_NUMBER )); then
+    CURRENT_BUILD_NUMBER="$TRACKED_BUILD_NUMBER"
+  fi
+fi
+
+if [[ -f "$PREVIOUS_REPORT" ]]; then
+  PREVIOUS_BUILD_NUMBER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version_code", ""))' "$PREVIOUS_REPORT")"
+  [[ "$PREVIOUS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
+    echo "ERROR: Invalid version code in $PREVIOUS_REPORT." >&2
+    exit 1
+  }
+  if (( PREVIOUS_BUILD_NUMBER > CURRENT_BUILD_NUMBER )); then
+    CURRENT_BUILD_NUMBER="$PREVIOUS_BUILD_NUMBER"
+  fi
+fi
+
+BUILD_NUMBER=$((CURRENT_BUILD_NUMBER + 1))
+if (( BUILD_NUMBER > 2100000000 )); then
+  echo 'ERROR: Android production build number exceeds the supported maximum.' >&2
+  exit 1
+fi
+
+"$ROOT/bingo-player/tooling/validate_release_api_base_url.sh" "$API_BASE_URL" >/dev/null
+python3 "$ROOT/deployment/mobile/prepare-android-signing.py" bingo-player --require-existing
+BINGO_BUILD_NUMBER="$BUILD_NUMBER" bash "$ROOT/deployment/mobile/build-packages.sh" android
+
+APK_PATH="$ROOT/deployment/mobile/artifacts/bingo-player-android.apk"
+CHECKSUM_PATH="$APK_PATH.sha256"
+[[ -s "$APK_PATH" && -s "$CHECKSUM_PATH" && -s "$PREVIOUS_REPORT" ]] || {
+  echo 'ERROR: Production APK, checksum, or compatibility report was not generated.' >&2
+  exit 1
+}
+ACTUAL_BUILD_NUMBER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version_code", ""))' "$PREVIOUS_REPORT")"
+[[ "$ACTUAL_BUILD_NUMBER" == "$BUILD_NUMBER" ]] || {
+  echo 'ERROR: The verified APK build number does not match the reserved build number.' >&2
+  exit 1
+}
+
+printf '%s\n' "$BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
+printf 'Build number: %s\nProduction APK: %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APK_PATH" "$CHECKSUM_PATH"

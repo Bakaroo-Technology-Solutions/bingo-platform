@@ -47,16 +47,22 @@ stays on host port 3307. The backend binds to loopback unless explicitly given
 From the repository root:
 
 ```bash
-bash deployment/mobile/build-packages.sh android
+bash deployment/mobile/build-production-apk.sh
 ```
 
-Output is `artifacts/bingo-player-android.apk`, with a SHA-256 checksum file.
-It is a universal release APK suitable for file sharing, not a Play Store AAB.
-Recipients permit installation from the app they use to open the APK.
+Output is `deployment/mobile/artifacts/bingo-player-android.apk`, with a
+SHA-256 checksum file alongside it. It is a universal production release APK
+suitable for file sharing, not a Play Store AAB. Recipients permit installation
+from the app they use to open the APK. Each successful build increments the
+tracked `android-production-build-number` file and uses that value as Android's
+version code; failed builds do not advance it. Commit the updated counter after
+building so future checkouts continue from the same number.
 
-The helper creates or reuses the Player release keystore if no
-`android/key.properties` exists. Back up `signing/` securely and keep the same
-key for future updates. Signing files and build outputs are ignored by Git.
+The production script requires the existing Player release keystore and refuses
+to generate a replacement. Back up `deployment/mobile/signing/` securely and
+keep the same key for future updates. Signing files and build outputs are
+ignored by Git. The generic `build-packages.sh` helper remains available for
+other local package builds.
 The production Player Android application ID is `com.bakaroo.bingo_app`.
 Previously installed debug/demo builds may need uninstalling if signing differs.
 
