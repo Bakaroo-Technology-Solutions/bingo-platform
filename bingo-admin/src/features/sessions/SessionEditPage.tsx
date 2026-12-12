@@ -15,6 +15,11 @@ import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatDat
 import { formatDateTimeLocal, resolveScheduleTime } from "./sessionScheduleTime";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import {
+  BingoPatternPreviewDialog,
+  isBingoPatternValue,
+  type BingoPatternValue,
+} from "../rooms/BingoPatternPreviewDialog";
 
 const patterns = ["LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE", "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE", "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE", "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE", "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H", "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS"];
 type PrizeDraft = Omit<BingoPatternConfig, "amount" | "settlementPath"> & {
@@ -46,6 +51,8 @@ export function SessionEditPage() {
   const [maxTicketsPerPlayer, setMaxTicketsPerPlayer] = useState("");
   const [allowMultipleWinnersPerPrize, setAllowMultipleWinnersPerPrize] = useState(true);
   const [prizes, setPrizes] = useState<PrizeDraft[]>([]);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -182,9 +189,26 @@ export function SessionEditPage() {
           <Stack spacing={1.5}>
             <Typography variant="h6">{t("Session prizes")}</Typography>
             {prizes.map((prize, index) => <Grid container spacing={1.5} key={`${prize.prizeType}-${index}`}>
-              <Grid item xs={12} sm={4}><TextField select label={t("Pattern")} value={prize.prizeType} fullWidth onChange={(event) => changePrize(index, { prizeType: event.target.value })}>
-                {patterns.map((pattern) => <MenuItem key={pattern} value={pattern} disabled={prizes.some((item, other) => other !== index && item.prizeType === pattern)}>{translateAdminValue(pattern, t)}</MenuItem>)}
-              </TextField></Grid>
+              <Grid item xs={12} sm={4}>
+                <Stack spacing={0.75}>
+                  <TextField select label={t("Pattern")} value={prize.prizeType} fullWidth onChange={(event) => changePrize(index, { prizeType: event.target.value })}>
+                    {patterns.map((pattern) => <MenuItem key={pattern} value={pattern} disabled={prizes.some((item, other) => other !== index && item.prizeType === pattern)}>{translateAdminValue(pattern, t)}</MenuItem>)}
+                  </TextField>
+                  {isBingoPatternValue(prize.prizeType) ? (
+                    <Button
+                      size="small"
+                      sx={{ alignSelf: "flex-start" }}
+                      onClick={() => {
+                        if (isBingoPatternValue(prize.prizeType)) {
+                          setPatternPreview(prize.prizeType);
+                        }
+                      }}
+                    >
+                      {t("Preview pattern")}
+                    </Button>
+                  ) : null}
+                </Stack>
+              </Grid>
               <Grid item xs={12} sm={4}><TextField label={`${t("Prize amount")} (${session.currency})`} type="number" value={prize.amount} inputProps={{ min: session.sessionCapacity / 100, step: 0.01 }} onChange={(event) => changePrize(index, { amount: event.target.value })} fullWidth /></Grid>
             </Grid>)}
           </Stack>
@@ -196,6 +220,16 @@ export function SessionEditPage() {
         </Stack>
       </Box>
     </Paper>
+    <BingoPatternPreviewDialog
+      pattern={patternPreview}
+      patternLabel={
+        patternPreview
+          ? translateAdminValue(patternPreview, t)
+          : ""
+      }
+      onClose={() => setPatternPreview(null)}
+      t={t}
+    />
     <ConfirmDialog open={cancelOpen} title={t("Cancel session?")} description={t("The session will be cancelled. Any eligible ticket refunds will be processed.")} confirmLabel={t("Cancel session")} cancelLabel={t("Keep session")} destructive confirming={cancelMutation.isPending} error={cancelError ?? undefined} onCancel={() => setCancelOpen(false)} onConfirm={() => cancelMutation.mutate()} />
   </Stack>;
 }

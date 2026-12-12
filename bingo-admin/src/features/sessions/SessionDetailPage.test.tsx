@@ -155,6 +155,27 @@ describe("SessionDetailPage automatic draws", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
+  it("previews configured patterns from session details", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/21"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Evening Bingo");
+    fireEvent.click(await screen.findByRole("button", { name: "Preview pattern" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Pattern preview: Line" }),
+    ).toBeInTheDocument();
+  });
+
   it("retries a manual draw after a lost response with the same key and shows the server result", async () => {
     vi.mocked(postDraw).mockRejectedValueOnce(new Error("Network response lost"));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
