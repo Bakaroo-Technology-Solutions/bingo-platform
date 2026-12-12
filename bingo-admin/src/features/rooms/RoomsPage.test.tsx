@@ -440,11 +440,13 @@ describe("RoomsPage", () => {
       await screen.findByRole("textbox", { name: "Game rules" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Prize 1")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add prize" }),
+    ).not.toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: "Room name" }), "Updated");
     expect(
       screen.getByRole("spinbutton", { name: "Prize amount" }),
     ).not.toHaveAttribute("readonly");
-    await user.click(screen.getByRole("button", { name: "Add prize" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await user.click(await screen.findByRole("button", { name: "Confirm" }));
     await waitFor(() =>
@@ -453,7 +455,7 @@ describe("RoomsPage", () => {
         expect.objectContaining({
           version: 1,
           name: "Evening RoomUpdated",
-          configuredPatterns: ["LINE", "TWO_LINES"],
+          configuredPatterns: ["LINE"],
         }),
       ),
     );
@@ -463,7 +465,6 @@ describe("RoomsPage", () => {
     updateRoomMock.mockRejectedValueOnce(new Error("Save failed"));
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
     await user.type(await screen.findByRole("textbox", { name: "Room name" }), " again");
-    await user.click(screen.getByRole("button", { name: "Add prize" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await user.click(await screen.findByRole("button", { name: "Confirm" }));
     expect(

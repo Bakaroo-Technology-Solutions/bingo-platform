@@ -518,29 +518,6 @@ export function RoomsPage() {
     );
   };
 
-  const addPrize = () => {
-    setDraft((current) => {
-      if (!current) return current;
-      const nextPattern = patternOptions.find(
-        (option) =>
-          !current.configuredPrizes.some(
-            (prize) => prize.prizeType === option.value,
-          ),
-      );
-      if (!nextPattern) return current;
-      return {
-        ...current,
-        configuredPrizes: [
-          ...current.configuredPrizes,
-          {
-            prizeType: nextPattern.value,
-            amount: "100",
-          },
-        ],
-      };
-    });
-  };
-
   if (roomsQuery.isLoading || (isEditPage && roomDetailQuery.isLoading)) {
     return (
       <StatusState
@@ -954,19 +931,6 @@ export function RoomsPage() {
                                   {t("Prize setup")}
                                 </Typography>
                               </div>
-                              {!isCreatePage ? (
-                                <Button
-                                  size="small"
-                                  onClick={addPrize}
-                                  disabled={
-                                    !draft ||
-                                    draft.configuredPrizes.length >=
-                                      patternOptions.length
-                                  }
-                                >
-                                  {t("Add prize")}
-                                </Button>
-                              ) : null}
                             </Box>
                             <Stack spacing={1.5}>
                               {(draft?.configuredPrizes ?? []).map(
