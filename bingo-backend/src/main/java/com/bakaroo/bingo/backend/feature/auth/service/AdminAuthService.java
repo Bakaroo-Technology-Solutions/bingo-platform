@@ -94,6 +94,17 @@ public class AdminAuthService {
         userRepository.save(user);
     }
 
+    @Transactional(readOnly = true)
+    public void validateAccountActivationToken(String token) {
+        String tokenHash = activationTokenGenerator.hashToken(token);
+        Instant now = Instant.now();
+        userRepository.findByAccountActivationTokenHash(tokenHash)
+                .filter(candidate -> !candidate.isAccountActivationExpired(now))
+                .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
+                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                .orElseThrow(() -> new BadCredentialsException("Activation link is invalid, expired or already used"));
+    }
+
     @Transactional
     public void resetPassword(AdminAccountActivationRequest request) {
         String tokenHash = activationTokenGenerator.hashToken(request.token());

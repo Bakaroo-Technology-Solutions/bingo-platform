@@ -102,14 +102,30 @@ class LocalReleaseInstallerTest(unittest.TestCase):
         self.assertIn('Physical iPhones cannot reach', result.stderr)
         self.assertFalse(any(c[:2] == ['flutter', 'build'] for c in calls))
 
-    def test_physical_iphone_lan_uses_debug(self):
+    def test_physical_iphone_lan_uses_explicit_local_profile(self):
         result, calls = self.run_installer('ios-physical', 'local', INSTALLER_TEST_IPHONE='1',
                                            LOCAL_API_BASE_URL='http://192.168.1.20:8080')
         self.assertEqual(result.returncode, 0, result.stderr)
         build = next(c for c in calls if c[:3] == ['flutter', 'build', 'ios'])
-        self.assertIn('--debug', build)
+        self.assertIn('--profile', build)
+        self.assertIn('--dart-define=BINGO_LOCAL_DEVELOPMENT=true', build)
         self.assertNotIn('--simulator', build)
         self.assertIn('--dart-define=API_BASE_URL=http://192.168.1.20:8080', build)
+
+    def test_hosted_physical_iphone_keeps_release_without_local_override(self):
+        for environment in ('test', 'prod'):
+            with self.subTest(environment=environment):
+                self.log.unlink(missing_ok=True)
+                result, calls = self.run_installer(
+                    'ios-physical', environment, INSTALLER_TEST_IPHONE='1')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                build = next(c for c in calls if c[:3] == ['flutter', 'build', 'ios'])
+                self.assertIn('--release', build)
+                self.assertFalse(any('BINGO_LOCAL_DEVELOPMENT' in arg for arg in build))
+                expected_config = ('--dart-define=API_BASE_URL=https://api.test.bingo.bakaroo.com'
+                                   if environment == 'test' else
+                                   f'--dart-define-from-file={self.root}/deployment/mobile/production.json')
+                self.assertIn(expected_config, build)
 
     def test_invalid_local_origin_fails_before_build(self):
         for url in ('https://api.bingo.bakaroo.com', 'http://localhost:8080/api', 'http://root:root@localhost:8080'):

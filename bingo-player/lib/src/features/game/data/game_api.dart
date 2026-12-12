@@ -14,12 +14,20 @@ class GameApi {
 
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
-    String idempotencyKey,
-  ) async {
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/sessions/$sessionId/tickets',
-        options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+        options: Options(
+          headers: _purchaseHeaders(
+            idempotencyKey,
+            expectedTicketPrice,
+            expectedCurrency,
+          ),
+        ),
       );
       return TicketPurchaseResponse.fromJson(
         response.data ?? const <String, dynamic>{},
@@ -35,13 +43,26 @@ class GameApi {
     String idempotencyKey, {
     Future<void> Function()? onSequentialFallback,
     String strategy = 'auto',
+    num? expectedTicketPrice,
+    String? expectedCurrency,
   }) async {
     if (strategy == 'sequential') {
-      return _purchaseSequentially(sessionId, count, idempotencyKey);
+      return _purchaseSequentially(
+        sessionId,
+        count,
+        idempotencyKey,
+        expectedTicketPrice,
+        expectedCurrency,
+      );
     }
     if (count == 1) {
       try {
-        final purchase = await purchaseTicket(sessionId, idempotencyKey);
+        final purchase = await purchaseTicket(
+          sessionId,
+          idempotencyKey,
+          expectedTicketPrice: expectedTicketPrice,
+          expectedCurrency: expectedCurrency,
+        );
         return TicketBulkPurchaseResponse(tickets: [purchase.ticket]);
       } on ApiError catch (error) {
         // Support deployments that expose the bulk route but no longer expose
@@ -49,18 +70,42 @@ class GameApi {
         if (error.statusCode != 404 && error.code != 'IDEMPOTENCY_KEY_REUSED') {
           rethrow;
         }
-        return _purchaseBulkRequest(sessionId, count, idempotencyKey);
+        return _purchaseBulkRequest(
+          sessionId,
+          count,
+          idempotencyKey,
+          expectedTicketPrice,
+          expectedCurrency,
+        );
       }
     }
     if (strategy == 'bulk') {
-      return _purchaseBulkRequest(sessionId, count, idempotencyKey);
+      return _purchaseBulkRequest(
+        sessionId,
+        count,
+        idempotencyKey,
+        expectedTicketPrice,
+        expectedCurrency,
+      );
     }
     try {
-      return await _purchaseBulkRequest(sessionId, count, idempotencyKey);
+      return await _purchaseBulkRequest(
+        sessionId,
+        count,
+        idempotencyKey,
+        expectedTicketPrice,
+        expectedCurrency,
+      );
     } on ApiError catch (error) {
       if (error.statusCode != 404) rethrow;
       await onSequentialFallback?.call();
-      return _purchaseSequentially(sessionId, count, idempotencyKey);
+      return _purchaseSequentially(
+        sessionId,
+        count,
+        idempotencyKey,
+        expectedTicketPrice,
+        expectedCurrency,
+      );
     }
   }
 
@@ -68,12 +113,20 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey,
+    num? expectedTicketPrice,
+    String? expectedCurrency,
   ) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/sessions/$sessionId/tickets/bulk',
         data: {'count': count},
-        options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+        options: Options(
+          headers: _purchaseHeaders(
+            idempotencyKey,
+            expectedTicketPrice,
+            expectedCurrency,
+          ),
+        ),
       );
       return TicketBulkPurchaseResponse.fromJson(
         response.data ?? const <String, dynamic>{},
@@ -87,6 +140,8 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey,
+    num? expectedTicketPrice,
+    String? expectedCurrency,
   ) async {
     final tickets = <TicketResponse>[];
     for (var index = 0; index < count; index++) {
@@ -94,6 +149,8 @@ class GameApi {
         final purchase = await purchaseTicket(
           sessionId,
           '$idempotencyKey-${index + 1}',
+          expectedTicketPrice: expectedTicketPrice,
+          expectedCurrency: expectedCurrency,
         );
         tickets.add(purchase.ticket);
       } on ApiError catch (error) {
@@ -104,6 +161,21 @@ class GameApi {
       }
     }
     return TicketBulkPurchaseResponse(tickets: tickets);
+  }
+
+  Map<String, String> _purchaseHeaders(
+    String idempotencyKey,
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  ) {
+    final headers = <String, String>{'Idempotency-Key': idempotencyKey};
+    if (expectedTicketPrice != null && expectedCurrency != null) {
+      headers['X-Expected-Ticket-Price'] = expectedTicketPrice.toStringAsFixed(
+        2,
+      );
+      headers['X-Expected-Currency'] = expectedCurrency;
+    }
+    return headers;
   }
 
   Future<GameSession> getSession(int sessionId) async {
@@ -172,6 +244,19 @@ class GameApi {
         .whereType<Map>()
         .map((item) => LiveDrawEvent.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  Future<List<String>> getSpectatorWinningPatterns(int sessionId) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/sessions/$sessionId/spectator-board',
+      );
+      return (response.data?['winningPatterns'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList();
+    } on DioException catch (error) {
+      throw mapDioError(error);
+    }
   }
 
   Future<PageResult<WinClaimRecord>> getMyWinClaims({

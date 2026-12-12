@@ -1,3 +1,4 @@
+import 'community_info_button.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -85,9 +86,13 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
       appBar: AppBar(
         title: Text(l.homePrivateGame),
         actions: [
+          CommunityInfoButton(
+            title: l.homePrivateGame,
+            body: '${l.privateStartHelp}\n\n${l.privateRulesFixed}',
+          ),
           IconButton(
             onPressed: _reload,
-            tooltip: l.retry,
+            tooltip: l.refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -104,10 +109,8 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
           },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             children: [
-              Text(l.privateIntro),
-              const SizedBox(height: 16),
               Wrap(
                 spacing: 12,
                 runSpacing: 8,
@@ -124,7 +127,7 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               FutureBuilder<List<PrivateGame>>(
                 future: _future,
                 builder: (context, snapshot) {
@@ -149,15 +152,25 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                     children: snapshot.data!
                         .map(
                           (game) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(bottom: 8),
                             child: Card(
+                              margin: EdgeInsets.zero,
                               child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                visualDensity: VisualDensity.compact,
                                 leading: Icon(
                                   game.host
                                       ? Icons.workspace_premium
                                       : Icons.lock_outline,
                                 ),
-                                title: Text(game.name),
+                                title: Text(
+                                  game.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
                                 subtitle: Text(
                                   '${game.memberCount}/${game.capacity} · ${game.state}',
                                 ),
@@ -256,98 +269,102 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
       appBar: AppBar(
         title: Text(l.homePrivateGame),
         actions: [
+          CommunityInfoButton(
+            title: l.homePrivateGame,
+            body: '${l.privateStartHelp}\n\n${l.privateRulesFixed}',
+          ),
           IconButton(
             onPressed: _reload,
             icon: const Icon(Icons.refresh),
-            tooltip: l.retry,
+            tooltip: l.refresh,
           ),
         ],
       ),
-      body: FutureBuilder<Map<String, dynamic>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _ErrorMessage(
-              message: userFacingApiError(snapshot.error, l) ?? l.errorGeneric,
-              onRetry: _reload,
+      body: ResponsiveContent(
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return _ErrorMessage(
+                message:
+                    userFacingApiError(snapshot.error, l) ?? l.errorGeneric,
+                onRetry: _reload,
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final data = snapshot.data!;
+            final game = PrivateGame.fromJson(
+              Map<String, dynamic>.from(data['game'] as Map),
             );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snapshot.data!;
-          final game = PrivateGame.fromJson(
-            Map<String, dynamic>.from(data['game'] as Map),
-          );
-          final session = GameSession.fromJson(
-            Map<String, dynamic>.from(data['session'] as Map),
-          );
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(game.name, style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text('${game.memberCount}/${game.capacity} · ${game.state}'),
-              const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        '${l.communitySession}: ${game.sessionId}',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${l.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
-                      ),
-                      Text(
-                        '${l.gamePatterns}: ${session.configuredPatterns.join(', ')}',
-                      ),
-                      const SizedBox(height: 8),
-                      Text(l.privateRulesFixed),
-                    ],
+            final session = GameSession.fromJson(
+              Map<String, dynamic>.from(data['session'] as Map),
+            );
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(game.name, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text('${game.memberCount}/${game.capacity} · ${game.state}'),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${l.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
+                        ),
+                        Text(
+                          '${l.gamePatterns}: ${session.configuredPatterns.join(', ')}',
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () async {
-                  await Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => RoomDetailsScreen(roomId: game.roomId),
-                    ),
-                  );
-                  if (mounted) _reload();
-                },
-                child: Text(l.privateOpenRoom),
-              ),
-              if (game.host && game.open) ...[
-                const SizedBox(height: 12),
-                Text(l.privateStartHelp),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _action('invite'),
-                  icon: const Icon(Icons.share_outlined),
-                  label: Text(l.privateInvite),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () async {
+                    await Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => RoomDetailsScreen(roomId: game.roomId),
+                      ),
+                    );
+                    if (mounted) _reload();
+                  },
+                  child: Text(l.privateOpenRoom),
                 ),
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _action('start'),
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(l.privateStart),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : () => _action('cancel'),
-                  child: Text(l.privateCancel),
-                ),
+                if (game.host && game.open) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _action('invite'),
+                        icon: const Icon(Icons.share_outlined),
+                        label: Text(l.privateInvite),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : () => _action('start'),
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(l.privateStart),
+                      ),
+                      TextButton(
+                        onPressed: _busy ? null : () => _action('cancel'),
+                        child: Text(l.privateCancel),
+                      ),
+                    ],
+                  ),
+                ],
+                if (_busy) const LinearProgressIndicator(),
               ],
-              if (_busy) const LinearProgressIndicator(),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -420,7 +437,7 @@ class _ErrorMessage extends StatelessWidget {
   final VoidCallback onRetry;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(20),
+    padding: const EdgeInsets.all(16),
     child: Column(
       children: [
         Text(message),
@@ -595,8 +612,6 @@ class _CreateGameDialogState extends ConsumerState<_CreateGameDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(l.privateTemplateHelp),
-            const SizedBox(height: 12),
             TextField(
               controller: _name,
               maxLength: 80,
@@ -694,9 +709,6 @@ class _CreateGameDialogState extends ConsumerState<_CreateGameDialog> {
           listenable: _name,
           builder: (context, _) {
             final eligible = _template != null && _name.text.trim().isNotEmpty;
-            final hint = _template == null || _name.text.trim().isEmpty
-                ? l.requiredField
-                : null;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -704,10 +716,6 @@ class _CreateGameDialogState extends ConsumerState<_CreateGameDialog> {
                   onPressed: _busy || !eligible ? null : _submit,
                   child: Text(_busy ? l.loading : l.privateCreate),
                 ),
-                if (hint != null && hint != _error) ...[
-                  const SizedBox(height: 8),
-                  Text(hint, style: Theme.of(context).textTheme.bodySmall),
-                ],
               ],
             );
           },

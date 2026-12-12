@@ -36,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -99,9 +100,11 @@ public class PublicGameController {
     @ApiResponse(responseCode = "201", description = "Ticket purchased", useReturnTypeSchema = true)
     public ResponseEntity<TicketPurchaseResponse> purchaseTicket(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Expected-Ticket-Price", required = false) BigDecimal expectedTicketPrice,
+            @RequestHeader(value = "X-Expected-Currency", required = false) String expectedCurrency) {
         IdempotentResult<TicketPurchaseResponse> result = bingoGameService.purchaseTicket(id, principal,
-                idempotencyKey);
+                idempotencyKey, expectedTicketPrice, expectedCurrency);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
@@ -110,9 +113,11 @@ public class PublicGameController {
     public ResponseEntity<TicketBulkPurchaseResponse> purchaseTickets(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody TicketBulkPurchaseRequest request,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Expected-Ticket-Price", required = false) BigDecimal expectedTicketPrice,
+            @RequestHeader(value = "X-Expected-Currency", required = false) String expectedCurrency) {
         IdempotentResult<TicketBulkPurchaseResponse> result = bingoGameService.purchaseTickets(id, principal,
-                request, idempotencyKey);
+                request, idempotencyKey, expectedTicketPrice, expectedCurrency);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 

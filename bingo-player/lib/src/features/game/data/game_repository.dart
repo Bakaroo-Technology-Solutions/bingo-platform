@@ -10,16 +10,27 @@ final gameRepositoryProvider = Provider<GameRepository>((ref) {
   return GameRepository(ref.watch(gameApiProvider));
 });
 
+final spectatorWinningPatternsProvider =
+    FutureProvider.family<List<String>, int>((ref, sessionId) {
+      return ref
+          .watch(gameRepositoryProvider)
+          .getSpectatorWinningPatterns(sessionId);
+    });
+
 abstract class LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
-    String idempotencyKey,
-  );
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  });
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
-    String idempotencyKey,
-  );
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  });
 
   Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
     int sessionId,
@@ -27,7 +38,15 @@ abstract class LiveGameRepository {
     String idempotencyKey, {
     required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
-  }) async => purchaseTickets(sessionId, count, idempotencyKey);
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async => purchaseTickets(
+    sessionId,
+    count,
+    idempotencyKey,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
+  );
 
   Future<GameSession> getSession(int sessionId);
 
@@ -59,18 +78,33 @@ class GameRepository implements LiveGameRepository {
   @override
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
-    String idempotencyKey,
-  ) {
-    return _api.purchaseTicket(sessionId, idempotencyKey);
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) {
+    return _api.purchaseTicket(
+      sessionId,
+      idempotencyKey,
+      expectedTicketPrice: expectedTicketPrice,
+      expectedCurrency: expectedCurrency,
+    );
   }
 
   @override
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
-    String idempotencyKey,
-  ) {
-    return _api.purchaseTickets(sessionId, count, idempotencyKey);
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) {
+    return _api.purchaseTickets(
+      sessionId,
+      count,
+      idempotencyKey,
+      expectedTicketPrice: expectedTicketPrice,
+      expectedCurrency: expectedCurrency,
+    );
   }
 
   @override
@@ -80,12 +114,16 @@ class GameRepository implements LiveGameRepository {
     String idempotencyKey, {
     required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
+    num? expectedTicketPrice,
+    String? expectedCurrency,
   }) => _api.purchaseTickets(
     sessionId,
     count,
     idempotencyKey,
     onSequentialFallback: onSequentialFallback,
     strategy: strategy,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
   );
 
   @override
@@ -103,6 +141,10 @@ class GameRepository implements LiveGameRepository {
   @override
   Future<List<LiveDrawEvent>> getDraws(int sessionId, {int? afterSequence}) {
     return _api.getDraws(sessionId, afterSequence: afterSequence);
+  }
+
+  Future<List<String>> getSpectatorWinningPatterns(int sessionId) {
+    return _api.getSpectatorWinningPatterns(sessionId);
   }
 
   @override

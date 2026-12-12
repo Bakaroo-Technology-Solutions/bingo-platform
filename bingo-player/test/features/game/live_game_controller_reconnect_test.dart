@@ -215,7 +215,7 @@ void main() {
         ),
         transport: FakeLiveGameTransport(),
       );
-      addTearDown(controller.dispose);
+
       await controller.start();
       expect(controller.state.canSubmitClaim, false);
       repo.session = _session(state: 'DRAWING');
@@ -231,6 +231,21 @@ void main() {
         LiveGameConnectionState.finished,
       );
       expect(controller.state.canSubmitClaim, true);
+      final requestsAtClosure = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(repo.sessionRequests, greaterThan(requestsAtClosure));
+      await controller.pause();
+      final requestsAtPause = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      expect(repo.sessionRequests, requestsAtPause);
+      await controller.resume();
+      expect(repo.sessionRequests, greaterThan(requestsAtPause));
+      final requestsAtResume = repo.sessionRequests;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(repo.sessionRequests, greaterThan(requestsAtResume));
+      controller.dispose();
     },
   );
 
@@ -520,40 +535,45 @@ void main() {
     },
   );
 
-  test('ends a live game when the server reports a replaced player session', () async {
-    final repo = FakeLiveGameRepository(
-      session: _session(state: 'STARTED'),
-      ticketPage: _ticketPage(),
-      claimPage: _claimPage(),
-      drawResponses: {0: const []},
-    )..getSessionError = ApiError(
-        code: 'PLAYER_SESSION_REPLACED',
-        statusCode: 401,
+  test(
+    'ends a live game when the server reports a replaced player session',
+    () async {
+      final repo =
+          FakeLiveGameRepository(
+              session: _session(state: 'STARTED'),
+              ticketPage: _ticketPage(),
+              claimPage: _claimPage(),
+              drawResponses: {0: const []},
+            )
+            ..getSessionError = ApiError(
+              code: 'PLAYER_SESSION_REPLACED',
+              statusCode: 401,
+            );
+      final transport = FakeLiveGameTransport();
+      final clearedSessionReasons = <String?>[];
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authenticatedState,
+        clearAuthSession: ({String? reason}) async {
+          clearedSessionReasons.add(reason);
+        },
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: transport,
       );
-    final transport = FakeLiveGameTransport();
-    final clearedSessionReasons = <String?>[];
-    final controller = LiveGameController(
-      sessionId: 42,
-      repository: repo,
-      readAuthSession: _authenticatedState,
-      clearAuthSession: ({String? reason}) async {
-        clearedSessionReasons.add(reason);
-      },
-      appConfig: const AppConfig(
-        apiBaseUrl: 'https://example.com',
-        apiBaseUrlLabel: 'API_BASE_URL',
-      ),
-      transport: transport,
-    );
-    addTearDown(controller.dispose);
+      addTearDown(controller.dispose);
 
-    await controller.start();
+      await controller.start();
 
-    expect(controller.state.connectionState, LiveGameConnectionState.expired);
-    expect(clearedSessionReasons, ['PLAYER_SESSION_REPLACED']);
-    expect(transport.connectCount, 0);
-    expect(transport.isConnected, isFalse);
-  });
+      expect(controller.state.connectionState, LiveGameConnectionState.expired);
+      expect(clearedSessionReasons, ['PLAYER_SESSION_REPLACED']);
+      expect(transport.connectCount, 0);
+      expect(transport.isConnected, isFalse);
+    },
+  );
 }
 
 class FakeLiveGameRepository implements LiveGameRepository {
@@ -573,9 +593,11 @@ class FakeLiveGameRepository implements LiveGameRepository {
   final List<int?> drawRequests = <int?>[];
   final List<WinClaimRecord> _claims;
   Object? getSessionError;
+  int sessionRequests = 0;
 
   @override
   Future<GameSession> getSession(int sessionId) async {
+    sessionRequests++;
     if (getSessionError != null) throw getSessionError!;
     return session;
   }
@@ -617,14 +639,21 @@ class FakeLiveGameRepository implements LiveGameRepository {
   @override
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
-    String idempotencyKey,
-  ) {
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) {
     throw UnimplementedError();
   }
 
   @override
-  Future<TicketBulkPurchaseResponse> purchaseTickets(int sessionId, int count, String idempotencyKey) async =>
-      TicketBulkPurchaseResponse(tickets: const []);
+  Future<TicketBulkPurchaseResponse> purchaseTickets(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async => TicketBulkPurchaseResponse(tickets: const []);
 
   @override
   Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
@@ -633,7 +662,15 @@ class FakeLiveGameRepository implements LiveGameRepository {
     String idempotencyKey, {
     required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
-  }) => purchaseTickets(sessionId, count, idempotencyKey);
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) => purchaseTickets(
+    sessionId,
+    count,
+    idempotencyKey,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
+  );
 
   @override
   Future<WinClaimRecord> submitWinClaim(

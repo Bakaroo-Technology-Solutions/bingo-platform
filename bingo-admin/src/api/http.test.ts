@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { http, isTestApiBaseUrl } from "./http";
+import { http, isTestApiBaseUrl, publicHttp } from "./http";
 import { clearSession, readSession, writeSession } from "./session";
 const session = {
   accessToken: "disposable-test-token",
@@ -17,6 +17,7 @@ const session = {
 };
 
 let originalAdapter: typeof http.defaults.adapter;
+let originalPublicAdapter: typeof publicHttp.defaults.adapter;
 
 function successfulAdapter(requests: string[]) {
   return (async (config) => {
@@ -47,6 +48,7 @@ function forbiddenAdapter(status: number): AxiosAdapter {
 describe("HTTP client session handling", () => {
   beforeEach(() => {
     originalAdapter = http.defaults.adapter;
+    originalPublicAdapter = publicHttp.defaults.adapter;
     clearSession();
   });
 
@@ -61,6 +63,7 @@ describe("HTTP client session handling", () => {
 
   afterEach(() => {
     http.defaults.adapter = originalAdapter;
+    publicHttp.defaults.adapter = originalPublicAdapter;
     clearSession();
   });
 
@@ -72,6 +75,28 @@ describe("HTTP client session handling", () => {
     await http.get("/api/v1/admin/players");
 
     expect(authorizationHeaders).toEqual(["Bearer disposable-test-token"]);
+  });
+
+  it("sends public token validation without a bearer token and preserves an admin session", async () => {
+    const authorizationHeaders: string[] = [];
+    writeSession(session);
+    publicHttp.defaults.adapter = successfulAdapter(authorizationHeaders);
+
+    await publicHttp.post("/api/v1/admin/activate/validate", { token: "activation" });
+
+    expect(authorizationHeaders).toEqual([""]);
+    expect(readSession()).toEqual(session);
+  });
+
+  it("does not clear an admin session when public token validation returns 401", async () => {
+    writeSession(session);
+    publicHttp.defaults.adapter = forbiddenAdapter(401);
+
+    await expect(
+      publicHttp.post("/api/v1/admin/reset-password/validate", { token: "expired" }),
+    ).rejects.toMatchObject({ status: 401 });
+
+    expect(readSession()).toEqual(session);
   });
 
   it("does not clear an admin session after a permission denial", async () => {

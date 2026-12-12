@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   activateAdminAccount,
+  validateAdminAccountActivationToken,
   resetAdminAccountPassword,
   validateAdminPasswordResetToken,
 } from "../../api/admin";
 import { getFieldError, parseApiError } from "../../api/types";
 import i18n from "../../i18n";
 
-type ResetTokenStatus = "checking" | "valid" | "invalid" | "error";
+type TokenStatus = "checking" | "valid" | "invalid" | "error";
 
 export function AdminAccountActivationPage({ resetPassword = false }: { resetPassword?: boolean }) {
   // Unauthenticated account activation always renders in English.
@@ -18,8 +19,8 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
   const navigate = useNavigate();
   const location = useLocation();
   const [token, setToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "");
-  const [resetTokenStatus, setResetTokenStatus] = useState<ResetTokenStatus>(() =>
-    resetPassword ? (token ? "checking" : "invalid") : "valid",
+  const [tokenStatus, setTokenStatus] = useState<TokenStatus>(() =>
+    token ? "checking" : "invalid",
   );
   const [validationAttempt, setValidationAttempt] = useState(0);
   const newPasswordInput = useRef<HTMLInputElement>(null);
@@ -40,6 +41,8 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
     }),
     onSuccess: () => {
       setErrorMessage(null);
+      setToken("");
+      setTokenStatus("invalid");
       if (newPasswordInput.current) newPasswordInput.current.value = "";
       if (confirmPasswordInput.current) confirmPasswordInput.current.value = "";
       if (resetPassword) {
@@ -55,12 +58,8 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
       } else if (parsed.status === 0) {
         setErrorMessage("login.noConnection");
       } else if (parsed.status === 401 || parsed.status === 403 || parsed.status === 404) {
-        if (resetPassword) {
-          setResetTokenStatus("invalid");
-          setErrorMessage(null);
-        } else {
-          setErrorMessage("activation.invalidCredentials");
-        }
+        setTokenStatus("invalid");
+        setErrorMessage(null);
       } else {
         setErrorMessage("activation.unexpected");
       }
@@ -70,16 +69,16 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
   });
 
   useEffect(() => {
-    if (!resetPassword || !token) return;
+    if (!token) return;
     let active = true;
-    void validateAdminPasswordResetToken(token)
+    void (resetPassword ? validateAdminPasswordResetToken : validateAdminAccountActivationToken)(token)
       .then(() => {
-        if (active) setResetTokenStatus("valid");
+        if (active) setTokenStatus("valid");
       })
       .catch(error => {
         if (!active) return;
         const status = parseApiError(error).status;
-        setResetTokenStatus(
+        setTokenStatus(
           status === 400 || status === 401 || status === 403 || status === 404
             ? "invalid"
             : "error",
@@ -94,7 +93,7 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
     const handleHashChange = () => {
       const nextToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
       setToken(nextToken);
-      setResetTokenStatus(resetPassword ? (nextToken ? "checking" : "invalid") : "valid");
+      setTokenStatus(nextToken ? "checking" : "invalid");
       setValidationAttempt(attempt => attempt + 1);
       setErrorMessage(null);
       setNewPasswordTouched(false);
@@ -125,11 +124,11 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
           : undefined
       : undefined;
   const canActivate =
-    Boolean(token) && (!resetPassword || resetTokenStatus === "valid") &&
+    Boolean(token) && tokenStatus === "valid" &&
     newPasswordValid && passwordsMatch &&
     !activationMutation.isPending;
-  const retryResetTokenValidation = () => {
-    setResetTokenStatus("checking");
+  const retryTokenValidation = () => {
+    setTokenStatus("checking");
     setValidationAttempt(attempt => attempt + 1);
   };
 
@@ -158,6 +157,7 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
 
   const submitActivation = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!token || tokenStatus !== "valid" || activationMutation.isPending) return;
     updatePasswordValidity("newPassword");
     updatePasswordValidity("confirmPassword");
     const newPassword = newPasswordInput.current?.value ?? "";
@@ -192,22 +192,19 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
                 : t("activation.description")}
             </Typography>
           </div>
-          {resetPassword && resetTokenStatus === "checking" ? (
-            <Alert severity="info">{t("auth.checkingResetLink")}</Alert>
+          {tokenStatus === "checking" ? (
+            <Alert severity="info">{resetPassword ? t("auth.checkingResetLink") : t("Checking activation link...")}</Alert>
           ) : null}
-          {resetPassword && resetTokenStatus === "invalid" ? (
-            <Alert severity="error">{t("auth.resetPasswordInvalidLink")}</Alert>
+          {tokenStatus === "invalid" ? (
+            <Alert severity="error">{resetPassword ? t("auth.resetPasswordInvalidLink") : t("This activation link is invalid, expired or already used. Sign in or request a new invitation.")}</Alert>
           ) : null}
-          {resetPassword && resetTokenStatus === "error" ? (
+          {tokenStatus === "error" ? (
             <Alert severity="error">
-              {t("auth.resetPasswordVerifyError")}
-              <Button type="button" size="small" onClick={retryResetTokenValidation}>{t("Retry")}</Button>
+              {resetPassword ? t("auth.resetPasswordVerifyError") : t("Unable to verify this activation link. Please try again.")}
+              <Button type="button" size="small" onClick={retryTokenValidation}>{t("Retry")}</Button>
             </Alert>
           ) : null}
-      {!resetPassword && !token ? (
-            <Alert severity="error">{t("activation.invalidLink")}</Alert>
-          ) : null}
-          {(!resetPassword || resetTokenStatus === "valid") ? (
+          {tokenStatus === "valid" ? (
             <>
               <TextField
                 label={t("activation.newPassword")}

@@ -794,6 +794,12 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey) {
+        return purchaseTicket(sessionId, principal, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
+            String idempotencyKey, BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
@@ -806,6 +812,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.CREATED.value(), TicketPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) {
                         throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     }
@@ -869,6 +876,13 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey) {
+        return purchaseTickets(sessionId, principal, request, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
+            TicketBulkPurchaseRequest request, String idempotencyKey, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
         if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
@@ -882,6 +896,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, idempotencyOperation,
                 HttpStatus.CREATED.value(), TicketBulkPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     ensureGameCurrency(session, room);
                     enforceSessionCapacity(session, count);
@@ -971,15 +986,22 @@ public class BingoGameService {
     }
 
     public int submitAutomaticWinClaimsForSweep() {
-        List<Long> sessionIds = gameSessionRepository.findByStateInOrderByScheduledStartAtAscIdAsc(
-                List.of(GameSessionState.STARTED, GameSessionState.DRAWING, GameSessionState.CLOSED))
-                .stream().map(GameSession::getId).toList();
         int submitted = 0;
-        for (Long sessionId : sessionIds) {
-            Integer count = isolatedSessionTransaction.execute(status -> createAutomaticWinClaims(sessionId));
-            if (count != null) {
-                submitted += count;
+        long afterId = 0;
+        Instant now = Instant.now();
+        while (true) {
+            List<Long> sessionIds = gameSessionRepository.findAutomaticClaimSessionIds(
+                    afterId, now, org.springframework.data.domain.PageRequest.of(0, 100));
+            if (sessionIds.isEmpty()) break;
+            for (Long sessionId : sessionIds) {
+                try {
+                    Integer count = isolatedSessionTransaction.execute(status -> createAutomaticWinClaims(sessionId));
+                    if (count != null) submitted += count;
+                } catch (RuntimeException failure) {
+                    log.error("Automatic claims failed for session {}", sessionId, failure);
+                }
             }
+            afterId = sessionIds.get(sessionIds.size() - 1);
         }
         return submitted;
     }
@@ -1019,11 +1041,11 @@ public class BingoGameService {
                 }
                 Ticket ticket = ticketRepository.findById(ticketId)
                         .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Winning ticket not found"));
-                WinClaimResponse claim = createWinClaim(
-                        session, ticket, ticket.getOwner(), pattern, UUID.randomUUID().toString());
-                if (!claim.serverValidationPassed()) {
+                WinClaim claim = persistWinClaim(
+                        session, ticket, ticket.getOwner(), pattern, UUID.randomUUID().toString(), eligible);
+                if (!claim.isServerValidationPassed()) {
                     throw new IllegalStateException(
-                            "Automatic win claim failed server validation: " + claim.serverValidationCode());
+                            "Automatic win claim failed server validation: " + claim.getServerValidationCode());
                 }
                 submitted++;
             }
@@ -1033,6 +1055,11 @@ public class BingoGameService {
 
     private WinClaimResponse createWinClaim(
             GameSession session, Ticket ticket, User player, BingoPatternType pattern, String operationId) {
+        return toWinClaimResponse(persistWinClaim(session, ticket, player, pattern, operationId, null));
+    }
+
+    private WinClaim persistWinClaim(GameSession session, Ticket ticket, User player,
+            BingoPatternType pattern, String operationId, GameWinnerService.Winners eligible) {
         Long ticketId = ticket.getId();
         Long sessionId = session.getId();
         winClaimSessionValidator.validate(session.getState());
@@ -1076,7 +1103,12 @@ public class BingoGameService {
         } else {
             try {
                 // Reject late-completing tickets as well as unmatched cards.
-                winners.share(claim);
+                if (eligible == null) {
+                    winners.share(claim);
+                } else if (!eligible.ticketIds().contains(ticketId)
+                        || claim.getDrawSequenceSnapshot() < eligible.sequence()) {
+                    throw new ConflictException("NOT_EARLIEST_WINNER", "Ticket is not an earliest winner");
+                }
             } catch (ConflictException invalidWin) {
                 valid = false;
                 validationCode = invalidWin.getCode();
@@ -1087,7 +1119,7 @@ public class BingoGameService {
         claim.setServerValidationCode(validationCode);
         claim.setServerValidationMessage(validationMessage);
         claim.setStatus(valid ? WinClaimStatus.PENDING_REVIEW : WinClaimStatus.FAILED_SERVER_VALIDATION);
-        return toWinClaimResponse(winClaimRepository.save(claim));
+        return winClaimRepository.save(claim);
     }
 
     @Transactional(readOnly = true)
@@ -1361,6 +1393,7 @@ public class BingoGameService {
             throw new ConflictException("SESSION_SALES_CUTOFF_REACHED",
                     "Ticket sales closed at the scheduled session start time");
         }
+
         if (session.getState() == GameSessionState.DRAFT
                 || session.getState() == GameSessionState.CLOSED
                 || session.getState() == GameSessionState.SETTLED
@@ -1369,6 +1402,19 @@ public class BingoGameService {
         }
         if (session.getState() != GameSessionState.OPEN || session.getStartedAt() != null) {
             throw new ConflictException("SESSION_ALREADY_STARTED", "Ticket sales close when the session starts");
+        }
+    }
+
+    private void validateTicketPurchaseQuote(GameSession session, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
+        if (expectedTicketPrice == null && expectedCurrency == null) return;
+        if (expectedTicketPrice == null || expectedCurrency == null || expectedCurrency.isBlank()) {
+            throw new BadRequestException("INVALID_TICKET_QUOTE", "Ticket price and currency must be supplied together");
+        }
+        if (MoneyValues.money(expectedTicketPrice).compareTo(MoneyValues.money(session.getTicketPriceSnapshot())) != 0
+                || !expectedCurrency.equals(session.getCurrencySnapshot())) {
+            throw new ConflictException("TICKET_PRICE_CHANGED",
+                    "Ticket price or currency changed; review the updated terms before purchasing");
         }
     }
 

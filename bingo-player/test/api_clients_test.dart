@@ -397,130 +397,267 @@ void main() {
       },
     );
 
-    test('routes a single-ticket quantity through the compatible endpoint', () async {
-      adapter.response = {
-        'ticket': {
-          'id': 43,
-          'sessionId': 7,
-          'ownerId': 3,
-          'publicTicketCode': 'T-43',
-          'operationId': 'purchase-op-43',
-          'grid': [],
-          'purchasedAt': '2026-05-01T10:00:00Z',
-        },
-      };
-      final result = await GameApi(dio).purchaseTickets(7, 1, 'single-key');
-      expect(result.tickets.single.id, 43);
-      expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
-      expect(adapter.requests.single.headers['Idempotency-Key'], 'single-key');
-    });
-
-    test('replays a legacy bulk purchase after single-route key conflict', () async {
-      adapter.statusCodes.addAll([409, 201]);
-      adapter.responses.addAll([
-        {'code': 'IDEMPOTENCY_KEY_REUSED'},
-        {'tickets': [{'id': 44, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-44',
-          'operationId': 'legacy-op', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}]},
-      ]);
-
-      final result = await GameApi(dio).purchaseTickets(7, 1, 'legacy-key');
-
-      expect(result.tickets.single.id, 44);
-      expect(adapter.requests.map((request) => request.path), [
-        '/api/v1/sessions/7/tickets', '/api/v1/sessions/7/tickets/bulk',
-      ]);
-      expect(adapter.requests.every((request) => request.headers['Idempotency-Key'] == 'legacy-key'), isTrue);
-    });
-
-    test('persists sequential fallback before retryable ticket requests', () async {
-      adapter.statusCodes.addAll([404, 201, 201]);
-      adapter.responses.addAll([
-        {'code': 'NOT_FOUND'},
-        {'ticket': {'id': 54, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-54',
-          'operationId': 'purchase-op-54', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}},
-        {'ticket': {'id': 55, 'sessionId': 7, 'ownerId': 3, 'publicTicketCode': 'T-55',
-          'operationId': 'purchase-op-55', 'grid': [], 'purchasedAt': '2026-05-01T10:00:00Z'}},
-      ]);
-      var fallbackPersisted = false;
-
-      final result = await GameApi(dio).purchaseTickets(7, 2, 'stable-batch-key',
-        onSequentialFallback: () async => fallbackPersisted = true);
-
-      expect(fallbackPersisted, isTrue);
-      expect(result.tickets.map((ticket) => ticket.id), [54, 55]);
-      expect(adapter.requests.skip(1).map((request) => request.headers['Idempotency-Key']),
-          ['stable-batch-key-1', 'stable-batch-key-2']);
-    });
-
-    test('falls back to stable per-ticket requests when bulk purchase is unavailable', () async {
-      adapter.statusCodes.addAll([404, 201, 201]);
-      adapter.responses.addAll([
-        {'code': 'NOT_FOUND'},
-        {
+    test(
+      'routes a single-ticket quantity through the compatible endpoint',
+      () async {
+        adapter.response = {
           'ticket': {
-            'id': 51,
+            'id': 43,
             'sessionId': 7,
             'ownerId': 3,
-            'publicTicketCode': 'T-51',
-            'operationId': 'purchase-op-51',
+            'publicTicketCode': 'T-43',
+            'operationId': 'purchase-op-43',
             'grid': [],
             'purchasedAt': '2026-05-01T10:00:00Z',
           },
-        },
-        {
-          'ticket': {
-            'id': 52,
-            'sessionId': 7,
-            'ownerId': 3,
-            'publicTicketCode': 'T-52',
-            'operationId': 'purchase-op-52',
-            'grid': [],
-            'purchasedAt': '2026-05-01T10:00:00Z',
+        };
+        final result = await GameApi(dio).purchaseTickets(
+          7,
+          1,
+          'single-key',
+          expectedTicketPrice: 5.25,
+          expectedCurrency: 'ETB',
+        );
+        expect(result.tickets.single.id, 43);
+        expect(adapter.requests.single.path, '/api/v1/sessions/7/tickets');
+        expect(
+          adapter.requests.single.headers['Idempotency-Key'],
+          'single-key',
+        );
+        expect(
+          adapter.requests.single.headers['X-Expected-Ticket-Price'],
+          '5.25',
+        );
+        expect(adapter.requests.single.headers['X-Expected-Currency'], 'ETB');
+      },
+    );
+
+    test(
+      'replays a legacy bulk purchase after single-route key conflict',
+      () async {
+        adapter.statusCodes.addAll([409, 201]);
+        adapter.responses.addAll([
+          {'code': 'IDEMPOTENCY_KEY_REUSED'},
+          {
+            'tickets': [
+              {
+                'id': 44,
+                'sessionId': 7,
+                'ownerId': 3,
+                'publicTicketCode': 'T-44',
+                'operationId': 'legacy-op',
+                'grid': [],
+                'purchasedAt': '2026-05-01T10:00:00Z',
+              },
+            ],
           },
-        },
-      ]);
+        ]);
 
-      final result = await GameApi(dio).purchaseTickets(7, 2, 'batch-key');
+        final result = await GameApi(dio).purchaseTickets(7, 1, 'legacy-key');
 
-      expect(result.tickets.map((ticket) => ticket.id), [51, 52]);
-      expect(result.failure, isNull);
-      expect(
-        adapter.requests.map((request) => request.path),
-        [
+        expect(result.tickets.single.id, 44);
+        expect(adapter.requests.map((request) => request.path), [
+          '/api/v1/sessions/7/tickets',
+          '/api/v1/sessions/7/tickets/bulk',
+        ]);
+        expect(
+          adapter.requests.every(
+            (request) => request.headers['Idempotency-Key'] == 'legacy-key',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'persists sequential fallback before retryable ticket requests',
+      () async {
+        adapter.statusCodes.addAll([404, 201, 201]);
+        adapter.responses.addAll([
+          {'code': 'NOT_FOUND'},
+          {
+            'ticket': {
+              'id': 54,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-54',
+              'operationId': 'purchase-op-54',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+          {
+            'ticket': {
+              'id': 55,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-55',
+              'operationId': 'purchase-op-55',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+        ]);
+        var fallbackPersisted = false;
+
+        final result = await GameApi(dio).purchaseTickets(
+          7,
+          2,
+          'stable-batch-key',
+          onSequentialFallback: () async => fallbackPersisted = true,
+        );
+
+        expect(fallbackPersisted, isTrue);
+        expect(result.tickets.map((ticket) => ticket.id), [54, 55]);
+        expect(
+          adapter.requests
+              .skip(1)
+              .map((request) => request.headers['Idempotency-Key']),
+          ['stable-batch-key-1', 'stable-batch-key-2'],
+        );
+      },
+    );
+
+    test(
+      'falls back to stable per-ticket requests when bulk purchase is unavailable',
+      () async {
+        adapter.statusCodes.addAll([404, 201, 201]);
+        adapter.responses.addAll([
+          {'code': 'NOT_FOUND'},
+          {
+            'ticket': {
+              'id': 51,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-51',
+              'operationId': 'purchase-op-51',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+          {
+            'ticket': {
+              'id': 52,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-52',
+              'operationId': 'purchase-op-52',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+        ]);
+
+        final result = await GameApi(dio).purchaseTickets(7, 2, 'batch-key');
+
+        expect(result.tickets.map((ticket) => ticket.id), [51, 52]);
+        expect(result.failure, isNull);
+        expect(adapter.requests.map((request) => request.path), [
           '/api/v1/sessions/7/tickets/bulk',
           '/api/v1/sessions/7/tickets',
           '/api/v1/sessions/7/tickets',
-        ],
-      );
-      expect(
-        adapter.requests.skip(1).map((request) => request.headers['Idempotency-Key']),
-        ['batch-key-1', 'batch-key-2'],
-      );
-    });
+        ]);
+        expect(
+          adapter.requests
+              .skip(1)
+              .map((request) => request.headers['Idempotency-Key']),
+          ['batch-key-1', 'batch-key-2'],
+        );
+      },
+    );
 
-    test('returns confirmed tickets and error when a fallback batch partially succeeds', () async {
-      adapter.statusCodes.addAll([404, 201, 409]);
-      adapter.responses.addAll([
-        {'code': 'NOT_FOUND'},
-        {
-          'ticket': {
-            'id': 53,
-            'sessionId': 7,
-            'ownerId': 3,
-            'publicTicketCode': 'T-53',
-            'operationId': 'purchase-op-53',
-            'grid': [],
-            'purchasedAt': '2026-05-01T10:00:00Z',
+    test(
+      'preserves the confirmed quote across sequential fallback requests',
+      () async {
+        adapter.statusCodes.addAll([404, 201, 201]);
+        adapter.responses.addAll([
+          {'code': 'NOT_FOUND'},
+          {
+            'ticket': {
+              'id': 56,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-56',
+              'operationId': 'purchase-op-56',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
           },
-        },
-        {'code': 'SESSION_CAPACITY_REACHED'},
-      ]);
+          {
+            'ticket': {
+              'id': 57,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-57',
+              'operationId': 'purchase-op-57',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+        ]);
 
-      final result = await GameApi(dio).purchaseTickets(7, 2, 'partial-key');
+        await GameApi(dio).purchaseTickets(
+          7,
+          2,
+          'quoted-batch',
+          expectedTicketPrice: 7.5,
+          expectedCurrency: 'ETB',
+        );
 
-      expect(result.tickets.map((ticket) => ticket.id), [53]);
-      expect(result.failure?.code, 'SESSION_CAPACITY_REACHED');
+        expect(
+          adapter.requests.map(
+            (request) => request.headers['X-Expected-Ticket-Price'],
+          ),
+          ['7.50', '7.50', '7.50'],
+        );
+        expect(
+          adapter.requests.map(
+            (request) => request.headers['X-Expected-Currency'],
+          ),
+          ['ETB', 'ETB', 'ETB'],
+        );
+      },
+    );
+
+    test('loads server-confirmed spectator winning patterns', () async {
+      adapter.response = {
+        'grid': const [],
+        'winningPatterns': ['LINE'],
+      };
+
+      expect(await GameApi(dio).getSpectatorWinningPatterns(7), ['LINE']);
+      expect(
+        adapter.requests.single.path,
+        '/api/v1/sessions/7/spectator-board',
+      );
     });
+
+    test(
+      'returns confirmed tickets and error when a fallback batch partially succeeds',
+      () async {
+        adapter.statusCodes.addAll([404, 201, 409]);
+        adapter.responses.addAll([
+          {'code': 'NOT_FOUND'},
+          {
+            'ticket': {
+              'id': 53,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-53',
+              'operationId': 'purchase-op-53',
+              'grid': [],
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          },
+          {'code': 'SESSION_CAPACITY_REACHED'},
+        ]);
+
+        final result = await GameApi(dio).purchaseTickets(7, 2, 'partial-key');
+
+        expect(result.tickets.map((ticket) => ticket.id), [53]);
+        expect(result.failure?.code, 'SESSION_CAPACITY_REACHED');
+      },
+    );
 
     test('loads live draws after a sequence cursor', () async {
       adapter.response = [
