@@ -526,8 +526,8 @@ export function SessionDetailPage() {
                   <Alert
                     severity={session.funding.funded ? "success" : "warning"}
                   >
-                    {t("Cash-backed sales:")}{" "}
-                    {session.funding.cashBackedRevenue} {session.currency}
+                    {t("Ticket sales:")}{" "}
+                    {session.funding.ticketSalesRevenue} {session.currency}
                     <br />
                     {t("Prize pools:")} {session.funding.prizeLiability}
                     <br />

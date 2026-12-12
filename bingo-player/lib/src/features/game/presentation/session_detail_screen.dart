@@ -10,7 +10,6 @@ import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/device/screen_awake.dart';
-import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
@@ -718,25 +717,6 @@ class _ClaimReviewCard extends ConsumerWidget {
         title: Text(l.claimReviewTitle(candidates.length)),
         subtitle: Text(l.claimReviewHint),
         children: [
-          if (state.session?.endedAt != null &&
-              state.session?.claimWindowSeconds != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                l.claimDeadlineReminder(
-                  EthiopianDateTime.dateTime(
-                    state.session!.endedAt!.add(
-                      Duration(seconds: state.session!.claimWindowSeconds!),
-                    ),
-                    languageCode: Localizations.localeOf(context).languageCode,
-                  ),
-                ),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
           for (final ticket in candidates)
             ListTile(
               title: Text(ticket.publicTicketCode),

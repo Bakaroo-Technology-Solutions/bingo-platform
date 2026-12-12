@@ -97,6 +97,13 @@ describe("SessionCreatePage", () => {
     const user = userEvent.setup();
     render(<SessionCreatePage />, { wrapper: createWrapper });
 
+    const sessionDetailsHeading = await screen.findByRole("heading", {
+      name: "Session details",
+    });
+    expect(sessionDetailsHeading.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Back to sessions" }),
+    );
+
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");

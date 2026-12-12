@@ -379,8 +379,8 @@ export function WinClaimReviewPage() {
                         {t("Game funding")}
                       </Typography>
                       <Grid container spacing={1.5}>
-                        <ReviewField label={t("Cash-backed sales")}>
-                          {session.funding.cashBackedRevenue} {session.currency}
+                        <ReviewField label={t("Ticket sales")}>
+                          {session.funding.ticketSalesRevenue} {session.currency}
                         </ReviewField>
                         <ReviewField label={t("Prize liability")}>
                           {session.funding.prizeLiability} {session.currency}
