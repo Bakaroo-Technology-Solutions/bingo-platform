@@ -29,7 +29,7 @@ class GameApi {
           ),
         ),
       );
-      return _parsePurchaseResponse(
+      return await _parsePurchaseResponse(
         response.data,
         '/api/v1/sessions/$sessionId/tickets',
         TicketPurchaseResponse.fromJson,
@@ -132,7 +132,7 @@ class GameApi {
           ),
         ),
       );
-      return _parsePurchaseResponse(
+      return await _parsePurchaseResponse(
         response.data,
         '/api/v1/sessions/$sessionId/tickets/bulk',
         TicketBulkPurchaseResponse.fromJson,
