@@ -1,6 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -161,6 +168,60 @@ describe("RoomsPage", () => {
     expect(roomDetailsHeading.parentElement).toContainElement(
       screen.getByRole("button", { name: "Back to rooms" }),
     );
+  });
+
+  it("previews the selected bingo pattern", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    await screen.findByRole("textbox", { name: "Room name" });
+    await user.click(screen.getByRole("button", { name: "Preview pattern" }));
+
+    let previewDialog = await screen.findByRole("dialog", {
+      name: "Pattern preview: Line",
+    });
+    expect(
+      within(previewDialog).getAllByRole("gridcell", {
+        name: /Winning square/,
+      }),
+    ).toHaveLength(5);
+    expect(
+      within(previewDialog).getByRole("grid", { name: "Example bingo card" }),
+    ).toBeInTheDocument();
+    expect(within(previewDialog).getByText("Winning squares")).toBeInTheDocument();
+    expect(
+      within(previewDialog).getByRole("gridcell", { name: /Free space/ }),
+    ).toBeInTheDocument();
+
+    await user.click(within(previewDialog).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+    await user.click(screen.getByRole("button", { name: "Preview pattern" }));
+
+    previewDialog = await screen.findByRole("dialog", {
+      name: "Pattern preview: Four corners",
+    });
+    expect(
+      within(previewDialog).getAllByRole("gridcell", {
+        name: /Winning square/,
+      }),
+    ).toHaveLength(4);
+  });
+
+  it("previews existing prize patterns while editing a room", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
+
+    await screen.findByRole("textbox", { name: "Game rules" });
+    const previewButtons = screen.getAllByRole("button", {
+      name: "Preview pattern",
+    });
+    expect(previewButtons).toHaveLength(1);
+    await user.click(previewButtons[0]);
+
+    expect(
+      await screen.findByRole("dialog", { name: "Pattern preview: Line" }),
+    ).toBeInTheDocument();
   });
 
   it("offers the supported suggested session cadences", async () => {
