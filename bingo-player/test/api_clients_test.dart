@@ -446,6 +446,57 @@ void main() {
     );
 
     test(
+      'treats an invalid bingo grid in a successful purchase as unknown',
+      () async {
+        final invalidCenter = _validTicketGrid();
+        invalidCenter[2][2] = 1;
+        final invalidColumnValue = _validTicketGrid();
+        invalidColumnValue[0][0] = 16;
+        final invalidShape = _validTicketGrid();
+        invalidShape[0].removeLast();
+
+        for (final grid in [
+          invalidCenter,
+          invalidColumnValue,
+          invalidShape,
+        ]) {
+          adapter.response = {
+            'ticket': {
+              'id': 42,
+              'sessionId': 7,
+              'ownerId': 3,
+              'publicTicketCode': 'T-42',
+              'operationId': 'purchase-op',
+              'grid': grid,
+              'purchasedAt': '2026-05-01T10:00:00Z',
+            },
+          };
+
+          await expectLater(
+            GameApi(dio).purchaseTicket(7, 'purchase-key'),
+            throwsA(
+              isA<ApiError>()
+                  .having(
+                    (error) => error.code,
+                    'code',
+                    'TRANSACTION_RESPONSE_INVALID',
+                  )
+                  .having(
+                    (error) => error.outcomeUnknown,
+                    'outcomeUnknown',
+                    isTrue,
+                  ),
+            ),
+          );
+          expect(
+            adapter.requests.last.headers['Idempotency-Key'],
+            'purchase-key',
+          );
+        }
+      },
+    );
+
+    test(
       'routes a single-ticket quantity through the compatible endpoint',
       () async {
         adapter.response = {

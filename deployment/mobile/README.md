@@ -57,7 +57,10 @@ backend calculates the SHA-256 checksum and displays it with the current
 release details. On the first production rollout, apply the updated Nginx
 template on the Bingo host with
 `sudo bash deployment/aws/setup-web-host.sh` so the public route and large
-upload request limit are active.
+upload request limit are active. Before replacing the current release, the
+backend also parses the binary Android manifest and verifies the Player package,
+API 24 minimum, v2 APK signature, and pinned signing certificate from
+`android-signing-certificates.json`.
 
 The production script requires the existing Player release keystore and refuses
 to generate a replacement. Back up `deployment/mobile/signing/` securely and

@@ -225,7 +225,16 @@ class GameApi {
       ticket.operationId.isNotEmpty &&
       ticket.purchasedAt.millisecondsSinceEpoch > 0 &&
       ticket.grid.length == 5 &&
-      ticket.grid.every((row) => row.length == 5);
+      ticket.grid.asMap().entries.every(
+        (row) =>
+            row.value.length == 5 &&
+            row.value.asMap().entries.every(
+              (cell) => row.key == 2 && cell.key == 2
+                  ? cell.value == 0
+                  : cell.value >= cell.key * 15 + 1 &&
+                        cell.value <= (cell.key + 1) * 15,
+            ),
+      );
 
   Future<GameSession> getSession(int sessionId) async {
     final response = await _dio.get<Map<String, dynamic>>(

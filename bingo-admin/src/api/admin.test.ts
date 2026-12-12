@@ -155,7 +155,10 @@ describe("admin API client", () => {
     expect(url).toBe("/api/v1/admin/player-app/apk");
     expect(form).toBeInstanceOf(FormData);
     expect((form as FormData).get("file")).toBe(file);
-    expect(config).toEqual({ onUploadProgress: expect.any(Function) });
+    expect(config).toEqual({
+      timeout: 3600000,
+      onUploadProgress: expect.any(Function),
+    });
   });
 
   it("returns an empty room list when the admin database has no rooms", async () => {

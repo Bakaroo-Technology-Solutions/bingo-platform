@@ -41,6 +41,7 @@ class StompLiveGameTransport
     this.heartbeatIncoming = const Duration(seconds: 10),
     this.heartbeatTimeoutMultiplier = 2,
     this.connectTimeout = const Duration(seconds: 15),
+    this.frameSender,
   }) : assert(heartbeatOutgoing >= Duration.zero),
        assert(heartbeatIncoming >= Duration.zero),
        assert(heartbeatTimeoutMultiplier >= 1),
@@ -52,6 +53,7 @@ class StompLiveGameTransport
   final Duration heartbeatIncoming;
   final int heartbeatTimeoutMultiplier;
   final Duration connectTimeout;
+  final void Function(String frame)? frameSender;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -350,13 +352,11 @@ class StompLiveGameTransport
     _failureReported = true;
     _connected = false;
     _stopHeartbeat();
-    if (wasConnected) {
-      _onError?.call(error);
-      return;
-    }
     final completer = _connectCompleter;
     if (completer != null && !completer.isCompleted) {
       completer.completeError(error);
+    } else if (wasConnected) {
+      _onError?.call(error);
     } else {
       _onError?.call(error);
     }
@@ -458,7 +458,12 @@ class StompLiveGameTransport
     buffer.write(body);
     buffer.write('\u0000');
     try {
-      _channel?.sink.add(buffer.toString());
+      final frame = buffer.toString();
+      if (frameSender != null) {
+        frameSender!(frame);
+      } else {
+        _channel?.sink.add(frame);
+      }
       _lastClientActivity = DateTime.now();
     } on Object catch (error) {
       _signalConnectedError(error);

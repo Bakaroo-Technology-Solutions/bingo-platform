@@ -179,6 +179,7 @@ export async function uploadPlayerApk(file: File, onProgress?: (percentage: numb
     "/api/v1/admin/player-app/apk",
     form,
     {
+      timeout: 3600000,
       onUploadProgress: event => {
         if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
       },

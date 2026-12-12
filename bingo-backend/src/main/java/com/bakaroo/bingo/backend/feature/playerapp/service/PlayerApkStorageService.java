@@ -16,7 +16,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Set;
-import java.util.zip.ZipFile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -34,20 +33,23 @@ public class PlayerApkStorageService {
     private final boolean enabled;
     private final Path storageDirectory;
     private final String downloadUrl;
+    private final PlayerApkValidator apkValidator;
 
     public PlayerApkStorageService(
             @Value("${app.player-apk.enabled:false}") boolean enabled,
             @Value("${app.player-apk.storage-directory:/tmp/bingo-apk}") String storageDirectory,
-            @Value("${app.player-apk.download-url:}") String downloadUrl) {
+            @Value("${app.player-apk.download-url:}") String downloadUrl,
+            PlayerApkValidator apkValidator) {
         this.enabled = enabled;
         this.storageDirectory = Path.of(storageDirectory).toAbsolutePath().normalize();
         this.downloadUrl = downloadUrl;
+        this.apkValidator = apkValidator;
         if (enabled && (downloadUrl == null || downloadUrl.isBlank())) {
             throw new IllegalStateException("A public download URL is required when APK uploads are enabled");
         }
     }
 
-    public PlayerApkReleaseResponse currentRelease() throws IOException {
+    public synchronized PlayerApkReleaseResponse currentRelease() throws IOException {
         if (!enabled) {
             return new PlayerApkReleaseResponse(false, false, null, 0, null, null);
         }
@@ -63,7 +65,7 @@ public class PlayerApkStorageService {
         return releaseMetadata(apk);
     }
 
-    public PlayerApkReleaseResponse upload(MultipartFile file) throws IOException {
+    public synchronized PlayerApkReleaseResponse upload(MultipartFile file) throws IOException {
         if (!enabled) {
             throw new BadRequestException("APK_UPLOAD_DISABLED", "APK uploads are not enabled in this environment");
         }
@@ -82,7 +84,7 @@ public class PlayerApkStorageService {
         Path temporaryApk = Files.createTempFile(storageDirectory, ".bingo-player-android-", ".tmp");
         try {
             copyBounded(file, temporaryApk);
-            validateApkArchive(temporaryApk);
+            apkValidator.validate(temporaryApk);
             Files.setPosixFilePermissions(temporaryApk, PUBLIC_READ_FILE_PERMISSIONS);
             Path target = apkPath();
             try {
@@ -112,16 +114,6 @@ public class PlayerApkStorageService {
         }
         if (bytesWritten == 0) {
             throw new BadRequestException("APK_FILE_REQUIRED", "Choose a non-empty APK file");
-        }
-    }
-
-    private static void validateApkArchive(Path apk) throws IOException {
-        try (ZipFile archive = new ZipFile(apk.toFile())) {
-            if (archive.getEntry("AndroidManifest.xml") == null) {
-                throw new BadRequestException("INVALID_APK_FILE", "The selected file is not a valid Android APK");
-            }
-        } catch (java.util.zip.ZipException exception) {
-            throw new BadRequestException("INVALID_APK_FILE", "The selected file is not a valid Android APK");
         }
     }
 

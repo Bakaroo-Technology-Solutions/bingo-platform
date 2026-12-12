@@ -1945,6 +1945,10 @@ class _TransferSubmissionScreenState
         setState(() {
           _errorMessage = AppLocalizations.of(context)!.walletPendingSaveError;
           _submitting = false;
+          if (!_transferOutcomeUnknown) {
+            _pendingTransfer = null;
+            _transferIdempotencyKey = null;
+          }
         });
       }
       return;

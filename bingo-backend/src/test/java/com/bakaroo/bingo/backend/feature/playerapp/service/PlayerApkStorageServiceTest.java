@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,6 +62,22 @@ class PlayerApkStorageServiceTest {
     }
 
     @Test
+    void rejectsFakeManifestAndKeepsExistingReleaseIntact() throws Exception {
+        Path storedApk = temporaryDirectory.resolve("bingo-player-android.apk");
+        byte[] currentRelease = "working-release".getBytes();
+        Files.write(storedApk, currentRelease);
+        var service = new PlayerApkStorageService(
+                true,
+                temporaryDirectory.toString(),
+                DOWNLOAD_URL,
+                new AndroidPlayerApkValidator(new ObjectMapper()));
+
+        assertThrows(BadRequestException.class, () -> service.upload(apk("fake.apk")));
+
+        assertEquals(new String(currentRelease), Files.readString(storedApk));
+    }
+
+    @Test
     void replacesThePublishedApkAfterValidatingTheNewArchive() throws Exception {
         PlayerApkStorageService service = service(true);
         var first = service.upload(apk("first.apk"));
@@ -96,7 +114,17 @@ class PlayerApkStorageServiceTest {
 
     private PlayerApkStorageService service(boolean enabled) {
         return new PlayerApkStorageService(enabled, temporaryDirectory.toString(),
-                enabled ? DOWNLOAD_URL : "");
+                enabled ? DOWNLOAD_URL : "", PlayerApkStorageServiceTest::validateTestArchive);
+    }
+
+    private static void validateTestArchive(Path apk) throws IOException {
+        try (ZipFile archive = new ZipFile(apk.toFile())) {
+            if (archive.getEntry("AndroidManifest.xml") == null) {
+                throw new BadRequestException("INVALID_APK_FILE", "Invalid test archive");
+            }
+        } catch (java.util.zip.ZipException exception) {
+            throw new BadRequestException("INVALID_APK_FILE", "Invalid test archive");
+        }
     }
 
     private static MockMultipartFile apk(String name) {

@@ -357,6 +357,55 @@ void main() {
     },
   );
 
+  testWidgets('does not reuse transfer details after pending-save failure', (
+    tester,
+  ) async {
+    final repository = _TransferRepository();
+    final storage = _MemoryPendingWalletMutationStorage()
+      ..failNextTransferWrite = true;
+    _setTestViewport(tester);
+    await tester.pumpWidget(
+      _app(repository, initialTab: 2, mutationStorage: storage),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-open-transfer-form-button')),
+    );
+    await tester.pumpAndSettle();
+
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(TransferSubmissionScreen)),
+    )!;
+    await tester.enterText(find.byType(TextField).first, '251911000099');
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.tap(find.text(localizations.lookupRecipient));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-submit-transfer-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(localizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(repository.calls, 0);
+    expect(await storage.readTransfer(7), isNull);
+
+    await tester.enterText(find.byType(TextField).first, '251911000088');
+    await tester.enterText(find.byType(TextField).at(1), '20');
+    await tester.tap(find.text(localizations.lookupRecipient));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-submit-transfer-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(localizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(repository.calls, 1);
+    expect(repository.requests.single.recipientPhoneNumber, '251911000088');
+    expect(repository.requests.single.amount, 20);
+  });
+
   testWidgets('deposit field validation is localized in Amharic', (
     tester,
   ) async {
@@ -523,6 +572,7 @@ class _MemoryPendingWalletMutationStorage
     implements PendingWalletMutationStorage {
   final Map<int, String> deposits = {};
   final Map<int, String> transfers = {};
+  bool failNextTransferWrite = false;
 
   @override
   Future<PendingDeposit?> readDeposit(int userId) async {
@@ -548,6 +598,10 @@ class _MemoryPendingWalletMutationStorage
 
   @override
   Future<void> writeTransfer(int userId, PendingWalletTransfer pending) async {
+    if (failNextTransferWrite) {
+      failNextTransferWrite = false;
+      throw StateError('Unable to persist transfer');
+    }
     transfers[userId] = pending.encode();
   }
 
