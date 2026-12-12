@@ -30,7 +30,7 @@ test('existing admin lifecycle presents funding, rules, claim review and wallet 
     configuredPrizes: [{ prizeType: 'LINE', amount: '500.00', settlementPath: 'PLAYER_WALLET' }],
     ticketCount: 10, drawCount: 0, createdAt: '2026-11-11', updatedAt: '2026-11-11',
     minimumHouseMarginBps: 2000, claimWindowSeconds: 86400, payoutsEnabled: true,
-    funding: { cashBackedRevenue: '1000.00', prizeLiability: '500.00', costReserve: '25.00', requiredHouseRetention: '200.00', totalRequired: '725.00', funded: true },
+    funding: { ticketSalesRevenue: '1000.00', prizeLiability: '500.00', costReserve: '25.00', requiredHouseRetention: '200.00', totalRequired: '725.00', funded: true },
   });
   const paged = (content: unknown[]) => ({ content, page: 0, size: 20, totalElements: content.length, totalPages: 1, first: true, last: true });
   const walletCredit = () => ({ id: 24, winClaimId: 12, sessionId: 9, ticketId: 44, claimantId: 31, claimantDisplayName: 'Test player',
@@ -52,7 +52,7 @@ test('existing admin lifecycle presents funding, rules, claim review and wallet 
   });
   await page.goto('/sessions/9');
   await expect(page.getByText('Minimum house margin: 20%')).toBeVisible();
-  await expect(page.getByText(/Cash-backed sales: 1000.00/)).toBeVisible();
+  await expect(page.getByText(/Ticket sales: 1000.00/)).toBeVisible();
   await page.getByTestId('session-transition-started').click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByTestId('automatic-draw-button')).toBeEnabled();

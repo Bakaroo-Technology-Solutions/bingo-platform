@@ -62,6 +62,22 @@
 			"problemMatcher": []
 		},
 		{
+			"label": "Prepare Bingo Player Android backend tunnel",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\scripts\\Set-BingoAndroidBackendTunnel.ps1"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}"
+			},
+			"problemMatcher": []
+		},
+		{
 			"label": "Verify before push",
 			"type": "shell",
 			"command": "powershell",
