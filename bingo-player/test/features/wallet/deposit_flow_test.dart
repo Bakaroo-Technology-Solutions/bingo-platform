@@ -11,11 +11,68 @@ import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('shows Telebirr recipients and copies only the phone number', (
+    tester,
+  ) async {
+    final repository = _DepositRepository()
+      ..receivingAccounts = const [
+        DepositReceivingAccount(
+          id: 21,
+          bankName: 'Telebirr',
+          accountNumber: '0914708903',
+          accountHolderName: 'Ephrem Tesfaye',
+          currency: 'ETB',
+        ),
+        DepositReceivingAccount(
+          id: 22,
+          bankName: 'Other bank',
+          accountNumber: '1234567890',
+          accountHolderName: 'Not shown',
+          currency: 'ETB',
+        ),
+      ];
+    final copiedNumbers = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedNumbers.add(
+            (call.arguments as Map<dynamic, dynamic>)['text'] as String,
+          );
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    _setTestViewport(tester);
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0914708903 (Ephrem)'), findsOneWidget);
+    expect(find.text('1234567890 (Not)'), findsNothing);
+    await tester.tap(find.byTooltip('Copy phone number'));
+    await tester.pumpAndSettle();
+
+    expect(copiedNumbers, ['0914708903']);
+    expect(find.text('Telebirr number copied.'), findsOneWidget);
+  });
+
   testWidgets('renders transaction history with pagination controls', (
     tester,
   ) async {
@@ -497,6 +554,11 @@ class _DepositRepository extends WalletRepository {
   final requests = <DepositRequest>[];
   int balanceCalls = 0;
   bool rejectAboveChangedMaximum = false;
+  List<DepositReceivingAccount> receivingAccounts = const [];
+
+  @override
+  Future<List<DepositReceivingAccount>> getDepositReceivingAccounts() async =>
+      receivingAccounts;
 
   @override
   Future<WalletBalance> getBalance() async {
@@ -551,6 +613,10 @@ class _TransferRepository extends WalletRepository {
   int calls = 0;
   final keys = <String>[];
   final requests = <WalletTransferRequest>[];
+
+  @override
+  Future<List<DepositReceivingAccount>> getDepositReceivingAccounts() async =>
+      const [];
 
   @override
   Future<WalletBalance> getBalance() async => WalletBalance(

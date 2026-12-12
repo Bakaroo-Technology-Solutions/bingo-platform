@@ -2,6 +2,8 @@ package com.bakaroo.bingo.backend.feature.wallet.controller;
 
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountResponse;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import jakarta.validation.Valid;
@@ -33,6 +35,29 @@ public class DepositBankAccountController {
     public DepositBankAccountResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositBankAccountRequest request) {
         return service.create(principal, request);
+    }
+
+    @GetMapping("/admin/deposit-bank-accounts/telebirr")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<TelebirrDepositAccountResponse> telebirrRecipients() {
+        return service.telebirrRecipients();
+    }
+
+    @PostMapping("/admin/deposit-bank-accounts/telebirr")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TelebirrDepositAccountResponse createTelebirrRecipient(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody TelebirrDepositAccountRequest request) {
+        return service.createTelebirrRecipient(principal, request);
+    }
+
+    @PutMapping("/admin/deposit-bank-accounts/telebirr/{accountId}/enabled")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TelebirrDepositAccountResponse setTelebirrRecipientEnabled(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable Long accountId,
+            @RequestParam boolean enabled) {
+        return service.setTelebirrRecipientEnabled(principal, accountId, enabled);
     }
 
     @PutMapping("/admin/deposit-bank-accounts/{accountId}/active")

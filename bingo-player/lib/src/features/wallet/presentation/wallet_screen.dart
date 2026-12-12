@@ -18,6 +18,7 @@ import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -32,6 +33,11 @@ final walletDepositPaymentInstructionsProvider =
     FutureProvider.autoDispose<PaymentInstructions>(
       (ref) =>
           ref.read(walletRepositoryProvider).getDepositPaymentInstructions(),
+    );
+
+final walletDepositReceivingAccountsProvider =
+    FutureProvider.autoDispose<List<DepositReceivingAccount>>(
+      (ref) => ref.read(walletRepositoryProvider).getDepositReceivingAccounts(),
     );
 
 final walletTransactionsProvider = FutureProvider.autoDispose
@@ -509,6 +515,9 @@ class _DepositSubmissionScreenState
     final paymentInstructionsAsync = ref.watch(
       walletDepositPaymentInstructionsProvider,
     );
+    final receivingAccountsAsync = ref.watch(
+      walletDepositReceivingAccountsProvider,
+    );
     final paymentInstructionsReady =
         paymentInstructionsAsync.asData?.value.paymentInstructions
             .trim()
@@ -578,144 +587,211 @@ class _DepositSubmissionScreenState
                         ),
                         const SizedBox(height: 12),
                       ],
-                      Form(
-                        key: _depositFormKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      Text(
+                        localizations.telebirrDepositNumbersTitle,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      receivingAccountsAsync.when(
+                        loading: () => Text(
+                          localizations.telebirrDepositNumbersLoading,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        error: (error, stack) => Row(
                           children: [
-                            TextFormField(
-                              key: const ValueKey('deposit-amount-field'),
-                              controller: _depositAmountController,
-                              enabled:
-                                  !_submittingDeposit &&
-                                  !_restoringPendingDeposit &&
-                                  !_pendingDepositRestoreFailed &&
-                                  !_depositOutcomeUnknown,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    '${localizations.amountLabel} (${balance.currency})',
-                                errorText: fieldErrorMessage(
-                                  _depositApiError,
-                                  'submittedCashAmount',
-                                  localizations,
-                                ),
-                              ),
-                              validator: (value) => depositAmountError(
-                                value ?? '',
-                                minimum: balance.minimumDepositAmount,
-                                maximum: balance.maximumDepositAmount,
-                                l10n: localizations,
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
+                            Expanded(
                               child: Text(
-                                localizations.depositAmountMaximum(
-                                  '${NumberFormat.decimalPattern(localizations.localeName).format(num.tryParse(balance.maximumDepositAmount) ?? 0)} ${balance.currency}',
-                                ),
-                                key: const ValueKey('deposit-maximum-hint'),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              key: const ValueKey('deposit-reference-field'),
-                              controller: _depositReferenceController,
-                              enabled:
-                                  !_submittingDeposit &&
-                                  !_restoringPendingDeposit &&
-                                  !_pendingDepositRestoreFailed &&
-                                  !_depositOutcomeUnknown,
-                              decoration: InputDecoration(
-                                labelText: localizations.telebirrReferenceLabel,
-                                errorText: fieldErrorMessage(
-                                  _depositApiError,
-                                  'telebirrReference',
-                                  localizations,
-                                ),
-                              ),
-                              validator: (value) => depositReferenceError(
-                                value ?? '',
-                                localizations,
-                              ),
-                            ),
-                            if (_depositError != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                _depositError!,
+                                localizations.telebirrDepositNumbersError,
                                 style: TextStyle(
                                   color: Theme.of(context).colorScheme.error,
                                 ),
                               ),
-                            ],
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 12,
-                              children: [
-                                OutlinedButton(
-                                  onPressed:
-                                      _submittingDeposit ||
-                                          _restoringPendingDeposit ||
-                                          _pendingDepositRestoreFailed ||
-                                          _depositOutcomeUnknown
-                                      ? null
-                                      : _cancelDeposit,
-                                  child: Text(localizations.cancel),
-                                ),
-                                FilledButton(
-                                  key: const ValueKey(
-                                    'wallet-confirm-deposit-button',
-                                  ),
-                                  onPressed:
-                                      _submittingDeposit ||
-                                          _restoringPendingDeposit ||
-                                          _pendingDepositRestoreFailed ||
-                                          !paymentInstructionsReady
-                                      ? null
-                                      : () => _confirmDeposit(balance.currency),
-                                  child: _submittingDeposit
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : Text(
-                                          _restoringPendingDeposit
-                                              ? localizations.loading
-                                              : _depositOutcomeUnknown
-                                              ? localizations.retry
-                                              : localizations.confirm,
-                                        ),
-                                ),
-                              ],
                             ),
-                            if (_pendingDepositRestoreFailed)
-                              TextButton(
-                                key: const ValueKey(
-                                  'wallet-retry-pending-deposit-restore',
-                                ),
-                                onPressed: () {
-                                  _pendingDepositRestoreStarted = false;
-                                  final userId = ref
-                                      .read(authSessionControllerProvider)
-                                      .session
-                                      ?.user
-                                      .id;
-                                  if (userId != null) {
-                                    unawaited(_restorePendingDeposit(userId));
-                                  }
-                                },
-                                child: Text(localizations.retry),
+                            TextButton(
+                              onPressed: () => ref.invalidate(
+                                walletDepositReceivingAccountsProvider,
                               ),
+                              child: Text(localizations.retry),
+                            ),
                           ],
                         ),
+                        data: (accounts) {
+                          final telebirrAccounts = accounts
+                              .where(
+                                (account) =>
+                                    account.bankName.toLowerCase() ==
+                                    'telebirr',
+                              )
+                              .toList(growable: false);
+                          if (telebirrAccounts.isEmpty) {
+                            return Text(
+                              localizations.telebirrDepositNumbersEmpty,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            );
+                          }
+                          return Column(
+                            children: telebirrAccounts
+                                .map(
+                                  (account) => ListTile(
+                                    key: ValueKey(
+                                      'telebirr-recipient-${account.id}',
+                                    ),
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(
+                                      _telebirrRecipientLabel(account),
+                                    ),
+                                    trailing: IconButton(
+                                      tooltip: localizations.copyPhoneNumber,
+                                      onPressed: () => _copyPhoneNumber(
+                                        account.accountNumber,
+                                      ),
+                                      icon: const Icon(Icons.copy_rounded),
+                                    ),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          );
+                        },
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SectionCard(
+                  child: Form(
+                    key: _depositFormKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextFormField(
+                          key: const ValueKey('deposit-amount-field'),
+                          controller: _depositAmountController,
+                          enabled:
+                              !_submittingDeposit &&
+                              !_restoringPendingDeposit &&
+                              !_pendingDepositRestoreFailed &&
+                              !_depositOutcomeUnknown,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText:
+                                '${localizations.amountLabel} (${balance.currency})',
+                            errorText: fieldErrorMessage(
+                              _depositApiError,
+                              'submittedCashAmount',
+                              localizations,
+                            ),
+                          ),
+                          validator: (value) => depositAmountError(
+                            value ?? '',
+                            minimum: balance.minimumDepositAmount,
+                            maximum: balance.maximumDepositAmount,
+                            l10n: localizations,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            localizations.depositAmountMaximum(
+                              '${NumberFormat.decimalPattern(localizations.localeName).format(num.tryParse(balance.maximumDepositAmount) ?? 0)} ${balance.currency}',
+                            ),
+                            key: const ValueKey('deposit-maximum-hint'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          key: const ValueKey('deposit-reference-field'),
+                          controller: _depositReferenceController,
+                          enabled:
+                              !_submittingDeposit &&
+                              !_restoringPendingDeposit &&
+                              !_pendingDepositRestoreFailed &&
+                              !_depositOutcomeUnknown,
+                          decoration: InputDecoration(
+                            labelText: localizations.telebirrReferenceLabel,
+                            errorText: fieldErrorMessage(
+                              _depositApiError,
+                              'telebirrReference',
+                              localizations,
+                            ),
+                          ),
+                          validator: (value) =>
+                              depositReferenceError(value ?? '', localizations),
+                        ),
+                        if (_depositError != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            _depositError!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            OutlinedButton(
+                              onPressed:
+                                  _submittingDeposit ||
+                                      _restoringPendingDeposit ||
+                                      _pendingDepositRestoreFailed ||
+                                      _depositOutcomeUnknown
+                                  ? null
+                                  : _cancelDeposit,
+                              child: Text(localizations.cancel),
+                            ),
+                            FilledButton(
+                              key: const ValueKey(
+                                'wallet-confirm-deposit-button',
+                              ),
+                              onPressed:
+                                  _submittingDeposit ||
+                                      _restoringPendingDeposit ||
+                                      _pendingDepositRestoreFailed ||
+                                      !paymentInstructionsReady
+                                  ? null
+                                  : () => _confirmDeposit(balance.currency),
+                              child: _submittingDeposit
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      _restoringPendingDeposit
+                                          ? localizations.loading
+                                          : _depositOutcomeUnknown
+                                          ? localizations.retry
+                                          : localizations.confirm,
+                                    ),
+                            ),
+                          ],
+                        ),
+                        if (_pendingDepositRestoreFailed)
+                          TextButton(
+                            key: const ValueKey(
+                              'wallet-retry-pending-deposit-restore',
+                            ),
+                            onPressed: () {
+                              _pendingDepositRestoreStarted = false;
+                              final userId = ref
+                                  .read(authSessionControllerProvider)
+                                  .session
+                                  ?.user
+                                  .id;
+                              if (userId != null) {
+                                unawaited(_restorePendingDeposit(userId));
+                              }
+                            },
+                            child: Text(localizations.retry),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -724,6 +800,31 @@ class _DepositSubmissionScreenState
         ),
       ),
     );
+  }
+
+  String _telebirrRecipientLabel(DepositReceivingAccount account) {
+    final nameParts = account.accountHolderName.trim().split(RegExp(r'\s+'));
+    final firstName = nameParts.isEmpty ? '' : nameParts.first;
+    return firstName.isEmpty
+        ? account.accountNumber
+        : '${account.accountNumber} ($firstName)';
+  }
+
+  Future<void> _copyPhoneNumber(String phoneNumber) async {
+    final localizations = AppLocalizations.of(context)!;
+    try {
+      await Clipboard.setData(ClipboardData(text: phoneNumber));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(localizations.telebirrNumberCopyFailed)),
+      );
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(localizations.telebirrNumberCopied)));
   }
 }
 

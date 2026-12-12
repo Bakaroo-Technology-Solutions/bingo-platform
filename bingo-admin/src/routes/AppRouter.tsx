@@ -86,6 +86,11 @@ const PromotionalRewardsPage = lazy(() =>
 const WalletDepositPolicyPage = lazy(() =>
   import("../features/wallet/WalletDepositPolicyPage").then((module) => ({ default: module.WalletDepositPolicyPage })),
 );
+const TelebirrDepositAccountsPage = lazy(() =>
+  import("../features/wallet/TelebirrDepositAccountsPage").then((module) => ({
+    default: module.TelebirrDepositAccountsPage,
+  })),
+);
 const ScheduledSessionStartPolicyPage = lazy(() =>
   import("../features/game/ScheduledSessionStartPolicyPage").then((module) => ({
     default: module.ScheduledSessionStartPolicyPage,
@@ -180,6 +185,7 @@ export function AppRouter() {
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
+              <Route path="wallet/telebirr-numbers" element={<TelebirrDepositAccountsPage />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
             </Route>
           </Route>

@@ -882,6 +882,19 @@ export interface DepositBankAccountResponse {
   playerDepositsEnabled: boolean;
 }
 
+export interface TelebirrDepositAccountResponse {
+  id: number;
+  fullName: string;
+  phoneNumber: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+}
+
+export interface TelebirrDepositAccountRequest {
+  fullName: string;
+  phoneNumber: string;
+}
+
 export interface DepositStatementEntryResponse {
   id: number;
   receivingBankAccountId: number;
@@ -1324,6 +1337,35 @@ export async function verifyDeposit(depositId: number, statementEntryId: number,
 
 export async function depositReceivingAccounts() {
   const { data } = await http.get<DepositBankAccountResponse[]>('/api/v1/admin/deposit-bank-accounts');
+  return data;
+}
+
+export async function telebirrDepositAccounts() {
+  const { data } = await http.get<TelebirrDepositAccountResponse[]>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+  );
+  return data;
+}
+
+export async function createTelebirrDepositAccount(
+  request: TelebirrDepositAccountRequest,
+) {
+  const { data } = await http.post<TelebirrDepositAccountResponse>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+    request,
+  );
+  return data;
+}
+
+export async function setTelebirrDepositAccountActive(
+  accountId: number,
+  active: boolean,
+) {
+  const { data } = await http.put<TelebirrDepositAccountResponse>(
+    `/api/v1/admin/deposit-bank-accounts/telebirr/${accountId}/enabled`,
+    null,
+    { params: { enabled: active } },
+  );
   return data;
 }
 

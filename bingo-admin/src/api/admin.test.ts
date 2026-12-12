@@ -83,10 +83,48 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/rooms", {
       params: { page: 0, size: 100, query: undefined, active: undefined },
     });
-
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/rooms", {
       params: { page: 1, size: 100, query: undefined, active: undefined },
     });
+  });
+
+  it("manages Telebirr recipients through the admin-only endpoints", async () => {
+    const recipient = {
+      id: 12,
+      fullName: "Ephrem Tesfaye",
+      phoneNumber: "0914708903",
+      active: true,
+      playerDepositsEnabled: true,
+    };
+    httpMock.get.mockResolvedValueOnce({ data: [recipient] });
+    httpMock.post.mockResolvedValueOnce({ data: recipient });
+    httpMock.put.mockResolvedValueOnce({
+      data: { ...recipient, active: false, playerDepositsEnabled: false },
+    });
+
+    expect(await adminApi.telebirrDepositAccounts()).toEqual([recipient]);
+    expect(await adminApi.createTelebirrDepositAccount({
+      fullName: recipient.fullName,
+      phoneNumber: recipient.phoneNumber,
+    })).toEqual(recipient);
+    expect(await adminApi.setTelebirrDepositAccountActive(recipient.id, false)).toEqual({
+      ...recipient,
+      active: false,
+      playerDepositsEnabled: false,
+    });
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr",
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr",
+      { fullName: recipient.fullName, phoneNumber: recipient.phoneNumber },
+    );
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/deposit-bank-accounts/telebirr/12/enabled",
+      null,
+      { params: { enabled: false } },
+    );
   });
 
   it("validates public activation and password-reset tokens without the session client", async () => {
