@@ -102,12 +102,13 @@ class LocalReleaseInstallerTest(unittest.TestCase):
         self.assertIn('Physical iPhones cannot reach', result.stderr)
         self.assertFalse(any(c[:2] == ['flutter', 'build'] for c in calls))
 
-    def test_physical_iphone_lan_uses_debug(self):
+    def test_physical_iphone_lan_uses_explicit_local_profile(self):
         result, calls = self.run_installer('ios-physical', 'local', INSTALLER_TEST_IPHONE='1',
                                            LOCAL_API_BASE_URL='http://192.168.1.20:8080')
         self.assertEqual(result.returncode, 0, result.stderr)
         build = next(c for c in calls if c[:3] == ['flutter', 'build', 'ios'])
-        self.assertIn('--debug', build)
+        self.assertIn('--profile', build)
+        self.assertIn('--dart-define=BINGO_LOCAL_DEVELOPMENT=true', build)
         self.assertNotIn('--simulator', build)
         self.assertIn('--dart-define=API_BASE_URL=http://192.168.1.20:8080', build)
 

@@ -107,6 +107,16 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                         @Param("graceCutoff") Instant graceCutoff,
                         @Param("now") Instant now);
 
+    @Query(value = """
+            select id from bingo_sessions
+            where id > :afterId and (state in ('STARTED', 'DRAWING')
+                or (state = 'CLOSED' and ended_at is not null and claim_window_seconds is not null
+                    and timestampadd(SECOND, claim_window_seconds, ended_at) >= :now))
+            order by id
+            """, nativeQuery = true)
+    List<Long> findAutomaticClaimSessionIds(@Param("afterId") Long afterId,
+            @Param("now") Instant now, Pageable pageable);
+
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 
     List<GameSession> findByStateInOrderByScheduledStartAtAscIdAsc(List<GameSessionState> states);

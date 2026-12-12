@@ -91,9 +91,9 @@ describe("SessionTicketsPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Session ticket lookup" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to sessions" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Back to session" })).toHaveAttribute(
       "href",
-      "/sessions",
+      "/sessions/15",
     );
     expect(screen.getByText("BT-15-081")).toBeInTheDocument();
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([

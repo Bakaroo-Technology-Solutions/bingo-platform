@@ -23,7 +23,10 @@ class AppConfig {
         ),
         apiBaseUrlLabel: 'API_BASE_URL',
         webSocketBaseUrl: const String.fromEnvironment('WS_BASE_URL'),
-        isProduction: !kDebugMode,
+        // Hosted release builds always retain production URL validation.
+        isProduction: !kDebugMode &&
+            !(kProfileMode &&
+                const bool.fromEnvironment('BINGO_LOCAL_DEVELOPMENT')),
         allowInsecureTestApi: const bool.fromEnvironment(
           'BINGO_TEST_ALLOW_INSECURE_HTTP',
         ),

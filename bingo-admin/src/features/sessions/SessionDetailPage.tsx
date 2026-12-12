@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -8,7 +8,12 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Grid,
+  Link,
   Stack,
   Typography,
 } from "@mui/material";
@@ -16,9 +21,12 @@ import { Link as RouterLink, useLocation, useParams } from "react-router-dom";
 import {
   DrawEventResponse,
   GameSessionResponse,
+  playerDetail,
   postDraw,
   sessionDetail,
   sessionDraws,
+  sessionWinners,
+  type AdminPlayerDetailResponse,
   updateSessionState,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
@@ -32,6 +40,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
+import { isScheduledStartInFuture } from "./sessionScheduleTime";
 import { connectLiveDrawStream } from "./liveDrawSocket";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -48,7 +57,13 @@ const transitionActionLabels: Record<string, string> = {
 };
 
 function availableTransitions(session: GameSessionResponse) {
-  const transitions = allowedStates[session.state] ?? [];
+  let transitions = allowedStates[session.state] ?? [];
+  if (
+    session.state === "OPEN" &&
+    !isScheduledStartInFuture(session.scheduledStartAt)
+  ) {
+    transitions = transitions.filter((state) => state !== "STARTED");
+  }
   return transitions.filter(
     (state) =>
       state !== "CANCELLED" || canCancelSession(session),
@@ -63,6 +78,85 @@ function mergeDraws(
   [...existing, ...incoming].forEach((draw) => map.set(draw.sequenceNo, draw));
   return Array.from(map.values()).sort(
     (left, right) => left.sequenceNo - right.sequenceNo,
+  );
+}
+
+function WinnerPlayerDialog({
+  playerId,
+  onClose,
+}: {
+  playerId: number;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const playerQuery = useQuery({
+    queryKey: ["player", playerId],
+    queryFn: () => playerDetail(playerId),
+  });
+  const player: AdminPlayerDetailResponse | undefined = playerQuery.data;
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>{player?.displayName ?? t("Player details")}</DialogTitle>
+      <DialogContent dividers>
+        {playerQuery.isPending ? (
+          <Typography>{t("Loading…")}</Typography>
+        ) : null}
+        {playerQuery.isError ? (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                size="small"
+                onClick={() => void playerQuery.refetch()}
+                disabled={playerQuery.isFetching}
+              >
+                {t("Retry")}
+              </Button>
+            }
+          >
+            {t(
+              getUserFacingErrorMessage(playerQuery.error) ??
+                "Unable to load player details.",
+            )}
+          </Alert>
+        ) : null}
+        {player ? (
+          <Stack spacing={1.5}>
+            <Box>
+              <Typography variant="caption" color="text.secondary">
+                {t("Player ID")}
+              </Typography>
+              <Typography>{player.id}</Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">
+                {t("Phone number")}
+              </Typography>
+              <Typography>{player.normalizedPhone || t("Not provided")}</Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">
+                {t("Email")}
+              </Typography>
+              <Typography>{player.email || t("Not provided")}</Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">
+                {t("Account status")}
+              </Typography>
+              <AdminStatusChip
+                status={player.status}
+                label={translateAdminStatus(player.status, t)}
+              />
+            </Box>
+          </Stack>
+        ) : null}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t("Close")}</Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -82,6 +176,7 @@ export function SessionDetailPage() {
   const [drawError, setDrawError] = useState<string | null>(null);
   const [pendingState, setPendingState] = useState<string | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
+  const [selectedWinnerId, setSelectedWinnerId] = useState<number | null>(null);
   const liveSequenceRef = useRef(0);
 
   const sessionQuery = useQuery({
@@ -94,6 +189,13 @@ export function SessionDetailPage() {
     queryKey: ["session-draws", id],
     queryFn: () => sessionDraws(id),
     enabled: Number.isFinite(id),
+  });
+  const winnersQuery = useQuery({
+    queryKey: ["session-winners", id],
+    queryFn: () => sessionWinners(id),
+    enabled:
+      Number.isFinite(id) &&
+      ["CLOSED", "SETTLED"].includes(sessionQuery.data?.state ?? ""),
   });
 
   useEffect(() => {
@@ -199,10 +301,10 @@ export function SessionDetailPage() {
   });
 
   const session: GameSessionResponse | undefined = sessionQuery.data;
-  const sessionTransitions = useMemo(
-    () => (session ? availableTransitions(session) : []),
-    [session],
-  );
+  const sessionTransitions = session ? availableTransitions(session) : [];
+  const scheduledStartPassed =
+    session?.state === "OPEN" &&
+    !isScheduledStartInFuture(session.scheduledStartAt);
   const roles = authSession?.user.roles ?? [];
   const canOperateDraws = roles.includes("ADMIN") && !roles.includes("SUPPORT");
   const sessionCanDraw =
@@ -290,6 +392,74 @@ export function SessionDetailPage() {
             <CardContent sx={{ height: { lg: "100%" }, overflowY: { lg: "auto" } }}>
               <Stack spacing={1.5}>
                 <Typography variant="h6">{t("Session details")}</Typography>
+                {["CLOSED", "SETTLED"].includes(session.state) ? (
+                  <Box>
+                    <Typography variant="subtitle1">{t("Winners")}</Typography>
+                    {winnersQuery.isPending ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {t("Loading…")}
+                      </Typography>
+                    ) : null}
+                    {winnersQuery.isError ? (
+                      <Alert
+                        severity="warning"
+                        action={
+                          <Button
+                            size="small"
+                            onClick={() => void winnersQuery.refetch()}
+                            disabled={winnersQuery.isFetching}
+                          >
+                            {t("Retry")}
+                          </Button>
+                        }
+                      >
+                        {t(
+                          getUserFacingErrorMessage(winnersQuery.error) ??
+                            "Unable to load winners.",
+                        )}
+                      </Alert>
+                    ) : null}
+                    {winnersQuery.data?.length ? (
+                      <Stack spacing={0.75} data-testid="session-winners">
+                        {winnersQuery.data.map((winner) => (
+                          <Box
+                            key={winner.playerId}
+                            display="flex"
+                            alignItems="center"
+                            justifyContent="space-between"
+                            gap={1}
+                            flexWrap="wrap"
+                          >
+                            <Link
+                              component="button"
+                              type="button"
+                              underline="hover"
+                              onClick={() => setSelectedWinnerId(winner.playerId)}
+                            >
+                              {winner.displayName}
+                            </Link>
+                            <Stack direction="row" spacing={0.5} flexWrap="wrap">
+                              {winner.patterns.map((pattern) => (
+                                <Chip
+                                  key={pattern}
+                                  size="small"
+                                  label={translateAdminValue(pattern, t)}
+                                />
+                              ))}
+                            </Stack>
+                          </Box>
+                        ))}
+                      </Stack>
+                    ) : null}
+                    {!winnersQuery.isPending &&
+                    !winnersQuery.isError &&
+                    winnersQuery.data?.length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {t("No winners found.")}
+                      </Typography>
+                    ) : null}
+                  </Box>
+                ) : null}
                 <Typography>
                   {t("Scheduled start:")}{" "}
                   {formatDeviceDateTime(session.scheduledStartAt)}
@@ -379,6 +549,16 @@ export function SessionDetailPage() {
                   </Typography>
                 ) : null}
                 <Stack direction="row" spacing={1} flexWrap="wrap">
+                  {scheduledStartPassed ? (
+                    <Button
+                      component={RouterLink}
+                      to={`/sessions/${session.id}/edit${location.search}`}
+                      size="small"
+                      variant="outlined"
+                    >
+                      {t("Edit")}
+                    </Button>
+                  ) : null}
                   {sessionTransitions.map((nextState: string) => (
                     <Button
                       key={nextState}
@@ -586,6 +766,12 @@ export function SessionDetailPage() {
         }}
         onConfirm={() => pendingState && stateMutation.mutate(pendingState)}
       />
+      {selectedWinnerId != null ? (
+        <WinnerPlayerDialog
+          playerId={selectedWinnerId}
+          onClose={() => setSelectedWinnerId(null)}
+        />
+      ) : null}
       </Stack>
     </Box>
   );

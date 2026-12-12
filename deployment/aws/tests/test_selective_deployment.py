@@ -731,5 +731,29 @@ class TestDatabaseIsolationTest(unittest.TestCase):
                 test_database.mysql_defaults(invalid)
 
 
+class BackendUnitRenderingTest(unittest.TestCase):
+    def test_rendering_preserves_template_and_produces_nonempty_unit_for_each_environment(self):
+        source = BACKEND_DEPLOY.read_text()
+        start = source.index('sed "s|/opt/bingo|$app_root|g; s|bingo-backend|$service_name|g"')
+        end = source.index('systemctl daemon-reload', start)
+        render_and_install = source[start:end]
+        rendering = render_and_install[:render_and_install.index('install -o')]
+        template = (AWS / 'bingo-backend.service').read_text()
+        for app_root, service_name in [('/opt/bingo', 'bingo-backend'),
+                                       ('/opt/bingotest', 'bingo-backend-test')]:
+            with self.subTest(service_name=service_name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'bingo-backend.service').write_text(template)
+                unit = root / 'installed.service'
+                subprocess.run([BASH, '-e', '-c', rendering], check=True,
+                               env={**os.environ, 'incoming': directory, 'app_root': app_root,
+                                    'service_name': service_name})
+                unit = root / f'{service_name}.rendered.service'
+                self.assertEqual((root / 'bingo-backend.service').read_text(), template)
+                rendered = unit.read_text()
+                self.assertIn('[Service]', rendered)
+                self.assertIn(f'WorkingDirectory={app_root}', rendered)
+
+
 if __name__ == '__main__':
     unittest.main()

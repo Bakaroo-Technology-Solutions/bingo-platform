@@ -330,7 +330,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     if (_disposed) {
       return;
     }
-    if (!state.isTerminalSession) {
+    if (!state.isTerminalSession || state.isClaimWindowOpen) {
       await start();
     }
   }
@@ -906,8 +906,14 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       if (_disposed || _pauseRequested) return;
       state = state.copyWith(isLoading: false);
       if (state.isTerminalSession) {
-        _snapshotTimer?.cancel();
-        _snapshotTimer = null;
+        if (state.isClaimWindowOpen) {
+          _snapshotTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+            unawaited(_syncSnapshot());
+          });
+        } else {
+          _snapshotTimer?.cancel();
+          _snapshotTimer = null;
+        }
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
@@ -975,8 +981,14 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       await _loadSnapshotAndHistory();
       await _drainBufferedDraws();
       if (!_disposed && state.isTerminalSession) {
-        _snapshotTimer?.cancel();
-        _snapshotTimer = null;
+        if (state.isClaimWindowOpen) {
+          _snapshotTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+            unawaited(_syncSnapshot());
+          });
+        } else {
+          _snapshotTimer?.cancel();
+          _snapshotTimer = null;
+        }
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
