@@ -145,6 +145,7 @@
   "errorGameNotOpen": "This game is not currently open for draws.",
   "errorGameFull": "This game is full. Choose another game.",
   "errorTicketSalesCutoffReached": "Ticket sales closed at the scheduled session start time.",
+  "errorTicketPriceChanged": "The ticket price or currency changed. Review the updated quote and try again.",
   "errorPlayerTicketLimitReached": "You have reached the ticket limit for this session.",
   "ticketLimitReachedTitle": "Ticket limit reached",
   "ticketLimitReachedBody": "You can buy up to {maxTickets} tickets for this session.",
@@ -311,6 +312,9 @@
   "sessionsLoadError": "Couldn't load sessions. Check your connection and retry.",
   "sessionSchedule": "Scheduled start (UTC)",
   "gamePatterns": "Game patterns",
+  "spectatorWinningPatterns": "Winning patterns",
+  "spectatorNoWinner": "No winning pattern was completed in this game.",
+  "spectatorResultsUnavailable": "Unable to load the final game results.",
   "sessionStatus": "Status: {state}",
   "@sessionStatus": {
     "placeholders": {
@@ -742,5 +746,25 @@
   "inviteFriendsCompactDescription": "Share your referral code with friends.",
   "shareReferral": "Share",
   "referralCodeCopied": "Referral code copied.",
-  "recentCompletedGames": "Completed · Last 7 days"
+  "recentCompletedGames": "Completed · Last 7 days",
+  "availableTicketsTitle": "Available tickets",
+  "purchaseTermsChangedTitle": "Ticket price changed",
+  "purchaseTermsChangedBody": "The ticket price or currency changed. Review the updated total before confirming.",
+  "buyAvailableTicketsPrompt": "Only {count} tickets are available. Do you want to buy {count}?",
+  "buyAvailableTicketsYes": "Yes, buy {count}",
+  "buyAvailableTicketsNo": "No",
+  "@buyAvailableTicketsPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@buyAvailableTicketsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -1,20 +1,11 @@
-import 'package:bingo_player/src/core/network/api_client.dart';
+import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
+import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'live_call_panel.dart';
-
-final spectatorBoardProvider = FutureProvider.autoDispose
-    .family<Map<String, dynamic>, ({int id, String state})>((ref, game) async {
-      final response = await ref
-          .watch(dioProvider)
-          .get<Map<String, dynamic>>(
-            '/api/v1/sessions/${game.id}/spectator-board',
-          );
-      return response.data!;
-    });
 
 class WatchGameScreen extends ConsumerWidget {
   const WatchGameScreen({super.key, required this.session});
@@ -25,120 +16,250 @@ class WatchGameScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final live = ref.watch(liveGameControllerProvider(session.id));
     final current = live.session ?? session;
-    final boardKey = (id: session.id, state: current.state);
-    final board = ref.watch(spectatorBoardProvider(boardKey));
+    final localizations = AppLocalizations.of(context)!;
+    final isTerminal =
+        current.state.toUpperCase() == 'CLOSED' ||
+        current.state.toUpperCase() == 'SETTLED';
+    final winningPatterns = isTerminal
+        ? ref.watch(spectatorWinningPatternsProvider(session.id))
+        : null;
+    final theme = Theme.of(context);
+    final called = live.calledNumbers.toSet();
+    final latest = live.draws.isEmpty ? null : live.draws.last.numberDrawn;
     return Scaffold(
       appBar: AppBar(title: Text(current.sessionName)),
       body: RefreshIndicator(
-        onRefresh: () async {
-          await ref
-              .read(liveGameControllerProvider(session.id).notifier)
-              .refresh();
-          ref.invalidate(spectatorBoardProvider(boardKey));
-        },
+        onRefresh: () =>
+            ref.read(liveGameControllerProvider(session.id).notifier).refresh(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
-            const Text(
-              'Watching only • This ticket is not eligible for you to claim.',
+            Row(
+              children: [
+                const Icon(Icons.visibility_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Watching the game • ${current.state.replaceAll('_', ' ')}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             LiveCallPanel(
               draws: live.draws,
               soundEnabled: false,
-              isLive: !live.isTerminalSession,
+              isLive: !isTerminal,
               connected:
                   live.connectionState == LiveGameConnectionState.connected,
-              finished: live.isTerminalSession,
+              finished: isTerminal,
             ),
             if (live.apiError != null || live.errorMessage != null)
-              const Text('Unable to update the game. Pull down to retry.'),
-            const SizedBox(height: 16),
-            board.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => Column(
-                children: [
-                  const Text('Unable to load the spectator ticket.'),
-                  TextButton(
-                    onPressed: () =>
-                        ref.invalidate(spectatorBoardProvider(boardKey)),
-                    child: const Text('Retry'),
-                  ),
-                ],
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Unable to update the game. Pull down to retry.'),
               ),
-              data: (data) {
-                final grid = (data['grid'] as List)
-                    .map((row) => (row as List).cast<int>())
-                    .toList();
-                final patterns = (data['winningPatterns'] as List)
-                    .cast<String>();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      patterns.isEmpty ? 'Spectator ticket' : 'Winning ticket',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    if (patterns.isNotEmpty)
-                      Text(
-                        'Winning pattern: ${patterns.map((p) => p.replaceAll('_', ' ')).join(', ')}',
-                      ),
-                    if (live.isTerminalSession && patterns.isEmpty)
-                      Text(
-                        current.state == 'CANCELLED'
-                            ? 'Game cancelled'
-                            : 'Game finished • No winning pattern',
-                      ),
-                    if (grid.isEmpty) const Text('No tickets in this game.'),
-                    if (grid.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          for (final letter in 'BINGO'.split(''))
-                            Expanded(child: Center(child: Text(letter))),
-                        ],
-                      ),
-                      for (final row in grid)
-                        Row(
-                          children: [
-                            for (final number in row)
-                              Expanded(
-                                child: AspectRatio(
-                                  aspectRatio: 1,
-                                  child: Container(
-                                    margin: const EdgeInsets.all(2),
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color:
-                                          number == 0 ||
-                                              live.calledNumbers.contains(
-                                                number,
-                                              )
-                                          ? Theme.of(
-                                              context,
-                                            ).colorScheme.primaryContainer
-                                          : Theme.of(context)
-                                                .colorScheme
-                                                .surfaceContainerHighest,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      number == 0 ? 'FREE' : '$number',
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ],
-                );
-              },
+            if (winningPatterns != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                localizations.spectatorWinningPatterns,
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              winningPatterns.when(
+                data: (patterns) => Text(
+                  patterns.isEmpty
+                      ? localizations.spectatorNoWinner
+                      : patterns
+                            .map((pattern) => pattern.replaceAll('_', ' '))
+                            .join(' · '),
+                  style: theme.textTheme.bodySmall,
+                ),
+                error: (error, stackTrace) => Text(
+                  localizations.spectatorResultsUnavailable,
+                  style: theme.textTheme.bodySmall,
+                ),
+                loading: () => const LinearProgressIndicator(),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Full game board',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                Text(
+                  '${called.length} / 75',
+                  style: theme.textTheme.labelLarge,
+                ),
+              ],
             ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                _BoardLegend(
+                  color: SpectatorNumberBoard.calledColor,
+                  label: localizations.calledNumbersLabel,
+                ),
+                _BoardLegend(
+                  color: SpectatorNumberBoard.latestColor,
+                  label: localizations.currentNumber,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SpectatorNumberBoard(calledNumbers: called, latestNumber: latest),
+            if (current.configuredPatterns.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                localizations.gamePatterns,
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                current.configuredPatterns
+                    .map((p) => p.replaceAll('_', ' '))
+                    .join(' · '),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (current.configuredPrizes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(localizations.prizeLabel, style: theme.textTheme.titleSmall),
+              for (final prize in current.configuredPrizes)
+                Text(
+                  '${prize.prizeType.replaceAll('_', ' ')} · ${prize.amount} ${current.currency}',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+/// The shared 75-ball board, independent of any player's ticket or claim rights.
+class SpectatorNumberBoard extends StatelessWidget {
+  const SpectatorNumberBoard({
+    super.key,
+    required this.calledNumbers,
+    this.latestNumber,
+  });
+
+  final Set<int> calledNumbers;
+  final int? latestNumber;
+
+  static const calledColor = Color(0xFF123B68);
+  static const latestColor = Color(0xFFFFC857);
+  static const uncalledColor = Color(0xFFFFFFFF);
+  static const inkColor = Color(0xFF10243A);
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    return Table(
+      key: const ValueKey('spectator-number-board'),
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: [
+        TableRow(
+          children: [
+            for (final letter in 'BINGO'.split(''))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Center(
+                  child: Text(
+                    letter,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        for (var row = 0; row < 15; row++)
+          TableRow(
+            children: [
+              for (var column = 0; column < 5; column++)
+                _number(context, row + column * 15 + 1, localizations),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _number(
+    BuildContext context,
+    int number,
+    AppLocalizations localizations,
+  ) {
+    final called = calledNumbers.contains(number);
+    final latest = called && latestNumber == number;
+    return Semantics(
+      label:
+          '${'BINGO'[(number - 1) ~/ 15]} $number${latest
+              ? ', ${localizations.currentNumber}'
+              : called
+              ? ', ${localizations.calledNumbersLabel}'
+              : ''}',
+      selected: called,
+      child: ExcludeSemantics(
+        child: Container(
+          key: ValueKey('spectator-number-$number'),
+          constraints: const BoxConstraints(minHeight: 24),
+          margin: const EdgeInsets.all(2),
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: latest
+                ? latestColor
+                : called
+                ? calledColor
+                : uncalledColor,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: called ? calledColor : const Color(0xFFD5DEE9),
+              width: latest ? 2 : 1,
+            ),
+          ),
+          child: Text(
+            '$number',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: called && !latest ? Colors.white : inkColor,
+              fontWeight: called ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BoardLegend extends StatelessWidget {
+  const _BoardLegend({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text(label, style: Theme.of(context).textTheme.labelSmall),
+    ],
+  );
 }

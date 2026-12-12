@@ -41,6 +41,13 @@ public class AdminAuthController {
         adminAuthService.activateAccount(request);
     }
 
+    @PostMapping("/activate/validate")
+    @Operation
+    @SecurityRequirements
+    public void validateAccountActivationToken(@Valid @RequestBody AdminPasswordResetTokenRequest request) {
+        adminAuthService.validateAccountActivationToken(request.token());
+    }
+
     @PostMapping("/reset-password")
     @Operation
     @SecurityRequirements

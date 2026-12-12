@@ -1,4 +1,4 @@
-import { http } from './http';
+import { http, publicHttp } from './http';
 import type { PageResponse } from './types';
 
 export interface AuthResponse {
@@ -962,6 +962,10 @@ export async function login(request: LoginRequest) {
   return data;
 }
 
+export async function validateAdminAccountActivationToken(token: string) {
+  await publicHttp.post<void>('/api/v1/admin/activate/validate', { token });
+}
+
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {
   await http.post('/api/v1/admin/activate', request);
 }
@@ -1630,7 +1634,7 @@ export async function resetAdminAccountPassword(request: { token: string; newPas
 }
 
 export async function validateAdminPasswordResetToken(token: string) {
-  await http.post<void>("/api/v1/admin/reset-password/validate", { token });
+  await publicHttp.post<void>("/api/v1/admin/reset-password/validate", { token });
 }
 
 export async function updateAdminUser(userId: number, request: AdminUserUpdateRequest) {

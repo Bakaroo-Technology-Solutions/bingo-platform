@@ -22,6 +22,11 @@ export const http = axios.create({
   timeout: 30000,
 });
 
+export const publicHttp = axios.create({
+  baseURL: apiBaseUrl,
+  timeout: 30000,
+});
+
 http.interceptors.request.use((config) => {
   const session = readSession();
   if (session?.accessToken) {
@@ -53,4 +58,9 @@ http.interceptors.response.use(
     }
     return Promise.reject(parseApiError(error));
   },
+);
+
+publicHttp.interceptors.response.use(
+  (response) => response,
+  (error) => Promise.reject(parseApiError(error)),
 );

@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/features/game/presentation/ticket_availability_purchase.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'dart:async';
 
@@ -655,17 +656,20 @@ class _MyGamesList extends ConsumerWidget {
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         children: [
           Text(
             localizations.activeGamesFilter,
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleSmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (activeSessions.isEmpty)
             Padding(
-              padding: const EdgeInsets.only(bottom: 20),
-              child: Text(localizations.noMyGames),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                localizations.noMyGames,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             )
           else
             _SessionList(
@@ -679,12 +683,12 @@ class _MyGamesList extends ConsumerWidget {
               purchasesEnabled: purchasesEnabled,
               embedded: true,
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Text(
             localizations.recentCompletedGames,
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleSmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           SizedBox(
             height: 4,
@@ -753,59 +757,216 @@ class _CompletedGameCard extends StatelessWidget {
         : null;
     final claimSummaries = claims
         .map(
-          (claim) =>
-              '${claim.claimedPattern}: ${_playerWinClaimStatus(localizations, claim)}',
+          (claim) => (
+            label:
+                '${claim.claimedPattern.replaceAll('_', ' ')}: ${_playerWinClaimStatus(localizations, claim)}',
+            tone: _claimStatusTone(claim),
+          ),
         )
         .toSet()
         .toList();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SectionCard(
-        key: ValueKey('completed-game-$sessionId'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              entries.first.sessionName.isEmpty
-                  ? entries.first.roomName
-                  : entries.first.sessionName,
-              style: Theme.of(context).textTheme.titleLarge,
+    final theme = Theme.of(context);
+    final fallbackStatus = unclaimedWin
+        ? claimDeadline != null
+              ? '${localizations.claimAvailableUntil} · ${EthiopianDateTime.deviceDateTime(claimDeadline, languageCode: Localizations.localeOf(context).languageCode)}'
+              : localizations.claimAvailable
+        : localizations.completedGamesFilter;
+    final action = unclaimedWin
+        ? localizations.claimPrize
+        : localizations.viewGame;
+    return Card(
+      key: ValueKey('completed-game-$sessionId'),
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        key: ValueKey('completed-game-action-$sessionId'),
+        onTap: () => onOpenGame(sessionId),
+        child: Semantics(
+          button: true,
+          label: action,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entries.first.sessionName.isEmpty
+                            ? entries.first.roomName
+                            : entries.first.sessionName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 2,
+                        children: [
+                          if (entries.first.roomName !=
+                              entries.first.sessionName)
+                            Text(
+                              entries.first.roomName,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          Text(
+                            '${localizations.ticketCountLabel}: $ticketCount',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: claimSummaries.isNotEmpty
+                            ? [
+                                for (var i = 0; i < claimSummaries.length; i++)
+                                  _GameStatusBadge(
+                                    key: ValueKey(
+                                      'game-status-$sessionId-${claimSummaries[i].tone.name}-$i',
+                                    ),
+                                    label: claimSummaries[i].label,
+                                    tone: claimSummaries[i].tone,
+                                  ),
+                              ]
+                            : [
+                                _GameStatusBadge(
+                                  key: ValueKey(
+                                    'game-status-$sessionId-${unclaimedWin ? 'available' : 'completed'}',
+                                  ),
+                                  label: fallbackStatus,
+                                  tone: unclaimedWin
+                                      ? _GameStatusTone.available
+                                      : _GameStatusTone.completed,
+                                ),
+                              ],
+                      ),
+                      if (unclaimedWin)
+                        Text(
+                          localizations.claimPrize,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: action,
+                  child: Icon(
+                    unclaimedWin
+                        ? Icons.emoji_events_outlined
+                        : Icons.chevron_right,
+                    size: 22,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
             ),
-            Text(entries.first.roomName),
-            const SizedBox(height: 8),
-            Text('${localizations.ticketCountLabel}: $ticketCount'),
-            const SizedBox(height: 8),
-            if (claimSummaries.isNotEmpty)
-              for (final summary in claimSummaries) Text(summary)
-            else if (unclaimedWin)
-              Text(
-                claimDeadline != null
-                    ? '${localizations.claimAvailableUntil} · ${EthiopianDateTime.deviceDateTime(claimDeadline, languageCode: Localizations.localeOf(context).languageCode)}'
-                    : localizations.claimAvailable,
-              )
-            else
-              Text(localizations.completedGamesFilter),
-            const SizedBox(height: 8),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: FilledButton.icon(
-                key: ValueKey('completed-game-action-$sessionId'),
-                onPressed: () => onOpenGame(sessionId),
-                icon: Icon(
-                  unclaimedWin
-                      ? Icons.emoji_events_outlined
-                      : Icons.sports_esports_outlined,
-                ),
-                label: Text(
-                  unclaimedWin
-                      ? localizations.claimPrize
-                      : localizations.viewGame,
-                ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _GameStatusTone {
+  pending,
+  paid,
+  completed,
+  approved,
+  rejected,
+  expired,
+  available,
+}
+
+_GameStatusTone _claimStatusTone(WinClaimRecord claim) {
+  switch (claim.prizeStatus?.toUpperCase()) {
+    case 'SETTLED':
+      return _GameStatusTone.paid;
+    case 'EXPIRED':
+    case 'VOID':
+      return _GameStatusTone.expired;
+  }
+  return switch (claim.status.toUpperCase()) {
+    'REJECTED' || 'FAILED_SERVER_VALIDATION' => _GameStatusTone.rejected,
+    'EXPIRED' || 'VOID' => _GameStatusTone.expired,
+    'APPROVED' =>
+      claim.prizeStatus?.toUpperCase() == 'PENDING'
+          ? _GameStatusTone.pending
+          : _GameStatusTone.approved,
+    _ => _GameStatusTone.pending,
+  };
+}
+
+class _GameStatusBadge extends StatelessWidget {
+  const _GameStatusBadge({super.key, required this.label, required this.tone});
+  final String label;
+  final _GameStatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (background, foreground, icon) = switch (tone) {
+      _GameStatusTone.pending || _GameStatusTone.available => (
+        dark ? const Color(0xFF493814) : const Color(0xFFFFF3CD),
+        dark ? const Color(0xFFFFE199) : const Color(0xFF7A4700),
+        tone == _GameStatusTone.available
+            ? Icons.emoji_events_outlined
+            : Icons.schedule,
+      ),
+      _GameStatusTone.paid || _GameStatusTone.approved => (
+        dark ? const Color(0xFF153C2A) : const Color(0xFFE6F4EA),
+        dark ? const Color(0xFF90DFA9) : const Color(0xFF146C43),
+        Icons.check_circle_outline,
+      ),
+      _GameStatusTone.completed => (
+        dark ? const Color(0xFF142F50) : const Color(0xFFE8F0FE),
+        dark ? const Color(0xFFABCAFF) : const Color(0xFF1A4C8B),
+        Icons.task_alt,
+      ),
+      _GameStatusTone.rejected => (
+        dark ? const Color(0xFF4E2020) : const Color(0xFFFEE2E2),
+        dark ? const Color(0xFFFFB4AB) : const Color(0xFF991B1B),
+        Icons.cancel_outlined,
+      ),
+      _GameStatusTone.expired => (
+        dark ? const Color(0xFF2D3440) : const Color(0xFFE8EBEF),
+        dark ? const Color(0xFFC3C9D3) : const Color(0xFF465362),
+        Icons.event_busy_outlined,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: foreground),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -907,6 +1068,78 @@ class _SessionList extends StatelessWidget {
                       (session.maxTicketsPerPlayer ??
                           _maxTicketPurchaseQuantity) &&
                   (salesCutoff == null || DateTime.now().isBefore(salesCutoff));
+              if (embedded) {
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        key: ValueKey('live-game-${session.id}'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
+                        title: Text(
+                          session.sessionName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${localizations.ticketCountLabel}: $ownedTicketCount',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            Text(
+                              isLive
+                                  ? localizations.liveGameTitle
+                                  : '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                        trailing: Tooltip(
+                          message: isLive
+                              ? localizations.liveGameTitle
+                              : localizations.myTicketsTitle,
+                          child: const Icon(Icons.chevron_right, size: 22),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                SessionDetailScreen(session: session),
+                          ),
+                        ),
+                      ),
+                      if (canBuyMore)
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton.icon(
+                            key: ValueKey('buy-more-tickets-${session.id}'),
+                            onPressed: () => onBuyMore!(session),
+                            icon: const Icon(
+                              Icons.add_shopping_cart_outlined,
+                              size: 18,
+                            ),
+                            label: Text(localizations.buyMoreTicketsButton),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: SectionCard(
@@ -1064,7 +1297,6 @@ Future<void> _buyTickets(
         );
   final maxQuantity = [
     _maxTicketPurchaseQuantity,
-    session.availableSeats,
     remainingPlayerLimit,
   ].reduce((a, b) => a < b ? a : b);
   if (maxQuantity == 0) {
@@ -1171,30 +1403,54 @@ Future<void> _buyTickets(
     ),
   );
   if (selected == null || !context.mounted) return;
+  var confirmedQuantity = selected;
+  var confirmedSession = session;
+  var insufficientBalance = false;
   try {
-    final result = await runWithProgressDialog<PurchaseFlowResult?>(
+    final result = await purchaseAvailableTickets(
       context: context,
-      message: localizations.loading,
-      operation: () async {
-        final wallet = await ref.read(walletRepositoryProvider).getBalance();
-        final total = session.ticketPrice * selected;
-        if (wallet.totalBalance < total) return null;
-        final controllerSubscription = ref.listenManual(
-          liveGameControllerProvider(session.id),
-          (_, _) {},
+      initialSession: session,
+      requestedCount: selected,
+      loadSession: () =>
+          ref.read(gameRepositoryProvider).getSession(session.id),
+      purchase: (count, quote) async {
+        confirmedQuantity = count;
+        confirmedSession = quote;
+        return runWithProgressDialog<PurchaseFlowResult?>(
+          context: context,
+          message: localizations.loading,
+          operation: () async {
+            final wallet = await ref
+                .read(walletRepositoryProvider)
+                .getBalance();
+            final total = quote.ticketPrice * count;
+            if (wallet.totalBalance < total) {
+              insufficientBalance = true;
+              return null;
+            }
+            final controllerSubscription = ref.listenManual(
+              liveGameControllerProvider(session.id),
+              (_, _) {},
+            );
+            try {
+              return await ref
+                  .read(liveGameControllerProvider(session.id).notifier)
+                  .purchaseTickets(
+                    count,
+                    expectedTicketPrice: quote.ticketPrice,
+                    expectedCurrency: quote.currency,
+                  );
+            } finally {
+              controllerSubscription.close();
+            }
+          },
         );
-        try {
-          return await ref
-              .read(liveGameControllerProvider(session.id).notifier)
-              .purchaseTickets(selected);
-        } finally {
-          controllerSubscription.close();
-        }
       },
     );
     if (!context.mounted) return;
     if (result == null) {
-      final total = session.ticketPrice * selected;
+      if (!insufficientBalance) return;
+      final total = confirmedSession.ticketPrice * confirmedQuantity;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) {
@@ -1225,7 +1481,7 @@ Future<void> _buyTickets(
                   Text(
                     localizations.insufficientTicketBalance(
                       total.toStringAsFixed(2),
-                      session.currency,
+                      confirmedSession.currency,
                     ),
                   ),
                   const SizedBox(height: 16),

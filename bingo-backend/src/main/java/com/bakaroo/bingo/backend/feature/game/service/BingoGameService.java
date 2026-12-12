@@ -794,6 +794,12 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey) {
+        return purchaseTicket(sessionId, principal, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
+            String idempotencyKey, BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
@@ -806,6 +812,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.CREATED.value(), TicketPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) {
                         throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     }
@@ -869,6 +876,13 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey) {
+        return purchaseTickets(sessionId, principal, request, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
+            TicketBulkPurchaseRequest request, String idempotencyKey, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
         if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
@@ -882,6 +896,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, idempotencyOperation,
                 HttpStatus.CREATED.value(), TicketBulkPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     ensureGameCurrency(session, room);
                     enforceSessionCapacity(session, count);
@@ -1378,6 +1393,7 @@ public class BingoGameService {
             throw new ConflictException("SESSION_SALES_CUTOFF_REACHED",
                     "Ticket sales closed at the scheduled session start time");
         }
+
         if (session.getState() == GameSessionState.DRAFT
                 || session.getState() == GameSessionState.CLOSED
                 || session.getState() == GameSessionState.SETTLED
@@ -1386,6 +1402,19 @@ public class BingoGameService {
         }
         if (session.getState() != GameSessionState.OPEN || session.getStartedAt() != null) {
             throw new ConflictException("SESSION_ALREADY_STARTED", "Ticket sales close when the session starts");
+        }
+    }
+
+    private void validateTicketPurchaseQuote(GameSession session, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
+        if (expectedTicketPrice == null && expectedCurrency == null) return;
+        if (expectedTicketPrice == null || expectedCurrency == null || expectedCurrency.isBlank()) {
+            throw new BadRequestException("INVALID_TICKET_QUOTE", "Ticket price and currency must be supplied together");
+        }
+        if (MoneyValues.money(expectedTicketPrice).compareTo(MoneyValues.money(session.getTicketPriceSnapshot())) != 0
+                || !expectedCurrency.equals(session.getCurrencySnapshot())) {
+            throw new ConflictException("TICKET_PRICE_CHANGED",
+                    "Ticket price or currency changed; review the updated terms before purchasing");
         }
     }
 

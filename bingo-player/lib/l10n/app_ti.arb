@@ -122,6 +122,7 @@
   "errorGameNotOpen": "እዚ ጸወታ ንጻውዒታት ሕጂ ክፉት ኣይኮነን።",
   "errorGameFull": "እዚ ጸወታ ምሉእ እዩ። ካልእ ጸወታ ምረጽ።",
   "errorTicketSalesCutoffReached": "ሽያጥ ቲኬት ኣብ ዝተመደበ ሰዓት መጀመርታ ጸወታ ተዓጽዩ።",
+  "errorTicketPriceChanged": "ዋጋ ወይ ባጤራ ቲኬት ተቐይሩ። ሓድሽ ዋጋ ርአ እሞ እንደገና ፈትን።",
   "errorPlayerTicketLimitReached": "ኣብዚ ክፍለ ጊዜ ክትገዝኦ ዝኽእል ደረት ቲኬት በጺሕካ።",
   "ticketLimitReachedTitle": "ደረት ቲኬት በጺሑ",
   "ticketLimitReachedBody": "ኣብዚ ክፍለ ጊዜ ክሳብ {maxTickets} ቲኬታት ክትገዝእ ትኽእል።",
@@ -288,6 +289,9 @@
   "sessionsLoadError": "ክፍለ ጊዜታት ክጽዕኑ ኣይከኣሉን። ምትእስሳርካ ኣረጋግጽ እሞ እንደገና ፈትን።",
   "sessionSchedule": "ዝተመደበ መጀመርታ (UTC)",
   "gamePatterns": "ቅርጽታት ጸወታ",
+  "spectatorWinningPatterns": "ዓወታዊ ቅርጽታት",
+  "spectatorNoWinner": "ኣብዚ ጸወታ ዝኾነ ዓወታዊ ቅርጺ ኣይተዛዘመን።",
+  "spectatorResultsUnavailable": "ናይ መወዳእታ ውጽኢት ጸወታ ምጽዓን ኣይተኻእለን።",
   "sessionStatus": "ኩነታት፦ {state}",
   "@sessionStatus": {
     "placeholders": {
@@ -742,5 +746,25 @@
   "inviteFriendsCompactDescription": "ናይ ዕድመ ኮድካ ንመሓዙትካ ኣካፍል።",
   "shareReferral": "ኣካፍል",
   "referralCodeCopied": "ናይ ዕድመ ኮድ ተቐዲሑ።",
-  "recentCompletedGames": "ዝተዛዘሙ · ዝሓለፉ 7 መዓልታት"
+  "recentCompletedGames": "ዝተዛዘሙ · ዝሓለፉ 7 መዓልታት",
+  "availableTicketsTitle": "ዝተረፉ ቲኬታት",
+  "purchaseTermsChangedTitle": "ዋጋ ቲኬት ተቐይሩ",
+  "purchaseTermsChangedBody": "ዋጋ ወይ ባጤራ ቲኬት ተቐይሩ። ቅድሚ ምርግጋጽካ ሓድሽ ጠቕላላ ዋጋ ርአ።",
+  "buyAvailableTicketsPrompt": "ዝተረፉ {count} ቲኬታት ጥራይ እዮም። {count} ቲኬታት ክትገዝእ ትደሊ ዶ?",
+  "buyAvailableTicketsYes": "እወ፣ {count} ክገዝእ",
+  "buyAvailableTicketsNo": "ኣይፋል",
+  "@buyAvailableTicketsPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@buyAvailableTicketsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
