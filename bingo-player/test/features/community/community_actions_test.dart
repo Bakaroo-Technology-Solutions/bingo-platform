@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 class CommunityServer implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool host = true, active = true, claimed = false, visible = false;
-  bool failList = false, failClaim = false, failRooms = false;
+  bool failList = false, failClaim = false, failPolicy = false;
   bool tiedRanks = false;
   String state = 'OPEN', alias = 'BingoStar';
   Completer<void>? holdPage, holdJoin;
@@ -66,6 +66,12 @@ class CommunityServer implements HttpClientAdapter {
     Object data;
     var status = 200;
     switch ('${r.method} ${r.path}') {
+      case 'GET /api/v1/private-games/policy':
+        data = {'winnerPayoutPercentage': 80, 'minimumPlatformFee': 5};
+        if (failPolicy) {
+          status = 503;
+          data = {'message': 'Policy unavailable'};
+        }
       case 'GET /api/v1/private-games':
         data = [game];
         if (failList) {
@@ -74,10 +80,6 @@ class CommunityServer implements HttpClientAdapter {
         }
       case 'GET /api/v1/rooms':
         data = [room];
-        if (failRooms) {
-          status = 503;
-          data = {'message': 'Template unavailable'};
-        }
       case 'GET /api/v1/rooms/7':
         data = room;
       case 'GET /api/v1/rooms/7/sessions':
@@ -307,17 +309,20 @@ void main() {
       final s = CommunityServer();
       await mount(t, s, const PrivateGamesScreen());
       await tap(t, 'Create game');
-      expect(action(t, 'Create game').onPressed, isNull);
-      expect(find.byType(CreatePrivateGameScreen), findsOneWidget);
-      await t.enterText(find.byType(TextField), 'Weekend friends');
-      await t.tap(find.byType(DropdownButtonFormField<int>).first);
       await t.pumpAndSettle();
-      await tap(t, 'Approved room');
+      expect(find.byType(CreatePrivateGameScreen), findsOneWidget);
+      expect(action(t, 'Create game').onPressed, isNotNull);
+      await t.enterText(find.byType(TextField).first, 'Weekend friends');
       await tap(t, 'Create game');
       final r = s.calls('POST', '/api/v1/private-games').single;
       expect(r.data['name'], 'Weekend friends');
-      expect(r.data['templateRoomId'], 7);
-      expect(DateTime.parse(r.data['scheduledStartAt']).isUtc, isTrue);
+      expect(r.data['ticketPrice'], 10);
+      expect(r.data['sessionCapacity'], 20);
+      expect(r.data['maxTicketsPerPlayer'], 5);
+      expect(r.data['winningPattern'], 'FULL_HOUSE');
+      expect(r.data['startMode'], 'MANUAL');
+      expect(r.data['scheduledStartAt'], isNull);
+      expect(r.data['accessMode'], 'INVITE_CODE');
       expect(r.headers['Idempotency-Key'], isNotEmpty);
       expect(s.calls('POST', '/api/v1/private-games/7/invite'), hasLength(1));
       String? copied;
@@ -345,25 +350,24 @@ void main() {
   );
 
   testWidgets(
-    'private game setup shows inherited rules without offering unsupported controls',
+    'private game setup lets creator configure settings independently',
     (t) async {
       await mount(t, CommunityServer(), const PrivateGamesScreen());
       await tap(t, 'Create game');
+      await t.pumpAndSettle();
       expect(find.text('Access method'), findsOneWidget);
       expect(find.text('Invitation code'), findsOneWidget);
-      await t.tap(find.byType(DropdownButtonFormField<int>).first);
-      await t.pumpAndSettle();
-      await tap(t, 'Approved room');
-      expect(find.text('Inherited from selected room'), findsOneWidget);
+      expect(find.text('Inherited from selected room'), findsNothing);
       expect(find.text('Ticket price'), findsOneWidget);
-      expect(find.text('10 ETB'), findsOneWidget);
       expect(find.text('Maximum players'), findsOneWidget);
       expect(find.text('Tickets per player'), findsOneWidget);
-      expect(find.text('Full house'), findsOneWidget);
-      expect(find.text('Invited players only'), findsNothing);
-      await tap(t, 'Advanced settings');
-      expect(find.text('Prizes'), findsOneWidget);
-      expect(find.text('1000 ETB'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('Winning patterns'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Winning patterns'), findsOneWidget);
+      expect(find.text('Invited players only'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -579,15 +583,16 @@ void main() {
     expect(find.text('Generate invite'), findsNothing);
   });
   testWidgets(
-    'template load error can retry without abandoning the creation form',
+    'policy load error can retry without abandoning the creation form',
     (t) async {
-      final s = CommunityServer()..failRooms = true;
+      final s = CommunityServer()..failPolicy = true;
       await mount(t, s, const PrivateGamesScreen());
       await tap(t, 'Create game');
-      s.failRooms = false;
+      s.failPolicy = false;
       await tap(t, 'Try again');
-      expect(s.calls('GET', '/api/v1/rooms'), hasLength(2));
-      expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
+      await t.pumpAndSettle();
+      expect(s.calls('GET', '/api/v1/private-games/policy'), hasLength(2));
+      expect(find.byType(TextField), findsWidgets);
     },
   );
   testWidgets('join cannot be dismissed or submitted twice while pending', (

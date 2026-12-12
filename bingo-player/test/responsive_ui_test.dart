@@ -377,8 +377,13 @@ void main() {
       find.byKey(const ValueKey('wallet-open-deposit-form-button')),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('deposit-reference-field')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+        matching: find.byType(Scrollable),
+      ),
     );
     await tester.enterText(
       find.byKey(const ValueKey('deposit-reference-field')),

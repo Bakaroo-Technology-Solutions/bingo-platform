@@ -46,6 +46,8 @@ class _ScreenshotCommunity extends CommunityRepository {
       active: true,
       memberCount: 6,
       capacity: 12,
+      startMode: 'SCHEDULED',
+      accessMode: 'INVITE_CODE',
       scheduledStartAt: DateTime.utc(2026, 11, 7, 16),
     ),
     PrivateGame(
@@ -57,6 +59,8 @@ class _ScreenshotCommunity extends CommunityRepository {
       active: true,
       memberCount: 8,
       capacity: 20,
+      startMode: 'SCHEDULED',
+      accessMode: 'INVITE_CODE',
       scheduledStartAt: DateTime.utc(2026, 11, 8, 15),
     ),
   ];

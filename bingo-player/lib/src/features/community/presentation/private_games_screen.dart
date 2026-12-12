@@ -687,11 +687,11 @@ class _CreatePrivateGameScreenState
                       ),
                       TextButton(
                         onPressed: () {
-                          setState(
-                            () => _policy = ref
+                          setState(() {
+                            _policy = ref
                                 .read(communityRepositoryProvider)
-                                .privateGamePolicy(),
-                          );
+                                .privateGamePolicy();
+                          });
                         },
                         child: Text(l.retry),
                       ),
