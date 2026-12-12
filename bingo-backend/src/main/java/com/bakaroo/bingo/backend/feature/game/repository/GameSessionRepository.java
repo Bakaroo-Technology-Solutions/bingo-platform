@@ -98,6 +98,7 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         @Query("""
                         select s from GameSession s
                         where s.state = :state
+                                and s.hostManualStart = false
                                 and s.scheduledStartAt >= :graceCutoff
                                 and s.scheduledStartAt <= :now
                         order by s.scheduledStartAt asc, s.id asc

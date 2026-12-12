@@ -89,6 +89,12 @@ public class GameSession {
     @Column(name = "session_cost_reserve", precision = 19, scale = 2)
     private BigDecimal sessionCostReserve;
 
+    @Column(name = "minimum_platform_fee_snapshot", precision = 19, scale = 2)
+    private BigDecimal minimumPlatformFeeSnapshot;
+
+    @Column(name = "host_manual_start", nullable = false)
+    private boolean hostManualStart;
+
     @Column(name = "claim_window_seconds")
     private Long claimWindowSeconds;
 
@@ -96,6 +102,10 @@ public class GameSession {
     public void setMinimumHouseMarginBps(Integer value) { minimumHouseMarginBps = value; }
     public BigDecimal getSessionCostReserve() { return sessionCostReserve; }
     public void setSessionCostReserve(BigDecimal value) { sessionCostReserve = value; }
+    public BigDecimal getMinimumPlatformFeeSnapshot() { return minimumPlatformFeeSnapshot; }
+    public void setMinimumPlatformFeeSnapshot(BigDecimal value) { minimumPlatformFeeSnapshot = value; }
+    public boolean isHostManualStart() { return hostManualStart; }
+    public void setHostManualStart(boolean value) { hostManualStart = value; }
     public Long getClaimWindowSeconds() { return claimWindowSeconds; }
     public void setClaimWindowSeconds(Long value) { claimWindowSeconds = value; }
 

@@ -30,6 +30,35 @@ export interface ScheduledSessionStartPolicyResponse {
   changedAt: string;
 }
 
+export interface PrivateGamePolicyResponse {
+  winnerPayoutPercentage: number | string;
+  minimumPlatformFee: number | string;
+  version: number;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+}
+
+export async function privateGamePolicy() {
+  const { data } = await http.get<PrivateGamePolicyResponse>("/api/v1/admin/game-policy/private-games");
+  return data;
+}
+
+export async function updatePrivateGamePolicy(
+  winnerPayoutPercentage: number,
+  minimumPlatformFee: number,
+  reason: string,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.put<PrivateGamePolicyResponse>(
+    "/api/v1/admin/game-policy/private-games",
+    { winnerPayoutPercentage, minimumPlatformFee, reason, version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
 export async function scheduledSessionStartPolicy() {
   const { data } = await http.get<ScheduledSessionStartPolicyResponse>("/api/v1/admin/game-policy/scheduled-start");
   return data;

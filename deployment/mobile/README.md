@@ -13,34 +13,27 @@ booted iOS simulators:
 ```bash
 ./deployment/deploy-local.sh
 # In another terminal:
-./localReleaseInstall.sh android local
-./localReleaseInstall.sh ios local
-# Or install to both platforms:
 ./localReleaseInstall.sh both local
 ```
 
-The default local API is `http://127.0.0.1:8080`. Android uses `adb reverse`
-for each attached device, including physical phones; keep the USB debugging
-connection active and rerun the installer to restore forwarding after a device
-reboot. iOS simulators access the Mac's loopback directly. Local installations
-use **debug** builds so HTTP/localhost is permitted; hosted `test` and `prod`
-Android/physical iOS installations retain release mode and their existing URLs.
+The backend binds to `0.0.0.0` by default for local device access. The installer
+detects the Mac's private LAN IPv4 address on each run and builds with
+`http://<detected-ip>:8080`; set `LOCAL_API_BASE_URL` only to override it.
+Keep the Mac and phones on a trusted LAN, allow local network access when
+prompted, and allow inbound backend traffic through macOS Firewall. The
+installer checks backend health before building; that check does not guarantee
+that a phone can reach the Mac if the Wi-Fi blocks device-to-device traffic.
 
-For a physical iPhone, put it on the same LAN as the Mac, allow local network
-access when prompted, and use the Mac's LAN address:
-
-```bash
-LOCAL_BACKEND_BIND_ADDRESS=0.0.0.0 ./deployment/deploy-local.sh
-# In another terminal; replace the example IP with the Mac's LAN IP:
-LOCAL_API_BASE_URL=http://192.168.1.20:8080 ./localReleaseInstall.sh ios-physical local
-```
-
-The URL override also works with `android`, `ios`, and `both`. Signing and
-physical-device trust requirements still apply. The installer checks backend
-health before building. Local URLs must use localhost, a private LAN IP, or a
-`.local` hostname. The Admin frontend stays on loopback port 3000, and MySQL
-stays on host port 3307. The backend binds to loopback unless explicitly given
-`LOCAL_BACKEND_BIND_ADDRESS`.
+Android installs target every authorized connected emulator and physical
+device. Physical iPhones must be discoverable by Flutter and require signing,
+device trust, and Developer Mode. Local Android and iOS simulator builds use
+**debug** mode; physical iOS uses **profile** mode with the local-development
+flag so it can launch from the home screen. Hosted `test` and `prod` builds
+retain their release mode and configured URLs. The Admin frontend stays on
+loopback port 3000, and MySQL stays on host port 3307. To restrict the backend
+to this computer, set `LOCAL_BACKEND_BIND_ADDRESS=127.0.0.1` when starting it;
+in that case, local installs need an explicit reachable URL or Android ADB
+reverse forwarding.
 
 ## Android
 

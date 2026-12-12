@@ -10,12 +10,14 @@ class PrivateGame {
     required this.active,
     required this.memberCount,
     required this.capacity,
+    required this.startMode,
+    required this.accessMode,
     required this.scheduledStartAt,
   });
   final int roomId, sessionId, memberCount, capacity;
-  final String name, state;
+  final String name, state, startMode, accessMode;
   final bool host, active;
-  final DateTime scheduledStartAt;
+  final DateTime? scheduledStartAt;
   bool get open => state == 'OPEN' && active;
   factory PrivateGame.fromJson(Map<String, dynamic> j) => PrivateGame(
     roomId: (j['roomId'] as num).toInt(),
@@ -26,8 +28,28 @@ class PrivateGame {
     active: jsonBool(j['active']),
     memberCount: (j['memberCount'] as num).toInt(),
     capacity: (j['capacity'] as num).toInt(),
-    scheduledStartAt: DateTime.parse(j['scheduledStartAt'] as String),
+    startMode: j['startMode'] as String? ?? 'SCHEDULED',
+    accessMode: j['accessMode'] as String? ?? 'INVITE_CODE',
+    scheduledStartAt: j['scheduledStartAt'] == null
+        ? null
+        : DateTime.parse(j['scheduledStartAt'] as String),
   );
+}
+
+class PrivateGamePolicy {
+  const PrivateGamePolicy({
+    required this.winnerPayoutPercentage,
+    required this.minimumPlatformFee,
+  });
+
+  final double winnerPayoutPercentage;
+  final double minimumPlatformFee;
+
+  factory PrivateGamePolicy.fromJson(Map<String, dynamic> j) =>
+      PrivateGamePolicy(
+        winnerPayoutPercentage: (j['winnerPayoutPercentage'] as num).toDouble(),
+        minimumPlatformFee: (j['minimumPlatformFee'] as num).toDouble(),
+      );
 }
 
 class DailyChallenge {

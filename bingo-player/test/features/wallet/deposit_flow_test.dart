@@ -17,7 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('shows Telebirr recipients and copies only the phone number', (
+  testWidgets('shows deposit steps without the player phone number', (
     tester,
   ) async {
     final repository = _DepositRepository()
@@ -64,6 +64,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('Bingo 10:20 Deposit'), findsNothing);
+    expect(find.text('Pay with Telebirr'), findsOneWidget);
+    expect(find.text('Submit Payment Details'), findsOneWidget);
+    expect(find.text('Your phone number'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('deposit-phone-number-field')),
+      findsNothing,
+    );
+    expect(find.text('Payment Method'), findsNothing);
+    expect(find.text('Cash / Other Wallet'), findsNothing);
+    expect(find.text('Submit Deposit'), findsOneWidget);
     expect(find.text('0914708903 (Ephrem)'), findsOneWidget);
     expect(find.text('1234567890 (Not)'), findsNothing);
     await tester.tap(find.byTooltip('Copy phone number'));
@@ -150,7 +161,7 @@ void main() {
       find.textContaining('Use the exact player reference.'),
       findsOneWidget,
     );
-    expect(find.text('The maximum deposit is 1,000 ETB.'), findsOneWidget);
+    expect(find.text('Between 1 and 1,000 ETB'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('deposit-amount-field')),
@@ -390,7 +401,7 @@ void main() {
         find.byKey(const ValueKey('wallet-open-deposit-form-button')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('The maximum deposit is 1,000 ETB.'), findsOneWidget);
+      expect(find.text('Between 1 and 1,000 ETB'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('deposit-amount-field')),
@@ -409,7 +420,7 @@ void main() {
 
       expect(repository.calls, 1);
       expect(repository.balanceCalls, greaterThanOrEqualTo(2));
-      expect(find.text('The maximum deposit is 500 ETB.'), findsOneWidget);
+      expect(find.text('Between 1 and 500 ETB'), findsOneWidget);
       expect(
         find.textContaining('exceeds the allowed maximum'),
         findsOneWidget,

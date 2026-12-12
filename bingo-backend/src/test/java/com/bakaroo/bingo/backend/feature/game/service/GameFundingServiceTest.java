@@ -50,4 +50,26 @@ class GameFundingServiceTest {
                 org.mockito.ArgumentMatchers.contains("sum(t.session.ticketPriceSnapshot)"),
                 eq(BigDecimal.class));
     }
+
+    @Test
+    void appliesPrivateGameMinimumPlatformFeeToFundingRetention() {
+        GameSession session = org.mockito.Mockito.mock(GameSession.class);
+        when(session.getId()).thenReturn(42L);
+        when(session.getPrizesSnapshotJson()).thenReturn("prizes");
+        when(session.getMinimumHouseMarginBps()).thenReturn(1000);
+        when(session.getMinimumPlatformFeeSnapshot()).thenReturn(new BigDecimal("30.00"));
+        when(session.getSessionCostReserve()).thenReturn(BigDecimal.ZERO);
+        when(entityManager.createQuery(anyString(), eq(BigDecimal.class))).thenReturn(ticketSalesQuery);
+        when(ticketSalesQuery.setParameter("id", 42L)).thenReturn(ticketSalesQuery);
+        when(ticketSalesQuery.getSingleResult()).thenReturn(new BigDecimal("100.00"));
+        when(snapshots.readPrizes("prizes")).thenReturn(List.of(new BingoPrizeConfig(
+                BingoPatternType.LINE, new BigDecimal("70.00"), PrizeSettlementPath.PLAYER_WALLET, 1)));
+
+        GameFundingService.FundingSummary funding =
+                new GameFundingService(entityManager, snapshots).summarize(session);
+
+        assertEquals(new BigDecimal("30.00"), funding.requiredHouseRetention());
+        assertEquals(new BigDecimal("100.00"), funding.totalRequired());
+        assertTrue(funding.funded());
+    }
 }

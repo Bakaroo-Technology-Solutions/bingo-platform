@@ -86,7 +86,7 @@ describe("TelebirrDepositAccountsPage", () => {
     expect(screen.getByRole("button", { name: "Deactivate" })).toBeInTheDocument();
   });
 
-  it("enables or disables both account visibility flags together", async () => {
+  it("requires confirmation before deactivating a number", async () => {
     accountsMock.mockResolvedValue([
       {
         id: 8,
@@ -100,8 +100,57 @@ describe("TelebirrDepositAccountsPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
 
+    expect(
+      await screen.findByRole("heading", {
+        name: "Deactivate Telebirr number?",
+      }),
+    ).toBeInTheDocument();
+    expect(setActiveMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", {
+          name: "Deactivate Telebirr number?",
+        }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(setActiveMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm" }),
+    );
+
     await waitFor(() =>
       expect(setActiveMock).toHaveBeenCalledWith(8, false),
+    );
+  });
+
+  it("requires confirmation before activating a number", async () => {
+    accountsMock.mockResolvedValue([
+      {
+        id: 8,
+        fullName: "Ephrem Tesfaye",
+        phoneNumber: "251914708903",
+        active: false,
+        playerDepositsEnabled: false,
+      },
+    ]);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Activate Telebirr number?",
+      }),
+    ).toBeInTheDocument();
+    expect(setActiveMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() =>
+      expect(setActiveMock).toHaveBeenCalledWith(8, true),
     );
   });
 });

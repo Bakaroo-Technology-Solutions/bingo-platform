@@ -8,6 +8,63 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'private-game creation uses host settings and admin payout defaults',
+    (tester) async {
+      final repository = _RecordingCommunityRepository();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            communityRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CreatePrivateGameScreen(),
+                    ),
+                  ),
+                  child: const Text('Open form'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open form'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Room rules'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.textContaining('80.00%'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('80.00%'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Family game');
+      await tester.tap(find.text('Create game'));
+      await tester.pumpAndSettle();
+
+      expect(repository.creation, isNotNull);
+      expect(repository.creation!['name'], 'Family game');
+      expect(repository.creation!['ticketPrice'], 10.0);
+      expect(repository.creation!['sessionCapacity'], 20);
+      expect(repository.creation!['maxTicketsPerPlayer'], 5);
+      expect(repository.creation!['winningPattern'], 'FULL_HOUSE');
+      expect(repository.creation!['startMode'], 'MANUAL');
+      expect(repository.creation!['scheduledStartAt'], isNull);
+      expect(repository.creation!['accessMode'], 'INVITE_CODE');
+    },
+  );
+
   testWidgets('private-game load failures never display raw backend details', (
     tester,
   ) async {
@@ -48,4 +105,44 @@ class _FailingCommunityRepository extends CommunityRepository {
 
   @override
   Future<List<PrivateGame>> privateGames() => Future.error(error);
+}
+
+class _RecordingCommunityRepository extends CommunityRepository {
+  _RecordingCommunityRepository() : super(Dio());
+
+  Map<String, Object?>? creation;
+
+  @override
+  Future<PrivateGamePolicy> privateGamePolicy() async =>
+      const PrivateGamePolicy(
+        winnerPayoutPercentage: 80,
+        minimumPlatformFee: 5,
+      );
+
+  @override
+  Future<Map<String, dynamic>> create({
+    required String name,
+    required double ticketPrice,
+    required int sessionCapacity,
+    required int maxTicketsPerPlayer,
+    required String winningPattern,
+    required String startMode,
+    required DateTime? scheduledStartAt,
+    required String accessMode,
+    required List<String> invitedPlayerPhoneNumbers,
+    required String key,
+  }) async {
+    creation = {
+      'name': name,
+      'ticketPrice': ticketPrice,
+      'sessionCapacity': sessionCapacity,
+      'maxTicketsPerPlayer': maxTicketsPerPlayer,
+      'winningPattern': winningPattern,
+      'startMode': startMode,
+      'scheduledStartAt': scheduledStartAt,
+      'accessMode': accessMode,
+      'invitedPlayerPhoneNumbers': invitedPlayerPhoneNumbers,
+    };
+    return {};
+  }
 }

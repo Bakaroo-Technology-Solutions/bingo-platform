@@ -16,6 +16,7 @@ import {
   Typography,
 } from "@mui/material";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   createTelebirrDepositAccount,
   setTelebirrDepositAccountActive,
@@ -26,7 +27,7 @@ import { useTranslation } from "react-i18next";
 
 const phoneNumberPattern = /^\+?\d{9,15}$/;
 
-export function TelebirrDepositAccountsPage() {
+export function TelebirrDepositAccountsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const accounts = useQuery({
@@ -35,6 +36,12 @@ export function TelebirrDepositAccountsPage() {
   });
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [pendingStatus, setPendingStatus] = useState<{
+    id: number;
+    active: boolean;
+    fullName: string;
+    phoneNumber: string;
+  } | null>(null);
   const normalizedPhoneNumber = phoneNumber.trim().replace(/[\s-]/g, "");
   const duplicatePhoneNumber = accounts.data?.some(
     (account) => account.phoneNumber === normalizedPhoneNumber,
@@ -58,6 +65,7 @@ export function TelebirrDepositAccountsPage() {
       active: boolean;
     }) => setTelebirrDepositAccountActive(id, active),
     onSuccess: async () => {
+      setPendingStatus(null);
       await queryClient.invalidateQueries({
         queryKey: ["telebirr-deposit-accounts"],
       });
@@ -71,18 +79,31 @@ export function TelebirrDepositAccountsPage() {
 
   return (
     <Stack spacing={3}>
-      <AdminPageHeader
-        title={t("Telebirr deposit numbers")}
-        description={t(
-          "Manage the Telebirr numbers players can copy when making deposits.",
-        )}
-        refresh={{
-          isFetching: accounts.isFetching,
-          failed: accounts.isRefetchError,
-          error: accounts.error,
-          onRefresh: () => accounts.refetch(),
-        }}
-      />
+      {embedded ? (
+        <Stack direction="row" justifyContent="space-between" alignItems="center">
+          <Typography variant="h6">{t("Telebirr deposit numbers")}</Typography>
+          <Button
+            size="small"
+            disabled={accounts.isFetching}
+            onClick={() => accounts.refetch()}
+          >
+            {t("Refresh")}
+          </Button>
+        </Stack>
+      ) : (
+        <AdminPageHeader
+          title={t("Telebirr deposit numbers")}
+          description={t(
+            "Manage the Telebirr numbers players can copy when making deposits.",
+          )}
+          refresh={{
+            isFetching: accounts.isFetching,
+            failed: accounts.isRefetchError,
+            error: accounts.error,
+            onRefresh: () => accounts.refetch(),
+          }}
+        />
+      )}
       {create.error && (
         <Alert
           severity="error"
@@ -102,14 +123,6 @@ export function TelebirrDepositAccountsPage() {
           {t(
             getUserFacingErrorMessage(create.error) ??
               "Could not confirm the number was saved. Refresh the list before trying again.",
-          )}
-        </Alert>
-      )}
-      {setActive.error && (
-        <Alert severity="error">
-          {t(
-            getUserFacingErrorMessage(setActive.error) ??
-              "Unable to update Telebirr number status.",
           )}
         </Alert>
       )}
@@ -210,12 +223,15 @@ export function TelebirrDepositAccountsPage() {
                         <Button
                           size="small"
                           disabled={setActive.isPending}
-                          onClick={() =>
-                            setActive.mutate({
+                          onClick={() => {
+                            setActive.reset();
+                            setPendingStatus({
                               id: account.id,
                               active: !enabled,
-                            })
-                          }
+                              fullName: account.fullName,
+                              phoneNumber: account.phoneNumber,
+                            });
+                          }}
                         >
                           {t(enabled ? "Deactivate" : "Activate")}
                         </Button>
@@ -228,6 +244,48 @@ export function TelebirrDepositAccountsPage() {
           )}
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={pendingStatus !== null}
+        title={t(
+          pendingStatus?.active
+            ? "Activate Telebirr number?"
+            : "Deactivate Telebirr number?",
+        )}
+        description={
+          pendingStatus
+            ? t(
+                pendingStatus.active
+                ? "Activate Telebirr number {{phoneNumber}} for {{fullName}} so players can make deposits?"
+                : "Deactivate Telebirr number {{phoneNumber}} for {{fullName}}? Players will no longer see it as a deposit option.",
+                {
+                  fullName: pendingStatus.fullName,
+                  phoneNumber: pendingStatus.phoneNumber,
+                },
+              )
+            : ""
+        }
+        confirmLabel={t("Confirm")}
+        cancelLabel={t("Cancel")}
+        destructive={pendingStatus !== null && !pendingStatus.active}
+        confirming={setActive.isPending}
+        error={
+          setActive.error
+            ? getUserFacingErrorMessage(setActive.error) ?? undefined
+            : undefined
+        }
+        onCancel={() => {
+          setPendingStatus(null);
+          setActive.reset();
+        }}
+        onConfirm={() => {
+          if (pendingStatus) {
+            setActive.mutate({
+              id: pendingStatus.id,
+              active: pendingStatus.active,
+            });
+          }
+        }}
+      />
     </Stack>
   );
 }

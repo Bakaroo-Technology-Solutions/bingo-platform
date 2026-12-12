@@ -138,6 +138,15 @@ describe("AppShell", () => {
       }
     }
     expect(screen.getAllByRole("link", { name: "Admin users" })[0]).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Player app" })[0]).toHaveAttribute(
+      "href",
+      "/player-app",
+    );
+    expect(screen.queryByRole("link", { name: "Telebirr deposit numbers" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Private game policy" })[0]).toHaveAttribute(
+      "href",
+      "/game-policy/private-games",
+    );
     expect(screen.getAllByRole("link", { name: "Dashboard" })[0]).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Sessions" })[0]).toHaveAttribute("href", "/sessions");
     expect(screen.queryByRole("link", { name: "Session tickets" })).not.toBeInTheDocument();

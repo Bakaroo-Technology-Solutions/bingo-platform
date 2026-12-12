@@ -4,12 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createPlayerAnnouncement,
+  createTelebirrDepositAccount,
   deletePlayerAnnouncement,
   playerAnnouncements,
   playerApkRelease,
   playerAppSettings,
   playerBannerSlides,
   savePlayerAppSettings,
+  setTelebirrDepositAccountActive,
+  telebirrDepositAccounts,
   updatePlayerAnnouncement,
   uploadPlayerBannerImage,
   uploadPlayerApk,
@@ -19,12 +22,15 @@ import { PlayerAppPage } from "./PlayerAppPage";
 
 vi.mock("../../api/admin", () => ({
   createPlayerAnnouncement: vi.fn(),
+  createTelebirrDepositAccount: vi.fn(),
   deletePlayerAnnouncement: vi.fn(),
   playerAnnouncements: vi.fn(),
   playerApkRelease: vi.fn(),
   playerBannerSlides: vi.fn(),
   playerAppSettings: vi.fn(),
   savePlayerAppSettings: vi.fn(),
+  setTelebirrDepositAccountActive: vi.fn(),
+  telebirrDepositAccounts: vi.fn(),
   updatePlayerAnnouncement: vi.fn(),
   uploadPlayerBannerImage: vi.fn(),
   uploadPlayerApk: vi.fn(),
@@ -56,6 +62,21 @@ describe("PlayerAppPage", () => {
       sha256: null,
       uploadedAt: null,
     });
+    vi.mocked(telebirrDepositAccounts).mockResolvedValue([]);
+    vi.mocked(createTelebirrDepositAccount).mockResolvedValue({
+      id: 8,
+      fullName: "Ephrem Tesfaye",
+      phoneNumber: "251914708903",
+      active: true,
+      playerDepositsEnabled: true,
+    });
+    vi.mocked(setTelebirrDepositAccountActive).mockResolvedValue({
+      id: 8,
+      fullName: "Ephrem Tesfaye",
+      phoneNumber: "251914708903",
+      active: false,
+      playerDepositsEnabled: false,
+    });
   });
 
   afterEach(async () => {
@@ -72,10 +93,24 @@ describe("PlayerAppPage", () => {
     expect(document.querySelector("#player-app-panel-information")).not.toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-carousel")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).toHaveAttribute("hidden");
+    expect(document.querySelector("#player-app-panel-telebirr")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-apk")).toHaveAttribute("hidden");
+
+    const tabs = screen.getAllByRole("tab");
+    const telebirrTabIndex = tabs.findIndex((tab) =>
+      tab.getAttribute("aria-controls") === "player-app-panel-telebirr",
+    );
+    const apkTabIndex = tabs.findIndex((tab) =>
+      tab.getAttribute("aria-controls") === "player-app-panel-apk",
+    );
+    expect(telebirrTabIndex).toBe(apkTabIndex - 1);
+    await user.click(screen.getByRole("tab", { name: "Telebirr deposit numbers" }));
+    expect(document.querySelector("#player-app-panel-telebirr")).not.toHaveAttribute("hidden");
+    expect(await screen.findByText("Configured numbers")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Carousel slides" }));
     expect(document.querySelector("#player-app-panel-information")).toHaveAttribute("hidden");
+    expect(document.querySelector("#player-app-panel-telebirr")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-carousel")).not.toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).toHaveAttribute("hidden");
     expect(screen.getByRole("heading", { name: "Profile carousel slides" })).toBeInTheDocument();

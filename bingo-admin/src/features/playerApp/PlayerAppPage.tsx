@@ -21,6 +21,7 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { TelebirrDepositAccountsPage } from "../wallet/TelebirrDepositAccountsPage";
 
 const emptySettings: PlayerAppSettingsRequest = {
   bannerTitleEn: "", bannerTitleAm: "", bannerBodyEn: "", bannerBodyAm: "",
@@ -45,7 +46,11 @@ export function PlayerAppPage() {
   const [banner, setBanner] = useState<PlayerAnnouncementRequest>({ ...emptyAnnouncement, showInCarousel: true });
   const [editingBannerId, setEditingBannerId] = useState<number | null>(null);
   const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
-  const [activeTab, setActiveTab] = useState("information");
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).get("tab") === "telebirr"
+      ? "telebirr"
+      : "information",
+  );
   const [apkFile, setApkFile] = useState<File | null>(null);
   const [apkProgress, setApkProgress] = useState(0);
   const [apkNotice, setApkNotice] = useState<string | null>(null);
@@ -148,6 +153,7 @@ export function PlayerAppPage() {
       <Tab id="player-app-tab-information" aria-controls="player-app-panel-information" value="information" label={t("App information")} />
       <Tab id="player-app-tab-carousel" aria-controls="player-app-panel-carousel" value="carousel" label={t("Carousel slides")} />
       <Tab id="player-app-tab-messages" aria-controls="player-app-panel-messages" value="messages" label={t("Messages and announcements")} />
+      <Tab id="player-app-tab-telebirr" aria-controls="player-app-panel-telebirr" value="telebirr" label={t("nav.telebirrNumbers")} />
       <Tab id="player-app-tab-apk" aria-controls="player-app-panel-apk" value="apk" label={t("Android APK")} />
     </Tabs>
 
@@ -169,6 +175,10 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
+    </Box>
+
+    <Box role="tabpanel" id="player-app-panel-telebirr" aria-labelledby="player-app-tab-telebirr" hidden={activeTab !== "telebirr"}>
+      {activeTab === "telebirr" && <TelebirrDepositAccountsPage embedded />}
     </Box>
 
     <Box role="tabpanel" id="player-app-panel-apk" aria-labelledby="player-app-tab-apk" hidden={activeTab !== "apk"}>

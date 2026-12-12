@@ -6,7 +6,6 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
 import 'package:bingo_player/src/features/community/domain/community_models.dart';
-import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
 import 'package:flutter/material.dart';
@@ -552,22 +551,31 @@ class CreatePrivateGameScreen extends ConsumerStatefulWidget {
 class _CreatePrivateGameScreenState
     extends ConsumerState<CreatePrivateGameScreen> {
   final _name = TextEditingController();
-  late Future<List<BingoRoom>> _rooms;
-  int? _template;
+  final _ticketPrice = TextEditingController(text: '10.00');
+  final _invitedPlayers = TextEditingController();
+  late Future<PrivateGamePolicy> _policy;
+  int _capacity = 20;
+  int _ticketsPerPlayer = 5;
   int _minutes = 10;
+  String _pattern = 'FULL_HOUSE';
+  String _startMode = 'MANUAL';
+  String _accessMode = 'INVITE_CODE';
   bool _busy = false;
   String? _error;
   String _key = const Uuid().v4();
   DateTime? _fixedStart;
+
   @override
   void initState() {
     super.initState();
-    _rooms = ref.read(lobbyRepositoryProvider).getRooms();
+    _policy = ref.read(communityRepositoryProvider).privateGamePolicy();
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _ticketPrice.dispose();
+    _invitedPlayers.dispose();
     super.dispose();
   }
 
@@ -576,14 +584,51 @@ class _CreatePrivateGameScreenState
     _fixedStart = null;
   }
 
-  Future<void> _submit() async {
+  List<String> _inviteePhones() => _invitedPlayers.text
+      .split(RegExp(r'[\n,;]+'))
+      .map((phone) => phone.trim())
+      .where((phone) => phone.isNotEmpty)
+      .toList();
+
+  String? _validationMessage(AppLocalizations l, PrivateGamePolicy policy) {
+    final price = double.tryParse(_ticketPrice.text.trim());
+    if (_name.text.trim().isEmpty) return l.requiredField;
+    if (price == null ||
+        !price.isFinite ||
+        price <= 0 ||
+        !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(_ticketPrice.text.trim())) {
+      return l.privateInvalidTicketPrice;
+    }
+    if (_accessMode == 'SELECTED_PLAYERS') {
+      final invitees = _inviteePhones();
+      if (invitees.isEmpty) return l.privateInviteesRequired;
+      if (invitees.length > _capacity - 1) {
+        return l.privateInviteesExceedCapacity;
+      }
+    }
+    final minimumSales = price * 2;
+    final availableAfterFee = minimumSales - policy.minimumPlatformFee;
+    final percentagePrize = minimumSales * policy.winnerPayoutPercentage / 100;
+    final estimate = availableAfterFee < percentagePrize
+        ? availableAfterFee
+        : percentagePrize;
+    if (estimate < 0.02 || price * policy.winnerPayoutPercentage / 100 < 0.01) {
+      return l.privateTicketPriceTooLow;
+    }
+    return null;
+  }
+
+  Future<void> _submit(PrivateGamePolicy policy) async {
     final l = AppLocalizations.of(context)!;
-    if (_template == null || _name.text.trim().isEmpty) {
-      setState(() => _error = l.requiredField);
+    final validationMessage = _validationMessage(l, policy);
+    if (validationMessage != null) {
+      setState(() => _error = validationMessage);
       return;
     }
     if (_busy) return;
-    _fixedStart ??= DateTime.now().add(Duration(minutes: _minutes));
+    if (_startMode == 'SCHEDULED') {
+      _fixedStart ??= DateTime.now().add(Duration(minutes: _minutes));
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -591,7 +636,20 @@ class _CreatePrivateGameScreenState
     try {
       final result = await ref
           .read(communityRepositoryProvider)
-          .create(_template!, _name.text.trim(), _fixedStart!, _key);
+          .create(
+            name: _name.text.trim(),
+            ticketPrice: double.parse(_ticketPrice.text.trim()),
+            sessionCapacity: _capacity,
+            maxTicketsPerPlayer: _ticketsPerPlayer,
+            winningPattern: _pattern,
+            startMode: _startMode,
+            scheduledStartAt: _fixedStart,
+            accessMode: _accessMode,
+            invitedPlayerPhoneNumbers: _accessMode == 'SELECTED_PLAYERS'
+                ? _inviteePhones()
+                : const [],
+            key: _key,
+          );
       if (mounted) Navigator.pop(context, result);
     } catch (error) {
       if (mounted) {
@@ -615,8 +673,8 @@ class _CreatePrivateGameScreenState
         appBar: AppBar(title: Text(l.privateCreateTitle)),
         body: ResponsiveContent(
           maxWidth: 720,
-          child: FutureBuilder<List<BingoRoom>>(
-            future: _rooms,
+          child: FutureBuilder<PrivateGamePolicy>(
+            future: _policy,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -629,11 +687,11 @@ class _CreatePrivateGameScreenState
                       ),
                       TextButton(
                         onPressed: () {
-                          setState(() {
-                            _rooms = ref
-                                .read(lobbyRepositoryProvider)
-                                .getRooms();
-                          });
+                          setState(
+                            () => _policy = ref
+                                .read(communityRepositoryProvider)
+                                .privateGamePolicy(),
+                          );
                         },
                         child: Text(l.retry),
                       ),
@@ -644,18 +702,7 @@ class _CreatePrivateGameScreenState
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final rooms = snapshot.data!;
-              if (rooms.isEmpty) {
-                return Center(child: Text(l.lobbyEmptyTitle));
-              }
-              BingoRoom? selectedRoom;
-              for (final room in rooms) {
-                if (room.id == _template) {
-                  selectedRoom = room;
-                  break;
-                }
-              }
-              final room = selectedRoom;
+              final policy = snapshot.data!;
               return ListView(
                 padding: const EdgeInsets.all(PlayerSpacing.lg),
                 children: [
@@ -668,10 +715,11 @@ class _CreatePrivateGameScreenState
                       enabled: !_busy,
                       textCapitalization: TextCapitalization.sentences,
                       textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _submit(),
                       onChanged: (_) {
-                        _changed();
-                        if (_error != null) setState(() => _error = null);
+                        setState(() {
+                          _changed();
+                          _error = null;
+                        });
                       },
                       decoration: InputDecoration(
                         labelText: l.privateName,
@@ -687,18 +735,47 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionAccess,
                     icon: Icons.lock_outline,
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.key_outlined,
-                        color: Theme.of(context).colorScheme.primary,
+                    child: RadioGroup<String>(
+                      groupValue: _accessMode,
+                      onChanged: (value) {
+                        if (value == null || _busy) return;
+                        setState(() {
+                          _accessMode = value;
+                          _changed();
+                        });
+                      },
+                      child: Column(
+                        children: [
+                          RadioListTile<String>(
+                            value: 'INVITE_CODE',
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.privateInvitationAccess),
+                            subtitle: Text(l.privateInvitationAccessHelp),
+                          ),
+                          RadioListTile<String>(
+                            value: 'SELECTED_PLAYERS',
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.privateInvitedPlayersOnly),
+                            subtitle: Text(l.privateInvitedPlayersOnlyHelp),
+                          ),
+                          if (_accessMode == 'SELECTED_PLAYERS')
+                            TextField(
+                              controller: _invitedPlayers,
+                              enabled: !_busy,
+                              minLines: 2,
+                              maxLines: 4,
+                              keyboardType: TextInputType.phone,
+                              onChanged: (_) => setState(() {
+                                _changed();
+                                _error = null;
+                              }),
+                              decoration: InputDecoration(
+                                labelText: l.privateInviteeNumbers,
+                                helperText: l.privateInviteeNumbersHelp,
+                              ),
+                            ),
+                        ],
                       ),
-                      title: Text(l.privateInvitationAccess),
-                      trailing: Icon(
-                        Icons.check_circle,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      dense: true,
                     ),
                   ),
                   const SizedBox(height: PlayerSpacing.md),
@@ -706,129 +783,39 @@ class _CreatePrivateGameScreenState
                     title: l.privateSectionSettings,
                     icon: Icons.tune,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        TextField(
+                          controller: _ticketPrice,
+                          enabled: !_busy,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[0-9.]'),
+                            ),
+                          ],
+                          onChanged: (_) => setState(() {
+                            _changed();
+                            _error = null;
+                          }),
+                          decoration: InputDecoration(
+                            labelText: l.privateTicketPrice,
+                            suffixText: 'ETB',
+                          ),
+                        ),
+                        const SizedBox(height: PlayerSpacing.md),
                         DropdownButtonFormField<int>(
-                          initialValue: _template,
+                          initialValue: _capacity,
                           isExpanded: true,
                           decoration: InputDecoration(
-                            labelText: l.privateTemplate,
-                            helperText: l.privateTemplateHelp,
-                            errorText:
-                                _error == l.requiredField && _template == null
-                                ? l.requiredField
-                                : null,
+                            labelText: l.privateMaximumPlayers,
                           ),
-                          items: rooms
+                          items: [2, 5, 10, 20, 30, 50]
                               .map(
-                                (room) => DropdownMenuItem(
-                                  value: room.id,
-                                  child: Text(
-                                    room.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  _template = value;
-                                  _changed();
-                                }),
-                        ),
-                        if (room != null) ...[
-                          const SizedBox(height: PlayerSpacing.md),
-                          Text(
-                            l.privateRulesFromRoom,
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                          const SizedBox(height: PlayerSpacing.sm),
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final width =
-                                  (constraints.maxWidth - PlayerSpacing.sm) / 2;
-                              final patterns = room.configuredPatterns
-                                  .map(
-                                    (pattern) =>
-                                        _privatePatternLabel(l, pattern),
-                                  )
-                                  .join(', ');
-                              return Wrap(
-                                spacing: PlayerSpacing.sm,
-                                runSpacing: PlayerSpacing.sm,
-                                children: [
-                                  SizedBox(
-                                    width: width,
-                                    child: _PrivateRuleValue(
-                                      label: l.privateTicketPrice,
-                                      value:
-                                          '${room.ticketPrice} ${room.currency}',
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: width,
-                                    child: _PrivateRuleValue(
-                                      label: l.privateMaximumPlayers,
-                                      value:
-                                          '${room.sessionCapacity.clamp(0, 50)}',
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: width,
-                                    child: _PrivateRuleValue(
-                                      label: l.privateTicketsPerPlayer,
-                                      value: '${room.maxTicketsPerPlayer}',
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: width,
-                                    child: _PrivateRuleValue(
-                                      label: l.privateWinningPatterns,
-                                      value: patterns.isEmpty
-                                          ? l.ticketPatternsUnavailable
-                                          : patterns,
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: PlayerSpacing.md),
-                  _PrivateGameSection(
-                    title: l.privateSectionStart,
-                    icon: Icons.schedule,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            Icons.event_available,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          title: Text(l.privateScheduledStartMode),
-                          dense: true,
-                        ),
-                        DropdownButtonFormField<int>(
-                          initialValue: _minutes,
-                          decoration: InputDecoration(
-                            labelText: l.privateStartsIn,
-                          ),
-                          items: [5, 10, 15, 30, 60]
-                              .map(
-                                (minutes) => DropdownMenuItem(
-                                  value: minutes,
-                                  child: Text('$minutes ${l.communityMinutes}'),
+                                (count) => DropdownMenuItem(
+                                  value: count,
+                                  child: Text('$count'),
                                 ),
                               )
                               .toList(),
@@ -836,21 +823,161 @@ class _CreatePrivateGameScreenState
                               ? null
                               : (value) => setState(() {
                                   if (value == null) return;
-                                  _minutes = value;
+                                  _capacity = value;
                                   _changed();
                                 }),
                         ),
-                        const SizedBox(height: PlayerSpacing.sm),
-                        Text(
-                          l.privateScheduleHelp,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        const SizedBox(height: PlayerSpacing.md),
+                        DropdownButtonFormField<int>(
+                          initialValue: _ticketsPerPlayer,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: l.privateTicketsPerPlayer,
+                          ),
+                          items: [1, 2, 3, 5, 10, 20, 50]
+                              .map(
+                                (count) => DropdownMenuItem(
+                                  value: count,
+                                  child: Text('$count'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() {
+                                  if (value == null) return;
+                                  _ticketsPerPlayer = value;
+                                  _changed();
+                                }),
+                        ),
+                        const SizedBox(height: PlayerSpacing.md),
+                        DropdownButtonFormField<String>(
+                          initialValue: _pattern,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: l.privateWinningPatterns,
+                          ),
+                          items:
+                              [
+                                    'LINE',
+                                    'TWO_LINES',
+                                    'FULL_HOUSE',
+                                    'FOUR_CORNERS',
+                                    'POSTAGE_STAMP',
+                                    'X_SHAPE',
+                                    'T_SHAPE',
+                                    'L_SHAPE',
+                                    'OUTER_FRAME',
+                                  ]
+                                  .map(
+                                    (pattern) => DropdownMenuItem(
+                                      value: pattern,
+                                      child: Text(
+                                        _privatePatternLabel(l, pattern),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() {
+                                  if (value == null) return;
+                                  _pattern = value;
+                                  _changed();
+                                }),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: PlayerSpacing.md),
-                  _PrivateAdvancedSettings(room: room),
-                  if (_error != null && _error != l.requiredField) ...[
+                  _PrivateGameSection(
+                    title: l.privateSectionStart,
+                    icon: Icons.schedule,
+                    child: RadioGroup<String>(
+                      groupValue: _startMode,
+                      onChanged: (value) {
+                        if (value == null || _busy) return;
+                        setState(() {
+                          _startMode = value;
+                          _changed();
+                        });
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RadioListTile<String>(
+                            value: 'MANUAL',
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.privateManualStartMode),
+                            subtitle: Text(l.privateManualStartHelp),
+                          ),
+                          RadioListTile<String>(
+                            value: 'SCHEDULED',
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.privateScheduledStartMode),
+                          ),
+                          if (_startMode == 'SCHEDULED') ...[
+                            DropdownButtonFormField<int>(
+                              initialValue: _minutes,
+                              decoration: InputDecoration(
+                                labelText: l.privateStartsIn,
+                              ),
+                              items: [5, 10, 15, 30, 60]
+                                  .map(
+                                    (minutes) => DropdownMenuItem(
+                                      value: minutes,
+                                      child: Text(
+                                        '$minutes ${l.communityMinutes}',
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _busy
+                                  ? null
+                                  : (value) => setState(() {
+                                      if (value == null) return;
+                                      _minutes = value;
+                                      _changed();
+                                    }),
+                            ),
+                            const SizedBox(height: PlayerSpacing.sm),
+                            Text(
+                              l.privateScheduleHelp,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: PlayerSpacing.md),
+                  _PrivateGameSection(
+                    title: l.privateConfigurationSummary,
+                    icon: Icons.receipt_long_outlined,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.privateConfigurationSummaryText(
+                            _ticketPrice.text.trim().isEmpty
+                                ? '0'
+                                : _ticketPrice.text.trim(),
+                            _capacity,
+                            _ticketsPerPlayer,
+                          ),
+                        ),
+                        const SizedBox(height: PlayerSpacing.sm),
+                        Text(
+                          l.privatePayoutPolicySummary(
+                            policy.winnerPayoutPercentage.toStringAsFixed(2),
+                            policy.minimumPlatformFee.toStringAsFixed(2),
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_error != null) ...[
                     const SizedBox(height: PlayerSpacing.md),
                     Text(
                       _error!,
@@ -867,16 +994,15 @@ class _CreatePrivateGameScreenState
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(PlayerSpacing.lg),
-            child: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _name,
-              builder: (context, value, _) => SizedBox(
+            child: FutureBuilder<PrivateGamePolicy>(
+              future: _policy,
+              builder: (context, snapshot) => SizedBox(
                 height: 52,
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed:
-                      _busy || _template == null || value.text.trim().isEmpty
+                  onPressed: _busy || !snapshot.hasData
                       ? null
-                      : _submit,
+                      : () => _submit(snapshot.data!),
                   icon: _busy
                       ? const SizedBox.square(
                           dimension: 18,
@@ -934,85 +1060,6 @@ class _PrivateGameSection extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _PrivateRuleValue extends StatelessWidget {
-  const _PrivateRuleValue({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.all(PlayerSpacing.md),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(PlayerRadii.control),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: PlayerSpacing.xs),
-          Text(value, style: Theme.of(context).textTheme.titleSmall),
-        ],
-      ),
-    );
-  }
-}
-
-class _PrivateAdvancedSettings extends StatelessWidget {
-  const _PrivateAdvancedSettings({required this.room});
-
-  final BingoRoom? room;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      child: ExpansionTile(
-        leading: Icon(Icons.settings_outlined, color: colors.primary),
-        title: Text(l.privateSectionAdvanced),
-        childrenPadding: const EdgeInsets.fromLTRB(
-          PlayerSpacing.lg,
-          0,
-          PlayerSpacing.lg,
-          PlayerSpacing.lg,
-        ),
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              l.privatePrizeDetails,
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-          ),
-          if (room == null || room!.configuredPrizes.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: PlayerSpacing.sm),
-              child: Text(l.privatePrizesUnavailable),
-            )
-          else
-            ...room!.configuredPrizes.map(
-              (prize) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(_privatePatternLabel(l, prize.prizeType)),
-                trailing: Text(
-                  '${prize.amount} ${room!.currency}',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 String _privatePatternLabel(AppLocalizations l, String pattern) =>
