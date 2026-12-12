@@ -226,16 +226,12 @@ export function SessionCreatePage() {
 
   return (
     <Stack spacing={3}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
-        <Typography variant="h4">{t("Create session")}</Typography>
-        <Button onClick={cancelCreation} variant="outlined">
-          {t("Back to sessions")}
-        </Button>
-      </Box>
-
       <Paper variant="outlined" sx={{ borderRadius: 3, overflow: "hidden" }}>
-        <Box sx={{ px: { xs: 2, md: 3 }, py: 2.5, borderBottom: "1px solid", borderColor: "divider", bgcolor: "grey.50" }}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap", px: { xs: 2, md: 3 }, py: 2.5, borderBottom: "1px solid", borderColor: "divider", bgcolor: "grey.50" }}>
           <Typography variant="h5">{t("Session details")}</Typography>
+          <Button onClick={cancelCreation} variant="outlined">
+            {t("Back to sessions")}
+          </Button>
         </Box>
         <Box component="form" onSubmit={handleSubmit} sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 3 } }}>
           <Stack spacing={3}>

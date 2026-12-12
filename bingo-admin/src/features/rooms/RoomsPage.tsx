@@ -114,6 +114,49 @@ interface RoomDraft {
   configuredPrizes: PrizeDraft[];
 }
 
+function parseCents(value: string): bigint | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return null;
+
+  return (
+    BigInt(match[1]) * 100n +
+    BigInt((match[2] ?? "").padEnd(2, "0") || "0")
+  );
+}
+
+function calculatePrizeAmount(draft: RoomDraft): string {
+  const ticketPriceCents = parseCents(draft.ticketPrice);
+  const prizePercentageHundredths = parseCents(draft.prizePercentage);
+  const capacity = Number(draft.sessionCapacity);
+  if (
+    ticketPriceCents === null ||
+    prizePercentageHundredths === null ||
+    prizePercentageHundredths > 10_000n ||
+    !Number.isSafeInteger(capacity) ||
+    capacity < 1
+  ) {
+    return "";
+  }
+
+  const amountCents =
+    (ticketPriceCents *
+      BigInt(capacity) *
+      prizePercentageHundredths +
+      5_000n) /
+    10_000n;
+  return `${amountCents / 100n}.${String(amountCents % 100n).padStart(2, "0")}`;
+}
+
+function withCalculatedPrizeAmount(draft: RoomDraft): RoomDraft {
+  const amount = calculatePrizeAmount(draft);
+  return {
+    ...draft,
+    configuredPrizes: draft.configuredPrizes
+      .slice(0, 1)
+      .map((prize) => ({ ...prize, amount })),
+  };
+}
+
 const emptyDraft: RoomDraft = {
   name: "",
   description: "",
@@ -130,7 +173,7 @@ const emptyDraft: RoomDraft = {
   configuredPrizes: [
     {
       prizeType: "LINE",
-      amount: "100",
+      amount: "0.00",
     },
   ],
 };
@@ -203,6 +246,14 @@ function validateRoomDraft(draft: RoomDraft): string | null {
   ) {
     return "Prize percentage must be between 0 and 100.";
   }
+  const sessionCapacity = Number(draft.sessionCapacity);
+  if (
+    !/^\d+$/.test(draft.sessionCapacity) ||
+    !Number.isSafeInteger(sessionCapacity) ||
+    sessionCapacity < 1
+  ) {
+    return "Session capacity must be a positive whole number.";
+  }
   if (draft.configuredPrizes.length === 0) {
     return "Add at least one prize pattern.";
   }
@@ -228,6 +279,7 @@ function validateRoomDraft(draft: RoomDraft): string | null {
 function formatDraftSummary(
   draft: RoomDraft,
   t: (key: string, options?: Record<string, unknown>) => string,
+  includeCalculatedPrizeAmount = false,
 ) {
   const prizeCount = draft.configuredPrizes.length;
 
@@ -235,6 +287,11 @@ function formatDraftSummary(
     t("Room: {{name}}", { name: draft.name || t("Untitled") }),
     t("Schedule: {{rule}}", { rule: draft.scheduleRule }),
     t("Prize patterns: {{count}} configured", { count: prizeCount }),
+    ...(includeCalculatedPrizeAmount
+      ? [
+          `${t("Prize amount")}: ${calculatePrizeAmount(draft)} ${draft.currency}`,
+        ]
+      : []),
   ].join(` ${t("·")} `);
 }
 
@@ -246,8 +303,6 @@ function EditorSurface({ children }: { children: ReactNode }) {
         borderRadius: 3,
         overflow: "hidden",
         width: "100%",
-        maxWidth: 1200,
-        mx: "auto",
         bgcolor: "background.paper",
       }}
     >
@@ -429,7 +484,7 @@ export function RoomsPage() {
       updateMutation.mutate(draft);
       return;
     }
-    createMutation.mutate(draft);
+    createMutation.mutate(withCalculatedPrizeAmount(draft));
   };
 
   const rooms = roomsQuery.data?.content ?? [];
@@ -438,6 +493,10 @@ export function RoomsPage() {
     draft !== null &&
     (draft.id === undefined ||
       (originalDraft !== null && !roomDraftsEqual(draft, originalDraft)));
+  const cancelEditor = () => {
+    if (hasDraftChanges) setDiscardOpen(true);
+    else navigate(`/rooms${location.search}`);
+  };
 
   const updatePrize = (index: number, changes: Partial<PrizeDraft>) => {
     setDraft((current) =>
@@ -681,28 +740,41 @@ export function RoomsPage() {
 
         {isEditorPage ? (
           <>
+            {isEditPage ? (
+              <Box
+                display="flex"
+                justifyContent="space-between"
+                alignItems="center"
+                gap={2}
+                flexWrap="wrap"
+              >
+                <Typography variant="h4">{t("Edit room")}</Typography>
+                <Button variant="outlined" onClick={cancelEditor}>
+                  {t("Back to rooms")}
+                </Button>
+              </Box>
+            ) : null}
             <EditorSurface>
               <Box
                 sx={{
                   display: "flex",
                   alignItems: "center",
+                  justifyContent: "space-between",
                   gap: 2,
+                  flexWrap: "wrap",
                   px: { xs: 2, md: 3 },
-                  py: 1.5,
+                  py: 2.5,
                   borderBottom: "1px solid",
                   borderColor: "divider",
+                  bgcolor: "grey.50",
                 }}
               >
-                <Button
-                  variant="text"
-                  onClick={() => navigate(`/rooms${location.search}`)}
-                  sx={{ minWidth: 0, px: 0 }}
-                >
-                  {t("← Rooms")}
-                </Button>
-                <Typography variant="h5">
-                  {isEditPage ? t("Edit room") : t("Create room")}
-                </Typography>
+                <Typography variant="h5">{t("Room details")}</Typography>
+                {isCreatePage ? (
+                  <Button variant="outlined" onClick={cancelEditor}>
+                    {t("Back to rooms")}
+                  </Button>
+                ) : null}
               </Box>
               <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 2.5 } }}>
                 <Grid container spacing={2.5}>
@@ -739,22 +811,24 @@ export function RoomsPage() {
                             required
                           />
                         </Grid>
-                        <Grid item xs={12}>
-                          <TextField
-                            label={t("Game rules")}
-                            value={draft?.description ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                description: e.target.value,
-                              })
-                            }
-                            fullWidth
-                            multiline
-                            minRows={2}
-                          />
-                        </Grid>
+                        {!isCreatePage ? (
+                          <Grid item xs={12}>
+                            <TextField
+                              label={t("Game rules")}
+                              value={draft?.description ?? ""}
+                              onChange={(e) =>
+                                draft &&
+                                setDraft({
+                                  ...draft,
+                                  description: e.target.value,
+                                })
+                              }
+                              fullWidth
+                              multiline
+                              minRows={2}
+                            />
+                          </Grid>
+                        ) : null}
                         <Grid item xs={12}>
                           <Typography variant="h6" sx={{ mt: 0.5 }}>
                             {t("Ticket and session settings")}
@@ -874,17 +948,19 @@ export function RoomsPage() {
                                   {t("Prize setup")}
                                 </Typography>
                               </div>
-                              <Button
-                                size="small"
-                                onClick={addPrize}
-                                disabled={
-                                  !draft ||
-                                  draft.configuredPrizes.length >=
-                                    patternOptions.length
-                                }
-                              >
-                                {t("Add prize")}
-                              </Button>
+                              {!isCreatePage ? (
+                                <Button
+                                  size="small"
+                                  onClick={addPrize}
+                                  disabled={
+                                    !draft ||
+                                    draft.configuredPrizes.length >=
+                                      patternOptions.length
+                                  }
+                                >
+                                  {t("Add prize")}
+                                </Button>
+                              ) : null}
                             </Box>
                             <Stack spacing={1.5}>
                               {(draft?.configuredPrizes ?? []).map(
@@ -895,41 +971,43 @@ export function RoomsPage() {
                                     sx={{ p: 1.5, borderRadius: 2 }}
                                   >
                                     <Stack spacing={1}>
-                                      <Box
-                                        display="flex"
-                                        alignItems="center"
-                                        justifyContent="space-between"
-                                      >
-                                        <Typography variant="subtitle2">
-                                          {t("Prize {{number}}", {
-                                            number: index + 1,
-                                          })}
-                                        </Typography>
-                                        <Button
-                                          size="small"
-                                          color="error"
-                                          disabled={
-                                            (draft?.configuredPrizes.length ??
-                                              0) <= 1
-                                          }
-                                          onClick={() =>
-                                            setDraft((current) =>
-                                              current
-                                                ? {
-                                                    ...current,
-                                                    configuredPrizes:
-                                                      current.configuredPrizes.filter(
-                                                        (_, prizeIndex) =>
-                                                          prizeIndex !== index,
-                                                      ),
-                                                  }
-                                                : current,
-                                            )
-                                          }
+                                      {!isCreatePage ? (
+                                        <Box
+                                          display="flex"
+                                          alignItems="center"
+                                          justifyContent="space-between"
                                         >
-                                          {t("Remove")}
-                                        </Button>
-                                      </Box>
+                                          <Typography variant="subtitle2">
+                                            {t("Prize {{number}}", {
+                                              number: index + 1,
+                                            })}
+                                          </Typography>
+                                          <Button
+                                            size="small"
+                                            color="error"
+                                            disabled={
+                                              (draft?.configuredPrizes.length ??
+                                                0) <= 1
+                                            }
+                                            onClick={() =>
+                                              setDraft((current) =>
+                                                current
+                                                  ? {
+                                                      ...current,
+                                                      configuredPrizes:
+                                                        current.configuredPrizes.filter(
+                                                          (_, prizeIndex) =>
+                                                            prizeIndex !== index,
+                                                        ),
+                                                    }
+                                                  : current,
+                                              )
+                                            }
+                                          >
+                                            {t("Remove")}
+                                          </Button>
+                                        </Box>
+                                      ) : null}
                                       <Grid container spacing={1.25}>
                                         <Grid item xs={12} sm={6}>
                                           <TextField
@@ -968,16 +1046,32 @@ export function RoomsPage() {
                                             size="small"
                                             label={t("Prize amount")}
                                             type="number"
-                                            value={prize.amount}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                amount: event.target.value,
-                                              })
+                                            value={
+                                              isCreatePage && draft
+                                                ? calculatePrizeAmount(draft)
+                                                : prize.amount
                                             }
+                                            onChange={
+                                              isCreatePage
+                                                ? undefined
+                                                : (event) =>
+                                                    updatePrize(index, {
+                                                      amount:
+                                                        event.target.value,
+                                                    })
+                                            }
+                                            InputProps={{
+                                              readOnly: isCreatePage,
+                                            }}
                                             inputProps={{
                                               min: 0.01,
                                               step: 0.01,
                                             }}
+                                            helperText={
+                                              isCreatePage && draft
+                                                ? `${draft.ticketPrice} × ${draft.sessionCapacity} × ${draft.prizePercentage}%`
+                                                : undefined
+                                            }
                                             fullWidth
                                           />
                                         </Grid>
@@ -1114,10 +1208,7 @@ export function RoomsPage() {
                 }}
               >
                 <Button
-                  onClick={() => {
-                    if (hasDraftChanges) setDiscardOpen(true);
-                    else navigate(`/rooms${location.search}`);
-                  }}
+                  onClick={cancelEditor}
                   disabled={pendingSubmit}
                 >
                   {t("Cancel")}
@@ -1126,7 +1217,10 @@ export function RoomsPage() {
                   variant="contained"
                   onClick={() => {
                     if (!draft) return;
-                    const validationError = validateRoomDraft(draft);
+                    const validationDraft = isCreatePage
+                      ? withCalculatedPrizeAmount(draft)
+                      : draft;
+                    const validationError = validateRoomDraft(validationDraft);
                     if (validationError) {
                       setPendingError(validationError);
                       return;
@@ -1148,7 +1242,7 @@ export function RoomsPage() {
           title={title}
           description={
             draft
-              ? formatDraftSummary(draft, t)
+              ? formatDraftSummary(draft, t, isCreatePage)
               : t("This will save the room configuration on the backend.")
           }
           confirmLabel={t("Confirm")}

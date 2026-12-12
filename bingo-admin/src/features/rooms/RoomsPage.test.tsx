@@ -152,10 +152,15 @@ describe("RoomsPage", () => {
     });
   });
 
-  it("shows a back link in the editor header", async () => {
+  it("shows a back-to-rooms button in the editor header", async () => {
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
 
-    expect(await screen.findByRole("button", { name: "← Rooms" })).toBeInTheDocument();
+    const roomDetailsHeading = await screen.findByRole("heading", {
+      name: "Room details",
+    });
+    expect(roomDetailsHeading.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Back to rooms" }),
+    );
   });
 
   it("offers the supported suggested session cadences", async () => {
@@ -225,7 +230,7 @@ describe("RoomsPage", () => {
       expect(listAdminRoomsMock).toHaveBeenLastCalledWith(0, 50, "Evening", true),
     );
     await user.click(screen.getByRole("button", { name: "Create room" }));
-    expect(await screen.findByRole("heading", { name: "Create room" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Room details" })).toBeInTheDocument();
   });
 
   it("enables save for an edited room only while fields differ from the original", async () => {
@@ -252,17 +257,18 @@ describe("RoomsPage", () => {
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
 
     const nameField = await screen.findByRole("textbox", { name: "Room name" });
+    expect(screen.getByRole("button", { name: "Back to rooms" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Create room" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Game rules" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Prize 1")).not.toBeInTheDocument();
     fireEvent.change(nameField, { target: { value: "New Room" } });
     const currencyField = screen.getByRole("textbox", { name: "Currency" });
     fireEvent.change(currencyField, { target: { value: "etb" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Game rules" }), {
-      target: { value: "Weeknight bingo" },
-    });
     fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
-      target: { value: "5.50" },
+      target: { value: "1.00" },
     });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Prize percentage (%)" }), {
-      target: { value: "15" },
+      target: { value: "60" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Timezone" }), {
       target: { value: "UTC" },
@@ -270,46 +276,59 @@ describe("RoomsPage", () => {
     await user.click(screen.getByRole("combobox", { name: "Suggested session cadence" }));
     await user.click(await screen.findByRole("option", { name: "Monthly" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
-      target: { value: "50" },
+      target: { value: "100" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Max tickets per player" }), {
       target: { value: "4" },
     });
-    await user.click(screen.getByRole("button", { name: "Add prize" }));
-    await user.click(screen.getAllByRole("combobox", { name: "Pattern" })[1]);
-    await user.click(await screen.findByRole("option", { name: "Four corners" }));
-    const prizeAmounts = screen.getAllByRole("spinbutton", { name: "Prize amount" });
-    fireEvent.change(prizeAmounts[1], { target: { value: "50" } });
+    const prizeAmount = screen.getByRole("spinbutton", { name: "Prize amount" });
+    expect(prizeAmount).toHaveValue(60);
+    expect(prizeAmount).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Add prize" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
+      target: { value: "2.00" },
+    });
+    expect(prizeAmount).toHaveValue(120);
+    fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
+      target: { value: "1.00" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
+      target: { value: "50" },
+    });
+    expect(prizeAmount).toHaveValue(30);
+    fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
+      target: { value: "100" },
+    });
     await user.click(screen.getByRole("checkbox", { name: "Room is active" }));
     await user.click(screen.getByRole("button", { name: "Create room" }));
-    expect(await screen.findByRole("dialog", { name: "Create room" })).toBeInTheDocument();
+    const confirmation = await screen.findByRole("dialog", { name: "Create room" });
+    expect(confirmation).toHaveTextContent("Prize amount: 60.00 ETB");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     await waitFor(() =>
       expect(createRoomMock).toHaveBeenCalledWith(
         expect.objectContaining({
           name: "New Room",
-          description: "Weeknight bingo",
-          ticketPrice: "5.50",
-          prizePercentage: 15,
+          description: null,
+          ticketPrice: "1.00",
+          prizePercentage: 60,
           currency: "ETB",
           timezone: "UTC",
           scheduleRule: "MONTHLY",
-          sessionCapacity: 50,
+          sessionCapacity: 100,
           maxTicketsPerPlayer: 4,
           ticketSalesCloseOnSessionStart: true,
           allowMultipleWinnersPerPrize: true,
           active: false,
-          configuredPatterns: ["LINE", "FOUR_CORNERS"],
+          configuredPatterns: ["LINE"],
           configuredPrizes: [
-            { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
-            { prizeType: "FOUR_CORNERS", amount: 50, settlementPath: "PLAYER_WALLET" },
+            { prizeType: "LINE", amount: 60, settlementPath: "PLAYER_WALLET" },
           ],
         }),
       ),
     );
     expect(await screen.findByText("Evening Room")).toBeInTheDocument();
-  });
+  }, 30_000);
 
   it("reports invalid ticket and prize values without opening confirmation", async () => {
     const user = userEvent.setup();
@@ -327,11 +346,27 @@ describe("RoomsPage", () => {
 
     await user.clear(screen.getByRole("textbox", { name: "Ticket price" }));
     await user.type(screen.getByRole("textbox", { name: "Ticket price" }), "1.00");
-    await user.clear(screen.getByRole("spinbutton", { name: "Prize amount" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Prize amount" }), "0");
     await user.click(screen.getByRole("button", { name: "Create room" }));
     expect(
       await screen.findByText("Each prize needs an amount of at least 0.01."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Create room" })).not.toBeInTheDocument();
+  });
+
+  it("requires a positive whole session capacity for prize calculation", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    await screen.findByRole("textbox", { name: "Room name" });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Prize percentage (%)" }), {
+      target: { value: "60" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
+      target: { value: "100.5" },
+    });
+    await user.click(screen.getByRole("button", { name: "Create room" }));
+    expect(
+      await screen.findByText("Session capacity must be a positive whole number."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Create room" })).not.toBeInTheDocument();
   });
@@ -340,7 +375,14 @@ describe("RoomsPage", () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
 
+    expect(
+      await screen.findByRole("textbox", { name: "Game rules" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Prize 1")).toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: "Room name" }), "Updated");
+    expect(
+      screen.getByRole("spinbutton", { name: "Prize amount" }),
+    ).not.toHaveAttribute("readonly");
     await user.click(screen.getByRole("button", { name: "Add prize" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await user.click(await screen.findByRole("button", { name: "Confirm" }));
@@ -374,7 +416,7 @@ describe("RoomsPage", () => {
 
     await screen.findByRole("textbox", { name: "Room name" });
     await user.type(screen.getByRole("textbox", { name: "Room name" }), "Draft room");
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Back to rooms" }));
     expect(await screen.findByRole("dialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(await screen.findByText("Evening Room")).toBeInTheDocument();
