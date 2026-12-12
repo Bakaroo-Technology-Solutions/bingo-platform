@@ -92,7 +92,7 @@ void main() {
   testWidgets(
     'Completed games show claim action only for server-eligible wins and claim status',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final history = _PlayerContentApi([
         [
@@ -149,7 +149,27 @@ void main() {
         find.byKey(const ValueKey('completed-game-action-51')),
         findsOneWidget,
       );
-      expect(find.text('View game'), findsWidgets);
+      Color? badgeColor(String key) =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: find.byKey(ValueKey(key)),
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      expect(badgeColor('game-status-51-pending-0'), const Color(0xFFFFF3CD));
+      expect(badgeColor('game-status-51-paid-1'), const Color(0xFFE6F4EA));
+      expect(badgeColor('game-status-52-completed'), const Color(0xFFE8F0FE));
+      expect(find.byTooltip('View game'), findsWidgets);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('completed-game-50'))).height,
+        lessThan(160),
+      );
     },
   );
 
@@ -355,7 +375,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('lobby-refresh-button')));
     await tester.pumpAndSettle();
     expect(find.text('QA Scheduled Session'), findsOneWidget);
-    expect(find.text('My tickets'), findsOneWidget);
+    expect(find.byTooltip('My tickets'), findsOneWidget);
   });
 
   testWidgets('lobby lists active sessions', (tester) async {
@@ -434,6 +454,46 @@ void main() {
       isNotNull,
     );
   });
+
+  testWidgets(
+    'oversized lobby purchase offers remaining tickets and No exits',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(sessions: [_session(12, 'OPEN', 1)]),
+          enableTicketPurchases: true,
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            purchaseSession: GameSession.fromJson({
+              'id': 12,
+              'state': 'OPEN',
+              'sessionCapacity': 10,
+              'ticketCount': 8,
+            }),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openUpcomingGames(tester);
+      await tester.tap(find.byKey(const ValueKey('buy-tickets-12')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ticket-quantity-input')),
+        '3',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('confirm-ticket-purchase')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Only 2 tickets are available. Do you want to buy 2?'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('decline-available-tickets')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
+    },
+  );
 
   testWidgets('insufficient balance offers a direct Telebirr deposit action', (
     tester,
@@ -997,8 +1057,16 @@ GameSession _session(
 );
 
 class _FakeGameRepository extends GameRepository {
-  _FakeGameRepository({required this.ownedTicketCount, this.claims = const []})
-    : super(GameApi(Dio()));
+  _FakeGameRepository({
+    required this.ownedTicketCount,
+    this.claims = const [],
+    this.purchaseSession,
+  }) : super(GameApi(Dio()));
+
+  final GameSession? purchaseSession;
+  @override
+  Future<GameSession> getSession(int sessionId) async =>
+      purchaseSession ?? _session(sessionId, 'OPEN', 1);
 
   final int ownedTicketCount;
   final List<WinClaimRecord> claims;

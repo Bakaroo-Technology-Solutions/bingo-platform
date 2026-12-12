@@ -1,4 +1,4 @@
-import { http } from './http';
+import { http, publicHttp } from './http';
 import type { PageResponse } from './types';
 
 export interface AuthResponse {
@@ -494,6 +494,12 @@ export interface GameSessionResponse {
   updatedAt: string;
 }
 
+export interface SessionWinnerResponse {
+  playerId: number;
+  displayName: string;
+  patterns: string[];
+}
+
 export interface DrawEventResponse {
   id: number;
   sessionId: number;
@@ -956,6 +962,10 @@ export async function login(request: LoginRequest) {
   return data;
 }
 
+export async function validateAdminAccountActivationToken(token: string) {
+  await publicHttp.post<void>('/api/v1/admin/activate/validate', { token });
+}
+
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {
   await http.post('/api/v1/admin/activate', request);
 }
@@ -1168,6 +1178,11 @@ export async function liveSessions() {
 
 export async function sessionDetail(sessionId: number) {
   const { data } = await http.get<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`);
+  return data;
+}
+
+export async function sessionWinners(sessionId: number) {
+  const { data } = await http.get<SessionWinnerResponse[]>(`/api/v1/admin/sessions/${sessionId}/winners`);
   return data;
 }
 
@@ -1619,7 +1634,7 @@ export async function resetAdminAccountPassword(request: { token: string; newPas
 }
 
 export async function validateAdminPasswordResetToken(token: string) {
-  await http.post<void>("/api/v1/admin/reset-password/validate", { token });
+  await publicHttp.post<void>("/api/v1/admin/reset-password/validate", { token });
 }
 
 export async function updateAdminUser(userId: number, request: AdminUserUpdateRequest) {

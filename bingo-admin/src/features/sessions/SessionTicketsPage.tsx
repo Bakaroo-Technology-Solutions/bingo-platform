@@ -309,12 +309,12 @@ export function SessionTicketsPage() {
                 >
                   <Button
                     component={RouterLink}
-                    to="/sessions"
+                    to={`/sessions/${selectedSessionId}`}
                     size="small"
                     variant="outlined"
                     sx={{ flexShrink: 0 }}
                   >
-                    {t("Back to sessions")}
+                    {t("Back to session")}
                   </Button>
                   <Paper
                     elevation={0}

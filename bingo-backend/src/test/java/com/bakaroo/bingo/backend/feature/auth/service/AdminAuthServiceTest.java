@@ -166,6 +166,29 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void activationValidationRejectsConsumedExpiredAndActiveAccountLinks() {
+        String rawToken = "activation-validation-token";
+        String tokenHash = activationTokenGenerator.hashToken(rawToken);
+        admin.setStatus(AccountStatus.PENDING);
+        admin.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(admin));
+        when(userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(admin));
+        when(passwordEncoder.encode("FirstPassword123!")).thenReturn("first-hash");
+        assertDoesNotThrow(() -> service.validateAccountActivationToken(rawToken));
+        service.activateAccount(new AdminAccountActivationRequest(rawToken, "FirstPassword123!"));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        assertThrows(BadCredentialsException.class,
+                () -> service.activateAccount(new AdminAccountActivationRequest(rawToken, "DifferentPassword123!")));
+        assertThat(admin.getPasswordHash()).isEqualTo("first-hash");
+        admin.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        admin.setStatus(AccountStatus.PENDING);
+        admin.requireAccountActivation(tokenHash, Instant.now().minusSeconds(1));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken("unknown"));
+    }
+
+    @Test
     void activationRejectsExpiredOrUnknownTokens() {
         String expiredToken = "expired-token";
         String expiredHash = activationTokenGenerator.hashToken(expiredToken);

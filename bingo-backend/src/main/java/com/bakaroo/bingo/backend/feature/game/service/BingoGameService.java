@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.feature.game.dto.UnclaimedWinResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionTicketLookupResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.SessionWinnerResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimReviewRequest;
@@ -68,6 +69,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -300,6 +303,46 @@ public class BingoGameService {
     public GameSessionResponse getSession(Long sessionId) {
         GameSession session = requireSession(sessionId);
         return toSessionResponse(session);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    public List<SessionWinnerResponse> getSessionWinners(Long sessionId) {
+        GameSession session = requireSession(sessionId);
+        if (session.getState() != GameSessionState.CLOSED && session.getState() != GameSessionState.SETTLED) {
+            return List.of();
+        }
+
+        Map<Long, Set<BingoPatternType>> winningPatternsByTicket = new LinkedHashMap<>();
+        for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
+            for (Long ticketId : winners.winners(
+                    sessionId, pattern, session.isAllowMultipleWinnersPerPrize()).ticketIds()) {
+                winningPatternsByTicket.computeIfAbsent(ticketId, ignored -> new LinkedHashSet<>()).add(pattern);
+            }
+        }
+        if (winningPatternsByTicket.isEmpty()) return List.of();
+
+        Map<Long, Ticket> ticketsById = new LinkedHashMap<>();
+        ticketRepository.findAllById(winningPatternsByTicket.keySet())
+                .forEach(ticket -> ticketsById.put(ticket.getId(), ticket));
+
+        Map<Long, String> playerNames = new LinkedHashMap<>();
+        Map<Long, Set<BingoPatternType>> winningPatternsByPlayer = new LinkedHashMap<>();
+        for (Map.Entry<Long, Set<BingoPatternType>> entry : winningPatternsByTicket.entrySet()) {
+            Ticket ticket = ticketsById.get(entry.getKey());
+            if (ticket == null) {
+                throw new IllegalStateException("Winning ticket " + entry.getKey() + " was not found");
+            }
+            Long playerId = ticket.getOwner().getId();
+            playerNames.putIfAbsent(playerId, ticket.getOwner().getDisplayName());
+            winningPatternsByPlayer.computeIfAbsent(playerId, ignored -> new LinkedHashSet<>())
+                    .addAll(entry.getValue());
+        }
+
+        return winningPatternsByPlayer.entrySet().stream()
+                .map(entry -> new SessionWinnerResponse(
+                        entry.getKey(), playerNames.get(entry.getKey()), List.copyOf(entry.getValue())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -751,6 +794,12 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey) {
+        return purchaseTicket(sessionId, principal, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
+            String idempotencyKey, BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
@@ -763,6 +812,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.CREATED.value(), TicketPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) {
                         throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     }
@@ -826,6 +876,13 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey) {
+        return purchaseTickets(sessionId, principal, request, idempotencyKey, null, null);
+    }
+
+    @Transactional
+    public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
+            TicketBulkPurchaseRequest request, String idempotencyKey, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
         if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
@@ -839,6 +896,7 @@ public class BingoGameService {
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, idempotencyOperation,
                 HttpStatus.CREATED.value(), TicketBulkPurchaseResponse.class, () -> {
                     validateTicketSaleOpen(session);
+                    validateTicketPurchaseQuote(session, expectedTicketPrice, expectedCurrency);
                     if (!room.isActive()) throw new ConflictException("ROOM_INACTIVE", "Ticket sales are closed for this room");
                     ensureGameCurrency(session, room);
                     enforceSessionCapacity(session, count);
@@ -1335,6 +1393,7 @@ public class BingoGameService {
             throw new ConflictException("SESSION_SALES_CUTOFF_REACHED",
                     "Ticket sales closed at the scheduled session start time");
         }
+
         if (session.getState() == GameSessionState.DRAFT
                 || session.getState() == GameSessionState.CLOSED
                 || session.getState() == GameSessionState.SETTLED
@@ -1343,6 +1402,19 @@ public class BingoGameService {
         }
         if (session.getState() != GameSessionState.OPEN || session.getStartedAt() != null) {
             throw new ConflictException("SESSION_ALREADY_STARTED", "Ticket sales close when the session starts");
+        }
+    }
+
+    private void validateTicketPurchaseQuote(GameSession session, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
+        if (expectedTicketPrice == null && expectedCurrency == null) return;
+        if (expectedTicketPrice == null || expectedCurrency == null || expectedCurrency.isBlank()) {
+            throw new BadRequestException("INVALID_TICKET_QUOTE", "Ticket price and currency must be supplied together");
+        }
+        if (MoneyValues.money(expectedTicketPrice).compareTo(MoneyValues.money(session.getTicketPriceSnapshot())) != 0
+                || !expectedCurrency.equals(session.getCurrencySnapshot())) {
+            throw new ConflictException("TICKET_PRICE_CHANGED",
+                    "Ticket price or currency changed; review the updated terms before purchasing");
         }
     }
 

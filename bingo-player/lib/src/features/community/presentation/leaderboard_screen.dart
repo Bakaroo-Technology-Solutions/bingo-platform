@@ -1,3 +1,4 @@
+import 'community_info_button.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
@@ -49,9 +50,13 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
       appBar: AppBar(
         title: Text(l.homeLeaderboard),
         actions: [
+          CommunityInfoButton(
+            title: l.homeLeaderboard,
+            body: l.leaderboardRules,
+          ),
           IconButton(
             onPressed: _reload,
-            tooltip: l.retry,
+            tooltip: l.refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -60,12 +65,19 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: DropdownButtonFormField<String>(
                 isExpanded: true,
                 itemHeight: null,
                 initialValue: _period,
-                decoration: InputDecoration(labelText: l.leaderboardPeriod),
+                decoration: InputDecoration(
+                  labelText: l.leaderboardPeriod,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
                 items: [
                   DropdownMenuItem(
                     value: 'DAILY',
@@ -123,38 +135,57 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                     },
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(16),
                       children: [
-                        Text(l.leaderboardRules),
-                        const SizedBox(height: 12),
                         Card(
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? Theme.of(context).colorScheme.tertiaryContainer
-                              : const Color(0xFFF2ECFF),
+                          margin: EdgeInsets.zero,
                           child: Padding(
-                            padding: const EdgeInsets.all(18),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '${data.myPoints} ${l.communityPoints}',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.headlineSmall,
+                                Wrap(
+                                  spacing: 16,
+                                  runSpacing: 4,
+                                  children: [
+                                    Text(
+                                      '${data.myPoints} ${l.communityPoints}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium,
+                                    ),
+                                    Text(
+                                      '${l.leaderboardYourRank}: ${data.myRank ?? '—'}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodyMedium,
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  '${l.leaderboardYourRank}: ${data.myRank ?? '—'}',
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  data.visible
-                                      ? l.leaderboardVisible
-                                      : l.leaderboardHidden,
-                                ),
-                                TextButton.icon(
-                                  onPressed: () => _profile(data),
-                                  icon: const Icon(Icons.privacy_tip_outlined),
-                                  label: Text(l.leaderboardProfile),
+                                Row(
+                                  children: [
+                                    Tooltip(
+                                      message: data.visible
+                                          ? l.leaderboardVisible
+                                          : l.leaderboardHidden,
+                                      child: Icon(
+                                        data.visible
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: TextButton(
+                                        onPressed: () => _profile(data),
+                                        child: Text(l.leaderboardProfile),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -167,26 +198,45 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                           ),
                         const SizedBox(height: 12),
                         for (final row in data.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Card(
-                              color: row.me
-                                  ? (Theme.of(context).brightness ==
-                                            Brightness.dark
-                                        ? Theme.of(
-                                            context,
-                                          ).colorScheme.primaryContainer
-                                        : const Color(0xFFEBF4FF))
+                          Card(
+                            key: ValueKey('ranking-${row.alias}'),
+                            margin: const EdgeInsets.only(bottom: 6),
+                            color: row.me
+                                ? Theme.of(context).colorScheme.primaryContainer
+                                : null,
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              leading: SizedBox(
+                                width: 32,
+                                child: Center(
+                                  child: Text(
+                                    '${row.rank}',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                row.alias,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              subtitle: row.me
+                                  ? Text(
+                                      l.leaderboardYou,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelSmall,
+                                    )
                                   : null,
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  child: Text('${row.rank}'),
-                                ),
-                                title: Text(row.alias),
-                                subtitle: Text(
-                                  '${row.points} ${l.communityPoints}'
-                                  '${row.me ? ' · ${l.leaderboardYou}' : ''}',
-                                ),
+                              trailing: Text(
+                                '${row.points} ${l.communityPoints}',
+                                style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ),
                           ),
@@ -216,10 +266,6 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                               child: Text(l.next),
                             ),
                           ],
-                        ),
-                        Text(
-                          data.timezone,
-                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),

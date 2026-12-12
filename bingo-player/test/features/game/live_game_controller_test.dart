@@ -587,7 +587,11 @@ void main() {
         selectedTicketIndex: 0,
       );
 
-      final result = await controller.purchaseTickets(2);
+      final result = await controller.purchaseTickets(
+        2,
+        expectedTicketPrice: 12.5,
+        expectedCurrency: 'ETB',
+      );
       expect(result.purchasedCount, 0);
       expect(result.ticketIds, isEmpty);
       expect(result.remainingCount, 2);
@@ -601,6 +605,9 @@ void main() {
         ),
         repo.purchaseKeys.single,
       );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('player.pendingPurchase.7.42.price'), '12.50');
+      expect(prefs.getString('player.pendingPurchase.7.42.currency'), 'ETB');
 
       final resolved = await controller.resolvePendingPurchase();
       expect(resolved.error, isNull);
@@ -609,6 +616,10 @@ void main() {
       expect(resolved.chargedAmountMinor, 20000);
       expect(repo.purchaseKeys, hasLength(2));
       expect(repo.purchaseKeys[1], repo.purchaseKeys.first);
+      expect(repo.purchaseQuotes, [
+        (price: 12.5, currency: 'ETB'),
+        (price: 12.5, currency: 'ETB'),
+      ]);
       expect(repo.ownedTickets, hasLength(2));
       expect(repo.bulkPurchaseResponses, hasLength(1));
       expect(controller.state.purchaseOutcomeUncertain, false);
@@ -768,6 +779,7 @@ class _FakeRepo implements LiveGameRepository {
   int? authoritativeChargeMinor;
   int _purchaseCalls = 0;
   final List<String> purchaseKeys = [];
+  final List<({num? price, String? currency})> purchaseQuotes = [];
   final List<TicketResponse> ownedTickets = [];
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
   final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
@@ -836,8 +848,14 @@ class _FakeRepo implements LiveGameRepository {
   @override
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
-    String idempotencyKey,
-  ) async {
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async {
+    purchaseQuotes.add((
+      price: expectedTicketPrice,
+      currency: expectedCurrency,
+    ));
     purchaseKeys.add(idempotencyKey);
     _purchaseCalls++;
     final saved = purchaseResponses[idempotencyKey];
@@ -867,8 +885,14 @@ class _FakeRepo implements LiveGameRepository {
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
-    String idempotencyKey,
-  ) async {
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async {
+    purchaseQuotes.add((
+      price: expectedTicketPrice,
+      currency: expectedCurrency,
+    ));
     purchaseKeys.add(idempotencyKey);
     _purchaseCalls++;
     final saved = bulkPurchaseResponses[idempotencyKey];
@@ -912,7 +936,15 @@ class _FakeRepo implements LiveGameRepository {
     String idempotencyKey, {
     required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
-  }) => purchaseTickets(sessionId, count, idempotencyKey);
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) => purchaseTickets(
+    sessionId,
+    count,
+    idempotencyKey,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
+  );
 
   @override
   Future<WinClaimRecord> submitWinClaim(

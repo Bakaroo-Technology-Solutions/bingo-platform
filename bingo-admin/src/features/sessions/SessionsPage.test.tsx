@@ -108,7 +108,7 @@ describe("SessionsPage", () => {
     listSessionsMock.mockResolvedValue(sessionPage());
   });
 
-  it("keeps all twelve desktop columns and every available row action", async () => {
+  it("shows session navigation and state actions without an actions column", async () => {
     vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
       matches: query.includes("min-width:1200px"), media: query, onchange: null,
       addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
@@ -117,12 +117,17 @@ describe("SessionsPage", () => {
     const table = await screen.findByRole("table", { name: "Sessions" });
     await within(table).findByRole("link", { name: "Friday Draw" });
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
-      "Session", "Room", "Ticket price", "Prize (%)", "Prize", "Status", "Tickets", "Capacity", "Draws", "Scheduled start", "State actions", "Actions",
+      "Session", "Room", "Ticket price", "Prize (%)", "Prize", "Status", "Tickets", "Capacity", "Draws", "Scheduled start", "State actions",
     ]);
     expect(within(table).getByRole("button", { name: "Start" })).toBeEnabled();
     expect(within(table).getByRole("button", { name: "Cancel" })).toBeEnabled();
-    expect(within(table).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/sessions/15/edit");
-    expect(within(table).getByRole("link", { name: "View tickets" })).toHaveAttribute("href", "/session-tickets?sessionId=15");
+    expect(within(table).queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Friday Draw" })).toHaveAttribute(
+      "href",
+      "/sessions/15",
+    );
+    expect(within(table).queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("link", { name: "View tickets" })).not.toBeInTheDocument();
   });
 
   it("loads session rows and forwards search and server-side filters", async () => {
@@ -135,10 +140,6 @@ describe("SessionsPage", () => {
     expect(screen.queryByText("Sales close")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create session" })).toHaveAttribute("href", "/sessions/new");
     expect(screen.queryByRole("button", { name: "Open live view" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View tickets" })).toHaveAttribute(
-      "href",
-      "/session-tickets?sessionId=15",
-    );
     expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Started" })).not.toBeInTheDocument();
@@ -164,7 +165,7 @@ describe("SessionsPage", () => {
     await waitFor(() => expect(listSessionsMock).toHaveBeenLastCalledWith(0, 20, "Friday", "OPEN", 4, true));
   });
 
-  it("hides Start when the scheduled start is not in the future", async () => {
+  it("shows Edit and Cancel instead of Start when the scheduled start has passed", async () => {
     listSessionsMock.mockResolvedValue(
       sessionPage(
         sessionFixture({
@@ -176,19 +177,12 @@ describe("SessionsPage", () => {
 
     await screen.findByRole("article", { name: "Friday Draw" });
 
+    expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
+      "href",
+      "/sessions/15/edit",
+    );
     expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-  });
-
-  it("hides View tickets when the session has no tickets", async () => {
-    listSessionsMock.mockResolvedValue(
-      sessionPage(sessionFixture({ ticketCount: 0 })),
-    );
-    render(<SessionsPage />, { wrapper: createWrapper });
-
-    await screen.findByRole("article", { name: "Friday Draw" });
-
-    expect(screen.queryByRole("link", { name: "View tickets" })).not.toBeInTheDocument();
   });
 
   it("does not offer a settlement action after a session is closed", async () => {

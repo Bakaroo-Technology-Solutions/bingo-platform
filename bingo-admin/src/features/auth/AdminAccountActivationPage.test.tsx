@@ -9,8 +9,10 @@ import { AdminAccountActivationPage } from "./AdminAccountActivationPage";
 const activateMock = vi.fn();
 const resetMock = vi.fn();
 const validateResetMock = vi.fn();
+const validateActivationMock = vi.fn();
 
 vi.mock("../../api/admin", () => ({
+  validateAdminAccountActivationToken: (...args: unknown[]) => validateActivationMock(...args),
   activateAdminAccount: (...args: unknown[]) => activateMock(...args),
   resetAdminAccountPassword: (...args: unknown[]) => resetMock(...args),
   validateAdminPasswordResetToken: (...args: unknown[]) => validateResetMock(...args),
@@ -61,6 +63,7 @@ describe("AdminAccountActivationPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     activateMock.mockResolvedValue(undefined);
+    validateActivationMock.mockResolvedValue(undefined);
     resetMock.mockResolvedValue(undefined);
     validateResetMock.mockResolvedValue(undefined);
   });
@@ -72,6 +75,7 @@ describe("AdminAccountActivationPage", () => {
   it("redirects to sign-in after activating with the link token and matching password", async () => {
     const user = userEvent.setup();
     renderPage();
+    await screen.findByLabelText(/New password/);
 
     await user.type(screen.getByLabelText(/New password/), "new-password-123");
     await user.type(screen.getByLabelText(/Confirm new password/), "new-password-123");
@@ -90,6 +94,7 @@ describe("AdminAccountActivationPage", () => {
   it("rejects mismatched passwords without calling the API", async () => {
     const user = userEvent.setup();
     renderPage();
+    await screen.findByLabelText(/New password/);
 
     await user.type(screen.getByLabelText(/New password/), "new-password-123");
     await user.type(screen.getByLabelText(/Confirm new password/), "different-password");
@@ -105,6 +110,7 @@ describe("AdminAccountActivationPage", () => {
     const user = userEvent.setup();
     const commits = { count: 0 };
     renderPage("single-use-token", () => { commits.count += 1; });
+    await screen.findByLabelText(/New password/);
 
     const password = screen.getByLabelText(/New password/);
     const confirmation = screen.getByLabelText(/Confirm new password/);
@@ -132,8 +138,46 @@ describe("AdminAccountActivationPage", () => {
   it("does not submit without an activation token", async () => {
     renderPage(null);
 
-    expect(screen.getByText(/link is missing or has already been used/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Activate account" })).toBeDisabled();
+    expect(screen.getByText(/activation link is invalid, expired or already used/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Activate account" })).not.toBeInTheDocument();
+  });
+
+  it("does not show password fields while an activation link is being checked", async () => {
+    let finishValidation: (() => void) | undefined;
+    validateActivationMock.mockReturnValue(new Promise<void>(resolve => { finishValidation = resolve; }));
+    renderPage();
+    expect(screen.getByText("Checking activation link...")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+    fireEvent.submit(screen.getByText("Checking activation link...").closest("form")!);
+    expect(activateMock).not.toHaveBeenCalled();
+    await act(async () => { finishValidation?.(); });
+    expect(await screen.findByLabelText(/New password/)).toBeInTheDocument();
+  });
+
+  it("reopening a consumed activation link shows already used instead of the password form", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(await screen.findByLabelText(/New password/), "first-password-123");
+    await user.type(screen.getByLabelText(/Confirm new password/), "first-password-123");
+    await user.click(screen.getByRole("button", { name: "Activate account" }));
+    expect(await screen.findByText("Sign in page")).toBeInTheDocument();
+    cleanup();
+    validateActivationMock.mockRejectedValue({ response: { status: 401 } });
+    renderPage();
+    expect(await screen.findByText(/activation link is invalid, expired or already used/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+    expect(activateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the form if another request consumes the activation link before submission", async () => {
+    activateMock.mockRejectedValue({ response: { status: 401 } });
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(await screen.findByLabelText(/New password/), "first-password-123");
+    await user.type(screen.getByLabelText(/Confirm new password/), "first-password-123");
+    await user.click(screen.getByRole("button", { name: "Activate account" }));
+    expect(await screen.findByText(/activation link is invalid, expired or already used/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
   });
 
   it("waits for reset-link validation before showing the password form", async () => {
@@ -198,6 +242,7 @@ describe("AdminAccountActivationPage", () => {
     const user = userEvent.setup();
     activateMock.mockRejectedValue(new Error("offline"));
     renderPage();
+    await screen.findByLabelText(/New password/);
 
     await user.type(screen.getByLabelText(/New password/), "new-password-123");
     await user.type(screen.getByLabelText(/Confirm new password/), "new-password-123");

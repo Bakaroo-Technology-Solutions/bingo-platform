@@ -132,6 +132,7 @@ void main() {
     await tester.tap(find.text('Daily Challenge'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Africa/Addis_Ababa'), findsWidgets);
+    expect(find.textContaining('UTC+3'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
