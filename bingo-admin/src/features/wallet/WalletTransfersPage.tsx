@@ -314,14 +314,14 @@ export function WalletTransfersPage() {
                       <TableCell align="right">
                         <Button
                           size="small"
-                          aria-label={t("View details for transfer {{id}}", { id: transfer.id })}
+                          aria-label={t("Review transfer {{id}}", { id: transfer.id })}
                           aria-pressed={selectedId === transfer.id}
                           onClick={(event) => {
                             event.stopPropagation();
                             navigate(`/wallet/transfers/${transfer.id}`);
                           }}
                         >
-                          {t("View details")}
+                          {t("Review")}
                         </Button>
                       </TableCell>
                     </TableRow>

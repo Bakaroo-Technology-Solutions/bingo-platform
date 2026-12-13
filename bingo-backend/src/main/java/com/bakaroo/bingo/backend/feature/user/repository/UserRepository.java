@@ -45,6 +45,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("status") PasswordResetEmailStatus status,
             @Param("statusUpdatedAt") Instant statusUpdatedAt);
 
+    @Modifying
+    @Query("update User u set u.lastLoginAt = :lastLoginAt where u.id = :id")
+    int recordLastLoginAt(@Param("id") Long id, @Param("lastLoginAt") Instant lastLoginAt);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);

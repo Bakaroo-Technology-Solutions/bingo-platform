@@ -16,6 +16,7 @@ public record UserSummaryResponse(
         AccountStatus status,
         Instant createdAt,
         Instant updatedAt,
+        Instant lastLoginAt,
         String createdByDisplayName,
         String updatedByDisplayName,
         ActivationEmailStatus activationEmailStatus,

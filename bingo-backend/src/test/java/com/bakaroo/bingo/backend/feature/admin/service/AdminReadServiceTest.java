@@ -159,8 +159,8 @@ class AdminReadServiceTest {
         when(walletRepository.findAll()).thenReturn(List.of(wallet));
         when(userRepository.findAll()).thenReturn(List.of(player, pendingPlayer, adminUser));
         when(supportTicketRepository.findAll()).thenReturn(List.of(supportTicket, waitingSupportTicket));
-        when(depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged()))
-                .thenReturn(new PageImpl<>(List.of()));
+        when(depositClaimRepository.countByStatusIn(List.of(
+                DepositClaimStatus.PENDING, DepositClaimStatus.COMPLETION_PENDING))).thenReturn(0L);
         when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING)).thenReturn(3L);
         when(winClaimRepository.findAll()).thenReturn(List.of());
         when(gameSessionRepository.findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(

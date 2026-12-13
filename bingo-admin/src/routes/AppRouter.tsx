@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect } from "react";
 import { Box, CircularProgress } from "@mui/material";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useSession } from "../api/session";
 
@@ -18,6 +18,16 @@ const DashboardPage = lazy(() =>
 const AdminUsersPage = lazy(() =>
   import("../features/adminUsers/AdminUsersPage").then((module) => ({ default: module.AdminUsersPage })),
 );
+const AdminUserReviewPage = lazy(() =>
+  import("../features/adminUsers/AdminUserReviewPage").then((module) => ({
+    default: module.AdminUserReviewPage,
+  })),
+);
+
+function AdminUserEditRedirect() {
+  const { userId } = useParams();
+  return <Navigate to={`/admin-users/${userId}`} replace />;
+}
 const RoomsPage = lazy(() => import("../features/rooms/RoomsPage").then((module) => ({ default: module.RoomsPage })));
 const SessionsPage = lazy(() =>
   import("../features/sessions/SessionsPage").then((module) => ({ default: module.SessionsPage })),
@@ -104,6 +114,9 @@ const WalletTransferManagementPage = lazy(() =>
 const WalletTransferDetailPage = lazy(() =>
   import("../features/wallet/WalletTransferDetailPage").then((module) => ({ default: module.WalletTransferDetailPage })),
 );
+const WalletWithdrawalDetailPage = lazy(() =>
+  import("../features/wallet/WalletWithdrawalDetailPage").then((module) => ({ default: module.WalletWithdrawalDetailPage })),
+);
 const WalletWithdrawalManagementPage = lazy(() =>
   import("../features/wallet/WalletWithdrawalManagementPage").then((module) => ({
     default: module.WalletWithdrawalManagementPage,
@@ -163,6 +176,7 @@ export function AppRouter() {
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
+              <Route path="wallet/withdrawals/:withdrawalId" element={<WalletWithdrawalDetailPage />} />
               <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
               <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
@@ -173,7 +187,8 @@ export function AppRouter() {
               <Route path="audit-logs" element={<AuditLogsPage />} />
               <Route path="admin-users" element={<AdminUsersPage />} />
               <Route path="admin-users/new" element={<AdminUsersPage />} />
-              <Route path="admin-users/:userId/edit" element={<AdminUsersPage />} />
+              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
+              <Route path="admin-users/:userId/edit" element={<AdminUserEditRedirect />} />
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="rooms/new" element={<RoomsPage />} />
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />

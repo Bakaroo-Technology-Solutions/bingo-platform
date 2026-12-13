@@ -13,9 +13,11 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositJournalLineResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
@@ -54,6 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DepositFinancialService {
     private static final String SYNTHETIC_SOURCE = "SYNTHETIC_QA_BANK_STATEMENT";
+    private static final String PLAYER_REFERENCE_MATCH = "PLAYER_REFERENCE_MATCH";
     private static final String PLAYER_REFERENCE_CHECK = "PLAYER_REFERENCE_CHECK";
     private static final String CREDIT_ACCOUNT = "PLAYER_WALLET_LIABILITY";
 
@@ -119,8 +122,6 @@ public class DepositFinancialService {
     public IdempotentResult<DepositVerificationResponse> verify(Long depositId, BingoUserPrincipal principal,
             DepositVerificationRequest input, String idempotencyKey) {
         User verifier = requireFinanceStaff(principal.getUser());
-        claims.findByIdForUpdate(depositId)
-                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
         try {
@@ -322,7 +323,10 @@ public class DepositFinancialService {
         if (!adminReview && claim.getStatus() != DepositClaimStatus.PENDING) {
             throw new ConflictException("DEPOSIT_NOT_VERIFIABLE", "Only unposted deposit claims can be verified");
         }
-        if (claim.getReceivingBankAccountId() == null) {
+        boolean playerReferenceCheck = input.statementEntryId() == null
+                && input.paymentReference() != null && !input.paymentReference().isBlank();
+        boolean productionPlayerReferenceCheck = playerReferenceCheck && !simulationEnabled;
+        if (claim.getReceivingBankAccountId() == null && !productionPlayerReferenceCheck) {
             throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
                     "A receiving account must be bound with supporting evidence before verification");
         }
@@ -332,11 +336,11 @@ public class DepositFinancialService {
             throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                     "A different staff member must verify recorded statement evidence");
         }
-        if (statement == null && !simulationEnabled) {
-            throw new ConflictException("DEPOSIT_BANK_EVIDENCE_REQUIRED",
-                    "A reconciled bank statement transaction is required to verify this deposit");
+        if (statement == null && !playerReferenceCheck) {
+            throw new BadRequestException("DEPOSIT_EVIDENCE_REQUIRED",
+                    "A payment reference or reconciled bank statement entry is required");
         }
-        if (statement == null) {
+        if (statement == null && simulationEnabled) {
             simulationGuard.requireEnabled(simulationEnabled, "Player deposit verification");
         }
         String outcome = statement == null
@@ -359,7 +363,9 @@ public class DepositFinancialService {
             }
         }
         String evidenceSource = statement == null
-                ? ("MATCHED".equals(outcome) ? SYNTHETIC_SOURCE : PLAYER_REFERENCE_CHECK)
+                ? ("MATCHED".equals(outcome)
+                        ? (simulationEnabled ? SYNTHETIC_SOURCE : PLAYER_REFERENCE_MATCH)
+                        : PLAYER_REFERENCE_CHECK)
                 : ("MATCHED".equals(outcome) ? "BANK_STATEMENT_RECONCILIATION" : "BANK_STATEMENT_RECONCILIATION_CHECK");
         long verificationId = existingVerification == null
                 ? insertVerification(depositId, verifier.getId(), outcome,
@@ -394,17 +400,68 @@ public class DepositFinancialService {
 
     @Transactional
     public IdempotentResult<DepositClaimResponse> approve(Long depositId, BingoUserPrincipal principal,
-            String reviewNote, String idempotencyKey) {
-        User approver = requireFinanceStaff(principal.getUser());
-        claims.findByIdForUpdate(depositId)
-                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
-        DepositReviewPayload payload = new DepositReviewPayload(reviewNote);
-        String requestHash = requestHashService.hash("POST",
-                "/api/v1/admin/deposits/" + depositId + "/approve", payload);
+            DepositApprovalRequest request, String idempotencyKey) {
+        User maker = requireFinanceStaff(principal.getUser());
+        if (request.paymentReference() == null || request.paymentReference().isBlank()) {
+            throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_REQUIRED",
+                    "A payment reference is required to submit deposit approval");
+        }
+        if (request.approvalReason() == null) {
+            throw new BadRequestException("DEPOSIT_APPROVAL_REASON_REQUIRED",
+                    "Choose a reason for approving the deposit");
+        }
+        String normalizedPaymentReference = referenceNormalizer.normalize(request.paymentReference());
+        String path = "/api/v1/admin/deposits/" + depositId + "/approve";
+        String requestHash = requestHashService.hash("POST", path, request);
+        String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-APPROVAL-" + depositId)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        // The actor row lock already serializes this actor's idempotency keys. Avoid taking
+        // an additional missing-row index lock before the claim lock: different reviewers
+        // can otherwise deadlock while competing to approve the same deposit.
+        return idempotencyService.executeWithoutRecordLock(maker.getId(), idempotencyKey, requestHash, operationId,
+                HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
+                    DepositClaim claim = claims.findByIdForUpdate(depositId)
+                            .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
+                    if (claim.getStatus() != DepositClaimStatus.PENDING
+                            && claim.getStatus() != DepositClaimStatus.REJECTED) {
+                        throw new ConflictException("DEPOSIT_ALREADY_REVIEWED",
+                                "Only a pending or rejected deposit can be submitted for approval");
+                    }
+                    if (claim.getStatus() == DepositClaimStatus.REJECTED && !maker.hasRole(UserRole.ADMIN)) {
+                        throw new ConflictException("DEPOSIT_ADMIN_REVIEW_REQUIRED",
+                                "Only an administrator can resubmit a rejected deposit for approval");
+                    }
+                    if (!claim.getNormalizedTelebirrReference().equals(normalizedPaymentReference)) {
+                        throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_MISMATCH",
+                                "The payment reference must match the player's submitted reference");
+                    }
+                    if (claim.getStatus() == DepositClaimStatus.REJECTED) {
+                        auditLogService.record(maker, "PLAYER_DEPOSIT_REJECTION_REVIEWED", "DEPOSIT_CLAIM",
+                                depositId, claim.getReviewNote(), null, Map.of("resubmittedForApproval", true));
+                    }
+                    Instant now = Instant.now();
+                    claim.submitApproval(maker, normalizedPaymentReference, request.approvalReason(), now);
+                    claims.save(claim);
+                    auditLogService.record(maker, "PLAYER_DEPOSIT_APPROVAL_SUBMITTED", "DEPOSIT_CLAIM",
+                            depositId, request.approvalReason().name(), claim.getOperationId(),
+                            Map.of("approvalReason", request.approvalReason().name()));
+                    return walletService.getAdminDeposit(depositId, principal);
+                });
+    }
+
+    @Transactional
+    public IdempotentResult<DepositClaimResponse> confirmApproval(Long depositId, BingoUserPrincipal principal,
+            String idempotencyKey) {
+        User checker = principal.getUser();
+        if (!checker.isActive() || !checker.hasRole(UserRole.ADMIN)) {
+            throw new ConflictException("DEPOSIT_ADMIN_CONFIRMATION_REQUIRED",
+                    "An active administrator must confirm deposit approval");
+        }
+        String path = "/api/v1/admin/deposits/" + depositId + "/confirm";
+        String requestHash = requestHashService.hash("POST", path, Map.of());
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-" + depositId)
                 .getBytes(StandardCharsets.UTF_8)).toString();
-
-        return idempotencyService.execute(approver.getId(), idempotencyKey, requestHash, operationId,
+        return idempotencyService.execute(checker.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
                     DepositClaim claim = claims.findByIdForUpdate(depositId)
                             .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
@@ -412,69 +469,26 @@ public class DepositFinancialService {
                         requireExistingPosting(depositId);
                         return walletService.getAdminDeposit(depositId, principal);
                     }
-                    if (claim.getStatus() != DepositClaimStatus.PENDING
-                            && claim.getStatus() != DepositClaimStatus.REJECTED) {
-                        throw new ConflictException("DEPOSIT_NOT_VERIFIED",
-                                "An unverified deposit cannot be approved or credited");
+                    if (claim.getStatus() != DepositClaimStatus.COMPLETION_PENDING) {
+                        throw new ConflictException("DEPOSIT_APPROVAL_NOT_PENDING",
+                                "Only an approval pending deposit can be confirmed");
                     }
-                    if (claim.getReceivingBankAccountId() == null) {
-                        throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
-                                "A receiving account must be bound before approval");
+                    User maker = claim.getApprovalMaker();
+                    if (maker == null || !maker.isActive()
+                            || !(maker.hasRole(UserRole.ADMIN) || maker.hasRole(UserRole.SUPPORT))) {
+                        throw new ConflictException("DEPOSIT_APPROVAL_MAKER_NOT_AUTHORIZED",
+                                "The approval maker is no longer an authorized staff member");
                     }
-
-                    DepositVerificationResponse verification = latestVerification(depositId);
-                    if (!"MATCHED".equals(verification.outcome())
-                            || claim.getVerifiedBy() == null
-                            || !claim.getVerifiedBy().getId().equals(verification.verifierUserId())) {
-                        throw new ConflictException("DEPOSIT_VERIFICATION_REQUIRED",
-                                "A current matched bank verification is required before approval");
-                    }
-                    boolean currentEvidenceMatches = verification.statementEntryId() == null
-                            ? SYNTHETIC_SOURCE.equals(verification.evidenceSource())
-                                    && claim.getNormalizedTelebirrReference().equals(
-                                            referenceNormalizer.normalize(verification.transactionReference()))
-                            : "MATCHED".equals(matchOutcome(claim, findStatement(verification.statementEntryId())));
-                    if (!currentEvidenceMatches) {
-                        throw new ConflictException("DEPOSIT_VERIFICATION_STALE",
-                                "The verified payment reference no longer matches this deposit");
-                    }
-                    User verifier = users.findById(verification.verifierUserId())
-                            .orElseThrow(() -> new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
-                                    "The verifying user is no longer authorized"));
-                    if (!verifier.isActive() || !(verifier.hasRole(UserRole.SUPPORT) || verifier.hasRole(UserRole.ADMIN))) {
-                        throw new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
-                                "The verifying user is no longer an authorized staff member");
-                    }
-                    if (approver.getId().equals(verifier.getId())) {
+                    if (checker.getId().equals(maker.getId())) {
                         throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
-                                "A different authorized staff member must approve a verified deposit");
+                                "A different administrator must confirm the approval");
                     }
-                    Long statementRecorderId = verification.statementRecordedByUserId();
-                    if (!verification.synthetic() && (statementRecorderId == null
-                            || statementRecorderId.equals(verifier.getId())
-                            || statementRecorderId.equals(approver.getId()))) {
-                        throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
-                                "Statement recording, claim verification, and wallet approval require three staff identities");
-                    }
-                    boolean supportPosting = claim.getStatus() == DepositClaimStatus.PENDING
-                            && approver.hasRole(UserRole.SUPPORT) && verifier.hasRole(UserRole.SUPPORT);
-                    boolean adminPosting = claim.getStatus() == DepositClaimStatus.PENDING
-                            && approver.hasRole(UserRole.ADMIN) && verifier.hasRole(UserRole.SUPPORT)
-                            && !approver.getId().equals(verifier.getId());
-                    boolean adminCorrection = claim.getStatus() == DepositClaimStatus.REJECTED
-                            && approver.hasRole(UserRole.ADMIN)
-                            && (verifier.hasRole(UserRole.ADMIN) || verifier.hasRole(UserRole.SUPPORT))
-                            && claim.getReviewNote() != null && !claim.getReviewNote().isBlank();
-                    if (!supportPosting && !adminPosting && !adminCorrection) {
-                        throw new ConflictException("DEPOSIT_REVIEW_NOT_AUTHORIZED",
-                                "Support can post matched deposits; administrators can only approve their own matched review of a support rejection");
-                    }
-                    if (verification.synthetic()) {
-                        simulationGuard.requireEnabled(simulationEnabled, "Player deposit");
-                    } else if (!"BANK_STATEMENT_RECONCILIATION".equals(verification.evidenceSource())
-                            || verification.statementEntryId() == null) {
-                        throw new ConflictException("DEPOSIT_EVIDENCE_NOT_AUTHORIZED",
-                                "The payment reference must match the player's submitted reference");
+                    if (claim.getApprovalPaymentReference() == null
+                            || !claim.getNormalizedTelebirrReference().equals(
+                                    referenceNormalizer.normalize(claim.getApprovalPaymentReference()))
+                            || claim.getApprovalReason() == null) {
+                        throw new ConflictException("DEPOSIT_APPROVAL_DETAILS_INVALID",
+                                "The recorded payment reference or approval reason is invalid");
                     }
                     if (BigDecimal.ONE.compareTo(walletProperties.depositConversionRate()) != 0
                             || claim.getConversionRateSnapshot() == null
@@ -484,7 +498,6 @@ public class DepositFinancialService {
                         throw new ConflictException("DEPOSIT_ACCOUNTING_REVIEW_REQUIRED",
                                 "Deposit conversion requires an approved balancing account before posting");
                     }
-
                     Wallet wallet = wallets.findByOwnerIdForUpdate(claim.getPlayer().getId()).orElseGet(() -> {
                         walletService.createWalletIfMissing(claim.getPlayer());
                         return wallets.findByOwnerIdForUpdate(claim.getPlayer().getId()).orElseThrow(
@@ -503,43 +516,64 @@ public class DepositFinancialService {
                     BigDecimal before = MoneyValues.money(wallet.getAvailableBalance());
                     BigDecimal after = MoneyValues.money(before.add(amount));
                     Instant now = Instant.now();
-                    boolean simulated = verification.synthetic();
-                    String postingReference = (simulated ? "QA-PLAYER-DEPOSIT-" : "PLAYER-DEPOSIT-") + depositId;
-                    String debitAccount = simulated ? "QA_BANK_CLEARING_ASSET" : "BANK_CASH_ASSET";
+                    String postingReference = "PLAYER-DEPOSIT-" + depositId;
                     jdbc.update("""
                             insert into deposit_accounting_journals
                             (deposit_claim_id, posting_reference, currency, simulated, statement_recorded_by_user_id,
-                             verifier_user_id, approver_user_id, created_at)
-                            values (?, ?, 'ETB', ?, ?, ?, ?, ?)
-                            """, depositId, postingReference, simulated, statementRecorderId,
-                            verifier.getId(), approver.getId(), Timestamp.from(now));
+                             player_reference_match, verifier_user_id, approver_user_id, created_at)
+                            values (?, ?, 'ETB', false, null, true, ?, ?, ?)
+                            """, depositId, postingReference, maker.getId(), checker.getId(), Timestamp.from(now));
                     Long journalId = jdbc.queryForObject("select last_insert_id()", Long.class);
                     jdbc.update("""
                             insert into deposit_accounting_journal_lines
                             (journal_id, line_number, account_code, debit_amount, credit_amount, currency)
-                            values (?, 1, ?, ?, 0.00, 'ETB'), (?, 2, ?, 0.00, ?, 'ETB')
-                            """, journalId, debitAccount, amount, journalId, CREDIT_ACCOUNT, amount);
+                            values (?, 1, 'BANK_CASH_ASSET', ?, 0.00, 'ETB'), (?, 2, ?, 0.00, ?, 'ETB')
+                            """, journalId, amount, journalId, CREDIT_ACCOUNT, amount);
                     assertBalancedJournal(journalId, amount);
-
                     wallet.setAvailableBalance(after);
                     wallets.save(wallet);
                     transactions.save(WalletTransaction.create(wallet, operationId,
                             WalletTransactionType.DEPOSIT_CREDIT, amount, before, after,
                             wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
-                            "DEPOSIT_CLAIM", claim.getId(), (simulated ? "Simulated QA deposit from " : "Deposit from ")
+                            "DEPOSIT_CLAIM", claim.getId(), "Deposit from "
                                     + paymentProvider.currentInstructions().providerName(),
-                            "{\"journalId\":" + journalId + ",\"simulated\":" + simulated + "}", now));
+                            "{\"journalId\":" + journalId + ",\"simulated\":false}", now));
                     signupRewardService.grantWalletCreditReward(claim.getPlayer());
-                    if (adminCorrection) {
-                        auditLogService.record(approver, "PLAYER_DEPOSIT_REJECTION_OVERRIDDEN", "DEPOSIT_CLAIM",
-                                depositId, claim.getReviewNote(), operationId,
-                                Map.of("verificationId", verification.verificationId(), "postingReference", postingReference));
-                    }
-                    claim.setStatus(DepositClaimStatus.APPROVED);
-                    claim.setReviewedBy(approver);
-                    claim.setReviewedAt(now);
-                    claim.setReviewNote(reviewNote);
+                    claim.confirmApproval(checker, now);
                     claims.save(claim);
+                    auditLogService.record(checker, "PLAYER_DEPOSIT_APPROVED", "DEPOSIT_CLAIM", depositId,
+                            claim.getApprovalReason().name(), operationId,
+                            Map.of("approvalMakerUserId", maker.getId(), "approvalReason",
+                                    claim.getApprovalReason().name(), "postingReference", postingReference));
+                    return walletService.getAdminDeposit(depositId, principal);
+                });
+    }
+
+    @Transactional
+    public IdempotentResult<DepositClaimResponse> reject(Long depositId, BingoUserPrincipal principal,
+            DepositRejectionRequest request, String idempotencyKey) {
+        User reviewer = requireFinanceStaff(principal.getUser());
+        if (request.rejectionReason() == null) {
+            throw new BadRequestException("DEPOSIT_REJECTION_REASON_REQUIRED",
+                    "Choose a supported reason for rejecting the deposit");
+        }
+        String path = "/api/v1/admin/deposits/" + depositId + "/reject";
+        String requestHash = requestHashService.hash("POST", path, request);
+        return idempotencyService.execute(reviewer.getId(), idempotencyKey, requestHash,
+                UUID.randomUUID().toString(), HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
+                    DepositClaim claim = claims.findByIdForUpdate(depositId)
+                            .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
+                    if (claim.getStatus() != DepositClaimStatus.PENDING
+                            && claim.getStatus() != DepositClaimStatus.COMPLETION_PENDING) {
+                        throw new ConflictException("DEPOSIT_ALREADY_REVIEWED",
+                                "Only an open deposit claim can be rejected");
+                    }
+                    Instant now = Instant.now();
+                    claim.reject(reviewer, request.rejectionReason().name(), now);
+                    claims.save(claim);
+                    auditLogService.record(reviewer, "PLAYER_DEPOSIT_REJECTED", "DEPOSIT_CLAIM", depositId,
+                            request.rejectionReason().name(), claim.getOperationId(),
+                            Map.of("rejectionReason", request.rejectionReason().name()));
                     return walletService.getAdminDeposit(depositId, principal);
                 });
     }
@@ -626,9 +660,10 @@ public class DepositFinancialService {
         return jdbc.query("""
                 select id from deposit_verification_attempts
                 where deposit_claim_id=? and statement_entry_id is null and outcome='MATCHED'
-                  and evidence_source=?
+                  and evidence_source in (?, ?)
                 order by id desc limit 1
-                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, SYNTHETIC_SOURCE);
+                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, SYNTHETIC_SOURCE,
+                PLAYER_REFERENCE_MATCH);
     }
 
     private Long findMatchedStatementVerificationId(Long depositId, Long statementEntryId) {
@@ -745,7 +780,11 @@ public class DepositFinancialService {
                         order by v.id desc limit 1
                         """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId()),
                 new PaymentInstructionsResponse(instructions.providerName(), instructions.businessAccount(),
-                        instructions.paymentInstructions(), instructions.currency()));
+                        instructions.paymentInstructions(), instructions.currency()),
+                claim.getApprovalPaymentReference() == null ? null : maskReference(claim.getApprovalPaymentReference()),
+                claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
+                claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
+                claim.getApprovalSubmittedAt());
     }
 
     private DepositStatementEntryResponse statementEntryResponse(BankStatement statement, boolean revealReference) {
@@ -778,5 +817,4 @@ public class DepositFinancialService {
             String currency, LocalDate transactionDate, String settlementState, String source,
             boolean synthetic, Long recordedByUserId) { }
 
-    private record DepositReviewPayload(String reviewNote) { }
 }

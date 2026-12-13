@@ -512,7 +512,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-approval-forbidden")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"reviewNote\":\"Synthetic access check\"}"))
+                                .content("{\"paymentReference\":\"TBR-NOT-FOUND\",\"approvalReason\":\"PAYMENT_REFERENCE_CONFIRMED\"}"))
                                 .andExpect(status().isNotFound())
                                 .andExpect(jsonPath("$.code").value("DEPOSIT_NOT_FOUND"));
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
@@ -671,6 +671,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         @Test
         void adminEndpointIsProtectedByRole() throws Exception {
                 String adminToken = issueTokenFor("0911000001");
+                User admin = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000001"))
+                                .orElseThrow();
 
                 mockMvc.perform(get("/api/v1/admin/users")
                                 .header("Authorization", "Bearer " + adminToken))
@@ -678,6 +680,12 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.content", hasSize(1)))
                                 .andExpect(jsonPath("$.page").value(0))
                                 .andExpect(jsonPath("$.size").value(20));
+
+                mockMvc.perform(get("/api/v1/admin/users/{userId}", admin.getId())
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(admin.getId()))
+                                .andExpect(jsonPath("$.displayName").value("Admin User"));
         }
 
         @Test
@@ -693,6 +701,21 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                                                 .string("Access-Control-Allow-Headers",
                                                 org.hamcrest.Matchers.containsStringIgnoringCase("idempotency-key")));
+        }
+
+        @Test
+        void unauthenticatedApiRequestsReturnJsonWithoutRedirectingToLogin() throws Exception {
+                mockMvc.perform(get("/api/v1/auth/me")
+                                .header("Origin", "http://localhost:5174")
+                                .accept(MediaType.APPLICATION_JSON))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .doesNotExist("Location"))
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .doesNotExist("WWW-Authenticate"))
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .string("Access-Control-Allow-Origin", "http://localhost:5174"))
+                                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
 
         @Test

@@ -119,10 +119,17 @@ describe("WalletTransfersPage", () => {
     expect(row).not.toHaveTextContent("#24");
     expect(row).not.toHaveTextContent("#12");
     expect(row).not.toHaveTextContent("#18");
-    await user.click(within(row).getByRole("button", { name: "View details for transfer 24" }));
+    await user.click(within(row).getByRole("button", { name: "Review transfer 24" }));
 
-    expect(await screen.findByText("Transfer details")).toBeInTheDocument();
-    expect(screen.getByText("transfer-operation-24")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Review transfer 24" })).toHaveTextContent("Review");
+    expect(await screen.findByRole("heading", { name: "Transfer participants" })).toBeInTheDocument();
+    expect(screen.getByText("Transfer timeline")).toBeInTheDocument();
+    expect(screen.getByText("Wallet balances")).toBeInTheDocument();
+    expect(screen.getAllByText("25.00 ETB")).toHaveLength(2);
+    expect(screen.getByText("Operation: transfer-operation-24")).toBeInTheDocument();
+    expect(screen.getByText("100.00 → 75.00 ETB")).toBeInTheDocument();
+    expect(screen.getByText("10.00 → 35.00 ETB")).toBeInTheDocument();
+    expect(screen.getByText("Shared ticket funds")).toBeInTheDocument();
     expect(await screen.findByText("Wallet transfer debit")).toBeInTheDocument();
     expect(walletTransferDetailMock).toHaveBeenCalledWith(24);
     expect(await screen.findByText("Mekdes Sender · 251911000012")).toBeInTheDocument();
@@ -137,7 +144,7 @@ describe("WalletTransfersPage", () => {
     render(<WalletTransfersPage />, { wrapper: createWrapper });
 
     const row = await screen.findByTestId("wallet-transfer-row-24");
-    await user.click(within(row).getByRole("button", { name: "View details for transfer 24" }));
+    await user.click(within(row).getByRole("button", { name: "Review transfer 24" }));
 
     expect(await screen.findByText("Transfer details could not be loaded. Please try again.")).toBeInTheDocument();
     expect(screen.queryByText("SQL host and query text")).not.toBeInTheDocument();

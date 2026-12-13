@@ -5,10 +5,28 @@ import { useNavigate, useParams } from "react-router-dom";
 import { walletTransferDetail } from "../../api/admin";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
-import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { StatusState } from "../../components/StatusState";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+
+function DetailSection({ title, items }: { title: string; items: Array<[string, string]> }) {
+  return (
+    <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2, minWidth: 0 }}>
+      <CardContent>
+        <Typography variant="h6" sx={{ mb: 1.5 }}>{title}</Typography>
+        <Divider sx={{ mb: 2 }} />
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 2 }}>
+          {items.map(([label, value]) => (
+            <Box key={label} sx={{ minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">{label}</Typography>
+              <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontWeight: 500 }}>{value}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function WalletTransferDetailPage() {
   const { t } = useTranslation();
@@ -33,44 +51,53 @@ export function WalletTransferDetailPage() {
   }
 
   const { transfer, ledgerEntries } = detailQuery.data;
-  const details: Array<[string, string]> = [
-    [t("Operation"), transfer.operationId],
+  const participants: Array<[string, string]> = [
     [t("Sender"), `${detailQuery.data.senderDisplayName} · ${transfer.senderPhoneNumber}`],
     [t("Receiver"), `${detailQuery.data.recipientDisplayName} · ${transfer.recipientPhoneNumber}`],
-    [t("Amount"), `${transfer.amount} ${transfer.currency}`],
-    [t("Status"), translateAdminStatus(transfer.status, t)],
+  ];
+  const timeline: Array<[string, string]> = [
     [t("Created"), formatEthiopianDateTime(transfer.createdAt)],
     [t("Completed"), transfer.completedAt ? formatEthiopianDateTime(transfer.completedAt) : t("Pending")],
-    [t("Sender before/after"), `${transfer.senderBalanceBefore} → ${transfer.senderBalanceAfter}`],
-    [t("Recipient before/after"), `${transfer.recipientBalanceBefore} → ${transfer.recipientBalanceAfter}`],
-    [t("Note"), transfer.note ?? t("None")],
-    [t("Failure reason"), transfer.failureReason ?? t("No failure reason")],
+  ];
+  const balances: Array<[string, string]> = [
+    [t("Sender before/after"), `${transfer.senderBalanceBefore} → ${transfer.senderBalanceAfter} ${transfer.currency}`],
+    [t("Recipient before/after"), `${transfer.recipientBalanceBefore} → ${transfer.recipientBalanceAfter} ${transfer.currency}`],
+  ];
+  const additionalDetails: Array<[string, string]> = [
+    ...(transfer.note ? [[t("Note"), transfer.note] as [string, string]] : []),
+    ...(transfer.failureReason ? [[t("Failure reason"), transfer.failureReason] as [string, string]] : []),
   ];
 
   return (
-    <AdminTablePage>
+    <AdminTablePage enabled={false}>
       <Stack spacing={2}>
-        <AdminPageHeader title={`${t("Transfer detail")} #${transfer.id}`} description={t("Review the sender, receiver, and wallet ledger entries for this transfer.")} />
-        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
-          <Button onClick={() => navigate("/wallet/transfers")} sx={{ alignSelf: "flex-start" }}>← {t("Back to transfers")}</Button>
-          <ListRefreshButton refreshing={detailQuery.isFetching} onRefresh={() => detailQuery.refetch()} />
-        </Stack>
-        {detailQuery.isRefetchError ? <ListRefreshError retrying={detailQuery.isFetching} error={detailQuery.error} onRetry={() => detailQuery.refetch()} /> : null}
+        <AdminPageHeader
+          title={`${t("Transfer detail")} #${transfer.id}`}
+          description={t("Review the sender, receiver, and wallet ledger entries for this transfer.")}
+          actions={<Button onClick={() => navigate("/wallet/transfers")}>← {t("Back to transfers")}</Button>}
+          refresh={{ isFetching: detailQuery.isFetching, failed: detailQuery.isRefetchError, error: detailQuery.error, onRefresh: () => detailQuery.refetch() }}
+        />
         <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
           <CardContent>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-              <Typography variant="h6">{t("Transfer details")}</Typography>
-              <Chip label={translateAdminStatus(transfer.status, t)} size="small" color={transfer.status === "FAILED" ? "error" : "success"} />
+            <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1}>
+              <Box>
+                <Typography variant="overline" color="text.secondary">{t("Transfer amount")}</Typography>
+                <Typography variant="h4" fontWeight={700}>{transfer.amount} {transfer.currency}</Typography>
+                <Typography variant="body2" color="text.secondary">{t("Operation")}: {transfer.operationId}</Typography>
+              </Box>
+              <Chip
+                label={translateAdminStatus(transfer.status, t)}
+                color={transfer.status === "COMPLETED" ? "success" : transfer.status === "FAILED" ? "error" : "warning"}
+              />
             </Stack>
-            <Divider sx={{ mb: 2 }} />
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 2 }}>
-              {details.map(([label, value]) => <Box key={label} sx={{ minWidth: 0 }}>
-                <Typography variant="caption" color="text.secondary">{label}</Typography>
-                <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontWeight: 500 }}>{value}</Typography>
-              </Box>)}
-            </Box>
           </CardContent>
         </Card>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2, alignItems: "start" }}>
+          <DetailSection title={t("Transfer participants")} items={participants} />
+          <DetailSection title={t("Transfer timeline")} items={timeline} />
+          <DetailSection title={t("Wallet balances")} items={balances} />
+          {additionalDetails.length ? <DetailSection title={t("Additional information")} items={additionalDetails} /> : null}
+        </Box>
         <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
           <CardContent>
             <Typography variant="h6" sx={{ mb: 1.5 }}>{t("Related wallet ledger entries")}</Typography>

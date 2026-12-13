@@ -4,8 +4,9 @@ import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
-import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReviewRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
@@ -75,21 +76,29 @@ public class AdminDepositController {
     @PostMapping("/{id}/approve")
     public ResponseEntity<DepositClaimResponse> approve(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody DepositReviewRequest request,
+            @Valid @RequestBody DepositApprovalRequest request,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        IdempotentResult<DepositClaimResponse> result = depositFinancialService.approve(id, principal,
-                request.reviewNote(),
+        IdempotentResult<DepositClaimResponse> result = depositFinancialService.approve(id, principal, request,
+                idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PostMapping("/{id}/confirm")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DepositClaimResponse> confirmApproval(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<DepositClaimResponse> result = depositFinancialService.confirmApproval(id, principal,
                 idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasRole('SUPPORT')")
     public ResponseEntity<DepositClaimResponse> reject(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody DepositReviewRequest request,
+            @Valid @RequestBody DepositRejectionRequest request,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        IdempotentResult<DepositClaimResponse> result = walletService.rejectDeposit(id, principal, request,
+        IdempotentResult<DepositClaimResponse> result = depositFinancialService.reject(id, principal, request,
                 idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
