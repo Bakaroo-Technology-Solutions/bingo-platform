@@ -68,6 +68,7 @@ public class AdminAuthService {
                 throw new BadCredentialsException("Invalid credentials");
             }
 
+            userRepository.recordLastLoginAt(user.getId(), Instant.now());
             String token = jwtService.generateToken(user);
             return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(user));
         } catch (BadCredentialsException exception) {

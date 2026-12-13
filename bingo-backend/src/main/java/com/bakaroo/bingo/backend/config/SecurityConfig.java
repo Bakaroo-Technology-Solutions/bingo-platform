@@ -82,6 +82,8 @@ public class SecurityConfig {
 
                 http.csrf(csrf -> csrf.disable())
                                 .cors(Customizer.withDefaults())
+                                .formLogin(formLogin -> formLogin.disable())
+                                .httpBasic(httpBasic -> httpBasic.disable())
                                 .authenticationProvider(daoAuthenticationProvider)
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -73,6 +74,7 @@ class AdminAuthServiceTest {
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.user().id()).isEqualTo(11L);
+        verify(userRepository).recordLastLoginAt(eq(11L), any(Instant.class));
     }
 
     @Test
@@ -82,6 +84,7 @@ class AdminAuthServiceTest {
 
         assertThat(service.login(new AdminLoginRequest("support@example.com", "Secret123!")).user().id())
                 .isEqualTo(12L);
+        verify(userRepository).recordLastLoginAt(eq(12L), any(Instant.class));
     }
 
     @Test

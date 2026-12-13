@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adjustWallet,
   approveDeposit,
+  confirmDeposit,
   approveWinClaim,
   adminPrizeEntitlement,
   deposits,
@@ -39,6 +40,7 @@ import {
   submitWalletTransfer,
   submitWithdrawalCompletion,
   reviewWithdrawal,
+  withdrawalDetail,
   currentWalletWithdrawalPolicy,
   saveWalletWithdrawalPolicy,
   setWalletWithdrawalPolicyStatus,
@@ -224,8 +226,13 @@ describe("admin API client", () => {
 
   it("lists and reviews deposits using the expected routes, payloads, and idempotency headers", async () => {
     await deposits(2, 10, "player", "PENDING");
-    await approveDeposit(41, { reviewNote: "Verified", idempotencyKey: "deposit-key" });
-    await rejectDeposit(42, { reviewNote: "Unverified" });
+    await approveDeposit(41, {
+      paymentReference: "TXN-41",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      idempotencyKey: "deposit-key",
+    });
+    await confirmDeposit(42, "confirmation-key");
+    await rejectDeposit(43, { rejectionReason: "PAYMENT_NOT_SETTLED", idempotencyKey: "reject-key" });
 
     expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/deposits", {
       params: { page: 2, size: 10, query: "player", status: "PENDING" },
@@ -233,16 +240,20 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(
       1,
       "/api/v1/admin/deposits/41/approve",
-      { reviewNote: "Verified" },
+      { paymentReference: "TXN-41", approvalReason: "PAYMENT_REFERENCE_CONFIRMED" },
       { headers: { "Idempotency-Key": "deposit-key" } },
     );
-    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/deposits/42/reject", {
-      reviewNote: "Unverified",
-    }, { headers: undefined });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/deposits/42/confirm", {}, {
+      headers: { "Idempotency-Key": "confirmation-key" },
+    });
+    expect(httpMock.post).toHaveBeenNthCalledWith(3, "/api/v1/admin/deposits/43/reject", {
+      rejectionReason: "PAYMENT_NOT_SETTLED",
+    }, { headers: { "Idempotency-Key": "reject-key" } });
   });
 
   it("uses independent bank evidence and maker-checker wallet adjustment routes", async () => {
     await verifyDeposit(41, 81, "verify-key");
+    await verifyDeposit(41, "TXN-8842", "reference-verify-key");
     await submitWalletAdjustmentRequest(6, {
       amount: -12.5,
       currency: "ETB",
@@ -262,6 +273,12 @@ describe("admin API client", () => {
     );
     expect(httpMock.post).toHaveBeenNthCalledWith(
       2,
+      "/api/v1/admin/deposits/41/verify",
+      { paymentReference: "TXN-8842" },
+      { headers: { "Idempotency-Key": "reference-verify-key" } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      3,
       "/api/v1/admin/players/6/wallet-adjustments/requests",
       {
         amount: -12.5,
@@ -277,7 +294,7 @@ describe("admin API client", () => {
     );
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet-adjustment-requests");
     expect(httpMock.post).toHaveBeenNthCalledWith(
-      3,
+      4,
       "/api/v1/admin/wallet-adjustment-requests/71/approve",
       { reviewNote: "Checked" },
       { headers: { "Idempotency-Key": "review-key" } },
@@ -431,17 +448,21 @@ describe("admin API client", () => {
   });
 
   it("records a payout proposal and submits a separate checker decision", async () => {
-    const proposal = { transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt", idempotencyKey: "maker-key" };
+    const proposal = { transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_COMPLETED" as const, idempotencyKey: "maker-key" };
     const decision = { reviewNote: "Independently checked", idempotencyKey: "checker-key" };
     await submitWithdrawalCompletion(44, proposal);
     await reviewWithdrawal(44, "complete", decision);
 
     expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/44/completion", {
-      transferReference: "bank-ref", reviewNote: "Paid externally", paymentEvidence: "Bank receipt",
+      transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_COMPLETED",
     }, { headers: { "Idempotency-Key": "maker-key" } });
-    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {
-      reviewNote: "Independently checked",
-    }, { headers: { "Idempotency-Key": "checker-key" } });
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {}, { headers: { "Idempotency-Key": "checker-key" } });
+  });
+
+  it("loads an individual withdrawal for its details page", async () => {
+    await withdrawalDetail(41);
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/41");
   });
 
   it("loads, versions, and activates admin withdrawal policies", async () => {
@@ -507,6 +528,7 @@ describe("admin API client", () => {
       adminApi.auditLogDetail(16),
       adminApi.reviewQueue(1, 15),
       adminApi.adminUsers(1, 15, "Ada", "ACTIVE"),
+      adminApi.adminUserDetail(18),
       adminApi.refreshAdminUserProfile(),
       adminApi.supportTickets("Ada", "OPEN", "GENERAL", "5", "HIGH", 1, 15),
       adminApi.supportTicketReport("2026-01-01", "2026-01-31", 1, 15, "Ada", "OPEN"),
@@ -559,6 +581,7 @@ describe("admin API client", () => {
       "/api/v1/admin/audit-logs/16",
       "/api/v1/admin/review-queue",
       "/api/v1/admin/users",
+      "/api/v1/admin/users/18",
       "/api/v1/auth/me",
       "/api/v1/admin/support/tickets",
       "/api/v1/admin/support/tickets/report",

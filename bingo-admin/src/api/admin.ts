@@ -384,6 +384,7 @@ export interface UserSummaryResponse {
   status: string;
   createdAt: string;
   updatedAt: string;
+  lastLoginAt?: string | null;
   createdByDisplayName?: string | null;
   updatedByDisplayName?: string | null;
   activationEmailStatus?: "NOT_SENT" | "UNKNOWN" | "SENDING" | "SENT" | "FAILED";
@@ -914,7 +915,26 @@ export interface DepositClaimResponse {
   verifiedAt: string | null;
   statementRecordedByUserId: number | null;
   paymentInstructions: PaymentInstructionsResponse | null;
+  approvalPaymentReference?: string | null;
+  approvalReason?: DepositApprovalReason | null;
+  approvalMakerUserId?: number | null;
+  approvalSubmittedAt?: string | null;
 }
+
+export type DepositApprovalReason =
+  | "PAYMENT_REFERENCE_CONFIRMED"
+  | "PAYMENT_RECEIVED"
+  | "BANK_TRANSFER_CONFIRMED"
+  | "OTHER";
+
+export type DepositRejectionReason =
+  | "PAYMENT_REFERENCE_NOT_FOUND"
+  | "PAYMENT_REFERENCE_MISMATCH"
+  | "SENDER_PHONE_MISMATCH"
+  | "AMOUNT_MISMATCH"
+  | "PAYMENT_NOT_SETTLED"
+  | "DUPLICATE_OR_ALREADY_USED"
+  | "OTHER";
 
 export interface DepositVerificationResponse {
   id: number;
@@ -1006,6 +1026,17 @@ export interface PaymentInstructionsResponse {
 
 export interface DepositReviewRequest {
   reviewNote: string;
+  idempotencyKey?: string;
+}
+
+export interface DepositApprovalRequest {
+  paymentReference: string;
+  approvalReason: DepositApprovalReason;
+  idempotencyKey?: string;
+}
+
+export interface DepositRejectionRequest {
+  rejectionReason: DepositRejectionReason;
   idempotencyKey?: string;
 }
 
@@ -1358,39 +1389,51 @@ export async function deposits(page = 0, size = 20, query?: string, status?: str
   return data;
 }
 
- export interface WithdrawalResponse { id:number; operationId:string; playerId:number; playerDisplayName:string; playerPhoneNumber:string|null; amount:string; currency:string; destinationType:string; accountName:string; phoneNumber:string|null; bankName:string|null; accountNumber:string|null; status:string; createdAt:string; reviewedBy:number|null; reviewedAt:string|null; transferReference:string|null; reviewNote:string|null; paymentEvidence:string|null; completionMakerUserId:number|null; completionSubmittedAt:string|null; completionDecision:string|null }
- export interface WithdrawalReviewRequest { transferReference?:string; reviewNote:string; paymentEvidence?:string; idempotencyKey:string }
+ export type WithdrawalRejectionReason = 'INVALID_RECIPIENT_DETAILS'|'RECIPIENT_NAME_MISMATCH'|'TRANSFER_NOT_RECEIVED'|'DUPLICATE_REQUEST'|'PLAYER_REQUESTED_CANCELLATION'|'OTHER';
+ export type WithdrawalApprovalReason = 'TELEBIRR_TRANSFER_COMPLETED'|'BANK_TRANSFER_COMPLETED'|'RECIPIENT_DETAILS_VERIFIED'|'PAYMENT_CONFIRMED'|'OTHER';
+ export interface WithdrawalResponse { id:number; operationId:string; playerId:number; playerDisplayName:string; playerPhoneNumber:string|null; amount:string; currency:string; destinationType:string; accountName:string; phoneNumber:string|null; bankName:string|null; accountNumber:string|null; status:string; createdAt:string; reviewedBy:number|null; reviewedAt:string|null; transferReference:string|null; reviewNote:string|null; paymentEvidence:string|null; rejectionReason:WithdrawalRejectionReason|null; approvalReason:WithdrawalApprovalReason|null; completionMakerUserId:number|null; completionSubmittedAt:string|null; completionDecision:string|null }
+ export interface WithdrawalReviewRequest { transferReference?:string; reviewNote?:string; rejectionReason?:WithdrawalRejectionReason; approvalReason?:WithdrawalApprovalReason; idempotencyKey:string }
 export async function withdrawals(page=0,size=20,query?:string,status?:string){const {data}=await http.get<PageResponse<WithdrawalResponse>>('/api/v1/admin/wallet/withdrawals',{params:{page,size,query,status}});return data;}
-export async function submitWithdrawalCompletion(id:number,body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/completion`,{transferReference:body.transferReference,reviewNote:body.reviewNote,paymentEvidence:body.paymentEvidence},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
-export async function reviewWithdrawal(id:number,action:'complete'|'reject',body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/${action}`,action==='complete'?{reviewNote:body.reviewNote}:{transferReference:body.transferReference,reviewNote:body.reviewNote,paymentEvidence:body.paymentEvidence},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
+export async function withdrawalDetail(id:number){const {data}=await http.get<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}`);return data;}
+export async function submitWithdrawalCompletion(id:number,body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/completion`,{transferReference:body.transferReference,approvalReason:body.approvalReason},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
+export async function reviewWithdrawal(id:number,action:'complete'|'reject',body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/${action}`,action==='complete'?{}:{reviewNote:body.reviewNote,rejectionReason:body.rejectionReason},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
 
 export async function deposit(depositId: number) {
   const { data } = await http.get<DepositClaimResponse>(`/api/v1/admin/deposits/${depositId}`);
   return data;
 }
 
-export async function approveDeposit(depositId: number, body: DepositReviewRequest) {
+export async function approveDeposit(depositId: number, body: DepositApprovalRequest) {
   const { data } = await http.post<DepositClaimResponse>(
     `/api/v1/admin/deposits/${depositId}/approve`,
-    { reviewNote: body.reviewNote },
+    { paymentReference: body.paymentReference, approvalReason: body.approvalReason },
     { headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined },
   );
   return data;
 }
 
-export async function rejectDeposit(depositId: number, body: DepositReviewRequest) {
+export async function confirmDeposit(depositId: number, idempotencyKey: string) {
+  const { data } = await http.post<DepositClaimResponse>(
+    `/api/v1/admin/deposits/${depositId}/confirm`,
+    {},
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function rejectDeposit(depositId: number, body: DepositRejectionRequest) {
   const { data } = await http.post<DepositClaimResponse>(
     `/api/v1/admin/deposits/${depositId}/reject`,
-    { reviewNote: body.reviewNote },
+    { rejectionReason: body.rejectionReason },
     { headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined },
   );
   return data;
 }
 
-export async function verifyDeposit(depositId: number, statementEntryId: number, idempotencyKey: string) {
+export async function verifyDeposit(depositId: number, evidence: number | string, idempotencyKey: string) {
   const { data } = await http.post<DepositVerificationResponse>(
     `/api/v1/admin/deposits/${depositId}/verify`,
-    { statementEntryId },
+    typeof evidence === "number" ? { statementEntryId: evidence } : { paymentReference: evidence },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   );
   return data;
@@ -1730,6 +1773,11 @@ export async function adminUsers(page = 0, size = 20, search = "", status = "") 
   const { data } = await http.get<PageResponse<UserSummaryResponse>>('/api/v1/admin/users', {
     params: { page, size, search: search.trim() || undefined, status: status.trim() || undefined },
   });
+  return data;
+}
+
+export async function adminUserDetail(userId: number) {
+  const { data } = await http.get<UserSummaryResponse>(`/api/v1/admin/users/${userId}`);
   return data;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { scheduledSessionStartPolicy, updateScheduledSessionStartPolicy } from "../../api/admin";
@@ -7,6 +7,14 @@ import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+
+const CHANGE_REASONS = [
+  "Allow more time for delayed game starts",
+  "Reduce delays before admin intervention",
+  "Improve scheduler reliability",
+  "Align with operational requirements",
+  "Other",
+] as const;
 
 export function ScheduledSessionStartPolicyPage() {
   const { t } = useTranslation();
@@ -60,7 +68,7 @@ export function ScheduledSessionStartPolicyPage() {
     {status.error && <Alert severity="error">
       {getUserFacingErrorMessage(status.error) ?? t("Unable to load scheduled start policy.")}
     </Alert>}
-    {policy && <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
+    {policy && <Card elevation={0} sx={{ maxWidth: 820, border: "1px solid", borderColor: "divider" }}>
       <CardContent><Stack spacing={2}>
         <Typography variant="h6">{t("Scheduled start grace period")}</Typography>
         <Alert severity="info">
@@ -75,16 +83,25 @@ export function ScheduledSessionStartPolicyPage() {
           onChange={event => setGracePeriod(event.target.value)}
           inputProps={{ min: 1, max: 1440, step: 1 }}
           helperText={t("Choose a value from 1 to 1440 minutes.")}
-          fullWidth
+          sx={{ width: { xs: "100%", sm: 280 } }}
         />
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          spacing={1}
+          alignItems={{ xs: "stretch", sm: "flex-end" }}
+        >
           <TextField
+            select
             label={t("Change reason (required)")}
             value={reason}
             onChange={event => setReason(event.target.value)}
-            inputProps={{ maxLength: 500 }}
-            fullWidth
-          />
+            sx={{ width: { xs: "100%", sm: 380 } }}
+          >
+            <MenuItem value="" disabled>{t("Choose a reason")}</MenuItem>
+            {CHANGE_REASONS.map(changeReason => (
+              <MenuItem key={changeReason} value={changeReason}>{t(changeReason)}</MenuItem>
+            ))}
+          </TextField>
           <Button
             variant="contained"
             disabled={!isAdmin || update.isPending || !canSave}
