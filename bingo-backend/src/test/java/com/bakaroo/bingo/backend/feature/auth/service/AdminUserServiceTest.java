@@ -91,6 +91,38 @@ class AdminUserServiceTest {
         }
 
         @Test
+        void getAdminUserMapsStaffAccountDetails() {
+                User support = User.create("251911000011", "Support User", "hash", AccountStatus.ACTIVE,
+                                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(support, "id", 11L);
+                support.setEmail("support@example.com");
+                support.setCreatedByDisplayName("Platform Owner");
+                Instant lastLoginAt = Instant.parse("2026-01-03T00:00:00Z");
+                support.setLastLoginAt(lastLoginAt);
+                when(userRepository.findById(11L)).thenReturn(Optional.of(support));
+
+                var result = service.getAdminUser(11L);
+
+                assertThat(result.id()).isEqualTo(11L);
+                assertThat(result.displayName()).isEqualTo("Support User");
+                assertThat(result.email()).isEqualTo("support@example.com");
+                assertThat(result.roles()).containsExactly(UserRole.SUPPORT);
+                assertThat(result.createdByDisplayName()).isEqualTo("Platform Owner");
+                assertThat(result.lastLoginAt()).isEqualTo(lastLoginAt);
+        }
+
+        @Test
+        void getAdminUserDoesNotExposePlayersOrMissingAccounts() {
+                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE,
+                                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(player, "id", 12L);
+                when(userRepository.findById(12L)).thenReturn(Optional.of(player));
+
+                assertThrows(NotFoundException.class, () -> service.getAdminUser(12L));
+                assertThrows(NotFoundException.class, () -> service.getAdminUser(99L));
+        }
+
+        @Test
         void resetPasswordMarksEmailSendingAndQueuesResetLink() {
                 User admin = User.create("251911000009", "Admin User", "hash", AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));

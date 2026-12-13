@@ -8,6 +8,7 @@ function getApiBaseUrl(): string {
 }
 
 export const apiBaseUrl = getApiBaseUrl();
+const requestBaseUrl = import.meta.env.DEV ? '' : apiBaseUrl;
 
 export function isTestApiBaseUrl(baseUrl: string): boolean {
   try {
@@ -18,12 +19,12 @@ export function isTestApiBaseUrl(baseUrl: string): boolean {
 }
 
 export const http = axios.create({
-  baseURL: apiBaseUrl,
+  baseURL: requestBaseUrl,
   timeout: 30000,
 });
 
 export const publicHttp = axios.create({
-  baseURL: apiBaseUrl,
+  baseURL: requestBaseUrl,
   timeout: 30000,
 });
 

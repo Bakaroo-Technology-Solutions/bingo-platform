@@ -26,6 +26,11 @@ function renderPage() {
   return render(<QueryClientProvider client={client}><ScheduledSessionStartPolicyPage /></QueryClientProvider>);
 }
 
+function chooseReason(reason: string) {
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Change reason (required)" }));
+  fireEvent.click(screen.getByRole("option", { name: reason }));
+}
+
 describe("ScheduledSessionStartPolicyPage", () => {
   afterEach(cleanup);
   beforeEach(() => {
@@ -40,17 +45,24 @@ describe("ScheduledSessionStartPolicyPage", () => {
     expect(gracePeriod).toHaveValue(15);
 
     fireEvent.change(gracePeriod, { target: { value: "30" } });
-    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
-      target: { value: "Allow delayed starts" },
-    });
+    chooseReason("Allow more time for delayed game starts");
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
       30,
-      "Allow delayed starts",
+      "Allow more time for delayed game starts",
       3,
       expect.any(String),
     ));
+  });
+
+  it("requires a predefined change reason before saving", async () => {
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save policy" });
+
+    expect(save).toBeDisabled();
+    chooseReason("Improve scheduler reliability");
+    expect(save).toBeEnabled();
   });
 
   it.each([
@@ -62,9 +74,7 @@ describe("ScheduledSessionStartPolicyPage", () => {
     renderPage();
     const save = await screen.findByRole("button", { name: "Save policy" });
 
-    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
-      target: { value: "Retry the same update" },
-    });
+    chooseReason("Improve scheduler reliability");
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
     const firstKey = updateMock.mock.calls[0][3];
@@ -79,9 +89,7 @@ describe("ScheduledSessionStartPolicyPage", () => {
     renderPage();
     const save = await screen.findByRole("button", { name: "Save policy" });
 
-    fireEvent.change(screen.getByLabelText("Change reason (required)"), {
-      target: { value: "Retry after conflict" },
-    });
+    chooseReason("Align with operational requirements");
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
     const firstKey = updateMock.mock.calls[0][3];

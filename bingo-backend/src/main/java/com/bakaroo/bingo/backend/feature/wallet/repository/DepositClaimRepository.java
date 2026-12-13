@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.wallet.repository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +20,8 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
 
     long countByPlayerId(Long playerId);
 
+    long countByStatusIn(Collection<DepositClaimStatus> statuses);
+
     @Query("select d from DepositClaim d order by d.submittedAt desc, d.id desc")
     Page<DepositClaim> findAllOrderBySubmittedAt(Pageable pageable);
 
@@ -27,6 +30,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
             where (:status is null or d.status = :status)
                 and (:search is null
                     or lower(d.normalizedTelebirrReference) like concat('%', :search, '%')
+                    or lower(d.approvalPaymentReference) like concat('%', :search, '%')
                     or lower(d.operationId) like concat('%', :search, '%')
                     or lower(d.player.displayName) like concat('%', :search, '%')
                     or lower(d.player.normalizedPhone) like concat('%', :search, '%'))
@@ -42,6 +46,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
                                    com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus.REJECTED)
                 and (:search is null
                     or lower(d.normalizedTelebirrReference) like concat('%', :search, '%')
+                    or lower(d.approvalPaymentReference) like concat('%', :search, '%')
                     or lower(d.operationId) like concat('%', :search, '%')
                     or lower(d.player.displayName) like concat('%', :search, '%')
                     or lower(d.player.normalizedPhone) like concat('%', :search, '%'))
@@ -70,6 +75,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
                 and (:status is null or d.status = :status)
                 and (:query is null
                     or lower(d.normalizedTelebirrReference) like concat('%', :query, '%')
+                    or lower(d.approvalPaymentReference) like concat('%', :query, '%')
                     or lower(d.operationId) like concat('%', :query, '%')
                     or lower(d.player.displayName) like concat('%', :query, '%')
                     or lower(d.player.normalizedPhone) like concat('%', :query, '%')

@@ -8,7 +8,11 @@ $ErrorActionPreference = 'Stop'
 $MailpitVersion = 'v1.33.1'
 $InstallDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\bin'
 $MailpitExecutable = Join-Path $InstallDirectory 'mailpit.exe'
-$StateDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\Mailpit'
+$mailpitHome = $env:BINGO_MAILPIT_HOME
+if ([string]::IsNullOrWhiteSpace($mailpitHome)) {
+    $mailpitHome = Join-Path $env:LOCALAPPDATA 'BingoPlatform\Mailpit'
+}
+$StateDirectory = [System.IO.Path]::GetFullPath($mailpitHome)
 $DatabaseDirectory = Join-Path $StateDirectory 'data'
 $DatabaseFile = Join-Path $DatabaseDirectory 'mailpit.db'
 $ProcessIdFile = Join-Path $StateDirectory 'mailpit.pid'
@@ -38,14 +42,17 @@ function Get-ManagedMailpitProcess {
         throw "The Mailpit PID file is invalid: $ProcessIdFile"
     }
 
-    $process = Get-CimInstance -ClassName Win32_Process `
-        -Filter "ProcessId = $mailpitProcessId" -ErrorAction SilentlyContinue
+    $process = Get-Process -Id $mailpitProcessId -ErrorAction SilentlyContinue
     if ($null -eq $process) {
-        Remove-Item -LiteralPath $ProcessIdFile -Force
+        Remove-Item -LiteralPath $ProcessIdFile -Force -ErrorAction SilentlyContinue
         return $null
     }
 
-    $actualExecutable = [System.IO.Path]::GetFullPath([string]$process.ExecutablePath)
+    if ([string]::IsNullOrWhiteSpace([string]$process.Path)) {
+        throw "Cannot verify the executable for Mailpit PID $mailpitProcessId; refusing to manage it."
+    }
+
+    $actualExecutable = [System.IO.Path]::GetFullPath([string]$process.Path)
     $expectedExecutable = [System.IO.Path]::GetFullPath($MailpitExecutable)
     if (-not [string]::Equals(
             $actualExecutable,
@@ -106,11 +113,11 @@ function Start-Mailpit {
     $existingProcess = Get-ManagedMailpitProcess
     if ($null -ne $existingProcess) {
         if ((Test-LocalPort 1025) -and (Test-LocalPort 8025)) {
-            Write-Output "Mailpit is already running (PID $($existingProcess.ProcessId))."
+            Write-Output "Mailpit is already running (PID $($existingProcess.Id))."
             return
         }
 
-        throw "Managed Mailpit process $($existingProcess.ProcessId) is running but its ports are not ready. Check its log files under $StateDirectory."
+        throw "Managed Mailpit process $($existingProcess.Id) is running but its ports are not ready. Check its log files under $StateDirectory."
     }
 
     foreach ($port in @(1025, 8025)) {
@@ -161,9 +168,9 @@ function Stop-Mailpit {
         return
     }
 
-    Stop-Process -Id $process.ProcessId -ErrorAction Stop
+    Stop-Process -Id $process.Id -ErrorAction Stop
     Remove-Item -LiteralPath $ProcessIdFile -Force -ErrorAction SilentlyContinue
-    Write-Output "Stopped Mailpit (PID $($process.ProcessId))."
+    Write-Output "Stopped Mailpit (PID $($process.Id))."
 }
 
 function Show-MailpitStatus {
@@ -180,7 +187,7 @@ function Show-MailpitStatus {
 
     $smtpReady = Test-LocalPort 1025
     $webReady = Test-LocalPort 8025
-    Write-Output "Mailpit PID $($process.ProcessId): SMTP ready=$smtpReady, Web UI ready=$webReady."
+    Write-Output "Mailpit PID $($process.Id): SMTP ready=$smtpReady, Web UI ready=$webReady."
 }
 
 switch ($Action) {
