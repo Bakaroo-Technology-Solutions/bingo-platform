@@ -435,6 +435,7 @@ const displayStatusLabels: Record<string, string> = {
   CANCELLED: "Cancelled",
   CLOSED: "Closed",
   COMPLETED: "Completed",
+  COMPLETION_PENDING: "Awaiting confirmation",
   DISABLED: "Disabled",
   DRAWING: "Drawing",
   DRAFT: "Draft",

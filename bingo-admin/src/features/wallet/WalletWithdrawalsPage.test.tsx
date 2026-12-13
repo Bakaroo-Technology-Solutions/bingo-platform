@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
@@ -37,6 +37,8 @@ function withdrawal(
     transferReference: "TBR-123",
     reviewNote: "Verified externally",
     paymentEvidence: "Transfer screenshot",
+    rejectionReason: null,
+    approvalReason: null,
     completionMakerUserId: 3,
     completionSubmittedAt: "2026-10-20T15:08:00Z",
     completionDecision: "APPROVED",
@@ -94,7 +96,7 @@ describe("WalletWithdrawalsPage", () => {
     });
     renderList();
 
-    expect(await screen.findByRole("columnheader", { name: "Action" })).toBeInTheDocument();
+    expect(await screen.findByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
     const row = await screen.findByRole("row", { name: new RegExp(rowData.operationId) });
     expect(row).not.toHaveTextContent("#41");
     await user.click(within(row).getByRole("button", { name: "Review" }));
@@ -126,5 +128,19 @@ describe("WalletWithdrawalsPage", () => {
     await user.click(await screen.findByRole("button", { name: rowData.operationId }));
 
     expect(await screen.findByTestId("withdrawal-detail-route")).toHaveTextContent("41");
+  });
+
+  it("shows All statuses and requests the unfiltered withdrawal list", async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    const statusFilter = screen.getByRole("combobox", { name: "Status" });
+    await user.click(statusFilter);
+    await user.click(await screen.findByRole("option", { name: "All statuses" }));
+
+    expect(statusFilter).toHaveTextContent("All statuses");
+    await waitFor(() =>
+      expect(withdrawalsMock).toHaveBeenLastCalledWith(0, 20, undefined, undefined),
+    );
   });
 });

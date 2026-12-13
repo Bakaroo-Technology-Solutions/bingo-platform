@@ -704,6 +704,21 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void unauthenticatedApiRequestsReturnJsonWithoutRedirectingToLogin() throws Exception {
+                mockMvc.perform(get("/api/v1/auth/me")
+                                .header("Origin", "http://localhost:5174")
+                                .accept(MediaType.APPLICATION_JSON))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .doesNotExist("Location"))
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .doesNotExist("WWW-Authenticate"))
+                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                                .string("Access-Control-Allow-Origin", "http://localhost:5174"))
+                                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        }
+
+        @Test
         void playerProfileIsPrincipalBoundReadOnlyAndExcludesCredentials() throws Exception {
                 User player = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000004"))
                                 .orElseThrow();

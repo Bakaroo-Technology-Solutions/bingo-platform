@@ -14,14 +14,15 @@ import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalRequestDto;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalReviewDto;
-import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PlayerWithdrawalLimitsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalApprovalReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRejectionReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletWithdrawalPolicy;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
@@ -33,6 +34,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.math.RoundingMode;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -288,9 +290,12 @@ public class WithdrawalService {
     public IdempotentResult<WithdrawalResponse> submitCompletion(Long id, BingoUserPrincipal principal,
             WithdrawalReviewDto dto, String idempotencyKey) {
         User maker = requireStaff(principal);
+        if (dto.transferReference() == null || dto.transferReference().isBlank()) {
+            throw new BadRequestException("TRANSFER_REFERENCE_REQUIRED", "The external transfer reference is required");
+        }
         String normalizedReference = referenceNormalizer.normalize(dto.transferReference());
-        if (dto.paymentEvidence() == null || dto.paymentEvidence().isBlank()) {
-            throw new BadRequestException("PAYMENT_EVIDENCE_REQUIRED", "Manual evidence of the external payment is required");
+        if (dto.approvalReason() == null) {
+            throw new BadRequestException("WITHDRAWAL_APPROVAL_REASON_REQUIRED", "A payout approval reason is required");
         }
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/completion";
         String hash = hashes.hash("POST", path, dto);
@@ -306,18 +311,17 @@ public class WithdrawalService {
                     String reference = dto.transferReference().trim();
                     referenceReservations.reserve(providerKey(request), normalizedReference, request.getId(), Instant.now());
                     request.requestCompletion(maker, reference, normalizedReference, providerKey(request),
-                            dto.paymentEvidence().trim(), blank(dto.reviewNote()), Instant.now());
+                            blank(dto.paymentEvidence()), blank(dto.reviewNote()), dto.approvalReason(), Instant.now());
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }
 
     /** Checker confirms a maker's pending external payment; no wallet credit is repeated. */
     @Transactional
-    public IdempotentResult<WithdrawalResponse> complete(Long id, BingoUserPrincipal principal,
-            WalletAdjustmentReviewRequest dto, String idempotencyKey) {
+    public IdempotentResult<WithdrawalResponse> complete(Long id, BingoUserPrincipal principal, String idempotencyKey) {
         User checker = requireStaff(principal);
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
-        String hash = hashes.hash("POST", path, dto);
+        String hash = hashes.hash("POST", path, Map.of());
         return idempotency.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
@@ -330,7 +334,7 @@ public class WithdrawalService {
                         throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
                                 "The payment maker and completion checker must be different staff members");
                     }
-                    request.complete(checker, blank(dto.reviewNote()), Instant.now());
+                    request.complete(checker, null, Instant.now());
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }
@@ -339,6 +343,13 @@ public class WithdrawalService {
     public IdempotentResult<WithdrawalResponse> reject(Long id, BingoUserPrincipal principal,
             WithdrawalReviewDto dto, String idempotencyKey) {
         User checker = requireStaff(principal);
+        if (dto.rejectionReason() == null) {
+            throw new BadRequestException("WITHDRAWAL_REJECTION_REASON_REQUIRED", "A withdrawal rejection reason is required");
+        }
+        if (dto.rejectionReason() == WithdrawalRejectionReason.OTHER
+                && (dto.reviewNote() == null || dto.reviewNote().isBlank())) {
+            throw new BadRequestException("WITHDRAWAL_REJECTION_DETAILS_REQUIRED", "Provide details when selecting Other");
+        }
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/reject";
         String hash = hashes.hash("POST", path, dto);
         String operationId = UUID.randomUUID().toString();
@@ -360,7 +371,7 @@ public class WithdrawalService {
                                 "The payment maker and completion checker must be different staff members");
                     }
                     Instant now = Instant.now();
-                    request.reject(checker, blank(dto.reviewNote()), now);
+                    request.reject(checker, dto.rejectionReason(), blank(dto.reviewNote()), now);
                     Wallet wallet = wallets.findByOwnerIdForUpdate(request.getPlayer().getId()).orElseThrow();
                     BigDecimal before = wallet.getAvailableBalance();
                     BigDecimal after = MoneyValues.money(before.add(request.getAmount()));
@@ -369,7 +380,7 @@ public class WithdrawalService {
                     transactions.save(WalletTransaction.create(wallet, operationId,
                             WalletTransactionType.WALLET_WITHDRAWAL_REFUND, request.getAmount(), before, after,
                             wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
-                            "WALLET_WITHDRAWAL", request.getId(), blank(dto.reviewNote()), null, now));
+                            "WALLET_WITHDRAWAL", request.getId(), dto.rejectionReason().name(), null, now));
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }

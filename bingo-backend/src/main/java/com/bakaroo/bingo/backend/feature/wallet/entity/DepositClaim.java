@@ -63,6 +63,20 @@ public class DepositClaim {
     @Column(name = "review_note", length = 500)
     private String reviewNote;
 
+    @Column(name = "approval_payment_reference", length = 120)
+    private String approvalPaymentReference;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_reason", length = 64)
+    private DepositApprovalReason approvalReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "approval_maker_user_id")
+    private User approvalMaker;
+
+    @Column(name = "approval_submitted_at")
+    private Instant approvalSubmittedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "verified_by_user_id")
     private User verifiedBy;
@@ -176,6 +190,47 @@ public class DepositClaim {
 
     public void setReviewNote(String reviewNote) {
         this.reviewNote = reviewNote;
+    }
+
+    public String getApprovalPaymentReference() {
+        return approvalPaymentReference;
+    }
+
+    public DepositApprovalReason getApprovalReason() {
+        return approvalReason;
+    }
+
+    public User getApprovalMaker() {
+        return approvalMaker;
+    }
+
+    public Instant getApprovalSubmittedAt() {
+        return approvalSubmittedAt;
+    }
+
+    public void submitApproval(User maker, String paymentReference, DepositApprovalReason reason, Instant submittedAt) {
+        approvalMaker = maker;
+        approvalPaymentReference = paymentReference;
+        approvalReason = reason;
+        approvalSubmittedAt = submittedAt;
+        status = DepositClaimStatus.COMPLETION_PENDING;
+        reviewedBy = null;
+        reviewedAt = null;
+        reviewNote = null;
+    }
+
+    public void confirmApproval(User checker, Instant reviewedAt) {
+        status = DepositClaimStatus.APPROVED;
+        reviewedBy = checker;
+        this.reviewedAt = reviewedAt;
+        reviewNote = null;
+    }
+
+    public void reject(User reviewer, String reason, Instant reviewedAt) {
+        status = DepositClaimStatus.REJECTED;
+        reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+        reviewNote = reason;
     }
 
     public String getOperationId() {

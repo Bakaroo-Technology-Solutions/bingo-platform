@@ -47,6 +47,8 @@ function withdrawal(
     transferReference: null,
     reviewNote: null,
     paymentEvidence: null,
+    rejectionReason: null,
+    approvalReason: null,
     completionMakerUserId: null,
     completionSubmittedAt: null,
     completionDecision: null,
@@ -88,49 +90,90 @@ describe("WalletWithdrawalDetailPage", () => {
       .mockResolvedValueOnce(withdrawal("PENDING"))
       .mockResolvedValue(withdrawal("COMPLETION_PENDING", {
         transferReference: "BANK-41",
-        reviewNote: "Paid externally",
-        paymentEvidence: "Receipt verified",
         completionMakerUserId: 8,
       }));
     renderDetail();
 
     expect(await screen.findByRole("heading", { name: "Withdrawal details #41" })).toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "External transfer reference" }), "BANK-41");
-    await user.type(screen.getByRole("textbox", { name: "Evidence of payment verified" }), "Receipt verified");
-    await user.type(screen.getByRole("textbox", { name: "Staff review note" }), "Paid externally");
-    await user.click(screen.getByRole("button", { name: "Submit for checker approval" }));
+    expect(screen.getAllByText("250.00 ETB")).toHaveLength(2);
+    expect(await screen.findByText("No payout has been recorded yet.")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Telebirr transaction reference" }), "BANK-41");
+    expect(screen.queryByRole("textbox", { name: "Transfer receipt or evidence" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Staff review note" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Approval reason" }));
+    await user.click(screen.getByRole("option", { name: "Telebirr transfer completed" }));
+    await user.click(screen.getByRole("button", { name: "Submit for independent review" }));
 
     await waitFor(() => expect(submitWithdrawalCompletionMock).toHaveBeenCalledWith(
       41,
       expect.objectContaining({
         transferReference: "BANK-41",
-        paymentEvidence: "Receipt verified",
-        reviewNote: "Paid externally",
+        approvalReason: "TELEBIRR_TRANSFER_COMPLETED",
         idempotencyKey: expect.any(String),
       }),
     ));
     expect(await screen.findByText("BANK-41")).toBeInTheDocument();
   });
 
+  it("submits a rejection reason selected from the dropdown", async () => {
+    const user = userEvent.setup();
+    withdrawalDetailMock.mockResolvedValue(withdrawal("PENDING"));
+    reviewWithdrawalMock.mockResolvedValue(withdrawal("REJECTED", {
+      rejectionReason: "DUPLICATE_REQUEST",
+    }));
+    renderDetail();
+
+    await screen.findByRole("heading", { name: "Withdrawal details #41" });
+    await user.click(screen.getByRole("combobox", { name: "Decision" }));
+    await user.click(screen.getByRole("option", { name: "Reject" }));
+    await user.click(screen.getByRole("combobox", { name: "Rejection reason" }));
+    await user.click(screen.getByRole("option", { name: "Duplicate withdrawal request" }));
+    await user.click(screen.getByRole("button", { name: "Reject and refund" }));
+
+    await waitFor(() => expect(reviewWithdrawalMock).toHaveBeenCalledWith(
+      41,
+      "reject",
+      expect.objectContaining({
+        rejectionReason: "DUPLICATE_REQUEST",
+        idempotencyKey: expect.any(String),
+      }),
+    ));
+  });
+
+  it("requires details when the Other rejection reason is selected", async () => {
+    const user = userEvent.setup();
+    withdrawalDetailMock.mockResolvedValue(withdrawal("PENDING"));
+    renderDetail();
+
+    await screen.findByRole("heading", { name: "Withdrawal details #41" });
+    await user.click(screen.getByRole("combobox", { name: "Decision" }));
+    await user.click(screen.getByRole("option", { name: "Reject" }));
+    const submit = screen.getByRole("button", { name: "Reject and refund" });
+    await user.click(screen.getByRole("combobox", { name: "Rejection reason" }));
+    await user.click(screen.getByRole("option", { name: "Other" }));
+
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Additional details" }), "Manual review details");
+    expect(submit).toBeEnabled();
+  });
+
   it("allows a different staff member to approve a recorded payout", async () => {
     const user = userEvent.setup();
     withdrawalDetailMock.mockResolvedValue(withdrawal("COMPLETION_PENDING", {
       transferReference: "BANK-41",
-      paymentEvidence: "Receipt verified",
       completionMakerUserId: 8,
       completionSubmittedAt: "2026-10-20T15:08:00Z",
     }));
     renderDetail();
 
     await screen.findByRole("heading", { name: "Withdrawal details #41" });
-    await user.type(screen.getByRole("textbox", { name: "Staff review note" }), "Independently checked");
+    expect(screen.queryByRole("textbox", { name: "Staff review note" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Approve and complete" }));
 
     await waitFor(() => expect(reviewWithdrawalMock).toHaveBeenCalledWith(
       41,
       "complete",
       expect.objectContaining({
-        reviewNote: "Independently checked",
         idempotencyKey: expect.any(String),
       }),
     ));

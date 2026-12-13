@@ -54,15 +54,6 @@ public class WalletService {
 
     private static final BigDecimal MINIMUM_DEPOSIT_AMOUNT = new BigDecimal("0.01");
 
-    private static final Set<String> DEPOSIT_REJECTION_REASONS = Set.of(
-            "PAYMENT_REFERENCE_NOT_FOUND",
-            "PAYMENT_REFERENCE_MISMATCH",
-            "SENDER_PHONE_MISMATCH",
-            "AMOUNT_MISMATCH",
-            "PAYMENT_NOT_SETTLED",
-            "DUPLICATE_OR_ALREADY_USED",
-            "OTHER");
-
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
     private final DepositClaimRepository depositClaimRepository;
@@ -152,9 +143,7 @@ public class WalletService {
                 referenceId = null;
             }
         }
-        Page<DepositClaim> page = status == DepositClaimStatus.PENDING
-                ? depositClaimRepository.searchPendingAdminDeposits(normalizedQuery, referenceId, pageable)
-                : depositClaimRepository.searchAdminDeposits(status, normalizedQuery, referenceId, pageable);
+        Page<DepositClaim> page = depositClaimRepository.searchAdminDeposits(status, normalizedQuery, referenceId, pageable);
         return page.map(claim -> toDepositResponse(claim, canVerifyReference(viewer, claim)));
     }
 
@@ -312,44 +301,6 @@ public class WalletService {
     }
 
     @Transactional
-    public IdempotentResult<DepositClaimResponse> rejectDeposit(Long depositId,
-            BingoUserPrincipal principal,
-            DepositReviewRequest request,
-            String idempotencyKey) {
-        User reviewer = principal.getUser();
-        if (!reviewer.isActive() || !reviewer.hasRole(UserRole.SUPPORT)) {
-            throw new ConflictException("SUPPORT_ROLE_REQUIRED", "An active support account is required");
-        }
-        if (!DEPOSIT_REJECTION_REASONS.contains(request.reviewNote())) {
-            throw new BadRequestException("INVALID_DEPOSIT_REJECTION_REASON",
-                    "Choose a supported reason for rejecting the deposit");
-        }
-        depositClaimRepository.findByIdForUpdate(depositId)
-                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
-        String requestHash = requestHashService.hash("POST", "/api/v1/admin/deposits/" + depositId + "/reject",
-                request);
-        String operationId = UUID.randomUUID().toString();
-
-        return idempotencyService.execute(reviewer.getId(), idempotencyKey, requestHash, operationId,
-                HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
-                    DepositClaim claim = depositClaimRepository.findByIdForUpdate(depositId)
-                            .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
-
-                    if (claim.getStatus() != DepositClaimStatus.PENDING) {
-                        throw new ConflictException("DEPOSIT_ALREADY_REVIEWED",
-                                "Only an unposted deposit claim can be rejected");
-                    }
-
-                    claim.setStatus(DepositClaimStatus.REJECTED);
-                    claim.setReviewedBy(reviewer);
-                    claim.setReviewedAt(Instant.now());
-                    claim.setReviewNote(request.reviewNote());
-                    DepositClaim saved = depositClaimRepository.save(claim);
-                    return toDepositResponse(saved, false);
-                });
-    }
-
-    @Transactional
     public IdempotentResult<WalletAdjustmentResponse> adjustPlayerWallet(Long playerId,
             BingoUserPrincipal principal,
             WalletAdjustmentRequest request,
@@ -449,7 +400,14 @@ public class WalletService {
                         where v.deposit_claim_id=? and v.outcome='MATCHED'
                         order by v.id desc limit 1
                         """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId()),
-                toPaymentInstructions());
+                toPaymentInstructions(),
+                claim.getApprovalPaymentReference() == null
+                        ? null
+                        : revealReference ? claim.getApprovalPaymentReference()
+                                : maskReference(claim.getApprovalPaymentReference()),
+                claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
+                claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
+                claim.getApprovalSubmittedAt());
     }
 
     private User requireFinanceViewer(BingoUserPrincipal principal) {
@@ -462,9 +420,10 @@ public class WalletService {
     }
 
     private boolean canVerifyReference(User viewer, DepositClaim claim) {
-        return viewer.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
+        return viewer.isActive() && (viewer.hasRole(UserRole.ADMIN)
+                || claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
                 && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
+                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN)));
     }
 
     private String maskReference(String reference) {

@@ -105,8 +105,9 @@ public class AdminReadService {
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
                                 userRepository.findAll().stream()
                                                 .filter(user -> user.hasRole(UserRole.PLAYER) && user.isActive()).count(),
-                                depositClaimRepository.findByStatus(DepositClaimStatus.PENDING, Pageable.unpaged())
-                                                .getTotalElements(),
+                                depositClaimRepository.countByStatusIn(List.of(
+                                                DepositClaimStatus.PENDING,
+                                                DepositClaimStatus.COMPLETION_PENDING)),
                                 winClaimRepository.findAll().stream().filter(claim -> claim
                                                 .getStatus() == com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW)
                                                 .count(),

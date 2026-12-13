@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus } from "../../i18n";
 
+const ALL_STATUSES = "ALL";
+
 export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -21,7 +23,13 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
   const [size, setSize] = useState(20);
   const list = useQuery({
     queryKey: ["wallet-withdrawals", query, status, page, size],
-    queryFn: () => withdrawals(page, size, query || undefined, status || undefined),
+    queryFn: () =>
+      withdrawals(
+        page,
+        size,
+        query || undefined,
+        status === ALL_STATUSES ? undefined : status,
+      ),
   });
   const openWithdrawal = (id: number) => navigate(`/wallet/withdrawals/${id}`);
 
@@ -59,7 +67,7 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
             }}
             sx={{ minWidth: 220 }}
           >
-            <MenuItem value="">{t("All statuses")}</MenuItem>
+            <MenuItem value={ALL_STATUSES}>{t("All statuses")}</MenuItem>
             {["PENDING", "COMPLETION_PENDING", "COMPLETED", "REJECTED"].map((item) => (
               <MenuItem key={item} value={item}>{translateAdminStatus(item, t)}</MenuItem>
             ))}
@@ -74,7 +82,7 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
           <Table size="small">
             <TableHead>
               <TableRow>
-                {["Request", "Player", "Amount", "Destination", "Status", "Submitted", "Action"].map((heading) => (
+                {["Request", "Player", "Amount", "Destination", "Status", "Submitted", "Actions"].map((heading) => (
                   <TableCell key={heading}>{t(heading)}</TableCell>
                 ))}
               </TableRow>
