@@ -1,5 +1,30 @@
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
+class SpectatorBoardResponse {
+  const SpectatorBoardResponse({
+    required this.grid,
+    required this.winningPatterns,
+  });
+
+  final List<List<int>> grid;
+  final List<String> winningPatterns;
+
+  factory SpectatorBoardResponse.fromJson(Map<String, dynamic> json) {
+    return SpectatorBoardResponse(
+      grid: (json['grid'] as List? ?? const [])
+          .map(
+            (row) => (row as List? ?? const [])
+                .map((cell) => (cell as num?)?.toInt() ?? 0)
+                .toList(growable: false),
+          )
+          .toList(growable: false),
+      winningPatterns: (json['winningPatterns'] as List? ?? const [])
+          .whereType<String>()
+          .toList(growable: false),
+    );
+  }
+}
+
 class LiveDrawEvent {
   const LiveDrawEvent({
     required this.sessionId,

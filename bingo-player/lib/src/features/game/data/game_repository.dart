@@ -10,6 +10,11 @@ final gameRepositoryProvider = Provider<GameRepository>((ref) {
   return GameRepository(ref.watch(gameApiProvider));
 });
 
+final spectatorBoardProvider =
+    FutureProvider.family<SpectatorBoardResponse, int>((ref, sessionId) {
+      return ref.watch(gameRepositoryProvider).getSpectatorBoard(sessionId);
+    });
+
 final spectatorWinningPatternsProvider =
     FutureProvider.family<List<String>, int>((ref, sessionId) {
       return ref
@@ -145,6 +150,10 @@ class GameRepository implements LiveGameRepository {
 
   Future<List<String>> getSpectatorWinningPatterns(int sessionId) {
     return _api.getSpectatorWinningPatterns(sessionId);
+  }
+
+  Future<SpectatorBoardResponse> getSpectatorBoard(int sessionId) {
+    return _api.getSpectatorBoard(sessionId);
   }
 
   @override

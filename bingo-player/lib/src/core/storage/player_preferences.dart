@@ -12,6 +12,7 @@ class PlayerPreferences extends ChangeNotifier {
   static const _autoMarkKey = 'player.autoMark';
   static const _hideUnregisteredKey = 'player.hideUnregistered';
   static const _boardSizeKey = 'player.boardSize';
+  static const _ticketGridColumnsKey = 'player.ticketGridColumns';
   static const _selectionColorKey = 'player.selectionColor';
   static const _soundKey = 'player.sound';
   static const _notificationsKey = 'player.notifications';
@@ -33,6 +34,7 @@ class PlayerPreferences extends ChangeNotifier {
   bool notificationsEnabled = false;
   String notificationMode = 'my_card';
   int cardsOnBoard = 2;
+  int ticketGridColumns = 2;
   int selectionColorIndex = 0;
   List<String> sortPriorities = [];
   bool loaded = false;
@@ -102,6 +104,9 @@ class PlayerPreferences extends ChangeNotifier {
         : 'my_card';
     cardsOnBoard = [1, 2, 3, 4].contains(prefs.getInt(_boardSizeKey))
         ? prefs.getInt(_boardSizeKey)!
+        : 2;
+    ticketGridColumns = [2, 3, 4].contains(prefs.getInt(_ticketGridColumnsKey))
+        ? prefs.getInt(_ticketGridColumnsKey)!
         : 2;
     selectionColorIndex = (prefs.getInt(_selectionColorKey) ?? 0).clamp(
       0,
@@ -338,6 +343,11 @@ class PlayerPreferences extends ChangeNotifier {
       await _persistTicketSelection(expectedScope: scope);
     }
     await _save(_boardSizeKey, cardsOnBoard);
+  }
+
+  Future<void> setTicketGridColumns(int value) async {
+    ticketGridColumns = value.clamp(2, 4).toInt();
+    await _save(_ticketGridColumnsKey, ticketGridColumns);
   }
 
   Future<void> setMultipleCardSelection(

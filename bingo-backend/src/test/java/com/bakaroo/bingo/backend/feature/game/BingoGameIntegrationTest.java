@@ -799,6 +799,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
                 Wallet walletBefore = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 long ticketsBefore = ticketRepository.count();
+                long codeReservationsBefore = ((Number) entityManager.createNativeQuery(
+                                "select count(*) from bingo_ticket_code_reservations")
+                        .getSingleResult()).longValue();
                 long transactionsBefore = walletTransactionRepository.count();
                 long idempotencyBefore = idempotencyRecordRepository.count();
                 TransactionTemplate template = new TransactionTemplate(transactionManager);
@@ -811,6 +814,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
                 entityManager.clear();
                 assertEquals(ticketsBefore, ticketRepository.count());
+                assertEquals(codeReservationsBefore, ((Number) entityManager.createNativeQuery(
+                                "select count(*) from bingo_ticket_code_reservations")
+                        .getSingleResult()).longValue());
                 assertEquals(transactionsBefore, walletTransactionRepository.count());
                 assertEquals(idempotencyBefore, idempotencyRecordRepository.count());
                 Wallet walletAfter = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();

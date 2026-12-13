@@ -8,13 +8,21 @@ import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
+
+    @Modifying
+    @Query(value = """
+            insert ignore into bingo_ticket_code_reservations (public_ticket_code)
+            values (:publicTicketCode)
+            """, nativeQuery = true)
+    int reservePublicTicketCodeIfAvailable(@Param("publicTicketCode") String publicTicketCode);
 
     boolean existsByIdAndOwnerId(Long id, Long ownerId);
 
