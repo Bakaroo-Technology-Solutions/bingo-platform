@@ -6,10 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.util.concurrent.atomic.AtomicInteger;
-import org.hibernate.exception.ConstraintViolationException;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
+import java.util.Iterator;
+import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.mockito.Mockito;
 
 class PublicTicketCodeTest {
 
@@ -19,34 +20,23 @@ class PublicTicketCodeTest {
     }
 
     @Test
-    void retriesOnlyPublicTicketCodeCollisions() {
-        ConstraintViolationException duplicateCode = mock(ConstraintViolationException.class);
-        when(duplicateCode.getConstraintName()).thenReturn("uk_bingo_tickets_code");
-        AtomicInteger attempts = new AtomicInteger();
+    void retriesCandidatesWhenTheDatabaseReportsAReservationCollision() {
+        TicketRepository repository = mock(TicketRepository.class);
+        when(repository.reservePublicTicketCodeIfAvailable("123456789012")).thenReturn(0);
+        when(repository.reservePublicTicketCodeIfAvailable("123456789013")).thenReturn(1);
+        Iterator<String> candidates = List.of("123456789012", "123456789013").iterator();
 
-        String result = BingoGameService.retryPublicTicketCodeCollision(() -> {
-            if (attempts.getAndIncrement() == 0) {
-                throw new DataIntegrityViolationException("duplicate public ticket code", duplicateCode);
-            }
-            return "123456789012";
-        });
+        String result = BingoGameService.reservePublicTicketCode(repository, candidates::next);
 
-        assertEquals("123456789012", result);
-        assertEquals(2, attempts.get());
+        assertEquals("123456789013", result);
     }
 
     @Test
-    void doesNotRetryOtherUniqueConstraintFailures() {
-        ConstraintViolationException duplicateOperation = mock(ConstraintViolationException.class);
-        when(duplicateOperation.getConstraintName()).thenReturn("uk_ticket_operation");
-        AtomicInteger attempts = new AtomicInteger();
+    void failsClearlyWhenNoPublicTicketCodeCanBeReserved() {
+        TicketRepository repository = mock(TicketRepository.class);
+        when(repository.reservePublicTicketCodeIfAvailable(Mockito.anyString())).thenReturn(0);
 
-        assertThrows(DataIntegrityViolationException.class, () ->
-                BingoGameService.retryPublicTicketCodeCollision(() -> {
-                    attempts.incrementAndGet();
-                    throw new DataIntegrityViolationException("duplicate operation", duplicateOperation);
-                }));
-
-        assertEquals(1, attempts.get());
+        assertThrows(IllegalStateException.class, () -> BingoGameService.reservePublicTicketCode(
+                repository, () -> "123456789012"));
     }
 }
