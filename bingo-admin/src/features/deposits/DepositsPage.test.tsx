@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deposits } from "../../api/admin";
+import { approveDeposit, deposits, verifyDeposit } from "../../api/admin";
 import { clearSession, writeSession } from "../../api/session";
 import i18n from "../../i18n";
 import { DepositsPage } from "./DepositsPage";
@@ -13,9 +13,12 @@ vi.mock("../../api/admin", () => ({
   approveDeposit: vi.fn(),
   deposits: vi.fn(),
   rejectDeposit: vi.fn(),
+  verifyDeposit: vi.fn(),
 }));
 
 const depositsMock = vi.mocked(deposits);
+const approveMock = vi.mocked(approveDeposit);
+const verifyMock = vi.mocked(verifyDeposit);
 
 function depositResponse(status = "PENDING") {
   return {
@@ -113,6 +116,8 @@ describe("DepositsPage", () => {
     writeSessionWithRoles(["ADMIN"]);
     depositsMock.mockReset();
     depositsMock.mockResolvedValue(depositResponse());
+    approveMock.mockReset().mockResolvedValue(depositResponse().content[0] as never);
+    verifyMock.mockReset().mockResolvedValue({ outcome: "MATCHED" } as never);
   });
 
   it("shows deposit and player details and links to the detail page", async () => {
@@ -132,8 +137,12 @@ describe("DepositsPage", () => {
     expect(depositsMock).toHaveBeenCalledWith(0, 20, undefined, undefined);
   });
 
-  it("shows masked references and verification navigation to support", async () => {
+  it("shows masked references and lets support verify without a linked receiving account", async () => {
     writeSessionWithRoles(["SUPPORT"]);
+    depositsMock.mockResolvedValue({
+      ...depositResponse(),
+      content: [{ ...depositResponse().content[0], receivingBankAccountId: null }],
+    });
     render(<DepositsPage />, { wrapper: createWrapper });
 
     await screen.findByTestId("deposit-row-32");
@@ -141,6 +150,11 @@ describe("DepositsPage", () => {
     expect(screen.getByText("****8842")).toBeInTheDocument();
     expect(screen.getByTestId("deposit-verify-32")).toBeInTheDocument();
     expect(screen.getByTestId("deposit-reject-32")).toBeInTheDocument();
+    expect(screen.queryByTestId("deposit-approve-32")).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("deposit-verify-32"));
+    expect(await screen.findByRole("textbox", { name: "Bank statement payment reference" })).toBeInTheDocument();
+    expect(screen.queryByText("TXN-8842")).not.toBeInTheDocument();
   });
 
   it("uses a filled destructive confirmation when support rejects a deposit", async () => {
@@ -156,8 +170,8 @@ describe("DepositsPage", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).not.toHaveClass("MuiButton-containedError");
   });
 
-  it("lets support approve only a deposit verified by another user", async () => {
-    writeSessionWithRoles(["SUPPORT"]);
+  it("lets administrators approve only a deposit verified by another user", async () => {
+    writeSessionWithRoles(["ADMIN"]);
     depositsMock.mockResolvedValue({
       ...depositResponse(),
       content: depositResponse().content.map((deposit) => ({ ...deposit, verifiedBy: 6, statementRecordedByUserId: 8 })),
@@ -195,14 +209,51 @@ describe("DepositsPage", () => {
     ).toEqual(["All statuses", "Pending", "Approved", "Rejected"]);
   });
 
-  it("routes support to deposit details for verification and review actions", async () => {
+  it("opens the reference verification dialog for support", async () => {
     writeSessionWithRoles(["SUPPORT"]);
     const user = userEvent.setup();
     render(<DepositsPage />, { wrapper: createDepositRoutesWrapper });
 
     await user.click(await screen.findByTestId("deposit-verify-32"));
-    expect(await screen.findByTestId("deposit-detail-route")).toBeInTheDocument();
-    expect(screen.queryByTestId("deposit-reject-32")).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify and deposit" })).toBeDisabled();
+    expect(screen.getByTestId("deposit-reject-32")).toBeInTheDocument();
+  });
+
+  it("automatically credits a support-verified reference match", async () => {
+    writeSessionWithRoles(["SUPPORT"]);
+    depositsMock.mockResolvedValue({
+      ...depositResponse(),
+      content: [{ ...depositResponse().content[0], receivingBankAccountId: null }],
+    });
+    const user = userEvent.setup();
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByTestId("deposit-verify-32"));
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement payment reference" }), "TXN-8842");
+    await user.click(screen.getByRole("button", { name: "Verify and deposit" }));
+
+    await waitFor(() => {
+      expect(verifyMock).toHaveBeenCalledWith(32, "TXN-8842", expect.stringMatching(/-verify$/));
+      expect(approveMock).toHaveBeenCalledWith(32, {
+        reviewNote: "SUPPORT_REFERENCE_MATCHED",
+        idempotencyKey: expect.stringMatching(/-approve$/),
+      });
+    });
+  });
+
+  it("does not credit a support reference mismatch", async () => {
+    writeSessionWithRoles(["SUPPORT"]);
+    verifyMock.mockResolvedValue({ outcome: "REFERENCE_MISMATCH" } as never);
+    const user = userEvent.setup();
+    render(<DepositsPage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByTestId("deposit-verify-32"));
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement payment reference" }), "WRONG-REF");
+    await user.click(screen.getByRole("button", { name: "Verify and deposit" }));
+
+    expect(await screen.findByText("The payment reference did not match the player's submitted reference. Check it and try again.")).toBeInTheDocument();
+    expect(approveMock).not.toHaveBeenCalled();
   });
 
   it("lets administrators inspect and verify rejected deposits", async () => {

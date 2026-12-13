@@ -87,6 +87,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -96,7 +97,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.wallet.deposit-simulation-enabled=false")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class WalletIntegrationTest extends MySqlIntegrationTest {
@@ -1269,22 +1270,23 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void playerReferenceMatchPostsBalancedJournalOnceWithSupportVerification() {
                 User verifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
-                User approver = financeUser("0911000104", Set.of(UserRole.SUPPORT));
                 BingoUserPrincipal playerPrincipal = new BingoUserPrincipal(playerUser);
                 IdempotentResult<DepositClaimResponse> submitted = walletService.submitDeposit(playerPrincipal,
-                                depositRequest(new BigDecimal("60.00"), "ETB", "TBR-VERIFIED-001"),
+                                new DepositClaimRequest(null, new BigDecimal("60.00"), "ETB", "TBR-VERIFIED-001"),
                                 "verified-deposit");
                 Long depositId = submitted.body().id();
+                assertNull(submitted.body().receivingBankAccountId());
 
                 var verification = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
                                 new DepositVerificationRequest("tbr-verified-001"));
                 assertEquals("MATCHED", verification.outcome());
                 assertNull(verification.statementEntryId());
-                assertEquals("SYNTHETIC_QA_BANK_STATEMENT", verification.evidenceSource());
+                assertEquals("PLAYER_REFERENCE_MATCH", verification.evidenceSource());
+                assertFalse(verification.synthetic());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
                 IdempotentResult<DepositClaimResponse> approved = depositFinancialService.approve(depositId,
-                                new BingoUserPrincipal(approver), "QA synthetic approval", "approve-verified-1");
+                                new BingoUserPrincipal(verifier), "SUPPORT_REFERENCE_MATCHED", "approve-verified-1");
                 assertEquals("APPROVED", approved.body().status());
                 assertEquals(verifier.getId(), approved.body().verifiedBy());
 
@@ -1307,7 +1309,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 """, BigDecimal.class, depositId);
                 assertEquals(0, new BigDecimal("60.00").compareTo(creditTotal));
                 IdempotentResult<DepositClaimResponse> retry = depositFinancialService.approve(depositId,
-                                new BingoUserPrincipal(approver), "QA synthetic approval", "approve-verified-1");
+                                new BingoUserPrincipal(verifier), "SUPPORT_REFERENCE_MATCHED", "approve-verified-1");
                 assertEquals(approved.body().operationId(), retry.body().operationId());
                 assertEquals(new BigDecimal("60.00"),
                                 walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
@@ -1402,16 +1404,22 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         void supportAndAdminCannotApproveTheirOwnVerificationButOtherAuthorizedUsersCan() throws Exception {
                 User supportVerifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
                 User supportApprover = financeUser("0911000104", Set.of(UserRole.SUPPORT));
+                User statementRecorder = financeUser("0911000107", Set.of(UserRole.SUPPORT));
                 Long supportDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("25.00"), "ETB", "TBR-FOUR-EYES-SUPPORT"),
                                 "four-eyes-support").body().id();
+                var supportStatementEntry = depositFinancialService.reconcileStatementEntry(
+                                new BingoUserPrincipal(statementRecorder),
+                                new DepositStatementReconciliationRequest(receivingAccountId, "TBR-FOUR-EYES-SUPPORT",
+                                                new BigDecimal("25.00"), "ETB", java.time.LocalDate.now(), "SETTLED"),
+                                "four-eyes-support-statement").body();
                 String supportToken = jwtService.generateToken(supportVerifier);
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/verify", supportDepositId)
                                 .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "four-eyes-support-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new DepositVerificationRequest("TBR-FOUR-EYES-SUPPORT"))))
+                                                new DepositVerificationRequest(supportStatementEntry.id()))))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.outcome").value("MATCHED"));
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/approve", supportDepositId)

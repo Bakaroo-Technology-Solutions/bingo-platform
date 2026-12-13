@@ -217,6 +217,7 @@ describe("admin API client", () => {
 
   it("uses independent bank evidence and maker-checker wallet adjustment routes", async () => {
     await verifyDeposit(41, 81, "verify-key");
+    await verifyDeposit(41, "TXN-8842", "reference-verify-key");
     await submitWalletAdjustmentRequest(6, {
       amount: -12.5,
       currency: "ETB",
@@ -236,6 +237,12 @@ describe("admin API client", () => {
     );
     expect(httpMock.post).toHaveBeenNthCalledWith(
       2,
+      "/api/v1/admin/deposits/41/verify",
+      { paymentReference: "TXN-8842" },
+      { headers: { "Idempotency-Key": "reference-verify-key" } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      3,
       "/api/v1/admin/players/6/wallet-adjustments/requests",
       {
         amount: -12.5,
@@ -251,7 +258,7 @@ describe("admin API client", () => {
     );
     expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet-adjustment-requests");
     expect(httpMock.post).toHaveBeenNthCalledWith(
-      3,
+      4,
       "/api/v1/admin/wallet-adjustment-requests/71/approve",
       { reviewNote: "Checked" },
       { headers: { "Idempotency-Key": "review-key" } },

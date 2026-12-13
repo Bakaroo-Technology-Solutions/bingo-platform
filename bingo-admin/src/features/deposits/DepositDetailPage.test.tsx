@@ -71,6 +71,8 @@ describe("DepositDetailPage", () => {
   });
 
   it("records evidence, then prevents its recorder from verifying it", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("REJECTED"));
     const user = userEvent.setup(); render(<DepositDetailPage />, { wrapper });
     await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
     await user.type(screen.getByRole("spinbutton", { name: "Statement amount" }), "100.00");
@@ -82,6 +84,8 @@ describe("DepositDetailPage", () => {
   });
 
   it("lets a different eligible actor rediscover and verify a masked statement entry", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("REJECTED"));
     const user = userEvent.setup(); render(<DepositDetailPage />, { wrapper });
     await user.type(await screen.findByRole("textbox", { name: "Bank statement transaction reference" }), "TXN-8842");
     await user.click(screen.getByRole("button", { name: "Search reconciled statement entries" }));
@@ -94,15 +98,34 @@ describe("DepositDetailPage", () => {
   });
 
   it("prevents the verifier from approving and allows a third actor with a review note", async () => {
+    staff(["ADMIN"]);
     const user = userEvent.setup(); depositMock.mockResolvedValue({ ...claim(), verifiedBy: 5, statementRecordedByUserId: 8 });
     render(<DepositDetailPage />, { wrapper });
     expect(await screen.findByText("You verified this deposit. A different authorized staff member must approve it.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve and credit deposit" })).not.toBeInTheDocument();
-    cleanup(); staff(["SUPPORT"], 9); depositMock.mockResolvedValue({ ...claim(), verifiedBy: 5, statementRecordedByUserId: 8 });
+    cleanup(); staff(["ADMIN"], 9); depositMock.mockResolvedValue({ ...claim(), verifiedBy: 5, statementRecordedByUserId: 8 });
     render(<DepositDetailPage />, { wrapper });
     await user.type(await screen.findByRole("textbox", { name: "Review note" }), "Reviewed bank evidence");
     await user.click(screen.getByRole("button", { name: "Approve and credit deposit" }));
     expect(approveMock).toHaveBeenCalledWith(32, { reviewNote: "Reviewed bank evidence", idempotencyKey: expect.any(String) });
+  });
+
+  it("lets support verify and automatically credit a matching reference without a receiving-account link", async () => {
+    depositMock.mockResolvedValue({ ...claim(), receivingBankAccountId: null });
+    const user = userEvent.setup(); render(<DepositDetailPage />, { wrapper });
+
+    expect(await screen.findByText("****8842")).toBeInTheDocument();
+    expect(screen.queryByText("TXN-8842")).not.toBeInTheDocument();
+    await user.type(await screen.findByRole("textbox", { name: "Bank statement payment reference" }), "TXN-8842");
+    await user.click(screen.getByRole("button", { name: "Verify and deposit" }));
+
+    await waitFor(() => {
+      expect(verifyMock).toHaveBeenCalledWith(32, "TXN-8842", expect.stringMatching(/-verify$/));
+      expect(approveMock).toHaveBeenCalledWith(32, {
+        reviewNote: "SUPPORT_REFERENCE_MATCHED",
+        idempotencyKey: expect.stringMatching(/-approve$/),
+      });
+    });
   });
 
   it("requires support evidence when remediating a legacy claim", async () => {
@@ -119,6 +142,8 @@ describe("DepositDetailPage", () => {
   });
 
   it("keeps a reconciliation idempotency key for an ambiguous retry", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("REJECTED"));
     const user = userEvent.setup(); reconcileMock.mockRejectedValueOnce(new ApiError("unknown", { outcomeUnknown: true })).mockResolvedValueOnce({ id: 81 } as never);
     render(<DepositDetailPage />, { wrapper });
     const reference = await screen.findByRole("textbox", { name: "Bank statement transaction reference" });

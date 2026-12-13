@@ -45,6 +45,8 @@ import { useListSessionState } from "../../components/useListSessionState";
 import { useSession } from "../../api/session";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { translateAdminStatus } from "../../i18n";
+import { maskPaymentReference } from "./depositReference";
+import { SupportDepositVerification } from "./SupportDepositVerification";
 
 const statusOptions = [
   "PENDING",
@@ -58,32 +60,30 @@ function displayedDepositStatus(status: string, t: (key: string) => string): str
   return translateAdminStatus(status, t);
 }
 
-function maskPaymentReference(reference: string): string {
-  const visibleSuffix = reference.slice(-4);
-  return `${"*".repeat(Math.max(0, reference.length - 4))}${visibleSuffix}`;
-}
-
-function canVerifyDeposit(deposit: DepositClaimResponse, isAdmin: boolean, isSupport: boolean): boolean {
-  return deposit.receivingBankAccountId != null && deposit.verifiedBy == null && (
-    (isSupport && deposit.status === "PENDING") ||
-    (isAdmin && deposit.status === "REJECTED")
-  );
+function canVerifyDeposit(
+  deposit: DepositClaimResponse,
+  currentUserId: number | undefined,
+  isAdmin: boolean,
+  isSupport: boolean,
+): boolean {
+  const supportReferenceMatch = isSupport && !isAdmin && deposit.status === "PENDING";
+  const adminRecheck = isAdmin && deposit.receivingBankAccountId != null && deposit.status === "REJECTED";
+  return (deposit.verifiedBy == null && (supportReferenceMatch || adminRecheck))
+    || (supportReferenceMatch && deposit.verifiedBy === currentUserId);
 }
 
 function canApproveDeposit(
   deposit: DepositClaimResponse,
   currentUserId: number | undefined,
   isAdmin: boolean,
-  isSupport: boolean,
 ): boolean {
   const statusCanBeApproved = deposit.status === "PENDING" || (isAdmin && deposit.status === "REJECTED");
-  return (isAdmin || isSupport)
+  return isAdmin
     && statusCanBeApproved
-    && deposit.receivingBankAccountId != null
     && deposit.verifiedBy != null
     && deposit.verifiedBy !== currentUserId
-    && deposit.statementRecordedByUserId != null
-    && deposit.statementRecordedByUserId !== currentUserId;
+    && (deposit.receivingBankAccountId != null || deposit.statementRecordedByUserId == null)
+    && (deposit.statementRecordedByUserId == null || deposit.statementRecordedByUserId !== currentUserId);
 }
 
 export function DepositsPage() {
@@ -116,16 +116,17 @@ export function DepositsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detailsDeposit, setDetailsDeposit] =
     useState<DepositClaimResponse | null>(null);
+  const [verificationDepositId, setVerificationDepositId] = useState<number | null>(null);
   const [comment, setComment] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [mode, setMode] = useState<"APPROVE" | "REJECT">("APPROVE");
   const idempotency = useIdempotencyKey();
   const isAdmin = authSession?.user.roles.includes("ADMIN") ?? false;
   const isSupport = authSession?.user.roles.includes("SUPPORT") ?? false;
-  const canApproveDeposits = isAdmin || isSupport;
-  const canRejectDeposits = isSupport;
+  const canApproveDeposits = isAdmin;
+  const canRejectDeposits = isSupport && !isAdmin;
   const displayPaymentReference = (reference: string) =>
-    isSupport ? maskPaymentReference(reference) : reference;
+    isSupport && !isAdmin ? maskPaymentReference(reference) : reference;
 
   useEffect(() => {
     if (searchParams.has("status"))
@@ -361,7 +362,7 @@ export function DepositsPage() {
                               data-testid={`deposit-approve-${deposit.id}`}
                               size="small"
                               disabled={
-                                !canApproveDeposit(deposit, authSession?.user.id, isAdmin, isSupport)
+                                !canApproveDeposit(deposit, authSession?.user.id, isAdmin)
                               }
                               onClick={() => {
                                 idempotency.resetKey();
@@ -377,11 +378,17 @@ export function DepositsPage() {
                           </span>
                         </Tooltip>
                       ) : null}
-                      {canVerifyDeposit(deposit, isAdmin, isSupport) ? (
+                      {canVerifyDeposit(deposit, authSession?.user.id, isAdmin, isSupport) ? (
                         <AdminActionButton action="review"
                           data-testid={`deposit-verify-${deposit.id}`}
                           size="small"
-                          onClick={() => navigate(`/deposits/${deposit.id}`)}
+                          onClick={() => {
+                            if (isSupport && !isAdmin) {
+                              setVerificationDepositId(deposit.id);
+                            } else {
+                              navigate(`/deposits/${deposit.id}`);
+                            }
+                          }}
                         >
                           {t("Verify deposit")}
                         </AdminActionButton>
@@ -524,7 +531,9 @@ export function DepositsPage() {
             ) : null}
             {detailsDeposit && detailsDeposit.verifiedBy === authSession?.user.id ? (
               <Alert severity="info">
-                {t("You verified this deposit. A different authorized staff member must approve it.")}
+                {isAdmin
+                  ? t("You verified this deposit. A different authorized staff member must approve it.")
+                  : t("The payment reference matched. The deposit will be credited automatically.")}
               </Alert>
             ) : detailsDeposit && detailsDeposit.verifiedBy == null ? (
               <Alert severity="info">
@@ -540,13 +549,13 @@ export function DepositsPage() {
               </Button>
             ) : null}
             {detailsDeposit &&
-            canApproveDeposits &&
+            (canApproveDeposits || canRejectDeposits) &&
             (detailsDeposit.status === "PENDING" || (isAdmin && detailsDeposit.status === "REJECTED")) ? (
               <>
-                <Button
+                {canApproveDeposits ? <Button
                   variant="contained"
                   disabled={
-                    !canApproveDeposit(detailsDeposit, authSession?.user.id, isAdmin, isSupport)
+                    !canApproveDeposit(detailsDeposit, authSession?.user.id, isAdmin)
                   }
                   onClick={() => {
                     idempotency.resetKey();
@@ -559,7 +568,7 @@ export function DepositsPage() {
                   }}
                 >
                   {t("Approve")}
-                </Button>
+                </Button> : null}
                 {canRejectDeposits && detailsDeposit.status === "PENDING" ? <Button
                   color="error"
                   disabled={
@@ -580,13 +589,17 @@ export function DepositsPage() {
               </>
             ) : null}
             {detailsDeposit &&
-            canVerifyDeposit(detailsDeposit, isAdmin, isSupport) ? (
+            canVerifyDeposit(detailsDeposit, authSession?.user.id, isAdmin, isSupport) ? (
               <Button
                 variant="outlined"
                 onClick={() => {
                   const depositId = detailsDeposit.id;
                   setDetailsDeposit(null);
-                  navigate(`/deposits/${depositId}`);
+                  if (isSupport && !isAdmin) {
+                    setVerificationDepositId(depositId);
+                  } else {
+                    navigate(`/deposits/${depositId}`);
+                  }
                 }}
               >
                 {t("Verify deposit")}
@@ -595,6 +608,29 @@ export function DepositsPage() {
             <Button onClick={() => setDetailsDeposit(null)}>
               {t("Close")}
             </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog
+          open={verificationDepositId != null}
+          onClose={() => setVerificationDepositId(null)}
+          fullWidth
+          maxWidth="sm"
+        >
+          <DialogTitle>{t("Verify and deposit")}</DialogTitle>
+          <DialogContent>
+            {verificationDepositId != null
+              ? <SupportDepositVerification
+                depositId={verificationDepositId}
+                onApproved={() => {
+                  setVerificationDepositId(null);
+                  void depositsQuery.refetch();
+                }}
+              />
+              : null}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setVerificationDepositId(null)}>{t("Close")}</Button>
           </DialogActions>
         </Dialog>
 

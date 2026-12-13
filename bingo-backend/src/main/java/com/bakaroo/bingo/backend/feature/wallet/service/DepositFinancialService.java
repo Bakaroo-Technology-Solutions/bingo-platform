@@ -54,6 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DepositFinancialService {
     private static final String SYNTHETIC_SOURCE = "SYNTHETIC_QA_BANK_STATEMENT";
+    private static final String PLAYER_REFERENCE_MATCH = "PLAYER_REFERENCE_MATCH";
     private static final String PLAYER_REFERENCE_CHECK = "PLAYER_REFERENCE_CHECK";
     private static final String CREDIT_ACCOUNT = "PLAYER_WALLET_LIABILITY";
 
@@ -322,7 +323,10 @@ public class DepositFinancialService {
         if (!adminReview && claim.getStatus() != DepositClaimStatus.PENDING) {
             throw new ConflictException("DEPOSIT_NOT_VERIFIABLE", "Only unposted deposit claims can be verified");
         }
-        if (claim.getReceivingBankAccountId() == null) {
+        boolean playerReferenceCheck = input.statementEntryId() == null
+                && input.paymentReference() != null && !input.paymentReference().isBlank();
+        boolean productionPlayerReferenceCheck = playerReferenceCheck && !simulationEnabled;
+        if (claim.getReceivingBankAccountId() == null && !productionPlayerReferenceCheck) {
             throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
                     "A receiving account must be bound with supporting evidence before verification");
         }
@@ -332,11 +336,11 @@ public class DepositFinancialService {
             throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                     "A different staff member must verify recorded statement evidence");
         }
-        if (statement == null && !simulationEnabled) {
-            throw new ConflictException("DEPOSIT_BANK_EVIDENCE_REQUIRED",
-                    "A reconciled bank statement transaction is required to verify this deposit");
+        if (statement == null && !playerReferenceCheck) {
+            throw new BadRequestException("DEPOSIT_EVIDENCE_REQUIRED",
+                    "A payment reference or reconciled bank statement entry is required");
         }
-        if (statement == null) {
+        if (statement == null && simulationEnabled) {
             simulationGuard.requireEnabled(simulationEnabled, "Player deposit verification");
         }
         String outcome = statement == null
@@ -359,7 +363,9 @@ public class DepositFinancialService {
             }
         }
         String evidenceSource = statement == null
-                ? ("MATCHED".equals(outcome) ? SYNTHETIC_SOURCE : PLAYER_REFERENCE_CHECK)
+                ? ("MATCHED".equals(outcome)
+                        ? (simulationEnabled ? SYNTHETIC_SOURCE : PLAYER_REFERENCE_MATCH)
+                        : PLAYER_REFERENCE_CHECK)
                 : ("MATCHED".equals(outcome) ? "BANK_STATEMENT_RECONCILIATION" : "BANK_STATEMENT_RECONCILIATION_CHECK");
         long verificationId = existingVerification == null
                 ? insertVerification(depositId, verifier.getId(), outcome,
@@ -417,12 +423,12 @@ public class DepositFinancialService {
                         throw new ConflictException("DEPOSIT_NOT_VERIFIED",
                                 "An unverified deposit cannot be approved or credited");
                     }
-                    if (claim.getReceivingBankAccountId() == null) {
+                    DepositVerificationResponse verification = latestVerification(depositId);
+                    boolean playerReferenceMatch = isPlayerReferenceMatch(claim, verification);
+                    if (claim.getReceivingBankAccountId() == null && !playerReferenceMatch) {
                         throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
                                 "A receiving account must be bound before approval");
                     }
-
-                    DepositVerificationResponse verification = latestVerification(depositId);
                     if (!"MATCHED".equals(verification.outcome())
                             || claim.getVerifiedBy() == null
                             || !claim.getVerifiedBy().getId().equals(verification.verifierUserId())) {
@@ -430,7 +436,7 @@ public class DepositFinancialService {
                                 "A current matched bank verification is required before approval");
                     }
                     boolean currentEvidenceMatches = verification.statementEntryId() == null
-                            ? SYNTHETIC_SOURCE.equals(verification.evidenceSource())
+                            ? (playerReferenceMatch || SYNTHETIC_SOURCE.equals(verification.evidenceSource()))
                                     && claim.getNormalizedTelebirrReference().equals(
                                             referenceNormalizer.normalize(verification.transactionReference()))
                             : "MATCHED".equals(matchOutcome(claim, findStatement(verification.statementEntryId())));
@@ -445,12 +451,17 @@ public class DepositFinancialService {
                         throw new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
                                 "The verifying user is no longer an authorized staff member");
                     }
-                    if (approver.getId().equals(verifier.getId())) {
+                    boolean supportReferencePosting = playerReferenceMatch
+                            && claim.getStatus() == DepositClaimStatus.PENDING
+                            && approver.getId().equals(verifier.getId())
+                            && approver.hasRole(UserRole.SUPPORT)
+                            && !approver.hasRole(UserRole.ADMIN);
+                    if (approver.getId().equals(verifier.getId()) && !supportReferencePosting) {
                         throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                                 "A different authorized staff member must approve a verified deposit");
                     }
                     Long statementRecorderId = verification.statementRecordedByUserId();
-                    if (!verification.synthetic() && (statementRecorderId == null
+                    if (!verification.synthetic() && !playerReferenceMatch && (statementRecorderId == null
                             || statementRecorderId.equals(verifier.getId())
                             || statementRecorderId.equals(approver.getId()))) {
                         throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
@@ -471,11 +482,13 @@ public class DepositFinancialService {
                     }
                     if (verification.synthetic()) {
                         simulationGuard.requireEnabled(simulationEnabled, "Player deposit");
-                    } else if (!"BANK_STATEMENT_RECONCILIATION".equals(verification.evidenceSource())
-                            || verification.statementEntryId() == null) {
+                    } else if (!playerReferenceMatch
+                            && (!"BANK_STATEMENT_RECONCILIATION".equals(verification.evidenceSource())
+                                    || verification.statementEntryId() == null)) {
                         throw new ConflictException("DEPOSIT_EVIDENCE_NOT_AUTHORIZED",
                                 "The payment reference must match the player's submitted reference");
                     }
+
                     if (BigDecimal.ONE.compareTo(walletProperties.depositConversionRate()) != 0
                             || claim.getConversionRateSnapshot() == null
                             || BigDecimal.ONE.compareTo(claim.getConversionRateSnapshot()) != 0
@@ -542,6 +555,14 @@ public class DepositFinancialService {
                     claims.save(claim);
                     return walletService.getAdminDeposit(depositId, principal);
                 });
+    }
+
+    private boolean isPlayerReferenceMatch(DepositClaim claim, DepositVerificationResponse verification) {
+        return verification.statementEntryId() == null
+                && "MATCHED".equals(verification.outcome())
+                && PLAYER_REFERENCE_MATCH.equals(verification.evidenceSource())
+                && claim.getNormalizedTelebirrReference().equals(
+                        referenceNormalizer.normalize(verification.transactionReference()));
     }
 
     @Transactional(readOnly = true)
@@ -626,9 +647,10 @@ public class DepositFinancialService {
         return jdbc.query("""
                 select id from deposit_verification_attempts
                 where deposit_claim_id=? and statement_entry_id is null and outcome='MATCHED'
-                  and evidence_source=?
+                  and evidence_source in (?, ?)
                 order by id desc limit 1
-                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, SYNTHETIC_SOURCE);
+                """, rs -> rs.next() ? rs.getLong(1) : null, depositId, SYNTHETIC_SOURCE,
+                PLAYER_REFERENCE_MATCH);
     }
 
     private Long findMatchedStatementVerificationId(Long depositId, Long statementEntryId) {

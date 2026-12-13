@@ -13,6 +13,8 @@ import { StatusState } from "../../components/StatusState";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import { formatDualCalendarDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus } from "../../i18n";
+import { maskPaymentReference } from "./depositReference";
+import { SupportDepositVerification } from "./SupportDepositVerification";
 
 const rejectionReasons = ["PAYMENT_REFERENCE_NOT_FOUND", "PAYMENT_REFERENCE_MISMATCH", "SENDER_PHONE_MISMATCH", "AMOUNT_MISMATCH", "PAYMENT_NOT_SETTLED", "DUPLICATE_OR_ALREADY_USED", "OTHER"];
 
@@ -125,18 +127,17 @@ export function DepositDetailPage() {
       : eligibleBankAccounts[0]?.id ?? "";
   const open = d.status === "PENDING";
   const canAdminVerify = d.receivingBankAccountId != null && isAdmin && d.status === "REJECTED" && d.verifiedBy == null;
-  const canSupportVerify = d.receivingBankAccountId != null && isSupport && open && d.verifiedBy == null;
-  const canVerify = canAdminVerify || canSupportVerify;
-  const canApprove = (isAdmin || isSupport)
-    && d.receivingBankAccountId != null
+  const canSupportVerify = isSupport && !isAdmin && open && d.verifiedBy == null;
+  const canVerify = canAdminVerify;
+  const canApprove = isAdmin
     && d.verifiedBy != null
     && d.verifiedBy !== session?.user.id
-    && d.statementRecordedByUserId != null
-    && d.statementRecordedByUserId !== session?.user.id
+    && (d.receivingBankAccountId != null || d.statementRecordedByUserId == null)
+    && (d.statementRecordedByUserId == null || d.statementRecordedByUserId !== session?.user.id)
     && (open || (isAdmin && d.status === "REJECTED"));
   const verifiedByCurrentUser = d.verifiedBy != null && d.verifiedBy === session?.user.id;
-  const canSupportReject = isSupport && open;
-  const canRemediate = isAdmin && d.receivingBankAccountId == null && (open || d.status === "REJECTED");
+  const canSupportReject = isSupport && !isAdmin && open;
+  const canRemediate = isAdmin && d.receivingBankAccountId == null && d.verifiedBy == null && (open || d.status === "REJECTED");
   const anyError = remediationMutation.error ?? reconcileMutation.error ?? verifyMutation.error ?? approveMutation.error ?? rejectMutation.error;
   const lockEvidence = reconcileMutation.isPending || (reconcileMutation.isError && parseApiError(reconcileMutation.error).outcomeUnknown);
   const selectedEntryIsSearchResult = statementEntries.data?.content.some((entry) => entry.id === selectedStatementEntryId) ?? false;
@@ -144,7 +145,7 @@ export function DepositDetailPage() {
   const details: Array<[string, string]> = [
     [t("Player"), `${d.playerDisplayName || `${t("Player")} #${d.playerId}`} (#${d.playerId})`],
     [t("Phone number"), d.playerPhoneNumber ?? t("n/a")],
-    [t("Payment reference"), d.normalizedTelebirrReference],
+    [t("Payment reference"), isSupport && !isAdmin ? maskPaymentReference(d.normalizedTelebirrReference) : d.normalizedTelebirrReference],
     [t("Submitted cash"), `${d.submittedCashAmount} ${d.currency}`],
     [t("Credit"), `${d.calculatedCreditAmount} ${d.currency}`],
     [t("Conversion rate"), d.conversionRateSnapshot],
@@ -185,12 +186,19 @@ export function DepositDetailPage() {
         </Box>
       </Paper>
 
-      {(canVerify || canApprove || canRemediate || verifiedByCurrentUser || canSupportReject) ? <Paper variant="outlined" sx={{ p: 2.5, position: { md: "sticky" }, top: 96 }}>
+      {(canSupportVerify || canVerify || canApprove || canRemediate || (verifiedByCurrentUser && isAdmin) || canSupportReject) ? <Paper variant="outlined" sx={{ p: 2.5, position: { md: "sticky" }, top: 96 }}>
         <Stack spacing={2}>
           <Box>
             <Typography variant="h6">{t("Deposit actions")}</Typography>
-            <Typography variant="body2" color="text.secondary">{canAdminVerify ? t("Review the rejected payment reference. Another authorized administrator must approve a match.") : t("Verify the payment reference first. A different authorized staff member must approve a match before the wallet is credited.")}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {canSupportVerify
+                ? t("Enter the bank payment reference. If it matches the player's submitted reference, the deposit is credited automatically.")
+                : canAdminVerify
+                  ? t("Review the rejected payment reference. Another authorized administrator must approve a match.")
+                  : t("Verify the payment reference first. A different authorized staff member must approve a match before the wallet is credited.")}
+            </Typography>
           </Box>
+          {canSupportVerify ? <SupportDepositVerification depositId={id} /> : null}
           {canRemediate ? <>
             <Alert severity="warning">{t("This claim has no linked company Telebirr account. Link one after reviewing supporting evidence.")}</Alert>
             <TextField select label={t("Receiving account")} value={remediationAccountId} onChange={(e) => setRemediationAccountId(Number(e.target.value))} required fullWidth>
@@ -246,7 +254,7 @@ export function DepositDetailPage() {
               {approveMutation.isPending ? t("Approving…") : t("Approve and credit deposit")}
             </Button>
           </> : null}
-          {verifiedByCurrentUser ? <Alert severity="info">{t("You verified this deposit. A different authorized staff member must approve it.")}</Alert> : null}
+          {verifiedByCurrentUser && isAdmin ? <Alert severity="info">{t("You verified this deposit. A different authorized staff member must approve it.")}</Alert> : null}
           {canSupportReject ? <>
             <Divider />
             <Typography variant="subtitle2">{t("Reject deposit")}</Typography>

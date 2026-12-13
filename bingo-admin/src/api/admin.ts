@@ -1356,10 +1356,10 @@ export async function rejectDeposit(depositId: number, body: DepositReviewReques
   return data;
 }
 
-export async function verifyDeposit(depositId: number, statementEntryId: number, idempotencyKey: string) {
+export async function verifyDeposit(depositId: number, evidence: number | string, idempotencyKey: string) {
   const { data } = await http.post<DepositVerificationResponse>(
     `/api/v1/admin/deposits/${depositId}/verify`,
-    { statementEntryId },
+    typeof evidence === "number" ? { statementEntryId: evidence } : { paymentReference: evidence },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   );
   return data;
