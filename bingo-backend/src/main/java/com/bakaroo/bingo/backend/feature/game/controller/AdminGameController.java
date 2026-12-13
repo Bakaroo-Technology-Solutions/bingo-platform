@@ -5,8 +5,10 @@ import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
-import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyRequest;
+import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyDraftRequest;
+import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyItemResponse;
 import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyResponse;
+import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyTransitionRequest;
 import com.bakaroo.bingo.backend.feature.community.service.PrivateGamePolicyService;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomResponse;
@@ -108,14 +110,33 @@ public class AdminGameController {
         return privateGamePolicy.current();
     }
 
-    @PutMapping("/game-policy/private-games")
+    @GetMapping("/game-policy/private-games/history")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<PrivateGamePolicyResponse> updatePrivateGamePolicy(
+    public PageResponse<PrivateGamePolicyItemResponse> privateGamePolicyHistory(
+            @PageableDefault(size = 20) Pageable pageable) {
+        return PageResponse.from(privateGamePolicy.history(pageable));
+    }
+
+    @PostMapping("/game-policy/private-games/policies")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrivateGamePolicyItemResponse> createPrivateGamePolicyDraft(
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody PrivateGamePolicyRequest request,
+            @Valid @RequestBody PrivateGamePolicyDraftRequest request,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        IdempotentResult<PrivateGamePolicyResponse> result =
-                privateGamePolicy.update(principal, request, idempotencyKey);
+        IdempotentResult<PrivateGamePolicyItemResponse> result =
+                privateGamePolicy.createDraft(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PostMapping("/game-policy/private-games/policies/{policyId}/activate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrivateGamePolicyItemResponse> activatePrivateGamePolicy(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable long policyId,
+            @Valid @RequestBody PrivateGamePolicyTransitionRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PrivateGamePolicyItemResponse> result =
+                privateGamePolicy.activate(principal, policyId, request, idempotencyKey);
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
