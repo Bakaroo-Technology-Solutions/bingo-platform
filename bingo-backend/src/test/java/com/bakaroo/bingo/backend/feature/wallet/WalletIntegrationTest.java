@@ -362,7 +362,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 submitDepositApproval(depositId, approver, DepositApprovalReason.BANK_TRANSFER_CONFIRMED,
                                 "bank-deposit-approve");
                 var posted = depositFinancialService.confirmApproval(depositId,
-                                new BingoUserPrincipal(financeUser("0911000184", Set.of(UserRole.ADMIN))),
+                                new BingoUserPrincipal(administrator),
                                 "bank-deposit-confirm").body();
                 assertEquals("APPROVED", posted.status());
                 assertEquals("*****EF42", posted.normalizedTelebirrReference());
@@ -383,10 +383,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 """, Integer.class, depositId));
                 assertEquals(1, jdbcTemplate.queryForObject("""
                                 select count(*) from deposit_accounting_journals
-                                where deposit_claim_id=? and statement_recorded_by_user_id=?
-                                  and statement_recorded_by_user_id <> verifier_user_id
-                                  and statement_recorded_by_user_id <> approver_user_id
-                                """, Integer.class, depositId, recorder.getId()));
+                                where deposit_claim_id=? and statement_recorded_by_user_id is null
+                                  and player_reference_match=true and verifier_user_id=?
+                                  and approver_user_id=? and verifier_user_id <> approver_user_id
+                                """, Integer.class, depositId, approver.getId(), administrator.getId()));
                 assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () ->
                                 jdbcTemplate.update("update deposit_accounting_journals "
                                                 + "set statement_recorded_by_user_id=verifier_user_id where deposit_claim_id=?",
@@ -1651,7 +1651,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void concurrentVerifyAndApproveBySameUserNeverCreditsDeposit() throws Exception {
-                User staff = financeUser("0911000103", Set.of(UserRole.SUPPORT));
+                User staff = financeUser("0911000103", Set.of(UserRole.ADMIN));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("45.00"), "ETB", "TBR-CONCURRENT-SELF"),
                                 "concurrent-self-review").body().id();
