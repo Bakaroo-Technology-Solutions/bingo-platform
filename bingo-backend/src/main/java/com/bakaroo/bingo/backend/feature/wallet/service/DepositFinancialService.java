@@ -56,6 +56,7 @@ public class DepositFinancialService {
     private static final String SYNTHETIC_SOURCE = "SYNTHETIC_QA_BANK_STATEMENT";
     private static final String PLAYER_REFERENCE_MATCH = "PLAYER_REFERENCE_MATCH";
     private static final String PLAYER_REFERENCE_CHECK = "PLAYER_REFERENCE_CHECK";
+    private static final String SUPPORT_REFERENCE_MATCHED = "SUPPORT_REFERENCE_MATCHED";
     private static final String CREDIT_ACCOUNT = "PLAYER_WALLET_LIABILITY";
 
     private final JdbcTemplate jdbc;
@@ -455,7 +456,8 @@ public class DepositFinancialService {
                             && claim.getStatus() == DepositClaimStatus.PENDING
                             && approver.getId().equals(verifier.getId())
                             && approver.hasRole(UserRole.SUPPORT)
-                            && !approver.hasRole(UserRole.ADMIN);
+                            && !approver.hasRole(UserRole.ADMIN)
+                            && SUPPORT_REFERENCE_MATCHED.equals(reviewNote);
                     if (approver.getId().equals(verifier.getId()) && !supportReferencePosting) {
                         throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                                 "A different authorized staff member must approve a verified deposit");
@@ -522,9 +524,9 @@ public class DepositFinancialService {
                     jdbc.update("""
                             insert into deposit_accounting_journals
                             (deposit_claim_id, posting_reference, currency, simulated, statement_recorded_by_user_id,
-                             verifier_user_id, approver_user_id, created_at)
-                            values (?, ?, 'ETB', ?, ?, ?, ?, ?)
-                            """, depositId, postingReference, simulated, statementRecorderId,
+                             player_reference_match, verifier_user_id, approver_user_id, created_at)
+                            values (?, ?, 'ETB', ?, ?, ?, ?, ?, ?)
+                            """, depositId, postingReference, simulated, statementRecorderId, playerReferenceMatch,
                             verifier.getId(), approver.getId(), Timestamp.from(now));
                     Long journalId = jdbc.queryForObject("select last_insert_id()", Long.class);
                     jdbc.update("""

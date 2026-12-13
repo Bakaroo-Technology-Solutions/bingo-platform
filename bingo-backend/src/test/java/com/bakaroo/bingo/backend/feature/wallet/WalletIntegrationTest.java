@@ -1296,6 +1296,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1L, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
                                 Long.class, depositId));
+                assertTrue(jdbcTemplate.queryForObject(
+                                "select player_reference_match from deposit_accounting_journals where deposit_claim_id=?",
+                                Boolean.class, depositId));
                 BigDecimal debitTotal = jdbcTemplate.queryForObject("""
                                 select sum(debit_amount) from deposit_accounting_journal_lines l
                                 join deposit_accounting_journals j on j.id=l.journal_id
