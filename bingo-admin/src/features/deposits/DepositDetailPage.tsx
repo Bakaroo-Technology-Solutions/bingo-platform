@@ -6,7 +6,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../api/session";
 import { approveDeposit, confirmDeposit, deposit, rejectDeposit } from "../../api/admin";
 import type { DepositApprovalReason, DepositRejectionReason } from "../../api/admin";
-import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { getFieldError, getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { AdminTablePage } from "../../components/AdminTablePage";
@@ -153,6 +153,12 @@ export function DepositDetailPage() {
   }
 
   const depositClaim = detail.data;
+  const paymentReferenceError = reviewMutation.error
+    ? getFieldError(reviewMutation.error, "paymentReference")
+    : undefined;
+  const reviewErrorMessage = reviewMutation.error && !paymentReferenceError
+    ? getUserFacingErrorMessage(reviewMutation.error)
+    : undefined;
   const details: Array<[string, string]> = [
     [t("Player"), `${depositClaim.playerDisplayName || `${t("Player")} #${depositClaim.playerId}`} (#${depositClaim.playerId})`],
     [t("Phone number"), depositClaim.playerPhoneNumber ?? t("n/a")],
@@ -207,9 +213,9 @@ export function DepositDetailPage() {
           actions={<Button onClick={() => navigate("/deposits")}>← {t("Back to deposits")}</Button>}
           refresh={{ isFetching: detail.isFetching, failed: detail.isRefetchError, error: detail.error, onRefresh: () => detail.refetch() }}
         />
-        {reviewMutation.error ? (
+        {reviewErrorMessage ? (
           <Alert severity="error">
-            {t(getUserFacingErrorMessage(reviewMutation.error) ?? "Something went wrong. Please try again.")}
+            {t(reviewErrorMessage)}
           </Alert>
         ) : null}
         {reviewMutation.isSuccess && decision === "APPROVE" && depositClaim.status === "PENDING" ? (
@@ -272,7 +278,12 @@ export function DepositDetailPage() {
                         required
                         label={t("Payment reference")}
                         value={paymentReference}
-                        onChange={(event) => setPaymentReference(event.target.value)}
+                        error={Boolean(paymentReferenceError)}
+                        helperText={paymentReferenceError ? t(paymentReferenceError) : undefined}
+                        onChange={(event) => {
+                          setPaymentReference(event.target.value);
+                          if (reviewMutation.error) reviewMutation.reset();
+                        }}
                         inputProps={{ maxLength: 120, autoComplete: "off" }}
                       />
                       <TextField

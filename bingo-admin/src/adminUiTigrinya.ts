@@ -177,6 +177,7 @@ export const adminUiTigrinya = {
   "Review the payment reference and deposit decision before the wallet is credited.": "ገንዘብ ኣብ ቦርሳ ቅድሚ ምእታዉ መወከሲ ክፍሊትን ውሳነ ተቐማጢ ገንዘብን ገምግም።",
   "Payment reference not found": "መወከሲ ክፍሊት ኣይተረኽበን",
   "Payment reference mismatch": "መወከሲ ክፍሊት ኣይሰማማዕን",
+  "The payment reference must match the player's submitted reference.": "መወከሲ ክፍሊት ምስቲ ተጻዋታይ ዘቕረቦ መወከሲ ክሰማማዕ ኣለዎ።",
   "Sender phone mismatch": "ቁጽሪ ተሌፎን ሰዳዲ ኣይሰማማዕን",
   "Amount mismatch": "መጠን ኣይሰማማዕን",
   "Payment not settled": "ክፍሊት ገና ኣይተፈጸመን",

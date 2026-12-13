@@ -122,6 +122,34 @@ describe("DepositDetailPage", () => {
     expect(await screen.findByText("Approval submitted. A different administrator must confirm before the player's wallet is credited.")).toBeInTheDocument();
   });
 
+  it("shows a payment reference mismatch beside the payment reference field", async () => {
+    approveMock.mockRejectedValue({
+      config: { url: "/api/v1/admin/deposits/32/approve", method: "post" },
+      response: {
+        status: 400,
+        data: {
+          status: 400,
+          code: "DEPOSIT_PAYMENT_REFERENCE_MISMATCH",
+          message: "The payment reference must match the player's submitted reference",
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(<DepositDetailPage />, { wrapper });
+
+    await screen.findByRole("heading", { name: "Deposit details #32" });
+    const referenceInput = screen.getByRole("textbox", { name: "Payment reference" });
+    await user.type(referenceInput, "TXN-MISMATCH");
+    await user.click(screen.getByRole("combobox", { name: "Approval reason" }));
+    await user.click(screen.getByRole("option", { name: "Payment reference confirmed" }));
+    await user.click(screen.getByRole("button", { name: "Submit for independent confirmation" }));
+
+    const error = await screen.findByText("The payment reference must match the player's submitted reference.");
+    expect(referenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(error).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("requires a different administrator to confirm before the wallet is credited", async () => {
     staff(["ADMIN"]);
     depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {

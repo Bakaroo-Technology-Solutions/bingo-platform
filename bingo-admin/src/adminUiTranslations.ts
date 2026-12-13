@@ -1322,6 +1322,7 @@ export const adminUiTranslations = {
   "Review the payment reference and deposit decision before the wallet is credited.": "ወደ ኪስ ቦርሳ ገንዘብ ከመግባቱ በፊት የክፍያ ማጣቀሻውንና የተቀማጭ ውሳኔውን ይመርምሩ።",
   "Payment reference not found": "የክፍያ ማጣቀሻው አልተገኘም",
   "Payment reference mismatch": "የክፍያ ማጣቀሻው አይዛመድም",
+  "The payment reference must match the player's submitted reference.": "የክፍያ ማጣቀሻው ተጫዋቹ ካስገባው ማጣቀሻ ጋር መዛመድ አለበት።",
   "Sender phone mismatch": "የላኪው ስልክ ቁጥር አይዛመድም",
   "Amount mismatch": "መጠኑ አይዛመድም",
   "Payment not settled": "ክፍያው ገና አልተጠናቀቀም",

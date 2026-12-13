@@ -1,9 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.payment;
 
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
-import org.springframework.stereotype.Component;
 
-@Component
 public class ConfiguredPaymentProvider implements PaymentProvider {
 
     private final WalletProperties walletProperties;

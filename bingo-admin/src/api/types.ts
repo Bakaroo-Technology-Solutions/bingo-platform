@@ -127,6 +127,7 @@ const CODE_MESSAGES: Record<string, string> = {
   DEPOSIT_AMOUNT_ABOVE_MAXIMUM: "This deposit amount is above the current limit. Enter a smaller amount.",
   DEPOSIT_AMOUNT_BELOW_MINIMUM: "This deposit amount is below the current minimum.",
   DEPOSIT_AMOUNT_PRECISION_INVALID: "Enter a deposit amount with no more than two decimal places.",
+  DEPOSIT_PAYMENT_REFERENCE_MISMATCH: "The payment reference must match the player's submitted reference.",
   DEPOSIT_BANK_ACCOUNT_INACTIVE: "The selected receiving account is inactive. Choose an active account.",
   DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE: "The selected account is not enabled for player deposits.",
   DEPOSIT_BANK_EVIDENCE_REQUIRED: "Record a reconciled bank statement entry before verifying this deposit.",
@@ -353,6 +354,9 @@ export function getFieldError(error: unknown, field: string): string | undefined
     ["phone", "phonenumber", "playerphonenumber", "recipientphonenumber"].includes(normalizedField)
   ) {
     return FIELD_MESSAGES[field] ?? FIELD_MESSAGES.phone;
+  }
+  if (parsed.code === "DEPOSIT_PAYMENT_REFERENCE_MISMATCH" && normalizedField === "paymentreference") {
+    return CODE_MESSAGES[parsed.code];
   }
   return undefined;
 }
