@@ -1,5 +1,6 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,7 +23,8 @@ class SpectatorBoardTest {
 
     @Test
     void displaysOneSoldTicketThenSwitchesToWinningTicket() {
-        doReturn(null).when(service).getPlayerSession(42L);
+        BingoUserPrincipal principal = mock(BingoUserPrincipal.class);
+        doReturn(null).when(service).getPlayerSession(42L, principal);
         GameSession session = new GameSession();
         session.setState(GameSessionState.DRAWING);
         session.setPatternsSnapshotJson("[\"LINE\"]");
@@ -31,24 +33,25 @@ class SpectatorBoardTest {
         Ticket winner = mock(Ticket.class);
         when(first.getGridJson()).thenReturn("[[1]]");
         when(ticketRepository.findBySessionIdOrderByIdAsc(42L)).thenReturn(List.of(first, winner));
-        assertEquals(List.of(List.of(1)), service.getSpectatorBoard(42L).grid());
+        assertEquals(List.of(List.of(1)), service.getSpectatorBoard(42L, principal).grid());
         session.setState(GameSessionState.CLOSED);
         when(first.getId()).thenReturn(1L);
         when(winner.getId()).thenReturn(2L);
         when(winner.getGridJson()).thenReturn("[[2]]");
         when(winners.winners(42L, BingoPatternType.LINE, session.isAllowMultipleWinnersPerPrize()))
                 .thenReturn(new GameWinnerService.Winners(5, List.of(2L)));
-        var board = service.getSpectatorBoard(42L);
+        var board = service.getSpectatorBoard(42L, principal);
         assertEquals(List.of(List.of(2)), board.grid());
         assertEquals(List.of(BingoPatternType.LINE), board.winningPatterns());
     }
 
     @Test
     void emptyGameHasNoSpectatorTicket() {
-        doReturn(null).when(service).getPlayerSession(42L);
+        BingoUserPrincipal principal = mock(BingoUserPrincipal.class);
+        doReturn(null).when(service).getPlayerSession(42L, principal);
         when(gameSessionRepository.findById(42L)).thenReturn(Optional.of(new GameSession()));
         when(ticketRepository.findBySessionIdOrderByIdAsc(42L)).thenReturn(List.of());
-        assertTrue(service.getSpectatorBoard(42L).grid().isEmpty());
-        verify(service).getPlayerSession(42L);
+        assertTrue(service.getSpectatorBoard(42L, principal).grid().isEmpty());
+        verify(service).getPlayerSession(42L, principal);
     }
 }

@@ -85,14 +85,16 @@ public class PublicGameController {
 
     @GetMapping("/sessions/{id}")
     @PreAuthorize("hasRole('PLAYER')")
-    public PlayerGameSessionResponse session(@PathVariable Long id) {
-        return bingoGameService.getPlayerSession(id);
+    public PlayerGameSessionResponse session(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return bingoGameService.getPlayerSession(id, principal);
     }
 
     @GetMapping("/sessions/{id}/spectator-board")
     @PreAuthorize("hasRole('PLAYER')")
-    public BingoGameService.SpectatorBoard spectatorBoard(@PathVariable Long id) {
-        return bingoGameService.getSpectatorBoard(id);
+    public BingoGameService.SpectatorBoard spectatorBoard(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return bingoGameService.getSpectatorBoard(id, principal);
     }
 
     @PostMapping("/sessions/{id}/tickets")
