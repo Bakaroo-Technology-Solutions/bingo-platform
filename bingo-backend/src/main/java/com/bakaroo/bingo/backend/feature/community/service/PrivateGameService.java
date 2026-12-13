@@ -205,7 +205,7 @@ public class PrivateGameService {
     if (!repo.member(room, id)) throw missing();
     var row = repo.privateGame(room, false).orElseThrow(PrivateGameService::missing);
     return new PrivateGameDetails(
-        view(room, id), games.getPlayerRoom(room), games.getPlayerSession(row.sessionId()));
+        view(room, id), games.getPlayerRoom(room), games.getPlayerSession(row.sessionId(), p));
   }
 
   @Transactional

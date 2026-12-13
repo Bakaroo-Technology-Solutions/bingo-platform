@@ -262,20 +262,27 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    public PlayerGameSessionResponse getPlayerSession(Long sessionId) {
+    public PlayerGameSessionResponse getPlayerSession(Long sessionId, BingoUserPrincipal principal) {
+        User player = requirePlayer(principal);
         GameSession session = requireSession(sessionId);
-        if (!session.getRoom().isActive() && !session.getRoom().isPrivateRoom()) {
+        boolean inactivePublicRoom = !session.getRoom().isActive() && !session.getRoom().isPrivateRoom();
+        boolean terminalSession = switch (session.getState()) {
+            case CLOSED, SETTLED, CANCELLED -> true;
+            default -> false;
+        };
+        if (inactivePublicRoom
+                && (!terminalSession || !ticketRepository.existsBySessionIdAndOwnerId(sessionId, player.getId()))) {
             throw new NotFoundException("SESSION_NOT_FOUND", "Game session not found");
         }
-        gameAccess.requireRoomAccess(session.getRoom().getId());
+        gameAccess.requireRoomAccess(session.getRoom().getId(), principal);
         return toPlayerSessionResponse(session);
     }
 
     public record SpectatorBoard(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) { }
 
     @Transactional(readOnly = true)
-    public SpectatorBoard getSpectatorBoard(Long sessionId) {
-        getPlayerSession(sessionId); // Enforce the same room access rules as the lobby.
+    public SpectatorBoard getSpectatorBoard(Long sessionId, BingoUserPrincipal principal) {
+        getPlayerSession(sessionId, principal);
         GameSession session = requireSession(sessionId);
         List<Ticket> sold = ticketRepository.findBySessionIdOrderByIdAsc(sessionId);
         if (sold.isEmpty()) return new SpectatorBoard(List.of(), List.of());

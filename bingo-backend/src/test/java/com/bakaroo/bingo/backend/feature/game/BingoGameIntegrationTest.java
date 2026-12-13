@@ -283,6 +283,34 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void playerCanOpenOwnedCompletedSessionAfterPublicRoomIsDeactivated() throws Exception {
+                var room = bingoGameService.createRoom(roomRequest("Archived Public Hall", 4, 10, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                bingoGameService.purchaseTicket(
+                                session.id(),
+                                new BingoUserPrincipal(playerOne),
+                                "archived-public-session-ticket");
+
+                var completedSession = gameSessionRepository.findById(session.id()).orElseThrow();
+                completedSession.setState(GameSessionState.CLOSED);
+                completedSession.setEndedAt(Instant.now());
+                gameSessionRepository.saveAndFlush(completedSession);
+                var inactiveRoom = bingoRoomRepository.findById(room.id()).orElseThrow();
+                inactiveRoom.setActive(false);
+                bingoRoomRepository.saveAndFlush(inactiveRoom);
+
+                mockMvc.perform(get("/api/v1/sessions/" + session.id())
+                                .header("Authorization", "Bearer " + loginToken("0911000202", "123456")))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(session.id()))
+                                .andExpect(jsonPath("$.state").value("CLOSED"));
+                mockMvc.perform(get("/api/v1/sessions/" + session.id())
+                                .header("Authorization", "Bearer " + loginToken("0911000203", "123456")))
+                                .andExpect(status().isNotFound())
+                                .andExpect(jsonPath("$.code").value("SESSION_NOT_FOUND"));
+        }
+
+        @Test
         void playerDiscoveryRequiresActivePlayerAndDoesNotMutateGameOrWalletData() throws Exception {
                 var room = bingoGameService.createRoom(roomRequest("Discovery Room", 8, 10, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
