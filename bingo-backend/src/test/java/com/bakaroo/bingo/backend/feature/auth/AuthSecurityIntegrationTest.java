@@ -512,7 +512,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-approval-forbidden")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"reviewNote\":\"Synthetic access check\"}"))
+                                .content("{\"paymentReference\":\"TBR-NOT-FOUND\",\"approvalReason\":\"PAYMENT_REFERENCE_CONFIRMED\"}"))
                                 .andExpect(status().isNotFound())
                                 .andExpect(jsonPath("$.code").value("DEPOSIT_NOT_FOUND"));
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders

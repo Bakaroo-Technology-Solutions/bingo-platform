@@ -122,8 +122,6 @@ public class DepositFinancialService {
     public IdempotentResult<DepositVerificationResponse> verify(Long depositId, BingoUserPrincipal principal,
             DepositVerificationRequest input, String idempotencyKey) {
         User verifier = requireFinanceStaff(principal.getUser());
-        claims.findByIdForUpdate(depositId)
-                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
         try {
@@ -417,7 +415,10 @@ public class DepositFinancialService {
         String requestHash = requestHashService.hash("POST", path, request);
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-APPROVAL-" + depositId)
                 .getBytes(StandardCharsets.UTF_8)).toString();
-        return idempotencyService.execute(maker.getId(), idempotencyKey, requestHash, operationId,
+        // The actor row lock already serializes this actor's idempotency keys. Avoid taking
+        // an additional missing-row index lock before the claim lock: different reviewers
+        // can otherwise deadlock while competing to approve the same deposit.
+        return idempotencyService.executeWithoutRecordLock(maker.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
                     DepositClaim claim = claims.findByIdForUpdate(depositId)
                             .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));

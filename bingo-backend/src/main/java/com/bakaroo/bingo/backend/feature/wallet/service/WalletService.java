@@ -420,10 +420,9 @@ public class WalletService {
     }
 
     private boolean canVerifyReference(User viewer, DepositClaim claim) {
-        return viewer.isActive() && (viewer.hasRole(UserRole.ADMIN)
-                || claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
+        return viewer.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
                 && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN)));
+                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
     }
 
     private String maskReference(String reference) {

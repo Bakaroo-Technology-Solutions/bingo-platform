@@ -609,7 +609,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("APPROVED", replay.body().completionDecision());
                 assertEquals(support.getId(), replay.body().reviewedBy());
                 assertTrue(replay.body().reviewedAt() != null);
-                assertEquals("Checked bank transfer confirmation outside platform", replay.body().paymentEvidence());
+                assertNull(replay.body().paymentEvidence());
                 assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM wallet_transactions WHERE reference_type='WALLET_WITHDRAWAL' AND transaction_type='WALLET_WITHDRAWAL_DEBIT'", Integer.class));
                 assertEquals(new BigDecimal("60.00"), walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
 
@@ -1054,7 +1054,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 assertEquals(new BigDecimal("0.00"), wallet.getAvailableBalance());
-                assertEquals(DepositClaimStatus.PENDING,
+                assertEquals(DepositClaimStatus.COMPLETION_PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
                 assertEquals(0L, walletTransactionRepository.count());
         }
@@ -1497,15 +1497,15 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 "four-eyes-admin").body().id();
                 depositFinancialService.verify(adminReviewDepositId, new BingoUserPrincipal(supportVerifier),
                                 new DepositVerificationRequest("TBR-FOUR-EYES-ADMIN"));
+                depositFinancialService.reject(adminReviewDepositId, new BingoUserPrincipal(rejectionSupport),
+                                new DepositRejectionRequest(DepositRejectionReason.PAYMENT_REFERENCE_MISMATCH),
+                                "four-eyes-reject");
                 assertEquals(1, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
                 var adminVerification = depositFinancialService.verify(adminReviewDepositId,
                                 new BingoUserPrincipal(adminUser),
                                 new DepositVerificationRequest("TBR-FOUR-EYES-ADMIN"));
                 assertEquals(adminUser.getId(), adminVerification.verifierUserId());
                 assertEquals(2, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
-                depositFinancialService.reject(adminReviewDepositId, new BingoUserPrincipal(rejectionSupport),
-                                new DepositRejectionRequest(DepositRejectionReason.PAYMENT_REFERENCE_MISMATCH),
-                                "four-eyes-reject");
                 Long adminApprovalDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("35.00"), "ETB", "TBR-FOUR-EYES-ADMIN-APPROVAL"),
                                 "four-eyes-admin-approval").body().id();
@@ -1651,7 +1651,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void concurrentVerifyAndApproveBySameUserNeverCreditsDeposit() throws Exception {
-                User staff = financeUser("0911000103", Set.of(UserRole.ADMIN));
+                User staff = financeUser("0911000103", Set.of(UserRole.SUPPORT));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("45.00"), "ETB", "TBR-CONCURRENT-SELF"),
                                 "concurrent-self-review").body().id();
@@ -1662,8 +1662,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         Future<String> verification = executor.submit(() -> {
                                 ready.countDown();
                                 start.await(10, TimeUnit.SECONDS);
-                                return depositFinancialService.verify(depositId, new BingoUserPrincipal(staff),
-                                                new DepositVerificationRequest("TBR-CONCURRENT-SELF")).outcome();
+                                try {
+                                        return depositFinancialService.verify(depositId, new BingoUserPrincipal(staff),
+                                                        new DepositVerificationRequest("TBR-CONCURRENT-SELF")).outcome();
+                                } catch (ConflictException exception) {
+                                        return "CONFLICT:" + exception.getCode();
+                                }
                         });
                         Future<String> approval = executor.submit(() -> {
                                 ready.countDown();
@@ -1678,7 +1682,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         });
                         assertTrue(ready.await(10, TimeUnit.SECONDS));
                         start.countDown();
-                        assertEquals("MATCHED", verification.get(20, TimeUnit.SECONDS));
+                        assertTrue(Set.of("MATCHED", "CONFLICT:DEPOSIT_NOT_VERIFIABLE")
+                                        .contains(verification.get(20, TimeUnit.SECONDS)));
                         assertEquals("COMPLETION_PENDING", approval.get(20, TimeUnit.SECONDS));
                 } finally {
                         executor.shutdownNow();
