@@ -18,6 +18,11 @@ const DashboardPage = lazy(() =>
 const AdminUsersPage = lazy(() =>
   import("../features/adminUsers/AdminUsersPage").then((module) => ({ default: module.AdminUsersPage })),
 );
+const AdminUserReviewPage = lazy(() =>
+  import("../features/adminUsers/AdminUserReviewPage").then((module) => ({
+    default: module.AdminUserReviewPage,
+  })),
+);
 const RoomsPage = lazy(() => import("../features/rooms/RoomsPage").then((module) => ({ default: module.RoomsPage })));
 const SessionsPage = lazy(() =>
   import("../features/sessions/SessionsPage").then((module) => ({ default: module.SessionsPage })),
@@ -163,6 +168,7 @@ export function AppRouter() {
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
+              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />

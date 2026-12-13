@@ -308,8 +308,8 @@ export function AdminUsersPage() {
   };
 
   const openCreate = () => navigate(`/admin-users/new${location.search}`);
-  const openEdit = (user: UserSummaryResponse) =>
-    navigate(`/admin-users/${user.id}/edit${location.search}`, {
+  const openReview = (user: UserSummaryResponse) =>
+    navigate(`/admin-users/${user.id}${location.search}`, {
       state: { adminUser: user },
     });
 
@@ -342,10 +342,6 @@ export function AdminUsersPage() {
       <Stack spacing={3}>
         {!isEditorPage ? (
           <>
-            <AdminPageHeader title={t("Admin users")} />
-            <Alert severity="info">
-              {t("This page manages ADMIN and SUPPORT accounts only.")}
-            </Alert>
             {resendError && !resetTarget ? (
               <Alert severity="error" role="alert">
                 {t(resendError)}
@@ -447,8 +443,8 @@ export function AdminUsersPage() {
                         {formatEthiopianDateTime(user.updatedAt)}
                       </TableCell>
                       <TableCell align="right">
-                        <Button size="small" onClick={() => openEdit(user)}>
-                          {t("Edit")}
+                        <Button size="small" onClick={() => openReview(user)}>
+                          {t("Review")}
                         </Button>
                       </TableCell>
                     </TableRow>

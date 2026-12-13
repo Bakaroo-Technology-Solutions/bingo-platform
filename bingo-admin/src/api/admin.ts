@@ -1734,6 +1734,11 @@ export async function adminUsers(page = 0, size = 20, search = "", status = "") 
   return data;
 }
 
+export async function adminUserDetail(userId: number) {
+  const { data } = await http.get<UserSummaryResponse>(`/api/v1/admin/users/${userId}`);
+  return data;
+}
+
 export async function refreshAdminUserProfile() {
   const { data } = await http.get<MeResponse>("/api/v1/auth/me");
   return data.user;

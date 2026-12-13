@@ -38,6 +38,11 @@ public class AdminUserController {
         return PageResponse.from(adminUserService.listUsers(pageable, search, status));
     }
 
+    @GetMapping("/{userId}")
+    public UserSummaryResponse getUser(@PathVariable Long userId) {
+        return adminUserService.getAdminUser(userId);
+    }
+
     @PostMapping
     public UserSummaryResponse createUser(@Valid @RequestBody AdminUserCreateRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {

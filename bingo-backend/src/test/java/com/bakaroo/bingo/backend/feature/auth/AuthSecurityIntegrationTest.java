@@ -671,6 +671,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         @Test
         void adminEndpointIsProtectedByRole() throws Exception {
                 String adminToken = issueTokenFor("0911000001");
+                User admin = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000001"))
+                                .orElseThrow();
 
                 mockMvc.perform(get("/api/v1/admin/users")
                                 .header("Authorization", "Bearer " + adminToken))
@@ -678,6 +680,12 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.content", hasSize(1)))
                                 .andExpect(jsonPath("$.page").value(0))
                                 .andExpect(jsonPath("$.size").value(20));
+
+                mockMvc.perform(get("/api/v1/admin/users/{userId}", admin.getId())
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(admin.getId()))
+                                .andExpect(jsonPath("$.displayName").value("Admin User"));
         }
 
         @Test

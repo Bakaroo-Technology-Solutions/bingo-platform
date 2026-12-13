@@ -11,15 +11,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AdminUsersPage } from "./AdminUsersPage";
+import { AdminUserReviewPage } from "./AdminUserReviewPage";
 import i18n from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
 const adminUsersMock = vi.fn();
+const adminUserDetailMock = vi.fn();
 const createAdminUserMock = vi.fn();
 const updateAdminUserMock = vi.fn();
 
 vi.mock("../../api/admin", () => ({
   adminUsers: (...args: unknown[]) => adminUsersMock(...args),
+  adminUserDetail: (...args: unknown[]) => adminUserDetailMock(...args),
   createAdminUser: (...args: unknown[]) => createAdminUserMock(...args),
   updateAdminUser: (...args: unknown[]) => updateAdminUserMock(...args),
 }));
@@ -40,6 +43,10 @@ function createWrapper() {
           <Routes>
             <Route path="/admin-users" element={children} />
             <Route path="/admin-users/new" element={children} />
+            <Route
+              path="/admin-users/:userId"
+              element={<AdminUserReviewPage />}
+            />
             <Route path="/admin-users/:userId/edit" element={children} />
           </Routes>
         </MemoryRouter>
@@ -84,10 +91,14 @@ describe("AdminUsersPage", () => {
     const user = userEvent.setup();
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
+    expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
     expect(
-      (await screen.findAllByRole("heading", { name: "Admin users" }))[0],
-    ).toBeInTheDocument();
-    expect(screen.getByText("Alice Admin")).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Admin users" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("This page manages ADMIN and SUPPORT accounts only."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create admin user" }));
     expect(
@@ -172,23 +183,22 @@ describe("AdminUsersPage", () => {
   });
 
   it("opens the edit details route and saves changes", async () => {
+    const adminUser = {
+      id: 1,
+      displayName: "Alice Admin",
+      email: "alice@bingo.local",
+      phoneNumber: "251911000001",
+      roles: ["ADMIN", "SUPPORT"],
+      status: "ACTIVE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      createdByDisplayName: "Platform Owner",
+      updatedByDisplayName: "Operations Admin",
+      passwordResetEmailStatus: "FAILED" as const,
+      passwordResetEmailStatusUpdatedAt: "2026-01-03T00:00:00.000Z",
+    };
     adminUsersMock.mockResolvedValue({
-      content: [
-        {
-          id: 1,
-          displayName: "Alice Admin",
-          email: "alice@bingo.local",
-          phoneNumber: "251911000001",
-          roles: ["ADMIN", "SUPPORT"],
-          status: "ACTIVE",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-02T00:00:00.000Z",
-          createdByDisplayName: "Platform Owner",
-          updatedByDisplayName: "Operations Admin",
-          passwordResetEmailStatus: "FAILED",
-          passwordResetEmailStatusUpdatedAt: "2026-01-03T00:00:00.000Z",
-        },
-      ],
+      content: [adminUser],
       page: 0,
       size: 20,
       totalElements: 1,
@@ -196,13 +206,21 @@ describe("AdminUsersPage", () => {
       first: true,
       last: true,
     });
+    adminUserDetailMock.mockResolvedValue(adminUser);
     updateAdminUserMock.mockResolvedValue({});
 
     const user = userEvent.setup();
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
     expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    expect(
+      await screen.findByRole("heading", { name: "Review admin user" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Account details" }),
+    ).toHaveTextContent("Alice Admin");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(
       await screen.findByRole("heading", { name: "Edit admin user" }),
     ).toBeInTheDocument();
@@ -269,23 +287,22 @@ describe("AdminUsersPage", () => {
     });
   });
 
-  it("shows activation email activity only for pending accounts", async () => {
+  it("shows activation email activity on the review page for pending accounts", async () => {
+    const pendingAdmin = {
+      id: 2,
+      displayName: "Pending Admin",
+      email: "pending@bingo.local",
+      phoneNumber: null,
+      roles: ["ADMIN"],
+      status: "PENDING",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      activationEmailStatus: "SENT" as const,
+      activationEmailStatusUpdatedAt: "2026-01-02T00:00:00.000Z",
+      activationEmailSentAt: "2026-01-02T00:00:00.000Z",
+    };
     adminUsersMock.mockResolvedValue({
-      content: [
-        {
-          id: 2,
-          displayName: "Pending Admin",
-          email: "pending@bingo.local",
-          phoneNumber: null,
-          roles: ["ADMIN"],
-          status: "PENDING",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-02T00:00:00.000Z",
-          activationEmailStatus: "SENT",
-          activationEmailStatusUpdatedAt: "2026-01-02T00:00:00.000Z",
-          activationEmailSentAt: "2026-01-02T00:00:00.000Z",
-        },
-      ],
+      content: [pendingAdmin],
       page: 0,
       size: 20,
       totalElements: 1,
@@ -293,10 +310,11 @@ describe("AdminUsersPage", () => {
       first: true,
       last: true,
     });
+    adminUserDetailMock.mockResolvedValue(pendingAdmin);
 
     const user = userEvent.setup();
     render(<AdminUsersPage />, { wrapper: createWrapper() });
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Review" }));
 
     const accountActivity = await screen.findByRole("region", {
       name: "Account activity",
@@ -378,6 +396,7 @@ describe("AdminUsersPage", () => {
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
     expect(screen.getByText("Administrator")).toBeInTheDocument();
     expect(screen.getByText("Support staff")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /revoke finance/i }),
     ).not.toBeInTheDocument();
@@ -406,17 +425,18 @@ describe("AdminUsersPage", () => {
     });
 
     render(<AdminUsersPage />, { wrapper: createWrapper() });
+    expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
     expect(
-      (await screen.findAllByRole("heading", { name: "Admin users" }))[0],
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Admin users" }),
+    ).not.toBeInTheDocument();
 
     await act(async () => {
       await i18n.changeLanguage("am");
     });
 
     expect(
-      (await screen.findAllByRole("heading", { name: "የአስተዳዳሪ ተጠቃሚዎች" }))[0],
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "የአስተዳዳሪ ተጠቃሚዎች" }),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText("ንቁ")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Alice Admin")[0]).toBeInTheDocument();
     expect(adminUsersMock).toHaveBeenCalledWith(0, 20, "", "");
