@@ -34,13 +34,14 @@ public final class CommunityDtos {
     SELECTED_PLAYERS
   }
 
-  public record PrivateGamePolicyRequest(
+  public record PrivateGamePolicyDraftRequest(
       @NotNull @DecimalMin(value = "0.01") @DecimalMax(value = "100.00")
           @Digits(integer = 3, fraction = 2) BigDecimal winnerPayoutPercentage,
       @NotNull @DecimalMin(value = "0.00") @Digits(integer = 17, fraction = 2)
           BigDecimal minimumPlatformFee,
-      @Min(0) long version,
       @NotBlank @Size(max = 500) String reason) {}
+
+  public record PrivateGamePolicyTransitionRequest(@Min(0) long version) {}
 
   public record PrivateGamePolicyResponse(
       BigDecimal winnerPayoutPercentage,
@@ -49,6 +50,16 @@ public final class CommunityDtos {
       String reason,
       Long changedByUserId,
       Instant changedAt) {}
+
+  public record PrivateGamePolicyItemResponse(
+      long id,
+      BigDecimal winnerPayoutPercentage,
+      BigDecimal minimumPlatformFee,
+      String status,
+      long version,
+      String reason,
+      Instant createdAt,
+      Instant activatedAt) {}
 
   public record JoinPrivateGame(
       @NotBlank @Pattern(regexp = "[A-Za-z2-9\\s-]{12,24}") String code) {}

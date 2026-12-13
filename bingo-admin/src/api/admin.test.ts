@@ -44,6 +44,9 @@ import {
   saveWalletWithdrawalPolicy,
   setWalletWithdrawalPolicyStatus,
   walletWithdrawalPolicyHistory,
+  activatePrivateGamePolicy,
+  createPrivateGamePolicy,
+  privateGamePolicyHistory,
   winClaims,
 } from "./admin";
 import * as adminApi from "./admin";
@@ -70,6 +73,29 @@ describe("admin API client", () => {
   });
 
   afterEach(() => vi.clearAllMocks());
+
+  it("creates private-game policy drafts and activates a selected version idempotently", async () => {
+    await privateGamePolicyHistory(2, 15);
+    await createPrivateGamePolicy(75, 4.5, "Adjust game economics", "draft-key");
+    await activatePrivateGamePolicy(42, 0, "activate-key");
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/game-policy/private-games/history",
+      { params: { page: 2, size: 15 } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/admin/game-policy/private-games/policies",
+      { winnerPayoutPercentage: 75, minimumPlatformFee: 4.5, reason: "Adjust game economics" },
+      { headers: { "Idempotency-Key": "draft-key" } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/admin/game-policy/private-games/policies/42/activate",
+      { version: 0 },
+      { headers: { "Idempotency-Key": "activate-key" } },
+    );
+  });
 
   it("loads every room page from the admin endpoint without requesting player access", async () => {
     httpMock.get
@@ -483,6 +509,7 @@ describe("admin API client", () => {
       adminApi.walletTransferSettingsHistory(1, 15, "Ada", true),
       adminApi.currentWalletDepositPolicy(),
       adminApi.walletDepositPolicyHistory(1, 15),
+      adminApi.privateGamePolicyHistory(1, 15),
       adminApi.walletTransfers("Ada", "COMPLETED", "251911000001", "251911000002", 1, 15),
       adminApi.walletTransferDetail(15),
       adminApi.auditLogs(1, 15),
@@ -535,6 +562,7 @@ describe("admin API client", () => {
       "/api/v1/admin/wallet/transfers/settings/history",
       "/api/v1/admin/wallet/deposit-policy",
       "/api/v1/admin/wallet/deposit-policy/history",
+      "/api/v1/admin/game-policy/private-games/history",
       "/api/v1/admin/wallet/transfers",
       "/api/v1/admin/wallet/transfers/15",
       "/api/v1/admin/audit-logs",
@@ -551,6 +579,10 @@ describe("admin API client", () => {
       "/api/v1/admin/support/tickets/assignees",
       "/api/v1/admin/support/tickets/17",
     ]));
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/game-policy/private-games/history",
+      { params: { page: 1, size: 15 } },
+    );
   });
 
   it("sends remaining admin mutations to the expected routes with their request data", async () => {
