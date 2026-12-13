@@ -384,6 +384,7 @@ export interface UserSummaryResponse {
   status: string;
   createdAt: string;
   updatedAt: string;
+  lastLoginAt?: string | null;
   createdByDisplayName?: string | null;
   updatedByDisplayName?: string | null;
   activationEmailStatus?: "NOT_SENT" | "UNKNOWN" | "SENDING" | "SENT" | "FAILED";

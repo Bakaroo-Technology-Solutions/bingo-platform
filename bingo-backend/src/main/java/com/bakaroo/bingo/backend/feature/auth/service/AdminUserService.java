@@ -300,6 +300,7 @@ public class AdminUserService {
                 user.getStatus(),
                 user.getCreatedAt(),
                 user.getUpdatedAt(),
+                user.getLastLoginAt(),
                 user.getCreatedByDisplayName(),
                 user.getUpdatedByDisplayName(),
                 user.getActivationEmailStatus(),

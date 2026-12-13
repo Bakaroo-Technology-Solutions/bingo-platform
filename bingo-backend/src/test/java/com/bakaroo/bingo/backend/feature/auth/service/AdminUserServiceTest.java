@@ -97,6 +97,8 @@ class AdminUserServiceTest {
                 ReflectionTestUtils.setField(support, "id", 11L);
                 support.setEmail("support@example.com");
                 support.setCreatedByDisplayName("Platform Owner");
+                Instant lastLoginAt = Instant.parse("2026-01-03T00:00:00Z");
+                support.setLastLoginAt(lastLoginAt);
                 when(userRepository.findById(11L)).thenReturn(Optional.of(support));
 
                 var result = service.getAdminUser(11L);
@@ -106,6 +108,7 @@ class AdminUserServiceTest {
                 assertThat(result.email()).isEqualTo("support@example.com");
                 assertThat(result.roles()).containsExactly(UserRole.SUPPORT);
                 assertThat(result.createdByDisplayName()).isEqualTo("Platform Owner");
+                assertThat(result.lastLoginAt()).isEqualTo(lastLoginAt);
         }
 
         @Test

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect } from "react";
 import { Box, CircularProgress } from "@mui/material";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useSession } from "../api/session";
 
@@ -23,6 +23,11 @@ const AdminUserReviewPage = lazy(() =>
     default: module.AdminUserReviewPage,
   })),
 );
+
+function AdminUserEditRedirect() {
+  const { userId } = useParams();
+  return <Navigate to={`/admin-users/${userId}`} replace />;
+}
 const RoomsPage = lazy(() => import("../features/rooms/RoomsPage").then((module) => ({ default: module.RoomsPage })));
 const SessionsPage = lazy(() =>
   import("../features/sessions/SessionsPage").then((module) => ({ default: module.SessionsPage })),
@@ -168,7 +173,6 @@ export function AppRouter() {
               <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
               <Route path="deposits" element={<DepositsPage />} />
-              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
@@ -183,7 +187,8 @@ export function AppRouter() {
               <Route path="audit-logs" element={<AuditLogsPage />} />
               <Route path="admin-users" element={<AdminUsersPage />} />
               <Route path="admin-users/new" element={<AdminUsersPage />} />
-              <Route path="admin-users/:userId/edit" element={<AdminUsersPage />} />
+              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
+              <Route path="admin-users/:userId/edit" element={<AdminUserEditRedirect />} />
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="rooms/new" element={<RoomsPage />} />
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />
