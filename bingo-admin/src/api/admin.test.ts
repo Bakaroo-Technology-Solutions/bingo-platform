@@ -448,13 +448,13 @@ describe("admin API client", () => {
   });
 
   it("records a payout proposal and submits a separate checker decision", async () => {
-    const proposal = { transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_CONFIRMED" as const, idempotencyKey: "maker-key" };
+    const proposal = { transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_COMPLETED" as const, idempotencyKey: "maker-key" };
     const decision = { reviewNote: "Independently checked", idempotencyKey: "checker-key" };
     await submitWithdrawalCompletion(44, proposal);
     await reviewWithdrawal(44, "complete", decision);
 
     expect(httpMock.post).toHaveBeenNthCalledWith(1, "/api/v1/admin/wallet/withdrawals/44/completion", {
-      transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_CONFIRMED",
+      transferReference: "bank-ref", approvalReason: "BANK_TRANSFER_COMPLETED",
     }, { headers: { "Idempotency-Key": "maker-key" } });
     expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {}, { headers: { "Idempotency-Key": "checker-key" } });
   });
