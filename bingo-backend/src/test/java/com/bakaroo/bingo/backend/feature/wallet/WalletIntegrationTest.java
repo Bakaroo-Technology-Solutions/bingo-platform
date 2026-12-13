@@ -1651,7 +1651,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void concurrentVerifyAndApproveBySameUserNeverCreditsDeposit() throws Exception {
-                User staff = financeUser("0911000103", Set.of(UserRole.ADMIN));
+                User staff = financeUser("0911000103", Set.of(UserRole.ADMIN, UserRole.SUPPORT));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("45.00"), "ETB", "TBR-CONCURRENT-SELF"),
                                 "concurrent-self-review").body().id();
