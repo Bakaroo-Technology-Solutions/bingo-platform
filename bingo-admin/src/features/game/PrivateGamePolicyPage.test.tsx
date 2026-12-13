@@ -1,24 +1,63 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { privateGamePolicy, updatePrivateGamePolicy } from "../../api/admin";
+import {
+  activatePrivateGamePolicy,
+  createPrivateGamePolicy,
+  privateGamePolicyHistory,
+} from "../../api/admin";
 import { PrivateGamePolicyPage } from "./PrivateGamePolicyPage";
 
 vi.mock("../../api/admin", () => ({
-  privateGamePolicy: vi.fn(),
-  updatePrivateGamePolicy: vi.fn(),
+  activatePrivateGamePolicy: vi.fn(),
+  createPrivateGamePolicy: vi.fn(),
+  privateGamePolicyHistory: vi.fn(),
 }));
 vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
 
-const policyMock = vi.mocked(privateGamePolicy);
-const updateMock = vi.mocked(updatePrivateGamePolicy);
-const policy = {
-  winnerPayoutPercentage: "80.00",
-  minimumPlatformFee: "5.00",
-  version: 3,
-  reason: "Initial private game policy",
-  changedByUserId: null,
-  changedAt: "2026-12-01T00:00:00Z",
+const historyMock = vi.mocked(privateGamePolicyHistory);
+const createMock = vi.mocked(createPrivateGamePolicy);
+const activateMock = vi.mocked(activatePrivateGamePolicy);
+const policies = [
+  {
+    id: 2,
+    winnerPayoutPercentage: "70.00",
+    minimumPlatformFee: "4.00",
+    status: "DRAFT" as const,
+    version: 0,
+    reason: "New game economics",
+    createdAt: "2026-12-02T00:00:00Z",
+    activatedAt: null,
+  },
+  {
+    id: 1,
+    winnerPayoutPercentage: "80.00",
+    minimumPlatformFee: "5.00",
+    status: "ACTIVE" as const,
+    version: 1,
+    reason: "Initial private game policy",
+    createdAt: "2026-12-01T00:00:00Z",
+    activatedAt: "2026-12-01T00:00:00Z",
+  },
+  {
+    id: 0,
+    winnerPayoutPercentage: "65.00",
+    minimumPlatformFee: "3.00",
+    status: "INACTIVE" as const,
+    version: 4,
+    reason: "Older policy",
+    createdAt: "2026-11-30T00:00:00Z",
+    activatedAt: "2026-11-30T00:00:00Z",
+  },
+];
+const history = {
+  content: policies,
+  page: 0,
+  size: 20,
+  totalElements: 3,
+  totalPages: 1,
+  first: true,
+  last: true,
 };
 
 function renderPage() {
@@ -30,30 +69,50 @@ describe("PrivateGamePolicyPage", () => {
   afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
-    policyMock.mockResolvedValue(policy);
-    updateMock.mockResolvedValue({ ...policy, winnerPayoutPercentage: "75.00", version: 4 });
+    historyMock.mockResolvedValue(history);
+    createMock.mockResolvedValue(policies[0]);
+    activateMock.mockResolvedValue({ ...policies[0], status: "ACTIVE", version: 1 });
   });
 
-  it("shows current defaults and saves a validated, versioned policy change", async () => {
+  it("creates a draft and shows policy lifecycle states", async () => {
     renderPage();
     const percentage = await screen.findByLabelText("Winner payout (%)");
     const fee = screen.getByLabelText("Minimum platform fee (ETB)");
-    expect(percentage).toHaveValue(80);
-    expect(fee).toHaveValue(5);
+    await waitFor(() => {
+      expect(percentage).toHaveValue(80);
+      expect(fee).toHaveValue(5);
+    });
+    expect(await screen.findByRole("heading", { name: "Create draft" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Policy history" })).toBeVisible();
+    expect(screen.getByText("New game economics")).toBeVisible();
+    expect(screen.getByText("Initial private game policy")).toBeVisible();
+    expect(screen.getByText("Older policy")).toBeVisible();
+    expect(screen.getByText("DRAFT")).toBeVisible();
+    expect(screen.getByText("ACTIVE")).toBeVisible();
+    expect(screen.getByText("INACTIVE")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Activate" })).toHaveLength(1);
 
     fireEvent.change(percentage, { target: { value: "75" } });
-    fireEvent.change(fee, { target: { value: "8.5" } });
+    fireEvent.change(fee, { target: { value: "4.5" } });
     fireEvent.change(screen.getByLabelText("Change reason (required)"), {
       target: { value: "Adjust private game economics" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
 
-    await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith(
       75,
-      8.5,
+      4.5,
       "Adjust private game economics",
-      3,
       expect.any(String),
     ));
+  });
+
+  it("activates drafts but does not offer activation for inactive policies", async () => {
+    renderPage();
+    await screen.findByText("Older policy");
+    expect(screen.getAllByRole("button", { name: "Activate" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+
+    await waitFor(() => expect(activateMock).toHaveBeenCalledWith(2, 0, expect.any(String)));
   });
 });
