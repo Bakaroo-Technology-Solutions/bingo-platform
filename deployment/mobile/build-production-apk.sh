@@ -9,8 +9,8 @@ case "${1:-}" in
     cat <<'EOF'
 Usage: build-production-apk.sh [--build-only]
 
-Builds a signed production APK for upload through Admin > Player app > Android APK.
-The build-number counter advances only after a successful verified build.
+Builds and verifies a signed production APK locally. This script does not upload
+or publish the APK; the build-number counter advances only after verification.
 EOF
     exit 0
     ;;
@@ -82,4 +82,5 @@ ACTUAL_BUILD_NUMBER="$(python3 -c 'import json,sys; print(json.load(open(sys.arg
 
 printf '%s\n' "$BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
 printf 'Build number: %s\nProduction APK: %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APK_PATH" "$CHECKSUM_PATH"
-printf 'Upload the APK from Admin > Player app > Android APK.\n'
+printf 'Build complete. No upload or publication was performed.\n'
+printf 'To publish it later, upload the APK from Admin > Player app > Android APK.\n'

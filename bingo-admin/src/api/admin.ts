@@ -39,21 +39,52 @@ export interface PrivateGamePolicyResponse {
   changedAt: string;
 }
 
+export interface PrivateGamePolicyItemResponse {
+  id: number;
+  winnerPayoutPercentage: number | string;
+  minimumPlatformFee: number | string;
+  status: "DRAFT" | "ACTIVE" | "INACTIVE";
+  version: number;
+  reason: string;
+  createdAt: string;
+  activatedAt: string | null;
+}
+
 export async function privateGamePolicy() {
   const { data } = await http.get<PrivateGamePolicyResponse>("/api/v1/admin/game-policy/private-games");
   return data;
 }
 
-export async function updatePrivateGamePolicy(
+export async function privateGamePolicyHistory(page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<PrivateGamePolicyItemResponse>>(
+    "/api/v1/admin/game-policy/private-games/history",
+    { params: { page, size } },
+  );
+  return data;
+}
+
+export async function createPrivateGamePolicy(
   winnerPayoutPercentage: number,
   minimumPlatformFee: number,
   reason: string,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<PrivateGamePolicyItemResponse>(
+    "/api/v1/admin/game-policy/private-games/policies",
+    { winnerPayoutPercentage, minimumPlatformFee, reason },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function activatePrivateGamePolicy(
+  policyId: number,
   version: number,
   idempotencyKey: string,
 ) {
-  const { data } = await http.put<PrivateGamePolicyResponse>(
-    "/api/v1/admin/game-policy/private-games",
-    { winnerPayoutPercentage, minimumPlatformFee, reason, version },
+  const { data } = await http.post<PrivateGamePolicyItemResponse>(
+    `/api/v1/admin/game-policy/private-games/policies/${policyId}/activate`,
+    { version },
     { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;

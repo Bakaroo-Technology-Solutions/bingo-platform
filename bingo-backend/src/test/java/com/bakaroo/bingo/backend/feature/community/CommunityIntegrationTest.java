@@ -26,8 +26,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -165,6 +167,52 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
         .body()
         .game()
         .roomId();
+  }
+
+  @Test
+  @Transactional
+  void privateGamePolicyMovesFromDraftToActiveToInactiveAndCannotReactivate() {
+    var principal = new BingoUserPrincipal(admin);
+    var current = privateGamePolicy.history(PageRequest.of(0, 100)).getContent().stream()
+        .filter(policy -> policy.status().equals("ACTIVE"))
+        .findFirst()
+        .orElseThrow();
+    var draft =
+        privateGamePolicy
+            .createDraft(
+                principal,
+                new PrivateGamePolicyDraftRequest(
+                    new BigDecimal("72.50"), new BigDecimal("4.25"), "Exercise policy lifecycle"),
+                UUID.randomUUID().toString())
+            .body();
+    assertThat(draft.status()).isEqualTo("DRAFT");
+    assertThat(draft.version()).isZero();
+
+    var active =
+        privateGamePolicy
+            .activate(
+                principal,
+                draft.id(),
+                new PrivateGamePolicyTransitionRequest(draft.version()),
+                UUID.randomUUID().toString())
+            .body();
+    assertThat(active.status()).isEqualTo("ACTIVE");
+    assertThat(active.version()).isEqualTo(1);
+    assertThat(privateGamePolicy.current().winnerPayoutPercentage())
+        .isEqualByComparingTo("72.50");
+
+    var policies = privateGamePolicy.history(PageRequest.of(0, 100)).getContent();
+    var retired = policies.stream().filter(policy -> policy.id() == current.id()).findFirst().orElseThrow();
+    assertThat(retired.status()).isEqualTo("INACTIVE");
+    assertThat(retired.version()).isEqualTo(current.version() + 1);
+    assertThatThrownBy(
+            () ->
+                privateGamePolicy.activate(
+                    principal,
+                    retired.id(),
+                    new PrivateGamePolicyTransitionRequest(retired.version()),
+                    UUID.randomUUID().toString()))
+        .hasMessageContaining("inactive policies cannot be reactivated");
   }
 
   @Test
