@@ -104,6 +104,9 @@ const WalletTransferManagementPage = lazy(() =>
 const WalletTransferDetailPage = lazy(() =>
   import("../features/wallet/WalletTransferDetailPage").then((module) => ({ default: module.WalletTransferDetailPage })),
 );
+const WalletWithdrawalDetailPage = lazy(() =>
+  import("../features/wallet/WalletWithdrawalDetailPage").then((module) => ({ default: module.WalletWithdrawalDetailPage })),
+);
 const WalletWithdrawalManagementPage = lazy(() =>
   import("../features/wallet/WalletWithdrawalManagementPage").then((module) => ({
     default: module.WalletWithdrawalManagementPage,
@@ -163,6 +166,7 @@ export function AppRouter() {
               <Route path="wallet" element={<WalletHomeRedirect />} />
               <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
+              <Route path="wallet/withdrawals/:withdrawalId" element={<WalletWithdrawalDetailPage />} />
               <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
               <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />

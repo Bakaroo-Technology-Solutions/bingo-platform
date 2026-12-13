@@ -87,6 +87,13 @@ public class WithdrawalService {
         return requests.search(normalized, id, status, page).map(WithdrawalResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public WithdrawalResponse getAdminWithdrawal(Long id) {
+        WithdrawalRequest request = requests.findById(id)
+                .orElseThrow(() -> new NotFoundException("WITHDRAWAL_NOT_FOUND", "Withdrawal not found"));
+        return WithdrawalResponse.from(request);
+    }
+
     @Transactional
     public IdempotentResult<WithdrawalResponse> submit(BingoUserPrincipal principal, WithdrawalRequestDto dto,
             String idempotencyKey) {

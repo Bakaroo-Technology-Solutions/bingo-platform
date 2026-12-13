@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable; import org.springframework.data
 public class AdminWithdrawalController {
  private final WithdrawalService service; public AdminWithdrawalController(WithdrawalService service){this.service=service;}
  @GetMapping public PageResponse<WithdrawalResponse> list(@RequestParam(required=false) String query,@RequestParam(required=false) WithdrawalStatus status,@PageableDefault(size=20) Pageable page){return PageResponse.from(service.search(query,status,page));}
+ @GetMapping("/{id}") public WithdrawalResponse detail(@PathVariable Long id){return service.getAdminWithdrawal(id);}
  @GetMapping("/policy") @PreAuthorize("hasRole('ADMIN')") public WalletWithdrawalPolicyResponse currentPolicy(){return service.currentPolicy();}
  @GetMapping("/policy/history") @PreAuthorize("hasRole('ADMIN')") public PageResponse<WalletWithdrawalPolicyResponse> policyHistory(@RequestParam(required=false) String query,@RequestParam(required=false) Boolean enabled,@PageableDefault(size=20) Pageable page){return PageResponse.from(service.policyHistory(query,enabled,page));}
  @PostMapping("/policy") @PreAuthorize("hasRole('ADMIN')") public ResponseEntity<WalletWithdrawalPolicyResponse> savePolicy(@AuthenticationPrincipal BingoUserPrincipal p,@Valid @RequestBody WalletWithdrawalPolicyRequest request,@RequestHeader("Idempotency-Key") String key){var r=service.savePolicy(p,request,key);return ResponseEntity.status(r.statusCode()).body(r.body());}

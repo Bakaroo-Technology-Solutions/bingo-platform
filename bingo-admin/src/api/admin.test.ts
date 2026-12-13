@@ -39,6 +39,7 @@ import {
   submitWalletTransfer,
   submitWithdrawalCompletion,
   reviewWithdrawal,
+  withdrawalDetail,
   currentWalletWithdrawalPolicy,
   saveWalletWithdrawalPolicy,
   setWalletWithdrawalPolicyStatus,
@@ -423,6 +424,12 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(2, "/api/v1/admin/wallet/withdrawals/44/complete", {
       reviewNote: "Independently checked",
     }, { headers: { "Idempotency-Key": "checker-key" } });
+  });
+
+  it("loads an individual withdrawal for its details page", async () => {
+    await withdrawalDetail(41);
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/wallet/withdrawals/41");
   });
 
   it("loads, versions, and activates admin withdrawal policies", async () => {

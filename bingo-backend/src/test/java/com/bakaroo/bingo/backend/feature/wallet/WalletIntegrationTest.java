@@ -563,11 +563,16 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void withdrawalRequestIsDebitedOnceAndManualCompletionIsIdempotentForAdminAndSupport() {
+        void withdrawalRequestIsDebitedOnceAndManualCompletionIsIdempotentForAdminAndSupport() throws Exception {
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
                 walletRepository.save(wallet);
                 var created = withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("40.00"), "withdraw-submit-1");
+                mockMvc.perform(get("/api/v1/admin/wallet/withdrawals/{id}", created.body().id())
+                                .header("Authorization", "Bearer " + jwtService.generateToken(adminUser)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.id").value(created.body().id()))
+                        .andExpect(jsonPath("$.operationId").value(created.body().operationId()));
                 assertEquals(new BigDecimal("60.00"), walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
                 var staffDto = new WithdrawalReviewDto(" ref-123 ", "Reviewed payout", "Checked bank transfer confirmation outside platform");
                 var proposed = withdrawalService.submitCompletion(created.body().id(), new BingoUserPrincipal(adminUser), staffDto, "withdraw-propose-admin");
