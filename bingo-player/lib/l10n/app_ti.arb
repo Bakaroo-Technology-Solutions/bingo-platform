@@ -241,6 +241,8 @@
   "sessionStatusLabel": "ኩነታት ክፍለ ጊዜ",
   "ticketCountLabel": "ቲኬታት",
   "drawCountLabel": "ጻውዒታት",
+  "registeredCardsLabel": "ዝተመዝገቡ ካርድታት",
+  "drawnCountLabel": "ዝተጸውዑ",
   "calledNumbersTitle": "ዝተጸውዑ ቁጽርታት",
   "myTicketsTitle": "ቲኬታተይ",
   "claimHistoryTitle": "ታሪኽ ጥርዓናት",
@@ -516,6 +518,7 @@
   "privateMaximumPlayers": "ዝለዓለ ቁጽሪ ተጻወትቲ",
   "privateTicketsPerPlayer": "ቲኬታት ንነፍሲ ወከፍ ተጻዋታይ",
   "privateWinningPatterns": "ቅርጽታት ዓወት",
+  "privatePatternPreviewButton": "ቅርጺ ዓወት ርአ",
   "privateSectionStart": "መጀመርታ ጸወታ",
   "privateScheduledStartMode": "ዝተመደበ መጀመርታ",
   "privateScheduleHelp": "እቲ ጸወታ ኣብቲ ዝተመደበ ሰዓት ብኣውቶማቲክ ይጅምር። ክልተ ተጻወትቲ ቲኬት ምስ ዝህልዎም ኣካያዲ ኣቐዲሙ ከጅምሮ ይኽእል።",
@@ -598,6 +601,7 @@
   "currentNumber": "ናይ ሕጂ ቁጽሪ",
   "recentCalls": "ቀረባ ጻውዒታት",
   "viewAllCalls": "ኩሎም {count} ጻውዒታት ርአ",
+  "allNumbersLabel": "ኩሉ",
   "@viewAllCalls": {
     "placeholders": {
       "count": {
@@ -641,6 +645,9 @@
   "claimWaitingForWin": "እቲ ዝዕወት ቅርጺ ምስ ኣማላእካ ጥርዓንካ ብኣውቶማቲክ ይቐርብ።",
   "errorClaimPatternIncomplete": "እዚ ቲኬት እቲ ዝዕወት ቅርጺ ኣየማልአን።",
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
+  "winningTicketTitle": "ዝዕወት ቲኬት",
+  "winningTicketNotAvailable": "ኣብዚ ጸወታ ዝዕወት ቲኬት ኣይተመዝገበን።",
+  "winningTicketLoadFailed": "እቲ ዝዕወት ቲኬት ምጽዓን ኣይተኻእለን። እቲ ርክብካ ኣረጋግጽካ እንደገና ፈትን።",
   "oneAwayFromWinHint": "እቲ ዝዕወት ቅርጺ ንምምላእ ሓደ ቁጽሪ ጥራይ ይተርፍ።",
   "celebrationBingo": "BINGO!",
   "celebrationWinningTickets": "{count, plural, one {1 ዝተዓወተ ቲኬት!} other {{count} ዝተዓወቱ ቲኬታት!}}",
@@ -734,6 +741,8 @@
   "hideUnregisteredCardsDescription": "ብዙሓት ካርድታት ምስ ዝምረጹ፡ ነቶም ንሰሌዳኻ ዝተመርጹ ቲኬታት ጥራይ ኣርኢ።",
   "selectionColor": "ሕብሪ ምርጫ",
   "gameSettingsTitle": "ቅጥዕታት ጸወታ",
+  "ticketGridColumns": "ኣምድታት ግሪድ ቲኬት",
+  "fullGameBoardTitle": "ናይ 75 ቁጽርታት ጸወታ ሰሌዳ",
   "unregisteredCard": "ዘይተመዝገበ ካርድ",
   "missedCallCount": "ኣብ ካርድታትካ ዘለዉ {count} ዝተጸውዑ ቁጽርታት ምልክት የድልዮም።",
   "@missedCallCount": {

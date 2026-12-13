@@ -65,6 +65,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -101,6 +102,7 @@ import org.slf4j.LoggerFactory;
 public class BingoGameService {
 
     private static final Logger log = LoggerFactory.getLogger(BingoGameService.class);
+    private static final SecureRandom PUBLIC_TICKET_CODE_RANDOM = new SecureRandom();
     private final ConcurrentHashMap<Long, ScheduledStartFailure> consecutiveScheduledStartFailures =
             new ConcurrentHashMap<>();
 
@@ -859,7 +861,7 @@ public class BingoGameService {
                     ticket.setSession(session);
                     ticket.setOwner(player);
                     ticket.setOperationId(operationId);
-                    ticket.setPublicTicketCode(generatePublicTicketCode(sessionId));
+                    ticket.setPublicTicketCode(generatePublicTicketCode());
                     ticket.setGridJson(writeGrid(new BingoCardGenerator().generate().grid()));
                     ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(transferableUsed, promotionalUsed,
                             transferableBefore, promotionalBefore, transferableAfter, promotionalAfter));
@@ -936,7 +938,7 @@ public class BingoGameService {
                         ticket.setSession(session);
                         ticket.setOwner(player);
                         ticket.setOperationId(operationId);
-                        ticket.setPublicTicketCode(generatePublicTicketCode(sessionId));
+                        ticket.setPublicTicketCode(generatePublicTicketCode());
                         ticket.setGridJson(writeGrid(cardGenerator.generate().grid()));
                         ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(cashUsed, promoUsed,
                                 cashBefore, promoBefore, cash, promotional));
@@ -2046,8 +2048,13 @@ public class BingoGameService {
         }
     }
 
-    private String generatePublicTicketCode(Long sessionId) {
-        return "TK-" + sessionId + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    static String generatePublicTicketCode() {
+        char[] digits = new char[12];
+        digits[0] = (char) ('1' + PUBLIC_TICKET_CODE_RANDOM.nextInt(9));
+        for (int index = 1; index < digits.length; index++) {
+            digits[index] = (char) ('0' + PUBLIC_TICKET_CODE_RANDOM.nextInt(10));
+        }
+        return new String(digits);
     }
 
 }

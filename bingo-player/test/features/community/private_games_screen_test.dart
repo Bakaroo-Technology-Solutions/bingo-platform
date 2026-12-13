@@ -65,6 +65,90 @@ void main() {
     },
   );
 
+  testWidgets('creator can preview the selected winning pattern', (
+    tester,
+  ) async {
+    final repository = _RecordingCommunityRepository();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [communityRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const CreatePrivateGameScreen(),
+                  ),
+                ),
+                child: const Text('Open form'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open form'));
+    await tester.pumpAndSettle();
+
+    final patternDropdown = find.byKey(
+      const ValueKey('private-winning-pattern'),
+    );
+    await tester.dragUntilVisible(
+      patternDropdown,
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(patternDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('L shape').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('preview-winning-pattern')));
+    await tester.pumpAndSettle();
+
+    final previewDialog = find.byKey(
+      const ValueKey('private-pattern-preview-dialog'),
+    );
+    expect(previewDialog, findsOneWidget);
+    expect(
+      find.descendant(of: previewDialog, matching: find.byType(Text)),
+      findsNothing,
+    );
+    expect(repository.creation, isNull);
+
+    final grid = find.byKey(const ValueKey('private-pattern-preview-grid'));
+    final gridRect = tester.getRect(grid);
+    final gridSize = tester.getSize(grid);
+    expect(gridSize.height, closeTo(gridSize.width, 0.01));
+    final bottomRightCell = find.byKey(
+      const ValueKey('private-pattern-preview-cell-24'),
+    );
+    expect(
+      tester.getRect(bottomRightCell).bottom,
+      lessThanOrEqualTo(gridRect.bottom),
+    );
+    final colors = Theme.of(tester.element(grid)).colorScheme;
+    for (final index in [0, 5, 10, 15, 20, 21, 22, 23, 24]) {
+      final cell = tester.widget<Container>(
+        find.byKey(ValueKey('private-pattern-preview-cell-$index')),
+      );
+      expect((cell.decoration! as BoxDecoration).color, colors.primary);
+    }
+    final unmarkedCell = tester.widget<Container>(
+      find.byKey(const ValueKey('private-pattern-preview-cell-1')),
+    );
+    expect(
+      (unmarkedCell.decoration! as BoxDecoration).color,
+      colors.surfaceContainerHighest,
+    );
+  });
+
   testWidgets('private-game load failures never display raw backend details', (
     tester,
   ) async {

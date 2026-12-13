@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
+import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/core/platform/player_notifications.dart';
 import 'package:flutter/material.dart';
 
@@ -152,70 +153,52 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (context) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * .7,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      builder: (context) => ValueListenableBuilder<List<LiveDrawEvent>>(
+        valueListenable: _history,
+        builder: (context, calls, _) {
+          final calledNumbers = calls.map((call) => call.numberDrawn).toSet();
+          return SizedBox(
+            height: MediaQuery.sizeOf(context).height * .7,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      l.calledNumbersTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.calledNumbersTitle,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l.closeCallHistory,
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: l.closeCallHistory,
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
+                  Text(
+                    '${l.drawnCountLabel} ${calledNumbers.length}/75',
+                    key: const ValueKey('call-history-progress'),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      key: const ValueKey('full-call-history'),
+                      child: BingoNumberBoard(
+                        calledNumbers: calledNumbers,
+                        compactRows: true,
+                      ),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: ValueListenableBuilder<List<LiveDrawEvent>>(
-                  valueListenable: _history,
-                  builder: (context, calls, _) {
-                    final recentSequenceNumbers = calls.reversed
-                        .take(5)
-                        .map((call) => call.sequenceNo)
-                        .toSet();
-                    final colors = Theme.of(context).colorScheme;
-                    return SingleChildScrollView(
-                      key: const ValueKey('full-call-history'),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final call in calls.reversed)
-                            Chip(
-                              key: ValueKey('history-call-${call.sequenceNo}'),
-                              backgroundColor:
-                                  recentSequenceNumbers.contains(
-                                    call.sequenceNo,
-                                  )
-                                  ? colors.primaryContainer
-                                  : null,
-                              avatar: CircleAvatar(
-                                backgroundColor: colors.primaryContainer,
-                                child: Text(call.sequenceNo.toString()),
-                              ),
-                              label: Text(
-                                '${bingoLetter(call.numberDrawn)} ${call.numberDrawn}',
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -230,6 +213,10 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       MediaQuery.textScalerOf(context).scale(14) / 14,
     );
     final interval = _observedInterval;
+    final drawnCount = widget.draws
+        .map((draw) => draw.numberDrawn)
+        .toSet()
+        .length;
     final canEstimate =
         widget.isLive && widget.connected && interval != null && latest != null;
     final elapsed = latest == null
@@ -349,17 +336,26 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                 const VerticalDivider(width: 24),
                 Expanded(
                   flex: 2,
-                  child: TextButton(
-                    key: const ValueKey('view-all-calls'),
-                    onPressed: widget.draws.isEmpty
-                        ? null
-                        : () => _showHistory(context),
-                    child: Text(
-                      l.viewAllCalls(widget.draws.length),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    children: [
+                      Text(
+                        '$drawnCount/75',
+                        key: const ValueKey('call-count-progress'),
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      TextButton(
+                        key: const ValueKey('view-all-calls'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: () => _showHistory(context),
+                        child: Text(l.allNumbersLabel),
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -1,6 +1,7 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,7 +90,7 @@ class WatchGameScreen extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Full game board',
+                    localizations.fullGameBoardTitle,
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
@@ -105,17 +106,18 @@ class WatchGameScreen extends ConsumerWidget {
               runSpacing: 6,
               children: [
                 _BoardLegend(
-                  color: SpectatorNumberBoard.calledColor,
+                  colors: BingoNumberBoard.columnColors,
                   label: localizations.calledNumbersLabel,
                 ),
                 _BoardLegend(
-                  color: SpectatorNumberBoard.latestColor,
+                  colors: [BingoNumberBoard.latestColor],
                   label: localizations.currentNumber,
+                  outlined: true,
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            SpectatorNumberBoard(calledNumbers: called, latestNumber: latest),
+            BingoNumberBoard(calledNumbers: called, latestNumber: latest),
             if (current.configuredPatterns.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text(
@@ -146,117 +148,34 @@ class WatchGameScreen extends ConsumerWidget {
   }
 }
 
-/// The shared 75-ball board, independent of any player's ticket or claim rights.
-class SpectatorNumberBoard extends StatelessWidget {
-  const SpectatorNumberBoard({
-    super.key,
-    required this.calledNumbers,
-    this.latestNumber,
+class _BoardLegend extends StatelessWidget {
+  const _BoardLegend({
+    required this.colors,
+    required this.label,
+    this.outlined = false,
   });
 
-  final Set<int> calledNumbers;
-  final int? latestNumber;
-
-  static const calledColor = Color(0xFF123B68);
-  static const latestColor = Color(0xFFFFC857);
-  static const uncalledColor = Color(0xFFFFFFFF);
-  static const inkColor = Color(0xFF10243A);
-
-  @override
-  Widget build(BuildContext context) {
-    final localizations = AppLocalizations.of(context)!;
-    return Table(
-      key: const ValueKey('spectator-number-board'),
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      children: [
-        TableRow(
-          children: [
-            for (final letter in 'BINGO'.split(''))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Center(
-                  child: Text(
-                    letter,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        for (var row = 0; row < 15; row++)
-          TableRow(
-            children: [
-              for (var column = 0; column < 5; column++)
-                _number(context, row + column * 15 + 1, localizations),
-            ],
-          ),
-      ],
-    );
-  }
-
-  Widget _number(
-    BuildContext context,
-    int number,
-    AppLocalizations localizations,
-  ) {
-    final called = calledNumbers.contains(number);
-    final latest = called && latestNumber == number;
-    return Semantics(
-      label:
-          '${'BINGO'[(number - 1) ~/ 15]} $number${latest
-              ? ', ${localizations.currentNumber}'
-              : called
-              ? ', ${localizations.calledNumbersLabel}'
-              : ''}',
-      selected: called,
-      child: ExcludeSemantics(
-        child: Container(
-          key: ValueKey('spectator-number-$number'),
-          constraints: const BoxConstraints(minHeight: 24),
-          margin: const EdgeInsets.all(2),
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: latest
-                ? latestColor
-                : called
-                ? calledColor
-                : uncalledColor,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: called ? calledColor : const Color(0xFFD5DEE9),
-              width: latest ? 2 : 1,
-            ),
-          ),
-          child: Text(
-            '$number',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: called && !latest ? Colors.white : inkColor,
-              fontWeight: called ? FontWeight.w800 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BoardLegend extends StatelessWidget {
-  const _BoardLegend({required this.color, required this.label});
-  final Color color;
+  final List<Color> colors;
   final String label;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(3),
-        ),
+      Row(
+        children: [
+          for (final color in colors)
+            Container(
+              width: colors.length == 1 ? 10 : 6,
+              height: 10,
+              decoration: BoxDecoration(
+                color: outlined ? null : color,
+                border: outlined ? Border.all(color: color, width: 2) : null,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+        ],
       ),
       const SizedBox(width: 6),
       Text(label, style: Theme.of(context).textTheme.labelSmall),
