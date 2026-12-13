@@ -23,6 +23,7 @@ esac
 PRODUCTION_CONFIG="$ROOT/deployment/mobile/production.json"
 BUILD_NUMBER_FILE="$ROOT/deployment/mobile/android-production-build-number"
 PREVIOUS_REPORT="$ROOT/deployment/mobile/artifacts/bingo-player-android.compatibility.json"
+APP_VERSION="$(python3 "$ROOT/deployment/mobile/release_provenance.py" app-version --pubspec "$ROOT/bingo-player/pubspec.yaml")"
 API_BASE_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("API_BASE_URL", ""))' "$PRODUCTION_CONFIG")"
 
 if [[ "$API_BASE_URL" != "https://api.bingo.bakaroo.com" ]]; then
@@ -79,8 +80,18 @@ ACTUAL_BUILD_NUMBER="$(python3 -c 'import json,sys; print(json.load(open(sys.arg
   echo 'ERROR: The verified APK build number does not match the reserved build number.' >&2
   exit 1
 }
+ACTUAL_APP_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version", ""))' "$PREVIOUS_REPORT")"
+[[ "$ACTUAL_APP_VERSION" == "$APP_VERSION" ]] || {
+  echo 'ERROR: The verified APK version does not match bingo-player/pubspec.yaml.' >&2
+  exit 1
+}
 
+VERSIONED_APK_PATH="$ROOT/deployment/mobile/artifacts/bingo-player-android-v${APP_VERSION}+${BUILD_NUMBER}.apk"
+VERSIONED_CHECKSUM_PATH="$VERSIONED_APK_PATH.sha256"
+cp "$APK_PATH" "$VERSIONED_APK_PATH"
+(cd "$(dirname "$VERSIONED_APK_PATH")" && shasum -a 256 "$(basename "$VERSIONED_APK_PATH")" > "$(basename "$VERSIONED_CHECKSUM_PATH")")
 printf '%s\n' "$BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
-printf 'Build number: %s\nProduction APK: %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APK_PATH" "$CHECKSUM_PATH"
+printf 'Build number: %s\nApp version: %s+%s\nProduction APK: %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APP_VERSION" "$BUILD_NUMBER" "$VERSIONED_APK_PATH" "$VERSIONED_CHECKSUM_PATH"
+printf 'Stable artifact: %s\nStable checksum: %s\n' "$APK_PATH" "$CHECKSUM_PATH"
 printf 'Build complete. No upload or publication was performed.\n'
 printf 'To publish it later, upload the APK from Admin > Player app > Android APK.\n'

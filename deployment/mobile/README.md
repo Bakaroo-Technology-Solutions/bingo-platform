@@ -43,8 +43,11 @@ From the repository root:
 bash deployment/mobile/build-production-apk.sh
 ```
 
-Output is `deployment/mobile/artifacts/bingo-player-android.apk`, with a
-SHA-256 checksum file alongside it. It is a universal production release APK
+Output includes the stable `deployment/mobile/artifacts/bingo-player-android.apk`
+and a versioned copy named
+`bingo-player-android-v<version>+<build-number>.apk`; both have SHA-256 checksum
+files alongside them. The login screen displays that same version and build
+number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
 tracked `android-production-build-number` file and uses that value as Android's
