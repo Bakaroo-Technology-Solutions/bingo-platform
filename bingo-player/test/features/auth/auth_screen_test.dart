@@ -11,6 +11,7 @@ import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart
 import 'package:bingo_player/src/features/auth/presentation/auth_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,6 +69,26 @@ Future<ProviderContainer> mount(
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
+  const packageInfoChannel = MethodChannel(
+    'dev.fluttercommunity.plus/package_info',
+  );
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    packageInfoChannel,
+    (call) async => {
+      'appName': 'Bingo Player',
+      'packageName': 'com.bakaroo.bingo_app',
+      'version': '1.2.3',
+      'buildNumber': '45',
+      'buildSignature': 'test-signature',
+      'installerStore': null,
+    },
+  );
+  addTearDown(
+    () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      packageInfoChannel,
+      null,
+    ),
+  );
   final container = ProviderContainer(
     overrides: [
       authRepositoryProvider.overrideWithValue(repo),
@@ -173,6 +194,15 @@ void main() {
       find.descendant(of: heroCopy, matching: find.text('Create account')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('shows the installed app version at the lower right', (t) async {
+    await mount(t, TestAuthRepository());
+
+    final version = find.byKey(const ValueKey('auth-app-version'));
+    expect(find.text('v1.2.3+45'), findsOneWidget);
+    expect(t.getCenter(version).dx, greaterThan(250));
+    expect(t.getCenter(version).dy, greaterThan(500));
   });
 
   testWidgets('language preference is available only after signing in', (

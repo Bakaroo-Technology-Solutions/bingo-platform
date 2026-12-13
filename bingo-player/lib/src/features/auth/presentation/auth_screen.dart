@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -43,10 +44,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   ApiError? _apiError;
   bool _suspensionDialogOpen = false;
   bool _phoneEdited = false;
+  late final Future<PackageInfo> _packageInfoFuture;
 
   @override
   void initState() {
     super.initState();
+    _packageInfoFuture = PackageInfo.fromPlatform();
     _restoreLastLoginPhone();
     _restoreReferralCode();
     if (widget.accountSuspended) _scheduleSuspensionDialog();
@@ -264,280 +267,342 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: AspectRatio(
-                      key: const ValueKey('auth-hero-header'),
-                      aspectRatio: 16 / 9,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) => Image.asset(
-                          'assets/images/bingo-ethiopia-hero.png',
-                          key: const ValueKey('auth-hero-image'),
-                          cacheWidth:
-                              (constraints.maxWidth *
-                                      MediaQuery.devicePixelRatioOf(context))
-                                  .round()
-                                  .clamp(1, 1448),
-                          fit: BoxFit.cover,
-                          excludeFromSemantics: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Padding(
-                    key: const ValueKey('auth-hero-copy'),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          _registerMode
-                              ? localizations.registerTitle
-                              : localizations.loginTitle,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.onSurface,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: AspectRatio(
+                            key: const ValueKey('auth-hero-header'),
+                            aspectRatio: 16 / 9,
+                            child: LayoutBuilder(
+                              builder: (context, constraints) => Image.asset(
+                                'assets/images/bingo-ethiopia-hero.png',
+                                key: const ValueKey('auth-hero-image'),
+                                cacheWidth:
+                                    (constraints.maxWidth *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .round()
+                                        .clamp(1, 1448),
+                                fit: BoxFit.cover,
+                                excludeFromSemantics: true,
                               ),
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _registerMode
-                              ? localizations.registerSubtitle
-                              : localizations.loginSubtitle,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                        const SizedBox(height: 16),
+                        Padding(
+                          key: const ValueKey('auth-hero-copy'),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Column(
+                            children: [
+                              Text(
+                                _registerMode
+                                    ? localizations.registerTitle
+                                    : localizations.loginTitle,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                    ),
                               ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _registerMode
+                                    ? localizations.registerSubtitle
+                                    : localizations.loginSubtitle,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.sessionExpired) ...[
+                          const SizedBox(height: 12),
+                          SectionCard(
+                            child: Text(localizations.sessionExpired),
+                          ),
+                        ],
+                        if (widget.sessionStorageUnavailable) ...[
+                          const SizedBox(height: 12),
+                          SectionCard(
+                            child: Text(
+                              localizations.sessionStorageUnavailable,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        SectionCard(
+                          child: Form(
+                            key: _formKey,
+                            autovalidateMode:
+                                AutovalidateMode.onUserInteraction,
+                            child: Column(
+                              children: [
+                                if (_registerMode) ...[
+                                  TextFormField(
+                                    key: const ValueKey(
+                                      'auth-display-name-field',
+                                    ),
+                                    controller: _displayNameController,
+                                    enabled: !_busy,
+                                    onTap: _showKeyboardAfterTap,
+                                    textInputAction: TextInputAction.next,
+                                    maxLength: 120,
+                                    onChanged: (_) => _clearStaleErrors(),
+                                    onFieldSubmitted: (_) =>
+                                        FocusScope.of(context).nextFocus(),
+                                    decoration: InputDecoration(
+                                      prefixIcon: const Icon(
+                                        Icons.person_outline_rounded,
+                                      ),
+                                      labelText: localizations.displayNameLabel,
+                                      labelStyle: authLabelStyle,
+                                      floatingLabelStyle: authLabelStyle,
+                                      errorText: displayNameError,
+                                    ),
+                                    validator: (value) =>
+                                        value == null || value.trim().isEmpty
+                                        ? localizations.displayNameRequired
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    key: const ValueKey(
+                                      'auth-referral-code-field',
+                                    ),
+                                    controller: _referralCodeController,
+                                    enabled: !_busy,
+                                    onTap: _showKeyboardAfterTap,
+                                    textCapitalization:
+                                        TextCapitalization.characters,
+                                    maxLength: 6,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(
+                                        RegExp('[a-zA-Z0-9]'),
+                                      ),
+                                    ],
+                                    decoration: InputDecoration(
+                                      labelText:
+                                          localizations.referralCodeOptional,
+                                      labelStyle: authLabelStyle,
+                                      floatingLabelStyle: authLabelStyle,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                TextFormField(
+                                  key: const ValueKey('auth-phone-field'),
+                                  controller: _phoneController,
+                                  enabled: !_busy,
+                                  onTap: _showKeyboardAfterTap,
+                                  textInputAction: TextInputAction.next,
+                                  keyboardType: TextInputType.phone,
+                                  maxLength: 10,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                  ],
+                                  onChanged: (_) {
+                                    _phoneEdited = true;
+                                    _clearStaleErrors();
+                                  },
+                                  onFieldSubmitted: (_) =>
+                                      FocusScope.of(context).nextFocus(),
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(
+                                      Icons.phone_outlined,
+                                    ),
+                                    labelText: localizations.phoneLabel,
+                                    labelStyle: authLabelStyle,
+                                    floatingLabelStyle: authLabelStyle,
+                                    errorText: phoneError,
+                                  ),
+                                  validator: (value) {
+                                    final text = value?.trim() ?? '';
+                                    if (text.isEmpty) {
+                                      return localizations.phoneRequired;
+                                    }
+                                    if (!_isValidEthiopianPhone(text)) {
+                                      return localizations.invalidPhone;
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  key: const ValueKey('auth-password-field'),
+                                  controller: _pinController,
+                                  enabled: !_busy,
+                                  onTap: _showKeyboardAfterTap,
+                                  obscureText: !_showPin,
+                                  keyboardType: TextInputType.number,
+                                  maxLength: 6,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                  ],
+                                  textInputAction: TextInputAction.done,
+                                  onChanged: (_) => _clearStaleErrors(),
+                                  onFieldSubmitted: (_) => _submit(),
+                                  decoration: InputDecoration(
+                                    labelText: localizations.passwordLabel,
+                                    labelStyle: authLabelStyle,
+                                    floatingLabelStyle: authLabelStyle,
+                                    errorText: passwordError,
+                                    suffixIcon: IconButton(
+                                      key: const ValueKey(
+                                        'auth-pin-visibility',
+                                      ),
+                                      tooltip: _showPin
+                                          ? localizations.hidePin
+                                          : localizations.showPin,
+                                      onPressed: _busy
+                                          ? null
+                                          : () => setState(
+                                              () => _showPin = !_showPin,
+                                            ),
+                                      icon: Icon(
+                                        _showPin
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                      ),
+                                    ),
+                                  ),
+                                  validator: (value) {
+                                    final text = value ?? '';
+                                    if (text.isEmpty) {
+                                      return localizations.passwordRequired;
+                                    }
+                                    if (!RegExp(r'^[0-9]{6}$').hasMatch(text)) {
+                                      return localizations.passwordTooShort;
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                if (_errorMessage != null &&
+                                    displayNameError == null &&
+                                    phoneError == null &&
+                                    passwordError == null) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _errorMessage!,
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
+                                    ),
+                                  ),
+                                ],
+                                if (_showReplaceSession) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'replace-player-session-button',
+                                    ),
+                                    onPressed: _busy
+                                        ? null
+                                        : _replacePlayerSession,
+                                    icon: const Icon(Icons.devices_rounded),
+                                    label: Text(
+                                      localizations.signOutOtherDevice,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    key: const ValueKey('auth-submit-button'),
+                                    onPressed: _busy ? null : _submit,
+                                    child: _busy
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Text(
+                                            _registerMode
+                                                ? localizations.createAccount
+                                                : localizations.signIn,
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  key: const ValueKey('auth-toggle-button'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(() {
+                                          _registerMode = !_registerMode;
+                                          _errorMessage = null;
+                                          _apiError = null;
+                                        }),
+                                  child: Text(
+                                    _registerMode
+                                        ? localizations.switchToLogin
+                                        : localizations.switchToRegister,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (widget.sessionExpired) ...[
-                    const SizedBox(height: 12),
-                    SectionCard(child: Text(localizations.sessionExpired)),
-                  ],
-                  if (widget.sessionStorageUnavailable) ...[
-                    const SizedBox(height: 12),
-                    SectionCard(
-                      child: Text(localizations.sessionStorageUnavailable),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  SectionCard(
-                    child: Form(
-                      key: _formKey,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      child: Column(
-                        children: [
-                          if (_registerMode) ...[
-                            TextFormField(
-                              key: const ValueKey('auth-display-name-field'),
-                              controller: _displayNameController,
-                              enabled: !_busy,
-                              onTap: _showKeyboardAfterTap,
-                              textInputAction: TextInputAction.next,
-                              maxLength: 120,
-                              onChanged: (_) => _clearStaleErrors(),
-                              onFieldSubmitted: (_) =>
-                                  FocusScope.of(context).nextFocus(),
-                              decoration: InputDecoration(
-                                prefixIcon: const Icon(
-                                  Icons.person_outline_rounded,
-                                ),
-                                labelText: localizations.displayNameLabel,
-                                labelStyle: authLabelStyle,
-                                floatingLabelStyle: authLabelStyle,
-                                errorText: displayNameError,
-                              ),
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                  ? localizations.displayNameRequired
-                                  : null,
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              key: const ValueKey('auth-referral-code-field'),
-                              controller: _referralCodeController,
-                              enabled: !_busy,
-                              onTap: _showKeyboardAfterTap,
-                              textCapitalization: TextCapitalization.characters,
-                              maxLength: 6,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(
-                                  RegExp('[a-zA-Z0-9]'),
-                                ),
-                              ],
-                              decoration: InputDecoration(
-                                labelText: localizations.referralCodeOptional,
-                                labelStyle: authLabelStyle,
-                                floatingLabelStyle: authLabelStyle,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          TextFormField(
-                            key: const ValueKey('auth-phone-field'),
-                            controller: _phoneController,
-                            enabled: !_busy,
-                            onTap: _showKeyboardAfterTap,
-                            textInputAction: TextInputAction.next,
-                            keyboardType: TextInputType.phone,
-                            maxLength: 10,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            onChanged: (_) {
-                              _phoneEdited = true;
-                              _clearStaleErrors();
-                            },
-                            onFieldSubmitted: (_) =>
-                                FocusScope.of(context).nextFocus(),
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(Icons.phone_outlined),
-                              labelText: localizations.phoneLabel,
-                              labelStyle: authLabelStyle,
-                              floatingLabelStyle: authLabelStyle,
-                              errorText: phoneError,
-                            ),
-                            validator: (value) {
-                              final text = value?.trim() ?? '';
-                              if (text.isEmpty) {
-                                return localizations.phoneRequired;
-                              }
-                              if (!_isValidEthiopianPhone(text)) {
-                                return localizations.invalidPhone;
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            key: const ValueKey('auth-password-field'),
-                            controller: _pinController,
-                            enabled: !_busy,
-                            onTap: _showKeyboardAfterTap,
-                            obscureText: !_showPin,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            textInputAction: TextInputAction.done,
-                            onChanged: (_) => _clearStaleErrors(),
-                            onFieldSubmitted: (_) => _submit(),
-                            decoration: InputDecoration(
-                              labelText: localizations.passwordLabel,
-                              labelStyle: authLabelStyle,
-                              floatingLabelStyle: authLabelStyle,
-                              errorText: passwordError,
-                              suffixIcon: IconButton(
-                                key: const ValueKey('auth-pin-visibility'),
-                                tooltip: _showPin
-                                    ? localizations.hidePin
-                                    : localizations.showPin,
-                                onPressed: _busy
-                                    ? null
-                                    : () =>
-                                          setState(() => _showPin = !_showPin),
-                                icon: Icon(
-                                  _showPin
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                ),
-                              ),
-                            ),
-                            validator: (value) {
-                              final text = value ?? '';
-                              if (text.isEmpty) {
-                                return localizations.passwordRequired;
-                              }
-                              if (!RegExp(r'^[0-9]{6}$').hasMatch(text)) {
-                                return localizations.passwordTooShort;
-                              }
-                              return null;
-                            },
-                          ),
-                          if (_errorMessage != null &&
-                              displayNameError == null &&
-                              phoneError == null &&
-                              passwordError == null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _errorMessage!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ],
-                          if (_showReplaceSession) ...[
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              key: const ValueKey(
-                                'replace-player-session-button',
-                              ),
-                              onPressed: _busy ? null : _replacePlayerSession,
-                              icon: const Icon(Icons.devices_rounded),
-                              label: Text(localizations.signOutOtherDevice),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton(
-                              key: const ValueKey('auth-submit-button'),
-                              onPressed: _busy ? null : _submit,
-                              child: _busy
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : Text(
-                                      _registerMode
-                                          ? localizations.createAccount
-                                          : localizations.signIn,
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextButton(
-                            key: const ValueKey('auth-toggle-button'),
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                    _registerMode = !_registerMode;
-                                    _errorMessage = null;
-                                    _apiError = null;
-                                  }),
-                            child: Text(
-                              _registerMode
-                                  ? localizations.switchToLogin
-                                  : localizations.switchToRegister,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            _buildVersionFooter(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVersionFooter() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: FutureBuilder<PackageInfo>(
+          future: _packageInfoFuture,
+          builder: (context, snapshot) {
+            final packageInfo = snapshot.data;
+            final versionLabel = packageInfo == null
+                ? snapshot.hasError
+                      ? 'Version unavailable'
+                      : null
+                : 'v${packageInfo.version}+${packageInfo.buildNumber}';
+            if (versionLabel == null) return const SizedBox.shrink();
+            return Text(
+              versionLabel,
+              key: const ValueKey('auth-app-version'),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            );
+          },
         ),
       ),
     );
