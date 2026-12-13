@@ -79,6 +79,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -103,6 +104,7 @@ public class BingoGameService {
 
     private static final Logger log = LoggerFactory.getLogger(BingoGameService.class);
     private static final SecureRandom PUBLIC_TICKET_CODE_RANDOM = new SecureRandom();
+    private static final int PUBLIC_TICKET_CODE_PURCHASE_MAX_ATTEMPTS = 3;
     private final ConcurrentHashMap<Long, ScheduledStartFailure> consecutiveScheduledStartFailures =
             new ConcurrentHashMap<>();
 
@@ -136,7 +138,7 @@ public class BingoGameService {
     private final GameFundingService funding;
     private final GameWinnerService winners;
     private final com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy;
-    private final TransactionTemplate isolatedSessionTransaction;
+    private final TransactionTemplate requiresNewTransaction;
     private final RoomSessionCadenceService roomSessionCadence;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AuditLogService auditLogService;
@@ -169,8 +171,8 @@ public class BingoGameService {
         this.refunds = refunds;
         this.winners = winners;
         this.policy = policy;
-        this.isolatedSessionTransaction = new TransactionTemplate(transactionManager);
-        this.isolatedSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.requiresNewTransaction = new TransactionTemplate(transactionManager);
+        this.requiresNewTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.roomSessionCadence = roomSessionCadence;
         this.gameAccess = gameAccess;
         this.bingoRoomRepository = bingoRoomRepository;
@@ -701,7 +703,7 @@ public class BingoGameService {
             Long sessionId = dueSession.getId();
             Instant scheduledStartAt = dueSession.getScheduledStartAt();
             try {
-                Boolean didStart = isolatedSessionTransaction.execute(status -> {
+                Boolean didStart = requiresNewTransaction.execute(status -> {
                     GameSession session = gameSessionRepository.findByIdForUpdate(sessionId).orElse(null);
                     if (session == null || session.getState() != GameSessionState.OPEN
                             || session.getScheduledStartAt().isAfter(now)
@@ -805,15 +807,21 @@ public class BingoGameService {
                 HttpStatus.OK.value(), GameSessionResponse.class, () -> updateSession(sessionId, request));
     }
 
-    @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey) {
         return purchaseTicket(sessionId, principal, idempotencyKey, null, null);
     }
 
-    @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey, BigDecimal expectedTicketPrice, String expectedCurrency) {
+        return retryPublicTicketCodeCollision(() -> requiresNewTransaction.execute(status ->
+                purchaseTicketInTransaction(sessionId, principal, idempotencyKey, expectedTicketPrice,
+                        expectedCurrency)));
+    }
+
+    private IdempotentResult<TicketPurchaseResponse> purchaseTicketInTransaction(Long sessionId,
+            BingoUserPrincipal principal, String idempotencyKey, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
         User player = requirePlayer(principal);
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
@@ -887,16 +895,22 @@ public class BingoGameService {
                 });
     }
 
-    @Transactional
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey) {
         return purchaseTickets(sessionId, principal, request, idempotencyKey, null, null);
     }
 
-    @Transactional
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey, BigDecimal expectedTicketPrice,
             String expectedCurrency) {
+        return retryPublicTicketCodeCollision(() -> requiresNewTransaction.execute(status ->
+                purchaseTicketsInTransaction(sessionId, principal, request, idempotencyKey, expectedTicketPrice,
+                        expectedCurrency)));
+    }
+
+    private IdempotentResult<TicketBulkPurchaseResponse> purchaseTicketsInTransaction(Long sessionId,
+            BingoUserPrincipal principal, TicketBulkPurchaseRequest request, String idempotencyKey,
+            BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
         if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
@@ -1009,7 +1023,7 @@ public class BingoGameService {
             if (sessionIds.isEmpty()) break;
             for (Long sessionId : sessionIds) {
                 try {
-                    Integer count = isolatedSessionTransaction.execute(status -> createAutomaticWinClaims(sessionId));
+                    Integer count = requiresNewTransaction.execute(status -> createAutomaticWinClaims(sessionId));
                     if (count != null) submitted += count;
                 } catch (RuntimeException failure) {
                     log.error("Automatic claims failed for session {}", sessionId, failure);
@@ -1393,6 +1407,33 @@ public class BingoGameService {
                 }
             }
             cause = cause.getCause();
+        }
+        return false;
+    }
+
+    static <T> T retryPublicTicketCodeCollision(Supplier<T> transaction) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transaction.get();
+            } catch (RuntimeException failure) {
+                if (!isDuplicatePublicTicketCodeViolation(failure)
+                        || attempt >= PUBLIC_TICKET_CODE_PURCHASE_MAX_ATTEMPTS) {
+                    throw failure;
+                }
+                log.warn("Public ticket code collision; retrying purchase in a fresh transaction ({}/{})",
+                        attempt + 1, PUBLIC_TICKET_CODE_PURCHASE_MAX_ATTEMPTS);
+            }
+        }
+    }
+
+    private static boolean isDuplicatePublicTicketCodeViolation(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException constraintViolation) {
+                String constraintName = constraintViolation.getConstraintName();
+                if (constraintName != null && constraintName.endsWith("uk_bingo_tickets_code")) {
+                    return true;
+                }
+            }
         }
         return false;
     }

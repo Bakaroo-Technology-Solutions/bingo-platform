@@ -552,6 +552,12 @@
   "privateTicketsPerPlayer": "ትኬቶች በአንድ ተጫዋች",
   "privateWinningPatterns": "የአሸናፊነት ቅርጾች",
   "privatePatternPreviewButton": "የአሸናፊነት ቅርጹን ተመልከት",
+  "privatePatternPreviewSemantics": "የ{pattern} የአሸናፊነት ቅርጽ ቅድመ እይታ። የተደመቁ ሳጥኖች አንድ ትክክለኛ አቀማመጥ ያሳያሉ፤ ነፃው መሃል በራስ-ሰር ይቆጠራል።",
+  "@privatePatternPreviewSemantics": {
+    "placeholders": {
+      "pattern": { "type": "String" }
+    }
+  },
   "privateSectionStart": "የጨዋታ መጀመሪያ",
   "privateScheduledStartMode": "በተወሰነ ጊዜ መጀመር",
   "privateScheduleHelp": "ጨዋታው በተወሰነው ሰዓት በራስ ሰር ይጀምራል። ቢያንስ ሁለት ተጫዋቾች ትኬት ካላቸው አዘጋጁ ቀድሞ ሊጀምረው ይችላል።",

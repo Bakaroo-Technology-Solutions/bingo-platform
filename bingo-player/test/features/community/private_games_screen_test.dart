@@ -68,6 +68,7 @@ void main() {
   testWidgets('creator can preview the selected winning pattern', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     final repository = _RecordingCommunityRepository();
 
     await tester.pumpWidget(
@@ -120,6 +121,15 @@ void main() {
       find.descendant(of: previewDialog, matching: find.byType(Text)),
       findsNothing,
     );
+    expect(
+      tester
+          .getSemantics(
+            find.byKey(const ValueKey('private-pattern-preview-semantics')),
+          )
+          .label,
+      'Winning pattern preview for L shape. '
+      'Highlighted cells show one valid arrangement; the free center counts automatically.',
+    );
     expect(repository.creation, isNull);
 
     final grid = find.byKey(const ValueKey('private-pattern-preview-grid'));
@@ -147,6 +157,7 @@ void main() {
       (unmarkedCell.decoration! as BoxDecoration).color,
       colors.surfaceContainerHighest,
     );
+    semantics.dispose();
   });
 
   testWidgets('private-game load failures never display raw backend details', (

@@ -416,7 +416,7 @@ void main() {
   testWidgets('ticket grid settings change the number of visible columns', (
     tester,
   ) async {
-    await mount(tester, count: 21, ownedCount: 6);
+    await mount(tester, size: const Size(900, 1100), count: 21, ownedCount: 6);
 
     final boardFinder = find.byKey(const ValueKey('multi-ticket-board'));
     SliverGridDelegateWithFixedCrossAxisCount gridDelegate() =>
@@ -450,6 +450,67 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('ticket grid reduces columns when cards would be too narrow', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 4});
+    await mount(tester, size: const Size(320, 800), count: 21, ownedCount: 6);
+
+    final boardFinder = find.byKey(const ValueKey('multi-ticket-board'));
+    final grid =
+        tester.widget<GridView>(boardFinder).gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(grid.crossAxisCount, 1);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('live-ticket-card-101'))).width,
+      greaterThanOrEqualTo(160),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'call history uses five columns on narrow screens at large text',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                child: SingleChildScrollView(
+                  child: BingoNumberBoard(
+                    calledNumbers: const {1, 16, 75},
+                    compactRows: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final board = tester.widget<Table>(
+        find.byKey(const ValueKey('ticket-transparency-number-board')),
+      );
+      expect(board.children, hasLength(16));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('spectator-number-75'))).width,
+        greaterThanOrEqualTo(40),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('player sees all called numbers and ticket progress', (
     tester,
@@ -685,9 +746,14 @@ void main() {
     await tester.pump();
     final cell = find.byKey(const ValueKey('ticket-cell-0-0'));
     await tester.ensureVisible(cell);
+    final number = find.descendant(of: cell, matching: find.text('1'));
     expect(
       tester.getSemantics(cell).flagsCollection.isSelected,
       ui.Tristate.isFalse,
+    );
+    expect(
+      tester.widget<Text>(number).style?.decoration,
+      isNot(TextDecoration.underline),
     );
     await tester.tap(cell);
     await tester.pump();
@@ -696,9 +762,16 @@ void main() {
       ui.Tristate.isTrue,
     );
     expect(
+      tester.widget<Text>(number).style?.decoration,
+      TextDecoration.underline,
+    );
+    expect(
       find.descendant(of: cell, matching: find.byIcon(Icons.check)),
       findsNothing,
     );
+    await tester.tap(cell);
+    await tester.pump();
+    expect(tester.widget<Text>(number).style?.decoration, TextDecoration.none);
     expect(tester.takeException(), isNull);
     semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());

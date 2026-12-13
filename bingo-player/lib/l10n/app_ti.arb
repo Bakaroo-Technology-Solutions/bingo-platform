@@ -519,6 +519,12 @@
   "privateTicketsPerPlayer": "ቲኬታት ንነፍሲ ወከፍ ተጻዋታይ",
   "privateWinningPatterns": "ቅርጽታት ዓወት",
   "privatePatternPreviewButton": "ቅርጺ ዓወት ርአ",
+  "privatePatternPreviewSemantics": "ቅድመ ርእይቶ ቅርጺ ዓወት {pattern}። ዝተደመቑ ሳጹናት ሓደ ቅኑዕ ኣቀማምጣ የርእዩ፤ እቲ ናጻ ማእከል ብኣውቶማቲክ ይቑጸር።",
+  "@privatePatternPreviewSemantics": {
+    "placeholders": {
+      "pattern": { "type": "String" }
+    }
+  },
   "privateSectionStart": "መጀመርታ ጸወታ",
   "privateScheduledStartMode": "ዝተመደበ መጀመርታ",
   "privateScheduleHelp": "እቲ ጸወታ ኣብቲ ዝተመደበ ሰዓት ብኣውቶማቲክ ይጅምር። ክልተ ተጻወትቲ ቲኬት ምስ ዝህልዎም ኣካያዲ ኣቐዲሙ ከጅምሮ ይኽእል።",

@@ -26,50 +26,60 @@ class BingoNumberBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    return Table(
-      key: ValueKey(
-        compactRows
-            ? 'ticket-transparency-number-board'
-            : 'spectator-number-board',
-      ),
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      columnWidths: compactRows ? const {0: FixedColumnWidth(22)} : null,
-      children: compactRows
-          ? [
-              for (var column = 0; column < letters.length; column++)
-                TableRow(
-                  children: [
-                    _letterCell(context, letters[column], compact: true),
-                    for (var row = 0; row < 15; row++)
-                      _number(
-                        context,
-                        column * 15 + row + 1,
-                        localizations,
-                        compact: true,
-                      ),
-                  ],
-                ),
-            ]
-          : [
-              TableRow(
-                children: [
-                  for (final letter in letters)
-                    _letterCell(context, letter, compact: false),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1);
+        final compactMinimumWidth = 22 + 15 * 28 * textScale;
+        final useCompactRows =
+            compactRows &&
+            (!constraints.maxWidth.isFinite ||
+                constraints.maxWidth >= compactMinimumWidth);
+        return Table(
+          key: ValueKey(
+            compactRows
+                ? 'ticket-transparency-number-board'
+                : 'spectator-number-board',
+          ),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          columnWidths: useCompactRows ? const {0: FixedColumnWidth(22)} : null,
+          children: useCompactRows
+              ? [
+                  for (var column = 0; column < letters.length; column++)
+                    TableRow(
+                      children: [
+                        _letterCell(context, letters[column], compact: true),
+                        for (var row = 0; row < 15; row++)
+                          _number(
+                            context,
+                            column * 15 + row + 1,
+                            localizations,
+                            compact: true,
+                          ),
+                      ],
+                    ),
+                ]
+              : [
+                  TableRow(
+                    children: [
+                      for (final letter in letters)
+                        _letterCell(context, letter, compact: false),
+                    ],
+                  ),
+                  for (var row = 0; row < 15; row++)
+                    TableRow(
+                      children: [
+                        for (var column = 0; column < letters.length; column++)
+                          _number(
+                            context,
+                            row + column * 15 + 1,
+                            localizations,
+                            compact: false,
+                          ),
+                      ],
+                    ),
                 ],
-              ),
-              for (var row = 0; row < 15; row++)
-                TableRow(
-                  children: [
-                    for (var column = 0; column < letters.length; column++)
-                      _number(
-                        context,
-                        row + column * 15 + 1,
-                        localizations,
-                        compact: false,
-                      ),
-                  ],
-                ),
-            ],
+        );
+      },
     );
   }
 

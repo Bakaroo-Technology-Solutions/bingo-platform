@@ -1585,29 +1585,49 @@ class _TicketsCard extends ConsumerWidget {
             )
           else if (selectedTicket != null || showAllTickets) ...[
             if (showAllTickets)
-              GridView.builder(
-                key: const ValueKey('multi-ticket-board'),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: boardTickets.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: boardTickets.length == 1
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final preferredColumns = boardTickets.length == 1
                       ? 1
-                      : preferences.ticketGridColumns,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8,
-                  childAspectRatio: 1.15,
-                ),
-                itemBuilder: (context, index) {
-                  final ticket = boardTickets[index];
-                  return _TicketGridCard(
-                    ticket: ticket,
-                    ticketOrdinal: ordinalFor(ticket),
-                    totalOwnedTickets: totalOwnedTicketCount,
-                    calledNumbers: state.calledNumbers,
-                    state: state,
-                    localizations: localizations,
-                    onTap: () => controller.selectTicketById(ticket.id),
+                      : preferences.ticketGridColumns;
+                  final textScale = MediaQuery.textScalerOf(
+                    context,
+                  ).scale(1).clamp(1.0, 2.0);
+                  final minimumCardWidth = 160 * textScale;
+                  const spacing = 8.0;
+                  final fittingColumns = constraints.maxWidth.isFinite
+                      ? ((constraints.maxWidth + spacing) /
+                                (minimumCardWidth + spacing))
+                            .floor()
+                            .clamp(1, boardTickets.length)
+                            .toInt()
+                      : boardTickets.length;
+                  final columns = preferredColumns < fittingColumns
+                      ? preferredColumns
+                      : fittingColumns;
+                  return GridView.builder(
+                    key: const ValueKey('multi-ticket-board'),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: boardTickets.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: spacing,
+                      mainAxisSpacing: spacing,
+                      childAspectRatio: 1.15,
+                    ),
+                    itemBuilder: (context, index) {
+                      final ticket = boardTickets[index];
+                      return _TicketGridCard(
+                        ticket: ticket,
+                        ticketOrdinal: ordinalFor(ticket),
+                        totalOwnedTickets: totalOwnedTicketCount,
+                        calledNumbers: state.calledNumbers,
+                        state: state,
+                        localizations: localizations,
+                        onTap: () => controller.selectTicketById(ticket.id),
+                      );
+                    },
                   );
                 },
               )
@@ -2591,8 +2611,13 @@ class _TicketCell extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 color: numberColor,
-                                fontWeight: isDrawn
-                                    ? FontWeight.w700
+                                decoration: isCalled
+                                    ? TextDecoration.underline
+                                    : TextDecoration.none,
+                                decorationColor: numberColor,
+                                decorationThickness: 2,
+                                fontWeight: isCalled
+                                    ? FontWeight.w800
                                     : FontWeight.w500,
                               ),
                         ),

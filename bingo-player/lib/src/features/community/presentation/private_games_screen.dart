@@ -1136,37 +1136,51 @@ class _PrivatePatternPreviewGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final markedCells = _privatePatternPreviewCells(pattern);
-    return GridView.builder(
-      key: const ValueKey('private-pattern-preview-grid'),
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: 25,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 5,
-        crossAxisSpacing: 4,
-        mainAxisSpacing: 4,
+    return Semantics(
+      key: const ValueKey('private-pattern-preview-semantics'),
+      container: true,
+      label: localizations.privatePatternPreviewSemantics(
+        _privatePatternLabel(localizations, pattern),
       ),
-      itemBuilder: (context, index) {
-        final marked = markedCells.contains(index);
-        final freeCenter = index == 12;
-        return Container(
-          key: ValueKey('private-pattern-preview-cell-$index'),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: marked ? colors.primary : colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: colors.outlineVariant),
+      child: ExcludeSemantics(
+        child: GridView.builder(
+          key: const ValueKey('private-pattern-preview-grid'),
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 25,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 5,
+            crossAxisSpacing: 4,
+            mainAxisSpacing: 4,
           ),
-          child: freeCenter
-              ? Icon(
-                  Icons.star_rounded,
-                  key: const ValueKey('private-pattern-preview-free-center'),
-                  color: marked ? colors.onPrimary : colors.onSurfaceVariant,
-                )
-              : null,
-        );
-      },
+          itemBuilder: (context, index) {
+            final marked = markedCells.contains(index);
+            final freeCenter = index == 12;
+            return Container(
+              key: ValueKey('private-pattern-preview-cell-$index'),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: marked ? colors.primary : colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: freeCenter
+                  ? Icon(
+                      Icons.star_rounded,
+                      key: const ValueKey(
+                        'private-pattern-preview-free-center',
+                      ),
+                      color: marked
+                          ? colors.onPrimary
+                          : colors.onSurfaceVariant,
+                    )
+                  : null,
+            );
+          },
+        ),
+      ),
     );
   }
 }
