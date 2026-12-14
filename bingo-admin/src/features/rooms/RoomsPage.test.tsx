@@ -298,7 +298,7 @@ describe("RoomsPage", () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapper });
 
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Review" }));
     expect(await screen.findByRole("heading", { name: "Edit room" })).toBeInTheDocument();
     const saveButton = screen.getByRole("button", { name: "Save changes" });
     expect(saveButton).toBeDisabled();

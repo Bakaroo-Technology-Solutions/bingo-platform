@@ -1,5 +1,5 @@
 import { PlayerNameLink } from "../../components/PlayerNameLink";
-import { formatEthiopianDate } from "../../utils/ethiopianDateTime";
+import { formatDeviceDate } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -171,7 +171,7 @@ export function PlayersPage() {
                   <TableCell align="right">
                     {player.supportTicketCount}
                   </TableCell>
-                  <TableCell>{formatEthiopianDate(player.createdAt)}</TableCell>
+                  <TableCell>{formatDeviceDate(player.createdAt)}</TableCell>
                 </TableRow>
               ))}
               {playersQuery.data && players.length === 0 ? (

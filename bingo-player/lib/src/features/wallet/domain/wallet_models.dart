@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
+
 class WalletBalance {
   const WalletBalance({
     required this.walletId,
@@ -27,7 +29,7 @@ class WalletBalance {
       promotionalBalance: json['promotionalBalance'] as num? ?? 0,
       totalBalance: json['totalBalance'] as num? ?? 0,
       updatedAt:
-          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       minimumDepositAmount: json['minimumDepositAmount']?.toString() ?? '0.01',
       maximumDepositAmount:
@@ -91,7 +93,7 @@ class WalletTransaction {
       note: json['note']?.toString(),
       metadataJson: json['metadataJson']?.toString(),
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
@@ -202,9 +204,9 @@ class WalletTransferResponse {
       recipientBalanceAfter: json['recipientBalanceAfter'] as num? ?? 0,
       note: json['note']?.toString(),
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
-      completedAt: DateTime.tryParse(json['completedAt']?.toString() ?? ''),
+      completedAt: tryParseApiInstant(json['completedAt']?.toString() ?? ''),
       failureReason: json['failureReason']?.toString(),
     );
   }
@@ -240,9 +242,9 @@ class WalletOwnTransfer {
         currency: json['currency']?.toString() ?? '',
         status: json['status']?.toString() ?? '',
         createdAt:
-            DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+            tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
-        completedAt: DateTime.tryParse(json['completedAt']?.toString() ?? ''),
+        completedAt: tryParseApiInstant(json['completedAt']?.toString() ?? ''),
       );
 }
 
@@ -343,10 +345,10 @@ class DepositClaim {
           json['normalizedTelebirrReference']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
       submittedAt:
-          DateTime.tryParse(json['submittedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['submittedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       reviewedBy: (json['reviewedBy'] as num?)?.toInt(),
-      reviewedAt: DateTime.tryParse(json['reviewedAt']?.toString() ?? ''),
+      reviewedAt: tryParseApiInstant(json['reviewedAt']?.toString() ?? ''),
       reviewNote: json['reviewNote']?.toString(),
       paymentInstructions: json['paymentInstructions'] is Map
           ? PaymentInstructions.fromJson(
@@ -453,7 +455,7 @@ class WalletWithdrawal {
     accountName: j['accountName']?.toString() ?? '',
     status: j['status']?.toString() ?? '',
     createdAt:
-        DateTime.tryParse(j['createdAt']?.toString() ?? '') ??
+        tryParseApiInstant(j['createdAt']?.toString() ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0),
     phoneNumber: j['phoneNumber']?.toString(),
     bankName: j['bankName']?.toString(),

@@ -681,13 +681,13 @@ export function RoomsPage() {
                         {formatEthiopianDateTime(room.updatedAt)}
                       </TableCell>
                       <TableCell align="right">
-                        <AdminActionButton action="edit"
+                        <AdminActionButton action="review"
                           size="small"
                           onClick={() =>
                             navigate(`/rooms/${room.id}/edit${location.search}`)
                           }
                         >
-                          {t("Edit")}
+                          {t("Review")}
                         </AdminActionButton>
                       </TableCell>
                     </TableRow>

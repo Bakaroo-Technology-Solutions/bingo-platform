@@ -2,6 +2,7 @@ import 'community_info_button.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
@@ -402,7 +403,7 @@ Future<void> _showInvite(BuildContext context, String code, String? expiry) {
           if (expiry != null)
             Text(
               EthiopianDateTime.dateTime(
-                DateTime.parse(expiry),
+                parseApiInstant(expiry),
                 languageCode: Localizations.localeOf(context).languageCode,
               ),
             ),
