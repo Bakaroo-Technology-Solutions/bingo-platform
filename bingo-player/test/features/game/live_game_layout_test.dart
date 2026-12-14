@@ -1123,6 +1123,21 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('active games hide the generic claim submission hint', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(selectedClaimPattern: null);
+    await tester.pump();
+    expect(
+      find.text(
+        'Your claim will be submitted automatically when you complete a winning pattern.',
+      ),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('BINGO headers use distinct colors and rounded corners', (
     tester,
   ) async {
@@ -1348,6 +1363,8 @@ void main() {
       lessThanOrEqualTo(844),
     );
     expect(find.text('Main Hall'), findsNothing);
+    expect(find.text('Claim history'), findsNothing);
+    expect(find.textContaining('Approved prizes are paid'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('live-game-details')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
@@ -1355,6 +1372,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Main Hall'), findsWidgets);
+    expect(find.text('Claim history'), findsNothing);
+    expect(find.textContaining('Approved prizes are paid'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

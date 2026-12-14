@@ -187,11 +187,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                 ),
                 const SizedBox(height: 16),
                 _GameRulesCard(session: session),
-                _ClaimHistoryCard(state: state, localizations: localizations),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(localizations.claimSettlementUnavailableBody),
-                ),
               ],
             ),
           ),
@@ -374,17 +369,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                           localizations: localizations,
                           purchasesEnabled: purchasesEnabled,
                         ),
-                      const SizedBox(height: 16),
-                      _ClaimHistoryCard(
-                        state: state,
-                        localizations: localizations,
-                      ),
-                      const SizedBox(height: 16),
-                      SectionCard(
-                        child: Text(
-                          localizations.claimSettlementUnavailableBody,
-                        ),
-                      ),
                     ],
                   ],
                 ),
@@ -2316,13 +2300,11 @@ class _ClaimCard extends StatelessWidget {
                 ],
               ),
             )
-          else if (state.isClaimWindowOpen)
+          else if (state.isClaimWindowOpen && state.isTerminalSession)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                state.isTerminalSession
-                    ? localizations.ticketDidNotWin
-                    : localizations.claimWaitingForWin,
+                localizations.ticketDidNotWin,
                 textAlign: TextAlign.center,
               ),
             ),
@@ -2352,114 +2334,6 @@ class _ClaimCard extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _ClaimHistoryCard extends StatelessWidget {
-  const _ClaimHistoryCard({required this.state, required this.localizations});
-
-  final LiveGameState state;
-  final AppLocalizations localizations;
-
-  @override
-  Widget build(BuildContext context) {
-    final claims = List<WinClaimRecord>.from(
-      state.claimPage?.content ?? const <WinClaimRecord>[],
-    )..sort((left, right) => right.createdAt.compareTo(left.createdAt));
-    final sessionId = state.session?.id;
-    final sessionClaims = sessionId == null
-        ? claims
-        : claims.where((claim) => claim.sessionId == sessionId).toList();
-
-    return SectionCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            localizations.claimHistoryTitle,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          if (sessionClaims.isEmpty)
-            AppStatusView(
-              title: localizations.emptyState,
-              message: localizations.noClaimsForGame,
-            )
-          else
-            Column(
-              children: [
-                for (final claim in sessionClaims)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SectionCard(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${claim.claimedPattern} • ${_claimStatusLabel(localizations, claim.status)}',
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                              ),
-                              _ClaimStatusChip(
-                                status: claim.status,
-                                localizations: localizations,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${localizations.drawSnapshotLabel}: ${claim.drawSequenceSnapshot}',
-                          ),
-                          Text(
-                            '${localizations.calledNumbersLabel}: ${claim.calledNumbersSnapshot.join(', ')}',
-                          ),
-                          Text(
-                            '${localizations.serverValidationLabel}: ${claim.serverValidationPassed ? localizations.claimPatternApproved : localizations.claimPatternFailed}',
-                          ),
-                          if (claim.reviewNote != null)
-                            Text(
-                              '${localizations.reviewNoteLabel}: ${claim.reviewNote}',
-                            ),
-                          if (claim.prizeAmount != null)
-                            Text(
-                              '${claim.prizeAmount} ${claim.prizeCurrency ?? ""} · ${claim.prizeStatus == "SETTLED"
-                                  ? localizations.prizePaid
-                                  : claim.prizeStatus == "PENDING" && !claim.settlementEnabled
-                                  ? localizations.prizeSettlementPaused
-                                  : localizations.prizeAwaitingPayment}',
-                            ),
-                          if (claim.entitlementId != null)
-                            Text(
-                              '${localizations.claimSettlementLabel}: #${claim.entitlementId}',
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-String _claimStatusLabel(AppLocalizations localizations, String status) {
-  switch (status.toUpperCase()) {
-    case 'PENDING_REVIEW':
-      return localizations.claimPatternPending;
-    case 'APPROVED':
-      return localizations.claimPatternApproved;
-    case 'REJECTED':
-      return localizations.claimPatternRejected;
-    case 'FAILED_SERVER_VALIDATION':
-      return localizations.claimPatternFailed;
-    default:
-      return status;
   }
 }
 
@@ -2662,17 +2536,5 @@ class _BingoHeaderCell extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _ClaimStatusChip extends StatelessWidget {
-  const _ClaimStatusChip({required this.status, required this.localizations});
-
-  final String status;
-  final AppLocalizations localizations;
-
-  @override
-  Widget build(BuildContext context) {
-    return Chip(label: Text(_claimStatusLabel(localizations, status)));
   }
 }
