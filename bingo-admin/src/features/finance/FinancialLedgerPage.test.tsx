@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  financialLedgerBackfillReport,
   financialLedgerJournal,
   financialLedgerJournals,
   financialLedgerTrialBalance,
@@ -22,6 +23,7 @@ vi.mock("../../api/admin", () => ({
 }));
 
 const journalMock = vi.mocked(financialLedgerJournal);
+const backfillMock = vi.mocked(financialLedgerBackfillReport);
 const journalsMock = vi.mocked(financialLedgerJournals);
 const trialBalanceMock = vi.mocked(financialLedgerTrialBalance);
 const reconciliationMock = vi.mocked(financialLedgerWalletReconciliation);
@@ -40,6 +42,7 @@ describe("FinancialLedgerPage", () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    backfillMock.mockReset();
     journalMock.mockReset();
     journalsMock.mockReset().mockResolvedValue({
       content: [{
@@ -125,6 +128,39 @@ describe("FinancialLedgerPage", () => {
 
     expect(await screen.findByText("PLAYER_WALLET_LIABILITY")).toBeInTheDocument();
     expect(screen.getByText("Ticket sales")).toBeInTheDocument();
+  });
+
+  it("passes the journal search and paging filters to the API", async () => {
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await screen.findByTestId("financial-ledger-journal-8");
+
+    expect(journalsMock).toHaveBeenCalledWith(undefined, "ETB", undefined, 0, 25);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Search source, event, reference, or description" }),
+      "withdrawal",
+    );
+
+    await waitFor(() => expect(journalsMock).toHaveBeenLastCalledWith("withdrawal", "ETB", undefined, 0, 25));
+  });
+
+  it("loads and displays the read-only historical backfill preview on demand", async () => {
+    backfillMock.mockResolvedValue({
+      dryRun: true,
+      walletTransactionsScanned: 12,
+      journalsPlanned: 3,
+      journalsPosted: 0,
+      journalsAlreadyPosted: 9,
+      walletsOutOfBalance: 2,
+      exceptions: ["wallet transaction #5: missing transfer evidence"],
+      exceptionsTruncated: false,
+    });
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+
+    expect(backfillMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Preview historical backfill" }));
+
+    expect(await screen.findByText(/12 wallet transactions scanned/)).toBeInTheDocument();
+    expect(screen.getByText("wallet transaction #5: missing transfer evidence")).toBeInTheDocument();
   });
 
   it("loads the trial balance for the selected currency", async () => {

@@ -723,20 +723,6 @@ export function RoomsPage() {
 
         {isEditorPage ? (
           <>
-            {isEditPage ? (
-              <Box
-                display="flex"
-                justifyContent="space-between"
-                alignItems="center"
-                gap={2}
-                flexWrap="wrap"
-              >
-                <Typography variant="h4">{t("Edit room")}</Typography>
-                <Button variant="outlined" onClick={cancelEditor}>
-                  {t("Back to rooms")}
-                </Button>
-              </Box>
-            ) : null}
             <EditorSurface>
               <Box
                 sx={{
@@ -745,80 +731,73 @@ export function RoomsPage() {
                   justifyContent: "space-between",
                   gap: 2,
                   flexWrap: "wrap",
-                  px: { xs: 2, md: 3 },
-                  py: 2.5,
+                  px: { xs: 2, md: 2.5 },
+                  py: 1.25,
                   borderBottom: "1px solid",
                   borderColor: "divider",
                   bgcolor: "grey.50",
                 }}
               >
                 <Typography variant="h5">{t("Room details")}</Typography>
-                {isCreatePage ? (
+                {isEditorPage ? (
                   <Button variant="outlined" onClick={cancelEditor}>
                     {t("Back to rooms")}
                   </Button>
                 ) : null}
               </Box>
-              <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 2.5 } }}>
-                <Grid container spacing={2.5}>
+              <Box sx={{ px: { xs: 1.5, md: 2 }, py: { xs: 1.5, md: 2 } }}>
+                <Grid container spacing={1.5}>
                   <Grid item xs={12} lg={isEditPage ? 9 : 12}>
-                    <Stack spacing={2.5}>
+                    <Stack spacing={1.5}>
                       {pendingError ? (
                         <Alert severity="error">{t(pendingError)}</Alert>
                       ) : null}
-                      <Grid container spacing={1.5}>
-                        <Grid item xs={12} md={6}>
-                          <TextField
-                            label={t("Room name")}
-                            value={draft?.name ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({ ...draft, name: e.target.value })
-                            }
-                            fullWidth
-                            required
-                          />
-                        </Grid>
-                        <Grid item xs={12} md={6}>
-                          <TextField
-                            label={t("Currency")}
-                            value={draft?.currency ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                currency: e.target.value.toUpperCase(),
-                              })
-                            }
-                            fullWidth
-                            required
-                          />
-                        </Grid>
-                        {!isCreatePage ? (
-                          <Grid item xs={12}>
-                            <TextField
-                              label={t("Game rules")}
-                              value={draft?.description ?? ""}
-                              onChange={(e) =>
-                                draft &&
-                                setDraft({
-                                  ...draft,
-                                  description: e.target.value,
-                                })
-                              }
-                              fullWidth
-                              multiline
-                              minRows={2}
-                            />
-                          </Grid>
-                        ) : null}
-                        <Grid item xs={12}>
-                          <Typography variant="h6" sx={{ mt: 0.5 }}>
-                            {t("Ticket and session settings")}
-                          </Typography>
-                        </Grid>
+                      <Stack spacing={1.5}>
+                        <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+                          <Stack spacing={1}>
+                            <Box>
+                              <Typography variant="h6">{t("Basic information")}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {t("Set the room name and the currency used for tickets and prizes.")}
+                              </Typography>
+                            </Box>
+                            <Grid container spacing={1.5}>
+                              <Grid item xs={12} md={6}>
+                                <TextField
+                                  size="small"
+                                  label={t("Room name")}
+                                  value={draft?.name ?? ""}
+                                  onChange={(e) => draft && setDraft({ ...draft, name: e.target.value })}
+                                  fullWidth
+                                  required
+                                />
+                              </Grid>
+                              <Grid item xs={12} md={6}>
+                                <TextField
+                                  size="small"
+                                  label={t("Currency")}
+                                  value={draft?.currency ?? ""}
+                                  onChange={(e) => draft && setDraft({ ...draft, currency: e.target.value.toUpperCase() })}
+                                  fullWidth
+                                  required
+                                />
+                              </Grid>
+                            </Grid>
+                          </Stack>
+                        </Paper>
+
+                        <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+                          <Stack spacing={1}>
+                            <Box>
+                              <Typography variant="h6">{t("Ticket pricing")}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {t("Choose the ticket price and the share of sales reserved for prizes.")}
+                              </Typography>
+                            </Box>
+                            <Grid container spacing={1.5}>
                         <Grid item xs={12} md={4}>
                           <TextField
+                            size="small"
                             label={t("Ticket price")}
                             value={draft?.ticketPrice ?? ""}
                             onChange={(e) =>
@@ -833,6 +812,7 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12} md={4}>
                           <TextField
+                            size="small"
                             label={t("Prize percentage (%)")}
                             type="number"
                             value={draft?.prizePercentage ?? ""}
@@ -844,12 +824,25 @@ export function RoomsPage() {
                               })
                             }
                             inputProps={{ min: 0, max: 100, step: 0.01 }}
-                            helperText={t("Percentage of ticket sales allocated to prizes.")}
                             fullWidth
                           />
                         </Grid>
+                            </Grid>
+                          </Stack>
+                        </Paper>
+
+                        <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+                          <Stack spacing={1}>
+                            <Box>
+                              <Typography variant="h6">{t("Session settings")}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {t("Set when sessions are suggested and how many players and tickets each session allows.")}
+                              </Typography>
+                            </Box>
+                            <Grid container spacing={1.5}>
                         <Grid item xs={12} md={4}>
                           <TextField
+                            size="small"
                             label={t("Timezone")}
                             value={draft?.timezone ?? ""}
                             onChange={(e) =>
@@ -861,6 +854,7 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12} md={4}>
                           <TextField
+                            size="small"
                             select
                             label={t("Suggested session cadence")}
                             value={draft?.scheduleRule ?? ""}
@@ -891,6 +885,7 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12} md={6}>
                           <TextField
+                            size="small"
                             label={t("Session capacity")}
                             value={draft?.sessionCapacity ?? ""}
                             onChange={(e) =>
@@ -905,6 +900,7 @@ export function RoomsPage() {
                         </Grid>
                         <Grid item xs={12} md={6}>
                           <TextField
+                            size="small"
                             label={t("Max tickets per player")}
                             value={draft?.maxTicketsPerPlayer ?? ""}
                             onChange={(e) =>
@@ -917,8 +913,13 @@ export function RoomsPage() {
                             fullWidth
                           />
                         </Grid>
-                        <Grid item xs={12}>
-                          <Stack spacing={1.25}>
+                            </Grid>
+                          </Stack>
+                        </Paper>
+
+                        <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+                          <Stack spacing={1}>
+                          <Stack spacing={1}>
                             <Box
                               display="flex"
                               alignItems="center"
@@ -932,7 +933,7 @@ export function RoomsPage() {
                                 </Typography>
                               </div>
                             </Box>
-                            <Stack spacing={1.5}>
+                            <Stack spacing={1}>
                               {(draft?.configuredPrizes ?? []).map(
                                 (prize, index) => (
                                   <Paper
@@ -1063,15 +1064,20 @@ export function RoomsPage() {
                               )}
                             </Stack>
                           </Stack>
-                        </Grid>
-                      </Grid>
+                        </Stack>
+                        </Paper>
+
                       <Paper
                         variant="outlined"
-                        sx={{ p: 1.5, borderRadius: 2 }}
+                        sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}
                       >
-                        <Typography variant="h6" sx={{ mb: 0.5 }}>
-                          {t("Room rules")}
-                        </Typography>
+                        <Stack spacing={1}>
+                          <Box>
+                            <Typography variant="h6">{t("Availability and rules")}</Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              {t("Review the fixed room behavior and choose whether this room is available to players.")}
+                            </Typography>
+                          </Box>
                         <FormControlLabel
                           control={<Checkbox checked disabled />}
                           label={t(
@@ -1094,7 +1100,9 @@ export function RoomsPage() {
                           }
                           label={t("Room is active")}
                         />
+                        </Stack>
                       </Paper>
+                    </Stack>
                     </Stack>
                   </Grid>
                   {isEditPage ? (
@@ -1111,7 +1119,7 @@ export function RoomsPage() {
                         <Typography variant="subtitle1" sx={{ mb: 1 }}>
                           {t("Room history")}
                         </Typography>
-                        <Stack spacing={2}>
+                        <Stack spacing={1.25}>
                           <Box>
                             <Typography
                               variant="caption"
@@ -1181,8 +1189,8 @@ export function RoomsPage() {
                   display: "flex",
                   justifyContent: "flex-end",
                   gap: 1,
-                  px: { xs: 2, md: 3 },
-                  py: 1.5,
+                  px: { xs: 1.5, md: 2 },
+                  py: 1,
                   borderTop: "1px solid",
                   borderColor: "divider",
                   bgcolor: "grey.50",

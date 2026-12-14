@@ -4,16 +4,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -86,6 +93,77 @@ class FinancialLedgerServiceTest {
 
         assertEquals("LEDGER_LINES_REQUIRED", failure.getCode());
         verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void rejectsAnIdempotentRetryWithDifferentPostingReference() throws Exception {
+        FinancialLedgerPosting original = posting(List.of(
+                FinancialLedgerLine.debit("BANK_CASH_ASSET", null, new BigDecimal("10.00")),
+                FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", 17L, new BigDecimal("10.00"))));
+        mockExistingJournal(original);
+        FinancialLedgerPosting retry = new FinancialLedgerPosting(
+                original.sourceType(), original.sourceId(), original.eventType(), original.operationId(),
+                "different-reference", original.currency(), original.description(), original.synthetic(),
+                original.actorUserId(), original.reversalOfJournalId(), original.postedAt(), original.lines());
+
+        ConflictException failure = assertThrows(ConflictException.class, () -> service.post(retry));
+
+        assertEquals("LEDGER_SOURCE_EVENT_CONFLICT", failure.getCode());
+    }
+
+    @Test
+    void rejectsAnIdempotentRetryWithDifferentActor() throws Exception {
+        FinancialLedgerPosting original = posting(List.of(
+                FinancialLedgerLine.debit("BANK_CASH_ASSET", null, new BigDecimal("10.00")),
+                FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", 17L, new BigDecimal("10.00"))));
+        mockExistingJournal(original);
+        FinancialLedgerPosting retry = new FinancialLedgerPosting(
+                original.sourceType(), original.sourceId(), original.eventType(), original.operationId(),
+                original.postingReference(), original.currency(), original.description(), original.synthetic(),
+                99L, original.reversalOfJournalId(), original.postedAt(), original.lines());
+
+        ConflictException failure = assertThrows(ConflictException.class, () -> service.post(retry));
+
+        assertEquals("LEDGER_SOURCE_EVENT_CONFLICT", failure.getCode());
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private void mockExistingJournal(FinancialLedgerPosting existing) throws Exception {
+        doAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            RowMapper mapper = invocation.getArgument(1);
+            if (sql.contains("from financial_ledger_journals")) {
+                ResultSet result = org.mockito.Mockito.mock(ResultSet.class);
+                when(result.getLong("id")).thenReturn(41L);
+                when(result.getString("source_type")).thenReturn(existing.sourceType());
+                when(result.getString("source_id")).thenReturn(existing.sourceId());
+                when(result.getString("event_type")).thenReturn(existing.eventType());
+                when(result.getString("operation_id")).thenReturn(existing.operationId());
+                when(result.getString("posting_reference")).thenReturn(existing.postingReference());
+                when(result.getString("currency")).thenReturn(existing.currency());
+                when(result.getString("description")).thenReturn(existing.description());
+                when(result.getBoolean("synthetic")).thenReturn(existing.synthetic());
+                when(result.getObject("actor_user_id")).thenReturn(existing.actorUserId());
+                when(result.getObject("reversal_of_journal_id")).thenReturn(existing.reversalOfJournalId());
+                when(result.getTimestamp("posted_at")).thenReturn(Timestamp.from(existing.postedAt()));
+                return List.of(mapper.mapRow(result, 0));
+            }
+            if (sql.contains("from financial_ledger_journal_lines")) {
+                java.util.ArrayList<Object> rows = new java.util.ArrayList<>();
+                for (FinancialLedgerLine line : existing.lines()) {
+                    ResultSet result = org.mockito.Mockito.mock(ResultSet.class);
+                    when(result.getString("account_code")).thenReturn(line.accountCode());
+                    when(result.getLong("wallet_owner_id")).thenReturn(line.walletOwnerId() == null
+                            ? 0L : line.walletOwnerId());
+                    when(result.wasNull()).thenReturn(line.walletOwnerId() == null);
+                    when(result.getBigDecimal("debit_amount")).thenReturn(line.debitAmount());
+                    when(result.getBigDecimal("credit_amount")).thenReturn(line.creditAmount());
+                    rows.add(mapper.mapRow(result, rows.size()));
+                }
+                return rows;
+            }
+            throw new AssertionError("Unexpected ledger query: " + sql);
+        }).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
     }
 
     private FinancialLedgerPosting posting(List<FinancialLedgerLine> lines) {

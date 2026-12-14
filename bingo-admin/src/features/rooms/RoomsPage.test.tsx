@@ -212,7 +212,8 @@ describe("RoomsPage", () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
 
-    await screen.findByRole("textbox", { name: "Game rules" });
+    await screen.findByRole("textbox", { name: "Room name" });
+    expect(screen.queryByRole("textbox", { name: "Game rules" })).not.toBeInTheDocument();
     const previewButtons = screen.getAllByRole("button", {
       name: "Preview pattern",
     });
@@ -299,7 +300,9 @@ describe("RoomsPage", () => {
     render(<RoomsPage />, { wrapper: createWrapper });
 
     await user.click(await screen.findByRole("button", { name: "Review" }));
-    expect(await screen.findByRole("heading", { name: "Edit room" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Room details" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Edit room" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to rooms" })).toBeInTheDocument();
     const saveButton = screen.getByRole("button", { name: "Save changes" });
     expect(saveButton).toBeDisabled();
 
@@ -436,9 +439,8 @@ describe("RoomsPage", () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
 
-    expect(
-      await screen.findByRole("textbox", { name: "Game rules" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Room name" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Game rules" })).not.toBeInTheDocument();
     expect(screen.getByText("Prize 1")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add prize" }),

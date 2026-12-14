@@ -210,6 +210,8 @@ public class FinancialLedgerService {
                 || !Objects.equals(existing.description(), posting.description())
                 || existing.synthetic() != posting.synthetic()
                 || !Objects.equals(existing.operationId(), posting.operationId())
+                || !Objects.equals(existing.postingReference(), posting.postingReference())
+                || !Objects.equals(existing.actorUserId(), posting.actorUserId())
                 || !Objects.equals(existing.reversalOfJournalId(), posting.reversalOfJournalId())) {
             return false;
         }
