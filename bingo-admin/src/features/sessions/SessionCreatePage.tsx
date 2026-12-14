@@ -33,8 +33,8 @@ import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from ".
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import {
   BingoPatternPreviewDialog,
-  type BingoPatternValue,
 } from "../rooms/BingoPatternPreviewDialog";
+import type { BingoPatternValue } from "../rooms/bingoPatternPreview";
 
 const prizePatterns = [
   "LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE",

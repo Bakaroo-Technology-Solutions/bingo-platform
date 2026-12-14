@@ -46,9 +46,8 @@ import { canCancelSession, sessionCancellationResult } from "./sessionCancellati
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import {
   BingoPatternPreviewDialog,
-  isBingoPatternValue,
-  type BingoPatternValue,
 } from "../rooms/BingoPatternPreviewDialog";
+import { isBingoPatternValue, type BingoPatternValue } from "../rooms/bingoPatternPreview";
 
 const allowedStates: Record<string, string[]> = {
   DRAFT: ["OPEN", "CANCELLED"],

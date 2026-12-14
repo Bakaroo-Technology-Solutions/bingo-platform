@@ -52,8 +52,8 @@ import { translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import {
   BingoPatternPreviewDialog,
-  type BingoPatternValue,
 } from "./BingoPatternPreviewDialog";
+import type { BingoPatternValue } from "./bingoPatternPreview";
 
 const scheduleOptions = [
   { value: "HOURLY", label: "Hourly" },
