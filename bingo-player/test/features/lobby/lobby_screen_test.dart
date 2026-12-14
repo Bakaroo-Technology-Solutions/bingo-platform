@@ -455,6 +455,29 @@ void main() {
     );
   });
 
+  testWidgets('ticket purchase input allows configured limits above ten', (
+    tester,
+  ) async {
+    final repository = _LobbyRepository(
+      sessions: [_session(12, 'OPEN', 1, maxTicketsPerPlayer: 15)],
+    );
+    await tester.pumpWidget(
+      _app(
+        repository,
+        enableTicketPurchases: true,
+        gameRepository: _FakeGameRepository(ownedTicketCount: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    await tester.tap(find.byKey(const ValueKey('buy-tickets-12')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maximum tickets you can buy: 14'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'oversized lobby purchase offers remaining tickets and No exits',
     (tester) async {
@@ -802,7 +825,6 @@ void main() {
       expect(find.text('Not playable: $state'), findsOneWidget);
       expect(find.byKey(const ValueKey('buy-ticket-button')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
     }
   });
 

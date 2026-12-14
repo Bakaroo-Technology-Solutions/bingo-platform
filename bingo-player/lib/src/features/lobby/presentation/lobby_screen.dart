@@ -30,8 +30,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const int _maxTicketPurchaseQuantity = 10;
-
 final lobbyRoomsProvider = FutureProvider.autoDispose<List<BingoRoom>>((ref) {
   return ref.read(lobbyRepositoryProvider).getRooms();
 });
@@ -1064,9 +1062,8 @@ class _SessionList extends StatelessWidget {
                   purchasesEnabled &&
                   session.state.toUpperCase() == 'OPEN' &&
                   session.availableSeats > 0 &&
-                  ownedTicketCount <
-                      (session.maxTicketsPerPlayer ??
-                          _maxTicketPurchaseQuantity) &&
+                  (session.maxTicketsPerPlayer == null ||
+                      ownedTicketCount < session.maxTicketsPerPlayer!) &&
                   (salesCutoff == null || DateTime.now().isBefore(salesCutoff));
               if (embedded) {
                 return Card(
@@ -1289,16 +1286,11 @@ Future<void> _buyTickets(
     }
     return;
   }
+  final remainingCapacity = session.availableSeats;
   final remainingPlayerLimit = session.maxTicketsPerPlayer == null
-      ? _maxTicketPurchaseQuantity
-      : (session.maxTicketsPerPlayer! - owned).clamp(
-          0,
-          _maxTicketPurchaseQuantity,
-        );
-  final maxQuantity = [
-    _maxTicketPurchaseQuantity,
-    remainingPlayerLimit,
-  ].reduce((a, b) => a < b ? a : b);
+      ? remainingCapacity
+      : session.maxTicketsPerPlayer! - owned;
+  final maxQuantity = remainingPlayerLimit.clamp(0, remainingCapacity).toInt();
   if (maxQuantity == 0) {
     if (context.mounted) {
       final message = session.availableSeats == 0

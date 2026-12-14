@@ -915,7 +915,9 @@ public class BingoGameService {
             BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
-        if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
+        if (count < 1) {
+            throw new BadRequestException("INVALID_TICKET_COUNT", "Buy at least 1 ticket per request");
+        }
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         BingoRoom room = session.getRoom();

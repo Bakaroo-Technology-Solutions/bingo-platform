@@ -1027,10 +1027,11 @@ class _SessionSummaryCard extends ConsumerWidget {
 
   Future<void> _confirmPurchase(BuildContext context, WidgetRef ref) async {
     final owned = state.ticketPage?.totalElements ?? 0;
+    final remainingCapacity = session.availableSeats;
     final playerRemaining = session.maxTicketsPerPlayer == null
-        ? 10
-        : (session.maxTicketsPerPlayer! - owned).clamp(0, 10);
-    final maxQuantity = [10, playerRemaining].reduce((a, b) => a < b ? a : b);
+        ? remainingCapacity
+        : session.maxTicketsPerPlayer! - owned;
+    final maxQuantity = playerRemaining.clamp(0, remainingCapacity).toInt();
     if (maxQuantity < 1) {
       final message = session.availableSeats < 1
           ? localizations.ticketsSoldOutTitle

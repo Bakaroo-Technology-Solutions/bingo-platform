@@ -137,6 +137,9 @@ describe("PlayerAppPage", () => {
     renderPage();
 
     await user.click(await screen.findByRole("tab", { name: "Android APK" }));
+    expect(screen.getByText(
+      "When replacing an existing APK, the current file is backed up on the server before the public download is updated. Maximum size: 100 MB.",
+    )).toBeInTheDocument();
     const file = new File(["valid apk"], "bingo-player.apk", {
       type: "application/vnd.android.package-archive",
     });
