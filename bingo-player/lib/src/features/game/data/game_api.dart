@@ -305,13 +305,15 @@ class GameApi {
   }
 
   Future<List<String>> getSpectatorWinningPatterns(int sessionId) async {
+    return (await getSpectatorBoard(sessionId)).winningPatterns;
+  }
+
+  Future<SpectatorBoardResponse> getSpectatorBoard(int sessionId) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/api/v1/sessions/$sessionId/spectator-board',
       );
-      return (response.data?['winningPatterns'] as List<dynamic>? ?? const [])
-          .whereType<String>()
-          .toList();
+      return SpectatorBoardResponse.fromJson(response.data ?? const {});
     } on DioException catch (error) {
       throw mapDioError(error);
     }

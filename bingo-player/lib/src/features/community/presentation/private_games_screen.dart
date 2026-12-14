@@ -664,6 +664,22 @@ class _CreatePrivateGameScreenState
     }
   }
 
+  void _showPatternPreview() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        key: const ValueKey('private-pattern-preview-dialog'),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: _PrivatePatternPreviewGrid(pattern: _pattern),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
@@ -852,6 +868,7 @@ class _CreatePrivateGameScreenState
                         ),
                         const SizedBox(height: PlayerSpacing.md),
                         DropdownButtonFormField<String>(
+                          key: const ValueKey('private-winning-pattern'),
                           initialValue: _pattern,
                           isExpanded: true,
                           decoration: InputDecoration(
@@ -885,6 +902,15 @@ class _CreatePrivateGameScreenState
                                   _pattern = value;
                                   _changed();
                                 }),
+                        ),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            key: const ValueKey('preview-winning-pattern'),
+                            onPressed: _busy ? null : _showPatternPreview,
+                            icon: const Icon(Icons.visibility_outlined),
+                            label: Text(l.privatePatternPreviewButton),
+                          ),
                         ),
                       ],
                     ),
@@ -1075,3 +1101,86 @@ String _privatePatternLabel(AppLocalizations l, String pattern) =>
       'OUTER_FRAME' => l.patternOuterFrame,
       _ => pattern.replaceAll('_', ' '),
     };
+
+Set<int> _privatePatternPreviewCells(String pattern) => switch (pattern) {
+  'LINE' => {for (var column = 0; column < 5; column++) 10 + column},
+  'TWO_LINES' => {
+    for (var column = 0; column < 5; column++) column,
+    for (var column = 0; column < 5; column++) 20 + column,
+  },
+  'FULL_HOUSE' => {for (var index = 0; index < 25; index++) index},
+  'FOUR_CORNERS' => {0, 4, 20, 24},
+  'POSTAGE_STAMP' => {0, 1, 5, 6},
+  'X_SHAPE' => {0, 4, 6, 8, 12, 16, 18, 20, 24},
+  'T_SHAPE' => {
+    for (var column = 0; column < 5; column++) column,
+    for (var row = 1; row < 5; row++) row * 5 + 2,
+  },
+  'L_SHAPE' => {
+    for (var row = 0; row < 5; row++) row * 5,
+    for (var column = 0; column < 5; column++) 20 + column,
+  },
+  'OUTER_FRAME' => {
+    for (var index = 0; index < 5; index++) index,
+    for (var index = 0; index < 5; index++) 20 + index,
+    for (var row = 1; row < 4; row++) row * 5,
+    for (var row = 1; row < 4; row++) row * 5 + 4,
+  },
+  _ => const {},
+};
+
+class _PrivatePatternPreviewGrid extends StatelessWidget {
+  const _PrivatePatternPreviewGrid({required this.pattern});
+
+  final String pattern;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    final markedCells = _privatePatternPreviewCells(pattern);
+    return Semantics(
+      key: const ValueKey('private-pattern-preview-semantics'),
+      container: true,
+      label: localizations.privatePatternPreviewSemantics(
+        _privatePatternLabel(localizations, pattern),
+      ),
+      child: ExcludeSemantics(
+        child: GridView.builder(
+          key: const ValueKey('private-pattern-preview-grid'),
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 25,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 5,
+            crossAxisSpacing: 4,
+            mainAxisSpacing: 4,
+          ),
+          itemBuilder: (context, index) {
+            final marked = markedCells.contains(index);
+            final freeCenter = index == 12;
+            return Container(
+              key: ValueKey('private-pattern-preview-cell-$index'),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: marked ? colors.primary : colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: freeCenter
+                  ? Icon(
+                      Icons.star_rounded,
+                      key: const ValueKey(
+                        'private-pattern-preview-free-center',
+                      ),
+                      color: marked
+                          ? colors.onPrimary
+                          : colors.onSurfaceVariant,
+                    )
+                  : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

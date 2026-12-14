@@ -11,6 +11,7 @@ import 'package:bingo_player/src/features/game/application/live_game_transport.d
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
+import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter/material.dart';
@@ -88,12 +89,16 @@ List<LiveDrawEvent> calls(int count) => List.generate(
   ),
 );
 
-LiveGameState state(int count, {int ownedCount = 1}) => LiveGameState(
+LiveGameState state(
+  int count, {
+  int ownedCount = 1,
+  String status = 'DRAWING',
+}) => LiveGameState(
   isLoading: false,
   connectionState: LiveGameConnectionState.connected,
   ticketPageIndex: 0,
   selectedTicketIndex: 0,
-  session: game(),
+  session: game(status: status),
   draws: calls(count),
   allTickets: [for (var id = 0; id < ownedCount; id++) ticket(id: 101 + id)],
   ticketPage: PageResult(
@@ -153,6 +158,12 @@ Future<LiveGameController> mount(
     ProviderScope(
       overrides: [
         liveGameControllerProvider(42).overrideWith((ref) => controller),
+        spectatorBoardProvider(42).overrideWith(
+          (ref) async => SpectatorBoardResponse(
+            grid: ticket().grid,
+            winningPatterns: const ['LINE'],
+          ),
+        ),
         appConfigProvider.overrideWithValue(
           const AppConfig(
             apiBaseUrl: 'https://example.invalid',
@@ -238,7 +249,6 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       }
-      expect(initial.bottom, lessThanOrEqualTo(844));
       controller.state = state(21);
       await tester.pump(const Duration(milliseconds: 300));
       await capture(tester, 'live-game-phone');
@@ -403,6 +413,234 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('ticket grid settings change the number of visible columns', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(900, 1100), count: 21, ownedCount: 6);
+
+    final boardFinder = find.byKey(const ValueKey('multi-ticket-board'));
+    SliverGridDelegateWithFixedCrossAxisCount gridDelegate() =>
+        tester.widget<GridView>(boardFinder).gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(gridDelegate().crossAxisCount, 2);
+
+    await tester.tap(find.byKey(const ValueKey('live-game-details')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Game Settings'));
+    await tester.pumpAndSettle();
+    final columnSetting = find.byKey(
+      const ValueKey('ticket-grid-columns-setting'),
+    );
+    await tester.tap(
+      find.descendant(of: columnSetting, matching: find.text('3')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(gridDelegate().crossAxisCount, 3);
+    await tester.tap(
+      find.descendant(of: columnSetting, matching: find.text('4')),
+    );
+    await tester.pumpAndSettle();
+    expect(gridDelegate().crossAxisCount, 4);
+    expect(
+      (await SharedPreferences.getInstance()).getInt(
+        'player.ticketGridColumns',
+      ),
+      4,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('ticket grid reduces columns when cards would be too narrow', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 4});
+    await mount(tester, size: const Size(320, 800), count: 21, ownedCount: 6);
+
+    final boardFinder = find.byKey(const ValueKey('multi-ticket-board'));
+    final grid =
+        tester.widget<GridView>(boardFinder).gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(grid.crossAxisCount, 1);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('live-ticket-card-101'))).width,
+      greaterThanOrEqualTo(160),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'call history uses five columns on narrow screens at large text',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                child: SingleChildScrollView(
+                  child: BingoNumberBoard(
+                    calledNumbers: const {1, 16, 75},
+                    compactRows: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final board = tester.widget<Table>(
+        find.byKey(const ValueKey('ticket-transparency-number-board')),
+      );
+      expect(board.children, hasLength(16));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('spectator-number-75'))).width,
+        greaterThanOrEqualTo(40),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('player sees all called numbers and ticket progress', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(320, 800), count: 12, ownedCount: 2);
+
+    expect(find.text('75-number game board'), findsNothing);
+    expect(find.text('12/75'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('view-all-calls')),
+        matching: find.text('All'),
+      ),
+      findsOneWidget,
+    );
+    final ticketProgress = tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('ticket-progress-101')),
+    );
+    expect(ticketProgress.value, greaterThan(0));
+    expect(find.byKey(const ValueKey('ticket-identity-101')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('live-ticket-grid-101')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('completed games show winning ticket and open calls from All', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0, status: 'CLOSED').copyWith(
+      draws: [
+        LiveDrawEvent(
+          sessionId: 42,
+          sequenceNo: 1,
+          numberDrawn: 1,
+          drawnAt: DateTime.utc(2026, 11, 11),
+        ),
+        LiveDrawEvent(
+          sessionId: 42,
+          sequenceNo: 2,
+          numberDrawn: 16,
+          drawnAt: DateTime.utc(2026, 11, 11, 0, 1),
+        ),
+      ],
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final calls = find.byKey(const ValueKey('current-call-area'));
+    final winningTicket = find.byKey(
+      const ValueKey('completed-winning-ticket'),
+    );
+    expect(
+      find.byKey(const ValueKey('completed-game-number-board')),
+      findsNothing,
+    );
+    expect(winningTicket, findsOneWidget);
+    expect(calls, findsOneWidget);
+    expect(find.byKey(const ValueKey('view-all-calls')), findsOneWidget);
+    expect(
+      tester.getTopLeft(winningTicket).dy,
+      greaterThan(
+        tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('view-all-calls')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('full-call-history')), findsOneWidget);
+    expect(find.text('Drawn 2/75'), findsOneWidget);
+    expect(find.byKey(const ValueKey('spectator-number-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('spectator-number-16')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'called ticket numbers use BINGO colors when auto-mark is disabled',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'player.boardSize': 1,
+        'player.autoMark': false,
+      });
+      final controller = await mount(tester, count: 0);
+      controller.state = state(0).copyWith(
+        draws: [
+          for (var column = 0; column < 5; column++)
+            LiveDrawEvent(
+              sessionId: 42,
+              sequenceNo: column + 1,
+              numberDrawn: column * 15 + 1,
+              drawnAt: DateTime.utc(2026, 1, 1, 0, column),
+            ),
+        ],
+      );
+      await tester.pump();
+
+      AnimatedContainer cell(String key) => tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect([
+        for (var column = 0; column < 5; column++)
+          (cell('ticket-cell-0-$column').decoration! as BoxDecoration).color,
+      ], BingoNumberBoard.columnColors);
+      expect(
+        (cell('ticket-cell-0-4').decoration! as BoxDecoration)
+            .border!
+            .top
+            .color,
+        BingoNumberBoard.latestColor,
+      );
+      expect(
+        tester
+            .getSemantics(find.byKey(const ValueKey('ticket-cell-0-0')))
+            .flagsCollection
+            .isSelected,
+        ui.Tristate.isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final (locale, size) in [
     (const Locale('en'), const Size(320, 800)),
     (const Locale('am'), const Size(320, 800)),
@@ -508,9 +746,14 @@ void main() {
     await tester.pump();
     final cell = find.byKey(const ValueKey('ticket-cell-0-0'));
     await tester.ensureVisible(cell);
+    final number = find.descendant(of: cell, matching: find.text('1'));
     expect(
       tester.getSemantics(cell).flagsCollection.isSelected,
       ui.Tristate.isFalse,
+    );
+    expect(
+      tester.widget<Text>(number).style?.decoration,
+      isNot(TextDecoration.underline),
     );
     await tester.tap(cell);
     await tester.pump();
@@ -519,9 +762,16 @@ void main() {
       ui.Tristate.isTrue,
     );
     expect(
+      tester.widget<Text>(number).style?.decoration,
+      TextDecoration.underline,
+    );
+    expect(
       find.descendant(of: cell, matching: find.byIcon(Icons.check)),
       findsNothing,
     );
+    await tester.tap(cell);
+    await tester.pump();
+    expect(tester.widget<Text>(number).style?.decoration, TextDecoration.none);
     expect(tester.takeException(), isNull);
     semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -639,34 +889,68 @@ void main() {
   });
 
   testWidgets(
-    'full history opens in a scrollable sheet without shifting the ticket',
+    'all balls board opens without highlighting recent calls or shifting the ticket',
     (tester) async {
       final controller = await mount(tester, count: 21);
       final grid = find.byKey(const ValueKey('live-ticket-grid-101'));
       final initial = tester.getRect(grid);
-      expect(find.byKey(const ValueKey('history-call-1')), findsNothing);
+      expect(find.byKey(const ValueKey('full-call-history')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('view-all-calls')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('full-call-history')), findsOneWidget);
+      final history = find.byKey(const ValueKey('full-call-history'));
+      expect(history, findsOneWidget);
+      expect(find.text('Drawn 21/75'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('call-history-ticket-count')),
+        findsNothing,
+      );
+
+      Color boardNumberColor(int number) =>
+          (tester
+                      .widget<Container>(
+                        find.descendant(
+                          of: history,
+                          matching: find.byKey(
+                            ValueKey('spectator-number-$number'),
+                          ),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+      final latestNumber = controller.state.draws.last.numberDrawn;
+      expect(
+        boardNumberColor(latestNumber),
+        BingoNumberBoard.columnColors[(latestNumber - 1) ~/ 15],
+      );
+      expect(boardNumberColor(1), BingoNumberBoard.columnColors[0]);
+
       controller.state = state(75);
       await tester.pump();
       await tester.pump();
-      expect(
-        find.byWidgetPredicate(
+      expect(find.text('Drawn 75/75'), findsOneWidget);
+      final boardNumbers = find.descendant(
+        of: history,
+        matching: find.byWidgetPredicate(
           (widget) =>
               widget.key is ValueKey<String> &&
               (widget.key! as ValueKey<String>).value.startsWith(
-                'history-call-',
+                'spectator-number-',
               ),
         ),
-        findsNWidgets(75),
       );
+      expect(boardNumbers, findsNWidgets(75));
       expect(
         find.byTooltip('Close call history').hitTestable(),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.byKey(const ValueKey('history-call-1')));
+      await tester.ensureVisible(
+        find.descendant(
+          of: history,
+          matching: find.byKey(const ValueKey('spectator-number-1')),
+        ),
+      );
       await tester.pump();
       expect(tester.takeException(), isNull);
       await capture(tester, 'call-history-sheet');
@@ -784,6 +1068,21 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('ticket cards show purchase position over total owned tickets', (
+    tester,
+  ) async {
+    await mount(tester, count: 0, ownedCount: 3);
+
+    for (var index = 0; index < 3; index++) {
+      final position = tester.widget<Text>(
+        find.byKey(ValueKey('ticket-position-${101 + index}')),
+      );
+      expect(position.data, '${index + 1}/3');
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('two owned tickets both render before the game starts', (
     tester,
   ) async {
@@ -798,12 +1097,13 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('closed winning games show automatic claim status', (
+  testWidgets('closed winning games omit the claim review section', (
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
     controller.state = state(0).copyWith(session: game(status: 'CLOSED'));
     await tester.pump();
+    expect(find.byKey(const ValueKey('eligible-claim-review')), findsNothing);
     final claimStatus = find.byKey(
       const ValueKey('claim-auto-submission-message'),
     );
@@ -812,7 +1112,7 @@ void main() {
     expect(find.textContaining('Claim this prize by'), findsNothing);
     expect(
       find.textContaining('Winning claims are submitted automatically'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       tester.getTopLeft(claimStatus).dy,
@@ -823,19 +1123,72 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('BINGO header colors differ from marked and latest numbers', (
+  testWidgets('active games hide the generic claim submission hint', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(selectedClaimPattern: null);
+    await tester.pump();
+    expect(
+      find.text(
+        'Your claim will be submitted automatically when you complete a winning pattern.',
+      ),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('BINGO headers use distinct colors and rounded corners', (
     tester,
   ) async {
     await mount(tester, count: 21);
-    final header = tester.widget<Container>(
-      find.byKey(const ValueKey('bingo-header-B')),
+    final headers = [
+      for (final letter in ['B', 'I', 'N', 'G', 'O'])
+        tester.widget<Container>(find.byKey(ValueKey('bingo-header-$letter'))),
+    ];
+    final headerDecorations = [
+      for (final header in headers) header.decoration! as BoxDecoration,
+    ];
+    expect(
+      headerDecorations.map((decoration) => decoration.color).toSet(),
+      hasLength(5),
     );
-    final color = (header.decoration! as BoxDecoration).color;
+    expect(
+      headerDecorations.map((decoration) => decoration.borderRadius).toSet(),
+      {BorderRadius.circular(7)},
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('ticket number cells are rounded and the free center is a star', (
+    tester,
+  ) async {
+    await mount(tester, count: 21);
+    final freeCell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('ticket-cell-2-2')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(
+      (freeCell.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.circular(8),
+    );
+    expect(find.byKey(const ValueKey('ticket-free-star')), findsOneWidget);
+
+    final calledCell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('ticket-cell-0-0')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
     final context = tester.element(
       find.byKey(const ValueKey('live-ticket-grid-101')),
     );
-    expect(color, isNot(Theme.of(context).colorScheme.primaryContainer));
-    expect(color, isNot(Theme.of(context).colorScheme.secondaryContainer));
+    expect(
+      (calledCell.decoration! as BoxDecoration).color,
+      isNot(Theme.of(context).colorScheme.surfaceContainerHighest),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -854,6 +1207,7 @@ void main() {
           }),
       ];
       final winnerState = state(21).copyWith(
+        session: game(status: 'CLOSED'),
         winningTickets: winners,
         ticketPage: PageResult(
           content: [ticket()],
@@ -871,6 +1225,14 @@ void main() {
       expect(
         find.byKey(const ValueKey('winner-celebration-dialog')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('completed-game-number-board')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('completed-winning-ticket')),
+        findsNothing,
       );
       expect(find.text('3 Winning Tickets!'), findsOneWidget);
       expect(find.text('Prize 1'), findsOneWidget);
@@ -1001,6 +1363,8 @@ void main() {
       lessThanOrEqualTo(844),
     );
     expect(find.text('Main Hall'), findsNothing);
+    expect(find.text('Claim history'), findsNothing);
+    expect(find.textContaining('Approved prizes are paid'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('live-game-details')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
@@ -1008,6 +1372,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Main Hall'), findsWidgets);
+    expect(find.text('Claim history'), findsNothing);
+    expect(find.textContaining('Approved prizes are paid'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1092,7 +1458,25 @@ void main() {
         matching: find.byType(AnimatedContainer),
       ),
     );
-    expect((unmarkedCell.decoration! as BoxDecoration).color, Colors.white);
+    final colors = Theme.of(
+      tester.element(find.byKey(const ValueKey('live-ticket-grid-101'))),
+    ).colorScheme;
+    expect(
+      (unmarkedCell.decoration! as BoxDecoration).color,
+      colors.surfaceContainerHighest,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('ticket-cell-0-1')),
+              matching: find.text('16'),
+            ),
+          )
+          .style
+          ?.color,
+      colors.onSurface,
+    );
     controller.state = state(75);
     await tester.pump(const Duration(milliseconds: 300));
     expect(

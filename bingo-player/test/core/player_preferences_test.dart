@@ -51,6 +51,30 @@ void main() {
     expect(preferences.selectedTicketIds, {2});
   });
 
+  test(
+    'ticket grid column preference persists and rejects invalid stored values',
+    () async {
+      SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 3});
+      final preferences = PlayerPreferences();
+      await preferences.load();
+      expect(preferences.ticketGridColumns, 3);
+
+      await preferences.setTicketGridColumns(4);
+      expect(preferences.ticketGridColumns, 4);
+      expect(
+        (await SharedPreferences.getInstance()).getInt(
+          'player.ticketGridColumns',
+        ),
+        4,
+      );
+
+      SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 99});
+      final reloaded = PlayerPreferences();
+      await reloaded.load();
+      expect(reloaded.ticketGridColumns, 2);
+    },
+  );
+
   test('pattern priorities are distinct and limited to three', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = PlayerPreferences();
@@ -93,6 +117,7 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({
         'player.boardSize': 99,
+        'player.ticketGridColumns': 99,
         'player.selectionColor': 999,
         'player.ticketSortPriorities': ['LINE', 'LINE', 'BOGUS', 'X_SHAPE'],
         'player.manualMarks.account-1-session-2.10': ['0', '-1', '76', '24'],
@@ -100,6 +125,7 @@ void main() {
       final preferences = PlayerPreferences();
       await preferences.load();
       expect(preferences.cardsOnBoard, 2);
+      expect(preferences.ticketGridColumns, 2);
       expect(
         preferences.selectionColorIndex,
         PlayerPreferences.selectionColors.length - 1,
