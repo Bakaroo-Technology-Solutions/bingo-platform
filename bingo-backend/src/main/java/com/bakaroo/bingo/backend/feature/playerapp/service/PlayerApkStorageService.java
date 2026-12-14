@@ -14,8 +14,11 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -24,11 +27,16 @@ import org.springframework.web.multipart.MultipartFile;
 public class PlayerApkStorageService {
     public static final long MAX_APK_SIZE_BYTES = 100L * 1024 * 1024;
     private static final String APK_FILENAME = "bingo-player-android.apk";
+    private static final DateTimeFormatter BACKUP_TIMESTAMP_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC);
     private static final Set<PosixFilePermission> PUBLIC_READ_FILE_PERMISSIONS = Set.of(
             PosixFilePermission.OWNER_READ,
             PosixFilePermission.OWNER_WRITE,
             PosixFilePermission.GROUP_READ,
             PosixFilePermission.OTHERS_READ);
+    private static final Set<PosixFilePermission> PRIVATE_BACKUP_FILE_PERMISSIONS = Set.of(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE);
 
     private final boolean enabled;
     private final Path storageDirectory;
@@ -87,14 +95,48 @@ public class PlayerApkStorageService {
             apkValidator.validate(temporaryApk);
             Files.setPosixFilePermissions(temporaryApk, PUBLIC_READ_FILE_PERMISSIONS);
             Path target = apkPath();
-            try {
-                Files.move(temporaryApk, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporaryApk, target, StandardCopyOption.REPLACE_EXISTING);
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("The configured APK path is not a regular file");
+                }
+                backupCurrentApk(target);
             }
+            moveFile(temporaryApk, target, true);
             return releaseMetadata(target);
         } finally {
             Files.deleteIfExists(temporaryApk);
+        }
+    }
+
+    private void backupCurrentApk(Path currentApk) throws IOException {
+        Path backupDirectory = storageDirectory.resolve("backups");
+        Files.createDirectories(backupDirectory);
+        Path temporaryBackup = Files.createTempFile(backupDirectory, ".bingo-player-android-backup-", ".tmp");
+        Path backup = backupDirectory.resolve(
+                "bingo-player-android-" + BACKUP_TIMESTAMP_FORMATTER.format(Instant.now()) + "-" + UUID.randomUUID()
+                        + ".apk");
+        try {
+            Files.copy(currentApk, temporaryBackup, StandardCopyOption.REPLACE_EXISTING);
+            Files.setPosixFilePermissions(temporaryBackup, PRIVATE_BACKUP_FILE_PERMISSIONS);
+            moveFile(temporaryBackup, backup, false);
+        } finally {
+            Files.deleteIfExists(temporaryBackup);
+        }
+    }
+
+    private static void moveFile(Path source, Path target, boolean replaceExisting) throws IOException {
+        try {
+            if (replaceExisting) {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            }
+        } catch (AtomicMoveNotSupportedException exception) {
+            if (replaceExisting) {
+                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(source, target);
+            }
         }
     }
 

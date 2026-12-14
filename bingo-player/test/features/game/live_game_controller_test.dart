@@ -14,7 +14,11 @@ import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-GameSession _session({String state = 'STARTED', DateTime? endedAt}) {
+GameSession _session({
+  String state = 'STARTED',
+  DateTime? endedAt,
+  int maxTicketsPerPlayer = 5,
+}) {
   return GameSession(
     id: 42,
     roomId: 8,
@@ -27,7 +31,7 @@ GameSession _session({String state = 'STARTED', DateTime? endedAt}) {
     ticketPrice: 100,
     currency: 'ETB',
     sessionCapacity: 20,
-    maxTicketsPerPlayer: 5,
+    maxTicketsPerPlayer: maxTicketsPerPlayer,
     ticketSalesCloseOnSessionStart: true,
     allowMultipleWinnersPerPrize: true,
     claimWindowSeconds: 3600,
@@ -407,6 +411,38 @@ void main() {
     expect(repo.purchaseKeys, hasLength(1));
     expect(controller.state.isPurchasingTicket, false);
   });
+
+  test(
+    'bulk purchase accepts quantities above ten within session limits',
+    () async {
+      final repo = _FakeRepo();
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authState,
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: _NoopTransport(),
+      );
+      addTearDown(controller.dispose);
+      controller.state = LiveGameState(
+        isLoading: false,
+        connectionState: LiveGameConnectionState.connected,
+        session: _session(maxTicketsPerPlayer: 20),
+        ticketPageIndex: 0,
+        selectedTicketIndex: 0,
+      );
+
+      final result = await controller.purchaseTickets(11);
+
+      expect(result.purchasedCount, 11);
+      expect(repo.ownedTickets, hasLength(11));
+      expect(repo.purchaseKeys, hasLength(1));
+    },
+  );
 
   test(
     'purchase summary uses returned ticket count and authoritative charge',
