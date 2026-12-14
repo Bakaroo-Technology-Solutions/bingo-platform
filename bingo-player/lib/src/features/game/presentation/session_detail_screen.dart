@@ -39,7 +39,9 @@ class SessionDetailScreen extends ConsumerStatefulWidget {
 class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     with WidgetsBindingObserver {
   final Set<String> _celebratedWins = {};
+  final Set<int> _completedGameSummariesShown = {};
   bool _celebrationQueued = false;
+  bool _completedGameSummaryQueued = false;
   late final ScreenAwakeController _screenAwakeController;
 
   Set<String> _winKeys(List<TicketResponse> tickets) => {
@@ -76,6 +78,58 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         _maybeCelebrate(
           ref.read(liveGameControllerProvider(widget.session.id)),
         );
+      }
+    });
+  }
+
+  void _maybeShowCompletedGameSummary(
+    LiveGameState state,
+    AsyncValue<SpectatorBoardResponse>? board,
+  ) {
+    final session = state.session ?? widget.session;
+    final isCompletedGame =
+        session.state == 'CLOSED' || session.state == 'SETTLED';
+    if (_completedGameSummaryQueued ||
+        _completedGameSummariesShown.contains(session.id) ||
+        state.isLoading ||
+        !isCompletedGame ||
+        state.winningTickets.isNotEmpty ||
+        board == null ||
+        board.isLoading) {
+      return;
+    }
+
+    _completedGameSummaryQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final latest = ref.read(liveGameControllerProvider(widget.session.id));
+      final latestSession = latest.session ?? widget.session;
+      final latestIsCompleted =
+          latestSession.state == 'CLOSED' || latestSession.state == 'SETTLED';
+      final latestBoard = ref.read(spectatorBoardProvider(latestSession.id));
+      if (latest.isLoading ||
+          !latestIsCompleted ||
+          latest.winningTickets.isNotEmpty ||
+          latestBoard.isLoading) {
+        _completedGameSummaryQueued = false;
+        return;
+      }
+
+      _completedGameSummariesShown.add(latestSession.id);
+      try {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          builder: (_) => _CompletedGameSummaryDialog(
+            sessionId: latestSession.id,
+            calledNumbers: latest.calledNumbers.toSet(),
+            latestNumber: latest.draws.isEmpty
+                ? null
+                : latest.draws.last.numberDrawn,
+          ),
+        );
+      } finally {
+        _completedGameSummaryQueued = false;
       }
     });
   }
@@ -140,6 +194,13 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         .watch(appConfigProvider)
         .playerTicketPurchasesEnabled;
     final session = state.session ?? widget.session;
+    final isCompletedGame =
+        session.state == 'CLOSED' || session.state == 'SETTLED';
+    final spectatorBoard =
+        isCompletedGame && state.winningTickets.isEmpty && session.id > 0
+        ? ref.watch(spectatorBoardProvider(session.id))
+        : null;
+    _maybeShowCompletedGameSummary(state, spectatorBoard);
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
     final connectionLabel = state.isTerminalSession
         ? localizations.liveConnectionFinished
@@ -461,14 +522,6 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
     final ticketList = state.allTickets.isNotEmpty
         ? state.allTickets
         : state.ticketPage?.content ?? const <TicketResponse>[];
-    final sessionId = state.session?.id ?? 0;
-    final sessionStatus = state.session?.state.toUpperCase();
-    final isCompletedGame =
-        sessionStatus == 'CLOSED' || sessionStatus == 'SETTLED';
-    final spectatorBoard =
-        isCompletedGame && state.winningTickets.isEmpty && sessionId > 0
-        ? ref.watch(spectatorBoardProvider(sessionId))
-        : null;
     final accountId =
         state.selectedTicket?.ownerId ??
         (ticketList.isEmpty ? 0 : ticketList.first.ownerId);
@@ -575,16 +628,6 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                   localizations: localizations,
                   showAllTickets: true,
                 ),
-                if (spectatorBoard != null) ...[
-                  const SizedBox(height: 8),
-                  _CompletedWinningTicketCard(
-                    board: spectatorBoard,
-                    calledNumbers: state.calledNumbers.toSet(),
-                    localizations: localizations,
-                    onRetry: () =>
-                        ref.invalidate(spectatorBoardProvider(sessionId)),
-                  ),
-                ],
               ],
             ),
           ),
@@ -2119,59 +2162,112 @@ class _CompletedWinningTicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return SectionCard(
       key: const ValueKey('completed-winning-ticket'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.emoji_events, color: colors.primary),
-              const SizedBox(width: 8),
-              Text(
-                localizations.winningTicketTitle,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ],
+      child: board.when(
+        loading: () => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 8),
+                Text(localizations.loading),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          board.when(
-            loading: () => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+        ),
+        error: (error, stackTrace) => AppStatusView(
+          title: localizations.winningTicketTitle,
+          message: localizations.winningTicketLoadFailed,
+          actionLabel: localizations.retry,
+          onAction: onRetry,
+        ),
+        data: (response) {
+          if (response.winningPatterns.isEmpty ||
+              response.grid.length != 5 ||
+              response.grid.any((row) => row.length != 5)) {
+            return AppStatusView(
+              title: localizations.winningTicketTitle,
+              message: localizations.winningTicketNotAvailable,
+            );
+          }
+          return _CompletedWinningTicketGrid(
+            grid: response.grid,
+            calledNumbers: calledNumbers,
+            localizations: localizations,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CompletedGameSummaryDialog extends ConsumerWidget {
+  const _CompletedGameSummaryDialog({
+    required this.sessionId,
+    required this.calledNumbers,
+    required this.latestNumber,
+  });
+
+  final int sessionId;
+  final Set<int> calledNumbers;
+  final int? latestNumber;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localizations = AppLocalizations.of(context)!;
+    final board = ref.watch(spectatorBoardProvider(sessionId));
+    return Dialog.fullscreen(
+      key: const ValueKey('completed-game-summary'),
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(localizations.winningTicketTitle),
+          leading: IconButton(
+            key: const ValueKey('completed-game-summary-close'),
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close),
+          ),
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _CompletedWinningTicketCard(
+                board: board,
+                calledNumbers: calledNumbers,
+                localizations: localizations,
+                onRetry: () =>
+                    ref.invalidate(spectatorBoardProvider(sessionId)),
+              ),
+              const SizedBox(height: 12),
+              SectionCard(
+                key: const ValueKey('completed-game-number-board'),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const CircularProgressIndicator(),
+                    Text(
+                      localizations.fullGameBoardTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${localizations.drawnCountLabel} ${calledNumbers.length}/75',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
                     const SizedBox(height: 8),
-                    Text(localizations.loading),
+                    BingoNumberBoard(
+                      calledNumbers: calledNumbers,
+                      latestNumber: latestNumber,
+                    ),
                   ],
                 ),
               ),
-            ),
-            error: (error, stackTrace) => AppStatusView(
-              title: localizations.winningTicketTitle,
-              message: localizations.winningTicketLoadFailed,
-              actionLabel: localizations.retry,
-              onAction: onRetry,
-            ),
-            data: (response) {
-              if (response.winningPatterns.isEmpty ||
-                  response.grid.length != 5 ||
-                  response.grid.any((row) => row.length != 5)) {
-                return AppStatusView(
-                  title: localizations.winningTicketTitle,
-                  message: localizations.winningTicketNotAvailable,
-                );
-              }
-              return _CompletedWinningTicketGrid(
-                grid: response.grid,
-                calledNumbers: calledNumbers,
-                localizations: localizations,
-              );
-            },
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
