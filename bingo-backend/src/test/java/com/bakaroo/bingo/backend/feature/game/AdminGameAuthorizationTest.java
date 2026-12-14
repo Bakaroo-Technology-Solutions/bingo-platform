@@ -196,8 +196,13 @@ class AdminGameAuthorizationTest {
 
         @Bean
         BingoGameService bingoGameService(GameSessionRepository sessions, TicketRepository tickets) {
-            return new BingoGameService(null, sessions, tickets, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null,
+            return new BingoGameService(
+                    null, sessions, tickets,
+                    null, null, null, null, null, null,
+                    null, null, null, null, null,
+                    null, null, null,
+                    null, null, null,
+                    null, null,
                     mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class), null);
         }

@@ -55,22 +55,19 @@ or release certification.
 ## Win-claim review and prize entitlements
 
 - Server validation establishes whether a submitted claim is eligible for
-  review; Admin approval records the claim decision and creates a pending prize
-  entitlement. Approval alone does not credit a Player wallet.
-- Wallet-path settlement is a separate Admin action guarded by the payout
-  policy, authoritative winner-share checks, entitlement/session locks, and a
-  settlement reference. A repeated settlement with that same entitlement and
-  reference replays the existing result; a different reference cannot settle
-  it again.
-- Cash entitlements remain pending/unresolved in the Admin and Player
-  workflows. There is no Admin or Player cash settlement path; the Admin UI
-  must not display a pending cash entitlement as paid.
-- Current Admin wallet settlement records the wallet balance movement and its
-  `PRIZE_CREDIT` transaction. It does not write a balanced general-ledger
-  journal in the current implementation. The payout policy remains fail-closed;
-  do not treat that operational transaction as double-entry accounting or
-  enable production payouts until Finance approves the accounting design and
-  the corresponding journal is implemented and reconciled.
+  review. In the current wallet path, Admin approval creates the prize
+  entitlement, credits the Player wallet, records `PRIZE_CREDIT`, and posts
+  balanced journals for the prize expense/payable and payable/wallet-liability
+  movements in the same service transaction.
+- The prize amount comes from authoritative winner-share logic and is protected
+  by the claim/session and entitlement checks. A valid rejected claim is held
+  in prize suspense; failed server validation does not create a payable.
+- Only the `PLAYER_WALLET` settlement path is implemented; there is no cash
+  settlement path.
+- The Admin finance ledger exposes journals, trial balance, and wallet-liability
+  reconciliation. These remain draft accounting mappings; do not enable
+  production payouts or historical backfill until Finance approves the
+  accounting design and reconciliation is complete.
 
 ## Environment and approval boundaries
 

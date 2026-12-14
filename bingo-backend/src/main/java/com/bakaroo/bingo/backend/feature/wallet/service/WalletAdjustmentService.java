@@ -19,6 +19,9 @@ import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
@@ -46,10 +49,12 @@ public class WalletAdjustmentService {
     private final boolean simulationEnabled;
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
+    private final FinancialLedgerService financialLedgerService;
 
     public WalletAdjustmentService(JdbcTemplate jdbc, UserRepository users, WalletRepository wallets,
             WalletTransactionRepository transactions, LocalFinancialSimulationGuard simulationGuard,
             IdempotencyService idempotencyService, RequestHashService requestHashService,
+            FinancialLedgerService financialLedgerService,
             @Value("${app.wallet.adjustment-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.users = users;
@@ -59,6 +64,7 @@ public class WalletAdjustmentService {
         this.simulationEnabled = simulationEnabled;
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
+        this.financialLedgerService = financialLedgerService;
         simulationGuard.validateConfiguration(simulationEnabled, "Wallet adjustment");
     }
 
@@ -157,6 +163,21 @@ public class WalletAdjustmentService {
                 wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
                 "WALLET_ADJUSTMENT_REQUEST", requestId, input.reviewNote().trim(),
                 "{\"journalId\":" + journalId + ",\"simulated\":true}", now));
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "WALLET_ADJUSTMENT_REQUEST",
+                requestId.toString(),
+                "ADJUSTMENT_APPROVED",
+                request.operationId(),
+                postingReference,
+                "ETB",
+                "Simulated wallet adjustment: " + input.reviewNote().trim(),
+                true,
+                checker.getId(),
+                request.makerId(),
+                now,
+                List.of(
+                        FinancialLedgerLine.debit(debitAccount, credit ? null : request.playerId(), magnitude),
+                        FinancialLedgerLine.credit(creditAccount, credit ? request.playerId() : null, magnitude))));
         jdbc.update("""
                 update wallet_adjustment_requests
                 set status='APPROVED', checker_user_id=?, review_note=?, reviewed_at=?

@@ -785,6 +785,72 @@ export interface WalletTransferDetailResponse {
   ledgerEntries: WalletTransferLedgerEntryResponse[];
 }
 
+export interface FinancialLedgerJournalSummary {
+  id: number;
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  operationId: string | null;
+  postingReference: string | null;
+  currency: string;
+  description: string;
+  synthetic: boolean;
+  actorUserId: number | null;
+  reversalOfJournalId: number | null;
+  postedAt: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+}
+
+export interface FinancialLedgerJournalLine {
+  lineNumber: number;
+  accountCode: string;
+  accountName: string;
+  walletOwnerId: number | null;
+  debitAmount: number | string;
+  creditAmount: number | string;
+  currency: string;
+}
+
+export interface FinancialLedgerJournalDetail {
+  journal: FinancialLedgerJournalSummary;
+  lines: FinancialLedgerJournalLine[];
+}
+
+export interface FinancialLedgerTrialBalanceItem {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  normalBalance: string;
+  currency: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  balance: number | string;
+}
+
+export interface WalletLedgerReconciliationItem {
+  playerId: number;
+  playerName: string;
+  currency: string;
+  walletTransferableBalance: number | string;
+  ledgerTransferableBalance: number | string;
+  transferableDifference: number | string;
+  walletPromotionalBalance: number | string;
+  ledgerPromotionalBalance: number | string;
+  promotionalDifference: number | string;
+}
+
+export interface FinancialLedgerBackfillReport {
+  dryRun: boolean;
+  walletTransactionsScanned: number;
+  journalsPlanned: number;
+  journalsPosted: number;
+  journalsAlreadyPosted: number;
+  walletsOutOfBalance: number;
+  exceptions: string[];
+  exceptionsTruncated: boolean;
+}
+
 export interface SignupRewardSettingsResponse {
   id: number | null;
   enabled: boolean;
@@ -1695,6 +1761,54 @@ export async function walletTransfers(
 
 export async function walletTransferDetail(transferId: number) {
   const { data } = await http.get<WalletTransferDetailResponse>(`/api/v1/admin/wallet/transfers/${transferId}`);
+  return data;
+}
+
+export async function financialLedgerJournals(
+  query?: string,
+  currency?: string,
+  accountCode?: string,
+  page = 0,
+  size = 25,
+) {
+  const { data } = await http.get<PageResponse<FinancialLedgerJournalSummary>>(
+    "/api/v1/admin/finance/ledger/journals",
+    { params: { query, currency, accountCode, page, size } },
+  );
+  return data;
+}
+
+export async function financialLedgerJournal(journalId: number) {
+  const { data } = await http.get<FinancialLedgerJournalDetail>(
+    `/api/v1/admin/finance/ledger/journals/${journalId}`,
+  );
+  return data;
+}
+
+export async function financialLedgerTrialBalance(currency: string) {
+  const { data } = await http.get<FinancialLedgerTrialBalanceItem[]>(
+    "/api/v1/admin/finance/ledger/trial-balance",
+    { params: { currency } },
+  );
+  return data;
+}
+
+export async function financialLedgerWalletReconciliation(
+  currency?: string,
+  page = 0,
+  size = 25,
+) {
+  const { data } = await http.get<PageResponse<WalletLedgerReconciliationItem>>(
+    "/api/v1/admin/finance/ledger/wallet-reconciliation",
+    { params: { currency, page, size } },
+  );
+  return data;
+}
+
+export async function financialLedgerBackfillReport() {
+  const { data } = await http.get<FinancialLedgerBackfillReport>(
+    "/api/v1/admin/finance/ledger/backfill/report",
+  );
   return data;
 }
 

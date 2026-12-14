@@ -102,6 +102,7 @@ const navGroups = [
       { to: "/wallet/deposit-policy", label: "nav.depositPolicy", icon: "wallet" },
       { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
+      { to: "/finance/ledger", label: "nav.financeLedger", icon: "audit" },
     ],
   },
   {
@@ -122,6 +123,7 @@ const supportRestrictedNavPaths = new Set([
   "/wallet/promotional-reward",
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
+  "/finance/ledger",
   "/game-policy/scheduled-start",
   "/game-policy/private-games",
   "/admin-users",

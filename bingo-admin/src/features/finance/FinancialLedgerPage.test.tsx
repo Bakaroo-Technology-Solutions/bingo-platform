@@ -1,0 +1,145 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type PropsWithChildren } from "react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  financialLedgerJournal,
+  financialLedgerJournals,
+  financialLedgerTrialBalance,
+  financialLedgerWalletReconciliation,
+} from "../../api/admin";
+import i18n from "../../i18n";
+import { FinancialLedgerPage } from "./FinancialLedgerPage";
+
+vi.mock("../../api/admin", () => ({
+  financialLedgerBackfillReport: vi.fn(),
+  financialLedgerJournal: vi.fn(),
+  financialLedgerJournals: vi.fn(),
+  financialLedgerTrialBalance: vi.fn(),
+  financialLedgerWalletReconciliation: vi.fn(),
+}));
+
+const journalMock = vi.mocked(financialLedgerJournal);
+const journalsMock = vi.mocked(financialLedgerJournals);
+const trialBalanceMock = vi.mocked(financialLedgerTrialBalance);
+const reconciliationMock = vi.mocked(financialLedgerWalletReconciliation);
+
+function createWrapper({ children }: PropsWithChildren) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+describe("FinancialLedgerPage", () => {
+  afterEach(cleanup);
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    journalMock.mockReset();
+    journalsMock.mockReset().mockResolvedValue({
+      content: [{
+        id: 8,
+        sourceType: "BINGO_TICKET",
+        sourceId: "91",
+        eventType: "TICKET_SALE",
+        operationId: "ticket-operation-91",
+        postingReference: "TICKET-SALE-91",
+        currency: "ETB",
+        description: "Ticket sale for session #3 ticket #91",
+        synthetic: false,
+        actorUserId: 7,
+        reversalOfJournalId: null,
+        postedAt: "2026-10-20T15:07:22Z",
+        totalDebits: "10.00",
+        totalCredits: "10.00",
+      }],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    trialBalanceMock.mockReset().mockResolvedValue([{
+      accountCode: "TICKET_SALES_REVENUE",
+      accountName: "Gross bingo ticket sales",
+      accountType: "REVENUE",
+      normalBalance: "CREDIT",
+      currency: "ETB",
+      totalDebits: "0.00",
+      totalCredits: "10.00",
+      balance: "10.00",
+    }]);
+    reconciliationMock.mockReset().mockResolvedValue({
+      content: [{
+        playerId: 7,
+        playerName: "Test Player",
+        currency: "ETB",
+        walletTransferableBalance: "50.00",
+        ledgerTransferableBalance: "48.00",
+        transferableDifference: "2.00",
+        walletPromotionalBalance: "0.00",
+        ledgerPromotionalBalance: "0.00",
+        promotionalDifference: "0.00",
+      }],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+  });
+
+  it("shows journal details with their balanced lines", async () => {
+    journalMock.mockResolvedValue({
+      journal: {
+        id: 8,
+        sourceType: "BINGO_TICKET",
+        sourceId: "91",
+        eventType: "TICKET_SALE",
+        operationId: "ticket-operation-91",
+        postingReference: "TICKET-SALE-91",
+        currency: "ETB",
+        description: "Ticket sale for session #3 ticket #91",
+        synthetic: false,
+        actorUserId: 7,
+        reversalOfJournalId: null,
+        postedAt: "2026-10-20T15:07:22Z",
+        totalDebits: "10.00",
+        totalCredits: "10.00",
+      },
+      lines: [
+        { lineNumber: 1, accountCode: "PLAYER_WALLET_LIABILITY", accountName: "Wallet liability", walletOwnerId: 7, debitAmount: "10.00", creditAmount: "0.00", currency: "ETB" },
+        { lineNumber: 2, accountCode: "TICKET_SALES_REVENUE", accountName: "Ticket sales", walletOwnerId: null, debitAmount: "0.00", creditAmount: "10.00", currency: "ETB" },
+      ],
+    });
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+
+    await userEvent.click(await screen.findByTestId("financial-ledger-journal-8"));
+
+    expect(await screen.findByText("PLAYER_WALLET_LIABILITY")).toBeInTheDocument();
+    expect(screen.getByText("Ticket sales")).toBeInTheDocument();
+  });
+
+  it("loads the trial balance for the selected currency", async () => {
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await userEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
+
+    expect(await screen.findByText("TICKET_SALES_REVENUE")).toBeInTheDocument();
+    expect(trialBalanceMock).toHaveBeenCalledWith("ETB");
+  });
+
+  it("highlights wallet balances that do not match ledger liabilities", async () => {
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await userEvent.click(screen.getByRole("tab", { name: "Wallet reconciliation" }));
+
+    expect(await screen.findByTestId("wallet-reconciliation-7")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("2.00 ETB")).toBeInTheDocument());
+  });
+});
