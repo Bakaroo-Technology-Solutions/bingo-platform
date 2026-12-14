@@ -59,6 +59,7 @@ class PlayerApkStorageServiceTest {
                         "not a zip".getBytes())));
 
         assertEquals(current, service.currentRelease());
+        assertFalse(Files.exists(temporaryDirectory.resolve("backups")));
     }
 
     @Test
@@ -88,6 +89,14 @@ class PlayerApkStorageServiceTest {
 
         assertNotEquals(first.sha256(), updated.sha256());
         assertEquals(updated, service.currentRelease());
+        try (var backups = Files.list(temporaryDirectory.resolve("backups"))) {
+            Path backup = backups.findFirst().orElseThrow();
+            assertTrue(backup.getFileName().toString().matches(
+                    "bingo-player-android-\\d{8}T\\d{9}Z-[0-9a-f-]{36}\\.apk"));
+            assertEquals(
+                    first.sha256(),
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(backup))));
+        }
     }
 
     @Test

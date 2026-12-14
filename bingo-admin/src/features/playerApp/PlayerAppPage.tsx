@@ -226,7 +226,7 @@ export function PlayerAppPage() {
               </Typography>}
             </> : <Typography color="text.secondary" sx={{ mb: 2 }}>{t("No APK is published yet.")}</Typography>}
             <Typography variant="body2" sx={{ mb: 1 }}>
-              {t("Uploading a new APK replaces the current file at the public link. Maximum size: 100 MB.")}
+              {t("When replacing an existing APK, the current file is backed up on the server before the public download is updated. Maximum size: 100 MB.")}
             </Typography>
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ xs: "stretch", sm: "center" }}>
               <Button component="label" variant="outlined" disabled={uploadApk.isPending} sx={{ alignSelf: { xs: "flex-start", sm: "center" } }}>

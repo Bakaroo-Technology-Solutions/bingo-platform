@@ -24,39 +24,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 const output = String.fromEnvironment('LIVE_LAYOUT_SCREENSHOT_DIR');
 const captureKey = ValueKey('live-layout-capture');
 
-GameSession game({String status = 'DRAWING', String name = 'Evening Bingo'}) =>
-    GameSession(
-      id: 42,
-      roomId: 8,
-      roomName: 'Main Hall',
-      sessionName: name,
-      state: status,
-      scheduledStartAt: DateTime.utc(2026, 11, 11),
-      endedAt: status == 'CLOSED'
-          ? DateTime.now().subtract(const Duration(minutes: 1))
-          : null,
-      claimWindowSeconds: 3600,
-      ticketPrice: 5,
-      currency: 'ETB',
-      sessionCapacity: 50,
-      ticketCount: 1,
-      drawCount: 21,
-      configuredPatterns: const ['LINE'],
-      configuredPrizes: const [
-        BingoPrizeConfig(
-          prizeType: 'LINE',
-          amount: 100,
-          settlementPath: 'WALLET',
-        ),
-        BingoPrizeConfig(
-          prizeType: 'FULL_HOUSE',
-          amount: 1600,
-          settlementPath: 'WALLET',
-        ),
-      ],
-      createdAt: DateTime.utc(2026, 11, 11),
-      updatedAt: DateTime.utc(2026, 11, 11),
-    );
+GameSession game({
+  String status = 'DRAWING',
+  String name = 'Evening Bingo',
+  int? maxTicketsPerPlayer,
+}) => GameSession(
+  id: 42,
+  roomId: 8,
+  roomName: 'Main Hall',
+  sessionName: name,
+  state: status,
+  scheduledStartAt: DateTime.utc(2026, 11, 11),
+  endedAt: status == 'CLOSED'
+      ? DateTime.now().subtract(const Duration(minutes: 1))
+      : null,
+  claimWindowSeconds: 3600,
+  ticketPrice: 5,
+  currency: 'ETB',
+  sessionCapacity: 50,
+  maxTicketsPerPlayer: maxTicketsPerPlayer,
+  ticketCount: 1,
+  drawCount: 21,
+  configuredPatterns: const ['LINE'],
+  configuredPrizes: const [
+    BingoPrizeConfig(prizeType: 'LINE', amount: 100, settlementPath: 'WALLET'),
+    BingoPrizeConfig(
+      prizeType: 'FULL_HOUSE',
+      amount: 1600,
+      settlementPath: 'WALLET',
+    ),
+  ],
+  createdAt: DateTime.utc(2026, 11, 11),
+  updatedAt: DateTime.utc(2026, 11, 11),
+);
 
 TicketResponse ticket({int id = 101, List<List<int>>? grid}) => TicketResponse(
   id: id,
@@ -1049,13 +1049,19 @@ void main() {
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
-    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    controller.state = state(
+      0,
+    ).copyWith(session: game(status: 'OPEN', maxTicketsPerPlayer: 20));
     await tester.pump();
     final buy = find.byKey(const ValueKey('buy-ticket-button'));
     await tester.ensureVisible(buy);
     await tester.tap(buy);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('purchase-quantity')), findsOneWidget);
+    final quantity = tester.widget<DropdownButton<int>>(
+      find.byKey(const ValueKey('purchase-quantity')),
+    );
+    expect(quantity.items, hasLength(19));
+    expect(quantity.items!.last.value, 19);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

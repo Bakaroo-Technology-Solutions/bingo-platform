@@ -414,7 +414,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         error: ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true),
       );
     }
-    if (count < 1 || count > 10 || _disposed || state.isTerminalSession) {
+    if (count < 1 || _disposed || state.isTerminalSession) {
       return const PurchaseFlowResult(purchasedCount: 0);
     }
     _purchaseFlowInProgress = true;
