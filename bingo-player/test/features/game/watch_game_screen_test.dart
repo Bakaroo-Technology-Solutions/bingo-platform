@@ -4,6 +4,7 @@ import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,7 +54,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Full game board'), findsOneWidget);
+      expect(find.text('75-number game board'), findsOneWidget);
       expect(find.textContaining('not eligible'), findsNothing);
       expect(find.text('Spectator ticket'), findsNothing);
       for (var number = 1; number <= 75; number++) {
@@ -73,21 +74,36 @@ void main() {
       for (final number in controller.state.calledNumbers) {
         expect(
           color(number),
-          number == controller.state.draws.last.numberDrawn
-              ? SpectatorNumberBoard.latestColor
-              : SpectatorNumberBoard.calledColor,
+          BingoNumberBoard.columnColors[(number - 1) ~/ 15],
         );
       }
+      final colors = Theme.of(
+        tester.element(find.byKey(const ValueKey('spectator-number-board'))),
+      ).colorScheme;
+      final latestDecoration =
+          tester
+                  .widget<Container>(
+                    find.byKey(
+                      ValueKey(
+                        'spectator-number-${controller.state.draws.last.numberDrawn}',
+                      ),
+                    ),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(latestDecoration.border!.top.color, BingoNumberBoard.latestColor);
       final uncalled = List.generate(
         75,
         (i) => i + 1,
       ).firstWhere((n) => !controller.state.calledNumbers.contains(n));
-      expect(color(uncalled), SpectatorNumberBoard.uncalledColor);
+      expect(color(uncalled), colors.surfaceContainerLow);
       controller.state = state(6, ownedCount: 0);
       await tester.pump();
       expect(
         color(controller.state.draws.last.numberDrawn),
-        SpectatorNumberBoard.latestColor,
+        BingoNumberBoard.columnColors[(controller.state.draws.last.numberDrawn -
+                1) ~/
+            15],
       );
       expect(find.text('6 / 75'), findsOneWidget);
       controller.state = controller.state.copyWith(
@@ -163,7 +179,7 @@ void main() {
           data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
           child: Scaffold(
             body: SingleChildScrollView(
-              child: SpectatorNumberBoard(
+              child: BingoNumberBoard(
                 calledNumbers: {for (var n = 1; n <= 75; n++) n},
                 latestNumber: 75,
               ),

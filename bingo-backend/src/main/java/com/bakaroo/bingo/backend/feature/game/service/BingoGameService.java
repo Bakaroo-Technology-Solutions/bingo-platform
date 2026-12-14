@@ -65,6 +65,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -78,6 +79,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -101,6 +103,8 @@ import org.slf4j.LoggerFactory;
 public class BingoGameService {
 
     private static final Logger log = LoggerFactory.getLogger(BingoGameService.class);
+    private static final SecureRandom PUBLIC_TICKET_CODE_RANDOM = new SecureRandom();
+    private static final int PUBLIC_TICKET_CODE_RESERVATION_MAX_ATTEMPTS = 10;
     private final ConcurrentHashMap<Long, ScheduledStartFailure> consecutiveScheduledStartFailures =
             new ConcurrentHashMap<>();
 
@@ -812,6 +816,13 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<TicketPurchaseResponse> purchaseTicket(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey, BigDecimal expectedTicketPrice, String expectedCurrency) {
+        return purchaseTicketInTransaction(sessionId, principal, idempotencyKey, expectedTicketPrice,
+                expectedCurrency);
+    }
+
+    private IdempotentResult<TicketPurchaseResponse> purchaseTicketInTransaction(Long sessionId,
+            BingoUserPrincipal principal, String idempotencyKey, BigDecimal expectedTicketPrice,
+            String expectedCurrency) {
         User player = requirePlayer(principal);
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
@@ -859,7 +870,7 @@ public class BingoGameService {
                     ticket.setSession(session);
                     ticket.setOwner(player);
                     ticket.setOperationId(operationId);
-                    ticket.setPublicTicketCode(generatePublicTicketCode(sessionId));
+                    ticket.setPublicTicketCode(reservePublicTicketCode());
                     ticket.setGridJson(writeGrid(new BingoCardGenerator().generate().grid()));
                     ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(transferableUsed, promotionalUsed,
                             transferableBefore, promotionalBefore, transferableAfter, promotionalAfter));
@@ -895,9 +906,18 @@ public class BingoGameService {
     public IdempotentResult<TicketBulkPurchaseResponse> purchaseTickets(Long sessionId, BingoUserPrincipal principal,
             TicketBulkPurchaseRequest request, String idempotencyKey, BigDecimal expectedTicketPrice,
             String expectedCurrency) {
+        return purchaseTicketsInTransaction(sessionId, principal, request, idempotencyKey, expectedTicketPrice,
+                expectedCurrency);
+    }
+
+    private IdempotentResult<TicketBulkPurchaseResponse> purchaseTicketsInTransaction(Long sessionId,
+            BingoUserPrincipal principal, TicketBulkPurchaseRequest request, String idempotencyKey,
+            BigDecimal expectedTicketPrice, String expectedCurrency) {
         User player = requirePlayer(principal);
         int count = request.count();
-        if (count < 1 || count > 10) throw new BadRequestException("INVALID_TICKET_COUNT", "Buy between 1 and 10 tickets per request");
+        if (count < 1) {
+            throw new BadRequestException("INVALID_TICKET_COUNT", "Buy at least 1 ticket per request");
+        }
         GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         BingoRoom room = session.getRoom();
@@ -936,7 +956,7 @@ public class BingoGameService {
                         ticket.setSession(session);
                         ticket.setOwner(player);
                         ticket.setOperationId(operationId);
-                        ticket.setPublicTicketCode(generatePublicTicketCode(sessionId));
+                        ticket.setPublicTicketCode(reservePublicTicketCode());
                         ticket.setGridJson(writeGrid(cardGenerator.generate().grid()));
                         ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(cashUsed, promoUsed,
                                 cashBefore, promoBefore, cash, promotional));
@@ -2046,8 +2066,27 @@ public class BingoGameService {
         }
     }
 
-    private String generatePublicTicketCode(Long sessionId) {
-        return "TK-" + sessionId + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    static String generatePublicTicketCode() {
+        char[] digits = new char[12];
+        digits[0] = (char) ('1' + PUBLIC_TICKET_CODE_RANDOM.nextInt(9));
+        for (int index = 1; index < digits.length; index++) {
+            digits[index] = (char) ('0' + PUBLIC_TICKET_CODE_RANDOM.nextInt(10));
+        }
+        return new String(digits);
+    }
+
+    private String reservePublicTicketCode() {
+        return reservePublicTicketCode(ticketRepository, BingoGameService::generatePublicTicketCode);
+    }
+
+    static String reservePublicTicketCode(TicketRepository repository, Supplier<String> candidateGenerator) {
+        for (int attempt = 0; attempt < PUBLIC_TICKET_CODE_RESERVATION_MAX_ATTEMPTS; attempt++) {
+            String candidate = candidateGenerator.get();
+            if (repository.reservePublicTicketCodeIfAvailable(candidate) == 1) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Unable to reserve a unique public ticket code");
     }
 
 }

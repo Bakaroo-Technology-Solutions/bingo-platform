@@ -43,8 +43,11 @@ From the repository root:
 bash deployment/mobile/build-production-apk.sh
 ```
 
-Output is `deployment/mobile/artifacts/bingo-player-android.apk`, with a
-SHA-256 checksum file alongside it. It is a universal production release APK
+Output includes the stable `deployment/mobile/artifacts/bingo-player-android.apk`
+and a versioned copy named
+`bingo-player-android-v<version>+<build-number>.apk`; both have SHA-256 checksum
+files alongside them. The login screen displays that same version and build
+number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
 tracked `android-production-build-number` file and uses that value as Android's
@@ -52,9 +55,10 @@ version code; failed builds do not advance it. Commit the updated counter after
 building so future checkouts continue from the same number. The script only
 builds locally and does not require production SSH credentials. Upload the
 generated APK from **Admin → Player app → Android APK**. A successful upload
-replaces the file served at <https://bingo.bakaroo.com/download-apk>; the
-backend calculates the SHA-256 checksum and displays it with the current
-release details. On the first production rollout, apply the updated Nginx
+backs up the previous APK under `/opt/bingo-apk/backups/` before replacing the
+file served at <https://bingo.bakaroo.com/download-apk>; the backend calculates
+the SHA-256 checksum and displays it with the current release details. On the
+first production rollout, apply the updated Nginx
 template on the Bingo host with
 `sudo bash deployment/aws/setup-web-host.sh` so the public route and large
 upload request limit are active. Before replacing the current release, the

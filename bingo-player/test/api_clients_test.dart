@@ -455,11 +455,7 @@ void main() {
         final invalidShape = _validTicketGrid();
         invalidShape[0].removeLast();
 
-        for (final grid in [
-          invalidCenter,
-          invalidColumnValue,
-          invalidShape,
-        ]) {
+        for (final grid in [invalidCenter, invalidColumnValue, invalidShape]) {
           adapter.response = {
             'ticket': {
               'id': 42,
@@ -725,6 +721,34 @@ void main() {
       };
 
       expect(await GameApi(dio).getSpectatorWinningPatterns(7), ['LINE']);
+      expect(
+        adapter.requests.single.path,
+        '/api/v1/sessions/7/spectator-board',
+      );
+    });
+
+    test('loads the completed spectator winning ticket grid', () async {
+      adapter.response = {
+        'grid': [
+          [1, 16, 31, 46, 61],
+          [2, 17, 32, 47, 62],
+          [3, 18, 0, 48, 63],
+          [4, 19, 33, 49, 64],
+          [5, 20, 34, 50, 65],
+        ],
+        'winningPatterns': ['LINE'],
+      };
+
+      final result = await GameApi(dio).getSpectatorBoard(7);
+
+      expect(result.grid, [
+        [1, 16, 31, 46, 61],
+        [2, 17, 32, 47, 62],
+        [3, 18, 0, 48, 63],
+        [4, 19, 33, 49, 64],
+        [5, 20, 34, 50, 65],
+      ]);
+      expect(result.winningPatterns, ['LINE']);
       expect(
         adapter.requests.single.path,
         '/api/v1/sessions/7/spectator-board',
