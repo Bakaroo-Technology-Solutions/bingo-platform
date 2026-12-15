@@ -222,6 +222,14 @@ class TicketRanking {
       );
     }).toList();
     result.sort((a, b) {
+      final aWinner = a.ticket.eligibleClaimPatterns.contains(a.pattern)
+          ? 0
+          : 1;
+      final bWinner = b.ticket.eligibleClaimPatterns.contains(b.pattern)
+          ? 0
+          : 1;
+      final winnerOrder = aWinner.compareTo(bWinner);
+      if (winnerOrder != 0) return winnerOrder;
       final aClaim = a.claimState == TicketClaimState.claimable ? 0 : 1;
       final bClaim = b.claimState == TicketClaimState.claimable ? 0 : 1;
       final claimOrder = aClaim.compareTo(bClaim);

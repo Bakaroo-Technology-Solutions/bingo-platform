@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
@@ -101,7 +102,12 @@ Future<PurchaseFlowResult?> purchaseAvailableTickets({
               ],
               Text(
                 l.purchaseTotalLabel(
-                  (session!.ticketPrice * purchaseQuantity).toStringAsFixed(2),
+                  formatCurrencyAmount(
+                    session!.ticketPrice * purchaseQuantity,
+                    null,
+                    Localizations.localeOf(dialogContext).toLanguageTag(),
+                    minimumFractionDigits: 2,
+                  ),
                   session.currency,
                 ),
               ),

@@ -58,12 +58,16 @@ GameSession game({
   updatedAt: DateTime.utc(2026, 11, 11),
 );
 
-TicketResponse ticket({int id = 101, List<List<int>>? grid}) => TicketResponse(
+TicketResponse ticket({
+  int id = 101,
+  List<List<int>>? grid,
+  List<String> eligibleClaimPatterns = const ['LINE'],
+}) => TicketResponse(
   id: id,
   sessionId: 42,
   ownerId: 7,
   publicTicketCode: 'TK-42-101',
-  eligibleClaimPatterns: const ['LINE'],
+  eligibleClaimPatterns: eligibleClaimPatterns,
   operationId: 'fixture',
   grid:
       grid ??
@@ -388,7 +392,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Game details & rules'), findsNWidgets(2));
     expect(
-      find.text('Prizes: LINE: 100 ETB · FULL HOUSE: 1600 ETB'),
+      find.text('Prizes: LINE: 100 ETB · FULL HOUSE: 1,600 ETB'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -1089,6 +1093,36 @@ void main() {
     await mount(tester, count: 0, ownedCount: 2);
     expect(find.byKey(const ValueKey('live-ticket-grid-101')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-ticket-grid-102')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('all-ticket view puts the confirmed winner first', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0, ownedCount: 2);
+    controller.state = state(0, ownedCount: 2, status: 'CLOSED').copyWith(
+      draws: [
+        for (var number = 1; number <= 5; number++)
+          LiveDrawEvent(
+            sessionId: 42,
+            sequenceNo: number,
+            numberDrawn: number,
+            drawnAt: DateTime.utc(2026, 11, 11),
+          ),
+      ],
+      allTickets: [
+        ticket(id: 101, eligibleClaimPatterns: const []),
+        ticket(id: 102),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    final winner = find.byKey(const ValueKey('live-ticket-card-102'));
+    final otherTicket = find.byKey(const ValueKey('live-ticket-card-101'));
+    expect(
+      tester.getTopLeft(winner).dx,
+      lessThan(tester.getTopLeft(otherTicket).dx),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -31,6 +31,7 @@ import {
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from "./sessionScheduleTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import {
   BingoPatternPreviewDialog,
   type BingoPatternValue,
@@ -90,6 +91,7 @@ const initialSessionStates = ["DRAFT", "OPEN"];
 export function SessionCreatePage() {
   const location = useLocation();
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const createKey = useIdempotencyKey("admin-session-create");
@@ -480,8 +482,9 @@ export function SessionCreatePage() {
                               selectedRoom.sessionCapacity / 100
                           }
                           helperText={t("Minimum {{amount}} {{currency}}", {
-                            amount: (selectedRoom.sessionCapacity / 100).toFixed(
-                              2,
+                            amount: formatCurrency(
+                              (selectedRoom.sessionCapacity / 100).toFixed(2),
+                              null,
                             ),
                             currency: selectedRoom.currency,
                           })}

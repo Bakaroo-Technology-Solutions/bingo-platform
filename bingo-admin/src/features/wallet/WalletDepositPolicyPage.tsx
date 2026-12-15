@@ -6,12 +6,14 @@ import { currentWalletDepositPolicy, saveWalletDepositPolicy, walletDepositPolic
 import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 type SavePolicyVariables = { request: WalletDepositPolicyRequest; idempotencyKey: string };
 const depositMaximumPattern = /^(?:0|[1-9]\d{0,16})(?:\.\d{1,2})?$/;
 
 export function WalletDepositPolicyPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const saveKey = useIdempotencyKey();
   const current = useQuery({ queryKey: ["wallet-deposit-policy", "current"], queryFn: currentWalletDepositPolicy });
@@ -48,7 +50,7 @@ export function WalletDepositPolicyPage() {
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
       <CardContent><Stack spacing={2}>
         {current.data && <Alert severity="info">
-          {t("Current deposit maximum")}: {current.data.maximumAmount} {current.data.currency}
+          {t("Current deposit maximum")}: {formatCurrency(current.data.maximumAmount, current.data.currency)}
           {current.data.deploymentFallback ? ` (${t("deployment fallback")})` : ""}
         </Alert>}
         {current.error && <Alert severity="error">{t(getUserFacingErrorMessage(current.error) ?? "Unable to load deposit policy.")}</Alert>}
@@ -82,7 +84,7 @@ export function WalletDepositPolicyPage() {
           <TableHead><TableRow>{["Maximum", "Effective from", "Reason"].map(label => <TableCell key={label}>{t(label)}</TableCell>)}</TableRow></TableHead>
           <TableBody>{(history.data?.content ?? []).map(row => (
             <TableRow key={row.id}>
-              <TableCell>{row.maximumAmount} {row.currency}</TableCell>
+              <TableCell>{formatCurrency(row.maximumAmount, row.currency)}</TableCell>
               <TableCell>{row.effectiveFrom ? new Date(row.effectiveFrom).toLocaleString() : "—"}</TableCell>
               <TableCell>{row.reason ?? "—"}</TableCell>
             </TableRow>

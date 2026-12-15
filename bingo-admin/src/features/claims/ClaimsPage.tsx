@@ -32,6 +32,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import {
   EntitlementReferenceDialog,
   type EntitlementReference,
@@ -78,6 +79,7 @@ const patternOptions = [
 
 export function ClaimsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = usePrivateListSearch("claims");
@@ -218,7 +220,7 @@ export function ClaimsPage() {
             <TableCell>{win.sessionName} (#{win.sessionId})</TableCell><TableCell>{win.playerName} (#{win.playerId})</TableCell>
             <TableCell>{win.ticketCode}</TableCell><TableCell>{translateAdminValue(win.pattern, t)}</TableCell>
             <TableCell>{t(win.resultStatus === "PROVISIONAL" ? "Provisional (draw in progress)" : win.resultStatus === "ACTIONABLE" ? "Eligible win (session closed)" : "Blocked (claim deadline unavailable)")}</TableCell>
-            <TableCell align="right">{win.prizeAmount} {win.currency}</TableCell><TableCell>{win.claimDeadline ? formatEthiopianDateTime(win.claimDeadline) : t("Available after session closure")}</TableCell>
+            <TableCell align="right">{formatCurrency(win.prizeAmount, win.currency)}</TableCell><TableCell>{win.claimDeadline ? formatEthiopianDateTime(win.claimDeadline) : t("Available after session closure")}</TableCell>
             <TableCell><Button size="small" color="error" disabled={win.resultStatus !== "ACTIONABLE" || expireMutation.isPending || !dispositionReason.trim() || !win.claimDeadline || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
           </TableRow>)}</TableBody></Table> : null}
         </Box>
@@ -435,7 +437,7 @@ export function ClaimsPage() {
                         </Link>
                         <Typography variant="caption" color="text.secondary">
                           {translateAdminStatus(claim.prizeStatus ?? "PENDING", t)}
-                          {claim.prizeAmount ? ` · ${claim.prizeAmount} ${claim.prizeCurrency ?? ""}` : ""}
+                          {claim.prizeAmount ? ` · ${formatCurrency(claim.prizeAmount, claim.prizeCurrency)}` : ""}
                         </Typography>
                       </Stack>
                     )}

@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -168,6 +169,7 @@ function WinnerPlayerDialog({
 export function SessionDetailPage() {
   const location = useLocation();
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const { sessionId } = useParams();
   const id = Number(sessionId);
   const queryClient = useQueryClient();
@@ -530,7 +532,7 @@ export function SessionDetailPage() {
                   </Stack>
                 </Stack>
                 <Typography>
-                  {t("Ticket price:")} {session.ticketPrice} {session.currency}
+                  {t("Ticket price:")} {formatCurrency(session.ticketPrice, session.currency)}
                 </Typography>
                 <Alert severity="info">
                   {t(
@@ -539,8 +541,7 @@ export function SessionDetailPage() {
                 </Alert>
                 {session.configuredPrizes.map((prize) => (
                   <Typography key={prize.prizeType}>
-                    {translateAdminValue(prize.prizeType, t)}: {prize.amount}{" "}
-                    {session.currency}
+                    {translateAdminValue(prize.prizeType, t)}: {formatCurrency(prize.amount, session.currency)}
                   </Typography>
                 ))}
                 {session.minimumHouseMarginBps != null ? (
@@ -554,16 +555,15 @@ export function SessionDetailPage() {
                     severity={session.funding.funded ? "success" : "warning"}
                   >
                     {t("Ticket sales:")}{" "}
-                    {session.funding.ticketSalesRevenue} {session.currency}
+                    {formatCurrency(session.funding.ticketSalesRevenue, session.currency)}
                     <br />
-                    {t("Prize pools:")} {session.funding.prizeLiability}
+                    {t("Prize pools:")} {formatCurrency(session.funding.prizeLiability, session.currency)}
                     <br />
-                    {t("Cost reserve:")} {session.funding.costReserve} ·{" "}
+                    {t("Cost reserve:")} {formatCurrency(session.funding.costReserve, session.currency)} ·{" "}
                     {t("Required house retention:")}{" "}
-                    {session.funding.requiredHouseRetention}
+                    {formatCurrency(session.funding.requiredHouseRetention, session.currency)}
                     <br />
-                    {t("Total required:")} {session.funding.totalRequired}{" "}
-                    {session.currency}
+                    {t("Total required:")} {formatCurrency(session.funding.totalRequired, session.currency)}
                   </Alert>
                 ) : null}
                 {session.endedAt && session.claimWindowSeconds ? (

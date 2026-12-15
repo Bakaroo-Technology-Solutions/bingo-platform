@@ -51,6 +51,7 @@ import {
   type EntitlementReference,
 } from "../prizeEntitlements/EntitlementReferenceDialog";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 type Decision = "APPROVE" | "REJECT";
 
@@ -93,6 +94,7 @@ function formatDate(value: string | null | undefined, unavailable: string) {
 
 export function WinClaimReviewPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { claimId: claimIdParam } = useParams();
@@ -350,7 +352,7 @@ export function WinClaimReviewPage() {
                       {formatDate(session.endedAt, unavailable)}
                     </ReviewField>
                     <ReviewField label={t("Ticket price")}>
-                      {session.ticketPrice} {session.currency}
+                      {formatCurrency(session.ticketPrice, session.currency)}
                     </ReviewField>
                     <ReviewField label={t("Prize percentage")}>
                       {session.prizePercentage}%
@@ -366,7 +368,7 @@ export function WinClaimReviewPage() {
                   <Stack spacing={0.5}>
                     {session.configuredPrizes.map((prize, index) => (
                       <Typography key={`${prize.prizeType}-${index}`} variant="body2">
-                        {translateAdminValue(prize.prizeType, t)} — {prize.amount} {session.currency}
+                        {translateAdminValue(prize.prizeType, t)} — {formatCurrency(prize.amount, session.currency)}
                       </Typography>
                     ))}
                     {session.configuredPrizes.length === 0 ? (
@@ -380,13 +382,13 @@ export function WinClaimReviewPage() {
                       </Typography>
                       <Grid container spacing={1.5}>
                         <ReviewField label={t("Ticket sales")}>
-                          {session.funding.ticketSalesRevenue} {session.currency}
+                          {formatCurrency(session.funding.ticketSalesRevenue, session.currency)}
                         </ReviewField>
                         <ReviewField label={t("Prize liability")}>
-                          {session.funding.prizeLiability} {session.currency}
+                          {formatCurrency(session.funding.prizeLiability, session.currency)}
                         </ReviewField>
                         <ReviewField label={t("Cost reserve")}>
-                          {session.funding.costReserve} {session.currency}
+                          {formatCurrency(session.funding.costReserve, session.currency)}
                         </ReviewField>
                         <ReviewField label={t("Funded")}>
                           {session.funding.funded ? t("Yes") : t("No")}

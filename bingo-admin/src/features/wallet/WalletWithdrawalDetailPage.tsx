@@ -13,6 +13,7 @@ import { StatusState } from "../../components/StatusState";
 import { translateAdminStatus } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 type WithdrawalAction = "submitCompletion" | "complete" | "reject";
 
@@ -76,6 +77,7 @@ function DetailSection({
 
 export function WalletWithdrawalDetailPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const { withdrawalId = "" } = useParams();
   const id = Number(withdrawalId);
@@ -178,7 +180,7 @@ export function WalletWithdrawalDetailPage() {
     : needsPaymentEvidence && (!reference.trim() || !approvalReason);
   const requestDetails: Array<[string, string]> = [
     [t("Operation"), withdrawal.operationId],
-    [t("Amount"), `${withdrawal.amount} ${withdrawal.currency}`],
+    [t("Amount"), formatCurrency(withdrawal.amount, withdrawal.currency)],
     [t("Destination"), `${withdrawal.destinationType} · ${withdrawal.accountName}`],
     [t("Account details"), destinationDetails(withdrawal)],
     [t("Submitted"), formatEthiopianDateTime(withdrawal.createdAt)],
@@ -235,7 +237,7 @@ export function WalletWithdrawalDetailPage() {
             <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1}>
               <Box>
                 <Typography variant="overline" color="text.secondary">{t("Withdrawal amount")}</Typography>
-                <Typography variant="h4" fontWeight={700}>{withdrawal.amount} {withdrawal.currency}</Typography>
+                <Typography variant="h4" fontWeight={700}>{formatCurrency(withdrawal.amount, withdrawal.currency)}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {withdrawal.playerDisplayName} · {withdrawal.playerPhoneNumber ?? `#${withdrawal.playerId}`}
                 </Typography>

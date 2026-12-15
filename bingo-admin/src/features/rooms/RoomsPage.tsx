@@ -1,6 +1,7 @@
 import { AdminActionButton } from "../../components/AdminActionButton";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import {
   keepPreviousData,
   useMutation,
@@ -281,6 +282,10 @@ function validateRoomDraft(draft: RoomDraft): string | null {
 function formatDraftSummary(
   draft: RoomDraft,
   t: (key: string, options?: Record<string, unknown>) => string,
+  formatCurrency: (
+    amount: string | number | null | undefined,
+    currency: string | null | undefined,
+  ) => string,
   includeCalculatedPrizeAmount = false,
 ) {
   const prizeCount = draft.configuredPrizes.length;
@@ -291,7 +296,7 @@ function formatDraftSummary(
     t("Prize patterns: {{count}} configured", { count: prizeCount }),
     ...(includeCalculatedPrizeAmount
       ? [
-          `${t("Prize amount")}: ${calculatePrizeAmount(draft)} ${draft.currency}`,
+          `${t("Prize amount")}: ${formatCurrency(calculatePrizeAmount(draft), draft.currency)}`,
         ]
       : []),
   ].join(` ${t("·")} `);
@@ -315,6 +320,7 @@ function EditorSurface({ children }: { children: ReactNode }) {
 
 export function RoomsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const location = useLocation();
   const { roomId: roomIdParam } = useParams<{ roomId: string }>();
@@ -650,7 +656,7 @@ export function RoomsPage() {
                         />
                       </TableCell>
                       <TableCell>
-                        {room.ticketPrice} {room.currency}
+                        {formatCurrency(room.ticketPrice, room.currency)}
                       </TableCell>
                       <TableCell>{room.prizePercentage}%</TableCell>
                       <TableCell>
@@ -1062,7 +1068,7 @@ export function RoomsPage() {
                                             }}
                                             helperText={
                                               isCreatePage && draft
-                                                ? `${draft.ticketPrice} × ${draft.sessionCapacity} × ${draft.prizePercentage}%`
+                                                ? `${formatCurrency(draft.ticketPrice, null)} × ${draft.sessionCapacity} × ${draft.prizePercentage}%`
                                                 : undefined
                                             }
                                             fullWidth
@@ -1245,7 +1251,7 @@ export function RoomsPage() {
           title={title}
           description={
             draft
-              ? formatDraftSummary(draft, t, isCreatePage)
+              ? formatDraftSummary(draft, t, formatCurrency, isCreatePage)
               : t("This will save the room configuration on the backend.")
           }
           confirmLabel={t("Confirm")}

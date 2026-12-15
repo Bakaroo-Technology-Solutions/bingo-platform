@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
@@ -219,8 +220,12 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                         ),
                         _StatValue(
                           label: l.prizesWon,
-                          value:
-                              '${winnings.toStringAsFixed(2)} ${currency ?? ''}',
+                          value: formatCurrencyAmount(
+                            winnings,
+                            currency,
+                            Localizations.localeOf(context).toLanguageTag(),
+                            minimumFractionDigits: 2,
+                          ),
                         ),
                       ],
                     ),
@@ -276,7 +281,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                           : Icons.emoji_events_outlined,
                     ),
                     title: Text(
-                      '${claim.claimedPattern} · ${claim.prizeAmount?.toStringAsFixed(2) ?? '—'} ${claim.prizeCurrency ?? ''}',
+                      '${claim.claimedPattern} · ${formatCurrencyAmount(claim.prizeAmount, claim.prizeCurrency, Localizations.localeOf(context).toLanguageTag(), minimumFractionDigits: 2)}',
                     ),
                     subtitle: Text(
                       [
@@ -313,7 +318,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                           : Icons.emoji_events_outlined,
                     ),
                     title: Text(
-                      '${prize.prizeType} · ${prize.amount.toStringAsFixed(2)} ${prize.currency}',
+                      '${prize.prizeType} · ${formatCurrencyAmount(prize.amount, prize.currency, Localizations.localeOf(context).toLanguageTag(), minimumFractionDigits: 2)}',
                     ),
                     subtitle: Text(
                       '${prize.sessionName} · ${prize.ticketCode}\n${_localizedPrizeStatus(l, prize)}',

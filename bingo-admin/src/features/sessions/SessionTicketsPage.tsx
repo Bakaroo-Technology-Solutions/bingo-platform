@@ -36,6 +36,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useListSessionState } from "../../components/useListSessionState";
 import { translateAdminStatus } from "../../i18n";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 function sessionIdFromSearch(search: string) {
   const parsed = Number(search);
@@ -44,6 +45,7 @@ function sessionIdFromSearch(search: string) {
 
 export function SessionTicketsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentSessionId = searchParams.get("sessionId") ?? "";
   const [sessionQuery, setSessionQuery] = useState(currentSessionId);
@@ -332,7 +334,7 @@ export function SessionTicketsPage() {
                     </Typography>
                     <Typography variant="h5" fontWeight={700}>
                       {selectedSession
-                        ? `${selectedSession.currency} ${selectedSession.ticketPrice}`
+                        ? formatCurrency(selectedSession.ticketPrice, selectedSession.currency)
                         : "—"}
                     </Typography>
                   </Paper>

@@ -6,10 +6,12 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { currentWalletWithdrawalPolicy, saveWalletWithdrawalPolicy, setWalletWithdrawalPolicyStatus, walletWithdrawalPolicyHistory } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const saveKey = useIdempotencyKey();
   const statusKey = useIdempotencyKey();
@@ -34,7 +36,7 @@ export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
     <AdminPageHeader title={t("Withdrawal policy")} description={t("Set the server-enforced withdrawal amount and daily limits for ETB. The daily window uses East Africa Time; pending, completion-pending, and completed requests count, while rejected and refunded requests do not.")} />
     {tabs}
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}><CardContent><Stack spacing={2}>
-      {current.data && <Alert severity="info">{t("Current effective limits")}: {current.data.minimumAmount}–{current.data.maximumAmount} {current.data.currency}; {t("daily amount")}: {current.data.dailyAmountLimit} {current.data.currency}; {t("daily requests")}: {current.data.dailyRequestLimit}{current.data.id === null ? ` (${t("deployment fallback")})` : ""}</Alert>}
+      {current.data && <Alert severity="info">{t("Current effective limits")}: {formatCurrency(current.data.minimumAmount, current.data.currency)}–{formatCurrency(current.data.maximumAmount, current.data.currency)}; {t("daily amount")}: {formatCurrency(current.data.dailyAmountLimit, current.data.currency)}; {t("daily requests")}: {current.data.dailyRequestLimit}{current.data.id === null ? ` (${t("deployment fallback")})` : ""}</Alert>}
       {save.error && <Alert severity="error">{t(getUserFacingErrorMessage(save.error) ?? "Unable to save withdrawal policy.")}</Alert>}
       <Typography variant="h6">{t("Create policy")}</Typography>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
@@ -50,7 +52,7 @@ export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
       <Typography variant="h6" sx={{ mb: 2 }}>{t("Policy history")}</Typography>
       {history.error && <Alert severity="error">{t(getUserFacingErrorMessage(history.error) ?? "Unable to load withdrawal policy history.")}</Alert>}
       <Table size="small"><TableHead><TableRow>{["Status", "Minimum", "Maximum", "Daily amount", "Daily requests", "Effective from", "Reason", "Action"].map(label => <TableCell key={label}>{t(label)}</TableCell>)}</TableRow></TableHead>
-        <TableBody>{(history.data?.content ?? []).map(row => <TableRow key={row.id}><TableCell>{t(row.activeNow ? "Active" : row.enabled ? "Scheduled" : "Inactive")}</TableCell><TableCell>{row.minimumAmount} {row.currency}</TableCell><TableCell>{row.maximumAmount} {row.currency}</TableCell><TableCell>{row.dailyAmountLimit} {row.currency}</TableCell><TableCell>{row.dailyRequestLimit}</TableCell><TableCell>{new Date(row.effectiveFrom).toLocaleString()}</TableCell><TableCell>{row.reason ?? "—"}</TableCell><TableCell>{row.id !== null && <Button size="small" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: row.id!, enabled: !row.enabled })}>{t(row.enabled ? "Deactivate" : "Activate")}</Button>}</TableCell></TableRow>)}</TableBody>
+        <TableBody>{(history.data?.content ?? []).map(row => <TableRow key={row.id}><TableCell>{t(row.activeNow ? "Active" : row.enabled ? "Scheduled" : "Inactive")}</TableCell><TableCell>{formatCurrency(row.minimumAmount, row.currency)}</TableCell><TableCell>{formatCurrency(row.maximumAmount, row.currency)}</TableCell><TableCell>{formatCurrency(row.dailyAmountLimit, row.currency)}</TableCell><TableCell>{row.dailyRequestLimit}</TableCell><TableCell>{new Date(row.effectiveFrom).toLocaleString()}</TableCell><TableCell>{row.reason ?? "—"}</TableCell><TableCell>{row.id !== null && <Button size="small" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: row.id!, enabled: !row.enabled })}>{t(row.enabled ? "Deactivate" : "Activate")}</Button>}</TableCell></TableRow>)}</TableBody>
       </Table>
     </CardContent></Card>
   </Stack>;

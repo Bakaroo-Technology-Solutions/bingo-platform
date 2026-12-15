@@ -7,6 +7,7 @@ import 'live_call_panel.dart';
 import 'winner_celebration_dialog.dart';
 
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
@@ -964,7 +965,7 @@ class _GameRulesCard extends StatelessWidget {
         : session.configuredPrizes
               .map(
                 (prize) =>
-                    '${prize.prizeType.replaceAll('_', ' ')}: ${prize.amount} ${session.currency}',
+                    '${prize.prizeType.replaceAll('_', ' ')}: ${formatCurrencyAmount(prize.amount, session.currency, Localizations.localeOf(context).toLanguageTag())}',
               )
               .join(' · ');
     return SectionCard(
@@ -979,7 +980,11 @@ class _GameRulesCard extends StatelessWidget {
             children: [
               _RuleMetric(
                 label: 'Ticket',
-                value: '${session.ticketPrice} ${session.currency}',
+                value: formatCurrencyAmount(
+                  session.ticketPrice,
+                  session.currency,
+                  Localizations.localeOf(context).toLanguageTag(),
+                ),
               ),
               _RuleMetric(
                 label: 'Max',
@@ -1110,7 +1115,12 @@ class _SessionSummaryCard extends ConsumerWidget {
               ),
               Text(
                 localizations.purchaseTotalLabel(
-                  (session.ticketPrice * quantity).toStringAsFixed(2),
+                  formatCurrencyAmount(
+                    session.ticketPrice * quantity,
+                    null,
+                    localizations.localeName,
+                    minimumFractionDigits: 2,
+                  ),
                   session.currency,
                 ),
               ),
@@ -1192,7 +1202,12 @@ class _SessionSummaryCard extends ConsumerWidget {
                 confirmedQuantity,
                 result.ticketIds.join(', '),
                 result.remainingCount,
-                (result.chargedAmountMinor / 100).toStringAsFixed(2),
+                formatCurrencyAmount(
+                  result.chargedAmountMinor / 100,
+                  null,
+                  localizations.localeName,
+                  minimumFractionDigits: 2,
+                ),
                 result.currency,
               ),
             ),
@@ -1205,7 +1220,7 @@ class _SessionSummaryCard extends ConsumerWidget {
         builder: (dialogContext) => AlertDialog(
           title: Text(title ?? localizations.errorGeneric),
           content: Text(
-            '${localizations.purchaseOutcomeSummary(purchased, confirmedQuantity, result.ticketIds.join(', '), result.remainingCount, (result.chargedAmountMinor / 100).toStringAsFixed(2), result.currency)}\n\n'
+            '${localizations.purchaseOutcomeSummary(purchased, confirmedQuantity, result.ticketIds.join(', '), result.remainingCount, formatCurrencyAmount(result.chargedAmountMinor / 100, null, localizations.localeName, minimumFractionDigits: 2), result.currency)}\n\n'
             '${purchaseError.outcomeUnknown ? localizations.purchaseUnknownOutcome : ''}'
             '${purchaseError.outcomeUnknown ? '\n\n' : ''}'
             '${body ?? purchaseError.userMessage(localizations)}',
@@ -1485,8 +1500,11 @@ class _SessionSummaryCard extends ConsumerWidget {
                             1,
                             result.ticketIds.join(', '),
                             result.remainingCount,
-                            (result.chargedAmountMinor / 100).toStringAsFixed(
-                              2,
+                            formatCurrencyAmount(
+                              result.chargedAmountMinor / 100,
+                              null,
+                              localizations.localeName,
+                              minimumFractionDigits: 2,
                             ),
                             result.currency,
                           );
@@ -1587,7 +1605,7 @@ class _TicketsCard extends ConsumerWidget {
         orderedOwnedTickets[index].id: ticketOrdinalOffset + index + 1,
     };
     final boardTickets = showAllTickets
-        ? _displayTickets(allTickets, state)
+        ? _displayTickets(allTickets, state, preferences)
         : _visibleTickets(allTickets, preferences, state);
     final selectedTicket = state.selectedTicket;
     int ordinalFor(TicketResponse ticket) {
@@ -1758,23 +1776,22 @@ List<TicketResponse> _visibleTickets(
 List<TicketResponse> _displayTickets(
   List<TicketResponse> tickets,
   LiveGameState state,
+  PlayerPreferences preferences,
 ) {
-  final ordered = List<TicketResponse>.of(tickets);
-  if (state.session?.state != 'DRAWING') {
-    ordered.sort((a, b) => a.id.compareTo(b.id));
-    return ordered;
+  final ranked = TicketRanking.rank(
+    tickets: tickets,
+    called: state.calledNumbers.toSet(),
+    configuredPatterns: state.session?.configuredPatterns ?? const [],
+    configuredPrizePatterns: _activePrizePatterns(state),
+    priorities: preferences.sortPriorities,
+    claimStatuses: _ticketClaimStatuses(state),
+    claimWindowOpen: state.isClaimWindowOpen,
+  );
+  if (ranked.isEmpty) {
+    return List<TicketResponse>.of(tickets)
+      ..sort((a, b) => a.id.compareTo(b.id));
   }
-
-  final called = state.calledNumbers.toSet();
-  int markedCount(TicketResponse ticket) => ticket.grid
-      .expand((row) => row)
-      .where((number) => number != 0 && called.contains(number))
-      .length;
-  ordered.sort((a, b) {
-    final markedOrder = markedCount(b).compareTo(markedCount(a));
-    return markedOrder != 0 ? markedOrder : a.id.compareTo(b.id);
-  });
-  return ordered;
+  return ranked.map((rank) => rank.ticket).toList();
 }
 
 List<String> _activePrizePatterns(LiveGameState state) =>
