@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 
 class SupportTicketSummary {
@@ -28,7 +29,7 @@ class SupportTicketSummary {
       priority: json['priority']?.toString() ?? 'NORMAL',
       status: json['status']?.toString() ?? 'OPEN',
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),
     );
   }
@@ -81,7 +82,7 @@ class SupportTicketMessage {
             ((json['authorUserId'] ?? json['authorId']) as num?)?.toInt() ?? 0,
         body: json['body']?.toString() ?? '',
         createdAt:
-            DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+            tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
             DateTime.now(),
       );
 }

@@ -98,6 +98,7 @@ class WinClaimSessionSecurityTest {
                 gameLiveDrawService,
                 org.mockito.Mockito.mock(com.bakaroo.bingo.backend.feature.community.service.GameAccessService.class),
                 mock(GameFundingService.class), mock(GameWinnerService.class), mock(GameRefundService.class),
+                mock(com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService.class),
                 new com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties(1000, java.math.BigDecimal.ZERO,
                         java.time.Duration.ofHours(24)),
                 mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,

@@ -122,6 +122,9 @@ const WalletWithdrawalManagementPage = lazy(() =>
     default: module.WalletWithdrawalManagementPage,
   })),
 );
+const FinancialLedgerPage = lazy(() =>
+  import("../features/finance/FinancialLedgerPage").then((module) => ({ default: module.FinancialLedgerPage })),
+);
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
@@ -200,6 +203,7 @@ export function AppRouter() {
               <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
+              <Route path="finance/ledger" element={<FinancialLedgerPage />} />
               <Route path="wallet/telebirr-numbers" element={<Navigate to="/player-app?tab=telebirr" replace />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
               <Route path="game-policy/private-games" element={<PrivateGamePolicyPage />} />

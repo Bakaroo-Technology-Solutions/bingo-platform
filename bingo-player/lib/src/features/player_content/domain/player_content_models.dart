@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
 class PlayerAppContent {
@@ -71,7 +72,7 @@ class PlayerAnnouncement {
         published: jsonBool(json['published']),
         read: jsonBool(json['read']),
         createdAt:
-            DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+            tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
       );
 }
@@ -105,9 +106,9 @@ class PlayerGameHistoryItem {
         sessionName: json['sessionName']?.toString() ?? '',
         sessionState: json['sessionState']?.toString() ?? '',
         ticketCode: json['ticketCode']?.toString() ?? '',
-        endedAt: DateTime.tryParse(json['endedAt']?.toString() ?? ''),
+        endedAt: tryParseApiInstant(json['endedAt']?.toString() ?? ''),
         purchasedAt:
-            DateTime.tryParse(json['purchasedAt']?.toString() ?? '') ??
+            tryParseApiInstant(json['purchasedAt']?.toString() ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
       );
 }

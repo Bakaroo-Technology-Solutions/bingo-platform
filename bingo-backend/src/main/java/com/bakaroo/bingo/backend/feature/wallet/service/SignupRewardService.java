@@ -4,6 +4,9 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -49,19 +52,22 @@ public class SignupRewardService {
     private final WalletTransactionRepository walletTransactionRepository;
     private final WalletProperties walletProperties;
     private final UserRepository userRepository;
+    private final FinancialLedgerService financialLedgerService;
 
     public SignupRewardService(SignupRewardPolicyRepository policyRepository,
             SignupRewardGrantRepository grantRepository,
             WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
             WalletProperties walletProperties,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            FinancialLedgerService financialLedgerService) {
         this.policyRepository = policyRepository;
         this.grantRepository = grantRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.walletProperties = walletProperties;
         this.userRepository = userRepository;
+        this.financialLedgerService = financialLedgerService;
     }
 
     @Transactional
@@ -131,6 +137,7 @@ public class SignupRewardService {
                 rewardDescription(policy),
                 null,
                 now));
+        postRewardLedger(grant, null, now, "Player signup promotional reward");
     }
 
     @Transactional
@@ -176,6 +183,7 @@ public class SignupRewardService {
                 WalletTransactionType.PROMOTIONAL_REWARD_CREDIT, amount,
                 wallet.getAvailableBalance(), wallet.getAvailableBalance(), before, after,
                 wallet.getCurrency(), "PROMOTIONAL_REWARD", grant.getId(), rewardDescription(campaign), null, now));
+        postRewardLedger(grant, null, now, "Automatic promotional reward");
     }
 
     @Transactional(readOnly = true)
@@ -327,7 +335,27 @@ public class SignupRewardService {
                 WalletTransactionType.PROMOTIONAL_REWARD_CREDIT, amount,
                 wallet.getAvailableBalance(), wallet.getAvailableBalance(), before, after,
                 wallet.getCurrency(), "PROMOTIONAL_REWARD", grant.getId(), rewardDescription(campaign), null, now));
+        postRewardLedger(grant, principal.getUser().getId(), now, "Admin-awarded promotional reward");
         return toPromotionalGrantResponse(grant);
+    }
+
+    private void postRewardLedger(SignupRewardGrant grant, Long actorUserId, Instant postedAt, String description) {
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "SIGNUP_REWARD_GRANT",
+                grant.getId().toString(),
+                "PROMOTIONAL_REWARD_GRANTED",
+                grant.getOperationId(),
+                "PROMOTIONAL-REWARD-" + grant.getId(),
+                grant.getCurrency(),
+                description,
+                false,
+                actorUserId,
+                null,
+                postedAt,
+                java.util.List.of(
+                        FinancialLedgerLine.debit("PROMOTIONAL_REWARD_EXPENSE", null, grant.getRewardAmount()),
+                        FinancialLedgerLine.credit("PLAYER_PROMOTIONAL_WALLET_LIABILITY",
+                                grant.getPlayer().getId(), grant.getRewardAmount()))));
     }
 
     @Transactional(readOnly = true)

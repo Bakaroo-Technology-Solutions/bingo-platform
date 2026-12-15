@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
+
 bool _readBoolean(Object? value, {required bool fallback}) {
   if (value is bool) return value;
   if (value is num) return value != 0;
@@ -83,10 +85,10 @@ class UserProfile {
           .toList(),
       status: json['status']?.toString() ?? '',
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt:
-          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       referralCode: json['referralCode']?.toString() ?? '',
       preferredLanguage: json['preferredLanguage']?.toString() ?? 'en',
@@ -141,7 +143,7 @@ class AuthSession {
     return AuthSession(
       accessToken: json['accessToken']?.toString() ?? '',
       expiresAt:
-          DateTime.tryParse(json['expiresAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['expiresAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       user: UserProfile.fromJson(
         Map<String, dynamic>.from(json['user'] as Map),

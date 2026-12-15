@@ -220,6 +220,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from deposit_accounting_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
+                jdbcTemplate.update("delete from financial_ledger_journal_lines");
+                jdbcTemplate.update("update financial_ledger_journals set reversal_of_journal_id=null");
+                jdbcTemplate.update("delete from financial_ledger_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
                 jdbcTemplate.update("delete from deposit_bank_statement_entries");
                 internalNoteRepository.deleteAllInBatch();
@@ -1767,6 +1770,11 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 select count(*) from wallet_adjustment_accounting_journals
                                 where adjustment_request_id=?
                                 """, Long.class, request.id()));
+                assertNull(jdbcTemplate.queryForObject("""
+                                select reversal_of_journal_id from financial_ledger_journals
+                                where source_type='WALLET_ADJUSTMENT_REQUEST' and source_id=?
+                                  and event_type='ADJUSTMENT_APPROVED'
+                                """, Long.class, request.id().toString()));
 
                 var excessiveDebit = walletAdjustmentService.submit(playerUser.getId(),
                                 new BingoUserPrincipal(maker),

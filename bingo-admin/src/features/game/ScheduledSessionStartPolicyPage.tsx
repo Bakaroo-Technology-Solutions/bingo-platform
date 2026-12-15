@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Card, CardContent, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { scheduledSessionStartPolicy, updateScheduledSessionStartPolicy } from "../../api/admin";
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
@@ -116,7 +117,7 @@ export function ScheduledSessionStartPolicyPage() {
         <Typography variant="caption">
           {t("Last changed: {{reason}} · {{time}}", {
             reason: policy.reason,
-            time: new Date(policy.changedAt).toLocaleString(),
+            time: formatEthiopianDateTime(policy.changedAt),
           })}
         </Typography>
       </Stack></CardContent>

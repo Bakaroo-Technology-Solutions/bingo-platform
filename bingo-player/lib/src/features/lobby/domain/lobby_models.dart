@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
 class BingoPrizeConfig {
@@ -19,6 +20,7 @@ class BingoPrizeConfig {
     );
   }
 }
+
 class BingoRoom {
   const BingoRoom({
     required this.id,
@@ -67,10 +69,12 @@ class BingoRoom {
       scheduleRule: json['scheduleRule']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt() ?? 0,
-      ticketSalesCloseOnSessionStart:
-          jsonBool(json['ticketSalesCloseOnSessionStart']),
-      allowMultipleWinnersPerPrize:
-          jsonBool(json['allowMultipleWinnersPerPrize']),
+      ticketSalesCloseOnSessionStart: jsonBool(
+        json['ticketSalesCloseOnSessionStart'],
+      ),
+      allowMultipleWinnersPerPrize: jsonBool(
+        json['allowMultipleWinnersPerPrize'],
+      ),
       active: jsonBool(json['active']),
       configuredPatterns: (json['configuredPatterns'] as List? ?? const [])
           .map((item) => item.toString())
@@ -83,10 +87,10 @@ class BingoRoom {
           )
           .toList(),
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt:
-          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
@@ -156,11 +160,13 @@ class GameSession {
       sessionName: json['sessionName']?.toString() ?? '',
       state: json['state']?.toString() ?? '',
       scheduledStartAt:
-          DateTime.tryParse(json['scheduledStartAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['scheduledStartAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
-      ticketSalesCutoffAt: DateTime.tryParse(json['ticketSalesCutoffAt']?.toString() ?? ''),
-      startedAt: DateTime.tryParse(json['startedAt']?.toString() ?? ''),
-      endedAt: DateTime.tryParse(json['endedAt']?.toString() ?? ''),
+      ticketSalesCutoffAt: tryParseApiInstant(
+        json['ticketSalesCutoffAt']?.toString() ?? '',
+      ),
+      startedAt: tryParseApiInstant(json['startedAt']?.toString() ?? ''),
+      endedAt: tryParseApiInstant(json['endedAt']?.toString() ?? ''),
       ticketPrice: json['ticketPrice'] as num? ?? 0,
       currency: json['currency']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
@@ -184,10 +190,10 @@ class GameSession {
       ticketCount: (json['ticketCount'] as num?)?.toInt() ?? 0,
       drawCount: (json['drawCount'] as num?)?.toInt() ?? 0,
       createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt:
-          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }

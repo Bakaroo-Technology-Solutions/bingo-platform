@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.game.service;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.*;
@@ -20,12 +21,14 @@ public class GameRefundService {
     private final TicketRepository tickets;
     private final WalletRepository wallets;
     private final WalletTransactionRepository transactions;
+    private final FinancialLedgerService financialLedgerService;
 
     public GameRefundService(TicketRepository tickets, WalletRepository wallets,
-            WalletTransactionRepository transactions) {
+            WalletTransactionRepository transactions, FinancialLedgerService financialLedgerService) {
         this.tickets = tickets;
         this.wallets = wallets;
         this.transactions = transactions;
+        this.financialLedgerService = financialLedgerService;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -67,6 +70,9 @@ public class GameRefundService {
                     wallet.getCurrency(), "CANCELLED_TICKET", ticket.getId(),
                     "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",
                     null, Instant.now()));
+            financialLedgerService.reverseSource("BINGO_TICKET", ticket.getId().toString(), "TICKET_SALE",
+                    "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",
+                    null, Instant.now());
         }
     }
 }
