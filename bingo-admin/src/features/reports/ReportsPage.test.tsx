@@ -9,6 +9,7 @@ import { clearSession, writeSession } from "../../api/session";
 const reportMocks = vi.hoisted(() => ({
   auditActivityReport: vi.fn(),
   depositReport: vi.fn(),
+  gamePerformanceReport: vi.fn(),
   playerVerificationReport: vi.fn(),
   prizeEntitlementsReport: vi.fn(),
   sessionActivityReport: vi.fn(),
@@ -60,6 +61,10 @@ describe("ReportsPage", () => {
       verifiedAt: "2026-11-05T08:10:00Z",
       reviewedAt: "2026-11-05T08:12:00Z",
     }]));
+    reportMocks.gamePerformanceReport.mockResolvedValue({
+      ...page([]),
+      currencyTotals: [],
+    });
     reportMocks.playerVerificationReport.mockResolvedValue(page([]));
     reportMocks.prizeEntitlementsReport.mockResolvedValue(page([{
       id: 88,
@@ -136,5 +141,75 @@ describe("ReportsPage", () => {
       "SETTLED",
     );
     expect(screen.getByRole("heading", { name: "Prize credit activity", level: 6 })).toBeInTheDocument();
+  });
+
+  it("shows game financial totals and net session rows in the Admin-only report", async () => {
+    const user = userEvent.setup();
+    reportMocks.gamePerformanceReport.mockResolvedValue({
+      ...page([{
+        sessionId: 42,
+        roomName: "Evening room",
+        sessionName: "Friday game",
+        state: "SETTLED",
+        startedAt: "2026-12-10T18:00:00Z",
+        currency: "ETB",
+        netTicketCount: 5,
+        netTicketSales: "50.00",
+        settledPrizes: "30.00",
+        requiredPlatformRetention: "5.00",
+      }]),
+      currencyTotals: [{
+        currency: "ETB",
+        netTicketCount: 5,
+        netTicketSales: "50.00",
+        settledPrizes: "30.00",
+        requiredPlatformRetention: "5.00",
+      }],
+    });
+    render(<ReportsPage />, { wrapper: createWrapper });
+
+    await user.click(screen.getByRole("combobox", { name: "Report type" }));
+    await user.click(await screen.findByText("Game financial performance"));
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(await screen.findByText("SETTLED"));
+    await user.click(screen.getByRole("button", { name: "Generate report" }));
+
+    expect(await screen.findByText("Friday game")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Game financial performance", level: 6 })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Game financial totals by currency" })).toBeInTheDocument();
+    expect(screen.getByText("Required platform retention is a funding threshold, not commission collected.")).toBeInTheDocument();
+    expect(screen.getByText("Required platform retention (threshold, not commission collected)")).toBeInTheDocument();
+    expect(reportMocks.gamePerformanceReport).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      0,
+      100,
+      "",
+      "SETTLED",
+    );
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+  });
+
+  it("does not offer game financial performance to Support users", async () => {
+    const user = userEvent.setup();
+    writeSession({
+      accessToken: "test-token",
+      tokenType: "Bearer",
+      user: {
+        id: 2,
+        displayName: "Support Tester",
+        email: null,
+        phoneNumber: null,
+        roles: ["SUPPORT"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    render(<ReportsPage />, { wrapper: createWrapper });
+
+    await user.click(screen.getByRole("combobox", { name: "Report type" }));
+
+    expect(screen.queryByText("Game financial performance")).not.toBeInTheDocument();
   });
 });
