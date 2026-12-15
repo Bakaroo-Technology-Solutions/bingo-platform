@@ -185,6 +185,9 @@ export function SessionCreatePage() {
 
   function updatePrize(index: number, next: Partial<PrizeDraft>) {
     updateDraft({
+      ...(next.prizeType
+        ? { sessionName: translateAdminValue(next.prizeType, t) }
+        : {}),
       configuredPrizes: draft.configuredPrizes.map((prize, prizeIndex) =>
         prizeIndex === index ? { ...prize, ...next } : prize,
       ),

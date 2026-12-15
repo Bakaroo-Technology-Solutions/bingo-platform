@@ -702,6 +702,31 @@ export interface PrizeEntitlementResponse {
   settlementNote: string | null;
 }
 
+export interface AdminGamePerformanceSessionResponse {
+  sessionId: number;
+  roomName: string;
+  sessionName: string;
+  state: string;
+  startedAt: string;
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: number | string;
+  settledPrizes: number | string;
+  requiredPlatformRetention: number | string;
+}
+
+export interface AdminGamePerformanceCurrencyTotals {
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: number | string;
+  settledPrizes: number | string;
+  requiredPlatformRetention: number | string;
+}
+
+export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerformanceSessionResponse> & {
+  currencyTotals: AdminGamePerformanceCurrencyTotals[];
+};
+
 export interface WalletBalanceResponse {
   walletId: number;
   currency: string;
@@ -827,6 +852,17 @@ export interface FinancialLedgerTrialBalanceItem {
   totalDebits: number | string;
   totalCredits: number | string;
   balance: number | string;
+}
+
+export interface FinancialLedgerTrialBalanceResponse {
+  currency: string;
+  syntheticOnly: boolean;
+  asOf: string | null;
+  timezone: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  difference: number | string;
+  accounts: FinancialLedgerTrialBalanceItem[];
 }
 
 export interface WalletLedgerReconciliationItem {
@@ -1786,10 +1822,15 @@ export async function financialLedgerJournal(journalId: number) {
   return data;
 }
 
-export async function financialLedgerTrialBalance(currency: string) {
-  const { data } = await http.get<FinancialLedgerTrialBalanceItem[]>(
+export async function financialLedgerTrialBalance(
+  currency: string,
+  syntheticOnly = false,
+  asOf?: string,
+  timezone = "UTC",
+) {
+  const { data } = await http.get<FinancialLedgerTrialBalanceResponse>(
     "/api/v1/admin/finance/ledger/trial-balance",
-    { params: { currency } },
+    { params: { currency, syntheticOnly, asOf, timezone } },
   );
   return data;
 }
@@ -1840,6 +1881,16 @@ export async function sessionActivityReport(
   const { data } = await http.get<PageResponse<AdminSessionSummaryResponse>>(
     "/api/v1/admin/reports/sessions",
     { params: { from, to, query: query?.trim() || undefined, state, page, size } },
+  );
+  return data;
+}
+
+export async function gamePerformanceReport(
+  from: string, to: string, page = 0, size = 100, query?: string, state?: string,
+) {
+  const { data } = await http.get<AdminGamePerformanceReportResponse>(
+    "/api/v1/admin/reports/game-performance",
+    { params: { from, to, page, size, query: query?.trim() || undefined, state } },
   );
   return data;
 }

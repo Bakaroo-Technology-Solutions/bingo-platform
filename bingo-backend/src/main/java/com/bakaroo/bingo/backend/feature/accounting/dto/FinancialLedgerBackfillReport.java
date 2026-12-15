@@ -10,5 +10,11 @@ public record FinancialLedgerBackfillReport(
         int journalsAlreadyPosted,
         long walletsOutOfBalance,
         List<String> exceptions,
-        boolean exceptionsTruncated) {
+        boolean exceptionsTruncated,
+        int journalCandidatesAssessed,
+        int journalsMatched,
+        int journalConflicts,
+        int candidatesWithInsufficientEvidence,
+        List<FinancialLedgerBackfillAssessment> journalAssessments,
+        boolean assessmentsTruncated) {
 }

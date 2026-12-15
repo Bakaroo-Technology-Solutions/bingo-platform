@@ -191,6 +191,25 @@ describe("SessionCreatePage", () => {
     expect(createSessionMock.mock.calls[1][2]).toBe(firstKey);
   });
 
+  it("updates the session name when the prize pattern changes", async () => {
+    const user = userEvent.setup();
+    render(<SessionCreatePage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("combobox", { name: "Room" }));
+    await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+
+    const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    expect(nameInput).toHaveValue("Evening Room");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Two lines" }));
+    expect(nameInput).toHaveValue("Two lines");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+    expect(nameInput).toHaveValue("Four corners");
+  });
+
   it("does not offer settlement choices and credits approved prizes to the player wallet", async () => {
     const user = userEvent.setup();
     render(<SessionCreatePage />, { wrapper: createWrapper });

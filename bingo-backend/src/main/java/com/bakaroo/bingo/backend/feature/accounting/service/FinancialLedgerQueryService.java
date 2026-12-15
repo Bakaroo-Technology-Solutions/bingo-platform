@@ -6,8 +6,12 @@ import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalDe
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalLineResponse;
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalSummary;
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceItem;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceResponse;
 import com.bakaroo.bingo.backend.feature.accounting.dto.WalletLedgerReconciliationItem;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -118,21 +122,40 @@ public class FinancialLedgerQueryService {
     }
 
     @Transactional(readOnly = true)
-    public List<FinancialLedgerTrialBalanceItem> trialBalance(String currency) {
+    public FinancialLedgerTrialBalanceResponse trialBalance(String currency) {
+        return trialBalance(currency, false, null, "UTC");
+    }
+
+    @Transactional(readOnly = true)
+    public FinancialLedgerTrialBalanceResponse trialBalance(String currency, boolean syntheticOnly,
+            String asOf, String timezone) {
         String normalizedCurrency = normalizeCurrency(currency, false);
-        return jdbc.query("""
+        ZoneId zone;
+        LocalDateTime localCutoff = null;
+        try {
+            zone = ZoneId.of(timezone == null || timezone.isBlank() ? "UTC" : timezone.trim());
+            if (asOf != null && !asOf.isBlank()) localCutoff = LocalDateTime.parse(asOf.trim());
+        } catch (java.time.DateTimeException exception) {
+            throw new BadRequestException("LEDGER_CUTOFF_INVALID",
+                    "As-of cutoff must be a local timestamp and timezone must be a valid IANA zone");
+        }
+        Timestamp cutoff = localCutoff == null ? null : Timestamp.from(localCutoff.atZone(zone).toInstant());
+        List<FinancialLedgerTrialBalanceItem> accounts = jdbc.query("""
                 select a.account_code, a.account_name, a.account_type, a.normal_balance,
                        :currency as currency,
-                       coalesce(sum(l.debit_amount), 0.00) as total_debits,
-                       coalesce(sum(l.credit_amount), 0.00) as total_credits
+                       coalesce(sum(case when j.id is not null then l.debit_amount else 0 end), 0.00) as total_debits,
+                       coalesce(sum(case when j.id is not null then l.credit_amount else 0 end), 0.00) as total_credits
                 from financial_ledger_accounts a
-                left join financial_ledger_journal_lines l
-                  on l.account_code=a.account_code and l.currency=:currency
-                where a.active=true
+                left join financial_ledger_journal_lines l on l.account_code=a.account_code and l.currency=:currency
+                left join financial_ledger_journals j on j.id=l.journal_id
+                  and j.synthetic=:syntheticOnly and (:asOf is null or j.posted_at<=:asOf)
+                where a.active=true or j.id is not null
                 group by a.account_code, a.account_name, a.account_type, a.normal_balance
                 order by a.account_code
                 """,
-                new MapSqlParameterSource("currency", normalizedCurrency), (result, rowNumber) -> {
+                new MapSqlParameterSource().addValue("currency", normalizedCurrency)
+                        .addValue("syntheticOnly", syntheticOnly).addValue("asOf", cutoff),
+                (result, rowNumber) -> {
                     BigDecimal debits = result.getBigDecimal("total_debits");
                     BigDecimal credits = result.getBigDecimal("total_credits");
                     BigDecimal balance = "DEBIT".equals(result.getString("normal_balance"))
@@ -142,6 +165,13 @@ public class FinancialLedgerQueryService {
                             result.getString("account_type"), result.getString("normal_balance"),
                             result.getString("currency"), debits, credits, balance);
                 });
+        BigDecimal totalDebits = accounts.stream().map(FinancialLedgerTrialBalanceItem::totalDebits)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalCredits = accounts.stream().map(FinancialLedgerTrialBalanceItem::totalCredits)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new FinancialLedgerTrialBalanceResponse(normalizedCurrency, syntheticOnly,
+                cutoff == null ? null : cutoff.toInstant(), zone.getId(), totalDebits, totalCredits,
+                totalDebits.subtract(totalCredits), accounts);
     }
 
     @Transactional(readOnly = true)
