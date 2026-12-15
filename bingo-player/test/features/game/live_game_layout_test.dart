@@ -235,6 +235,7 @@ void main() {
     'ticket position stays fixed as the call history grows from zero to 75',
     (tester) async {
       final controller = await mount(tester, count: 0);
+      await tester.pump(const Duration(milliseconds: 300));
       final grid = find.byKey(const ValueKey('live-ticket-grid-101'));
       final initial = tester.getRect(grid);
       for (final count in [1, 5, 21, 75]) {
@@ -377,7 +378,7 @@ void main() {
     expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-game-rules')), findsNothing);
     expect(find.byKey(const ValueKey('current-call-area')), findsOneWidget);
-    expect(find.byKey(const ValueKey('view-all-calls')), findsOneWidget);
+    expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -395,6 +396,123 @@ void main() {
       find.text('Prizes: LINE: 100 ETB · FULL HOUSE: 1,600 ETB'),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('live game call and board are ordered and board is collapsible', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(320, 800), count: 5);
+
+    final board = find.byKey(const ValueKey('live-game-number-board'));
+    expect(board, findsOneWidget);
+    expect(
+      tester
+          .widget<Table>(
+            find.byKey(const ValueKey('ticket-transparency-number-board')),
+          )
+          .children,
+      hasLength(5),
+    );
+    final title = find.byKey(const ValueKey('live-game-overview-title'));
+    final ticketCount = find.byKey(const ValueKey('live-game-ticket-count'));
+    final prize = find.byKey(const ValueKey('live-game-prize'));
+    expect(find.textContaining('Tickets: 1/1'), findsOneWidget);
+    expect(find.textContaining('Prize: 100 ETB · 1,600 ETB'), findsOneWidget);
+    expect(
+      find.descendant(of: title, matching: find.textContaining('FULL HOUSE')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: title, matching: find.textContaining('LINE')),
+      findsNothing,
+    );
+    expect(tester.getTopLeft(ticketCount).dy, tester.getTopLeft(prize).dy);
+    expect(
+      tester.getTopLeft(ticketCount).dx,
+      lessThan(tester.getTopLeft(prize).dx),
+    );
+    expect(find.text('Bonus'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('live-game-board-progress')),
+      findsNothing,
+    );
+    expect(find.textContaining('Session status'), findsNothing);
+    expect(find.textContaining('My tickets'), findsNothing);
+    expect(find.textContaining('Price:'), findsNothing);
+    final currentCall = find.byKey(const ValueKey('current-call-area'));
+    expect(currentCall, findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
+    expect(
+      tester.getTopLeft(currentCall).dy,
+      lessThan(tester.getTopLeft(board).dy),
+    );
+    expect(
+      tester.getTopLeft(board).dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('live-ticket-card-101')))
+            .dy,
+      ),
+    );
+
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('live-game-overview')),
+            matching: find.byType(ListTile),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(board.hitTestable(), findsNothing);
+    expect(find.byKey(const ValueKey('current-call-area')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('wide live game shows the current call, board, then tickets', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(1024, 1366), count: 5);
+
+    final board = find.byKey(const ValueKey('live-game-number-board'));
+    final currentCall = find.byKey(const ValueKey('current-call-area'));
+    final ticket = find.byKey(const ValueKey('live-ticket-card-101'));
+    expect(board, findsOneWidget);
+    expect(find.byKey(const ValueKey('spectator-number-75')), findsOneWidget);
+    expect(
+      tester.getTopLeft(currentCall).dy,
+      lessThan(tester.getTopLeft(board).dy),
+    );
+    expect(
+      tester.getTopLeft(currentCall).dy,
+      lessThan(tester.getTopLeft(ticket).dy),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('ticket list scrolls while call and board stay fixed', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(320, 800), count: 5, ownedCount: 4);
+    await tester.pumpAndSettle();
+
+    final list = find.byKey(const ValueKey('live-ticket-list-scroll'));
+    final currentCall = find.byKey(const ValueKey('current-call-area'));
+    final board = find.byKey(const ValueKey('live-game-number-board'));
+    final firstTicket = find.byKey(const ValueKey('live-ticket-card-101'));
+    final initialCurrentCallRect = tester.getRect(currentCall);
+    final initialBoardRect = tester.getRect(board);
+    final initialTicketRect = tester.getRect(firstTicket);
+
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(currentCall), initialCurrentCallRect);
+    expect(tester.getRect(board), initialBoardRect);
+    expect(tester.getTopLeft(firstTicket).dy, lessThan(initialTicketRect.top));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -516,25 +634,35 @@ void main() {
     },
   );
 
-  testWidgets('player sees all called numbers and ticket progress', (
+  testWidgets('current call is prominent without a duplicate count', (
     tester,
   ) async {
     await mount(tester, size: const Size(320, 800), count: 12, ownedCount: 2);
 
     expect(find.text('75-number game board'), findsNothing);
-    expect(find.text('12/75'), findsOneWidget);
+    expect(find.text('12/75'), findsNothing);
+    expect(find.byKey(const ValueKey('call-count-progress')), findsNothing);
+    expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
+    final currentNumber = tester.widget<Text>(
+      find.byKey(const ValueKey('current-call-number')),
+    );
+    expect(currentNumber.style?.fontSize, greaterThanOrEqualTo(28));
+    expect(currentNumber.style?.fontWeight, FontWeight.w900);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('view-all-calls')),
-        matching: find.text('All'),
-      ),
-      findsOneWidget,
+      tester
+          .getSize(find.byKey(const ValueKey('current-call-number-ball')))
+          .width,
+      greaterThan(48),
     );
     final ticketProgress = tester.widget<LinearProgressIndicator>(
       find.byKey(const ValueKey('ticket-progress-101')),
     );
     expect(ticketProgress.value, greaterThan(0));
     expect(find.byKey(const ValueKey('ticket-identity-101')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('live-ticket-grid-101')),
+    );
+    await tester.pump();
     expect(
       find.byKey(const ValueKey('live-ticket-grid-101')).hitTestable(),
       findsOneWidget,
@@ -573,11 +701,27 @@ void main() {
     );
     expect(summary, findsOneWidget);
     expect(winningTicket, findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('completed-game-number-board')),
-      findsOneWidget,
+    final boardSection = find.byKey(
+      const ValueKey('completed-game-number-board'),
     );
-    expect(find.text('Drawn 2/75'), findsOneWidget);
+    expect(boardSection, findsOneWidget);
+    expect(
+      tester
+          .widget<Table>(
+            find.descendant(
+              of: boardSection,
+              matching: find.byKey(
+                const ValueKey('ticket-transparency-number-board'),
+              ),
+            ),
+          )
+          .children,
+      hasLength(5),
+    );
+    expect(
+      tester.getTopLeft(boardSection).dy,
+      lessThan(tester.getTopLeft(winningTicket).dy),
+    );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('live-play-screen')),
@@ -600,13 +744,11 @@ void main() {
 
     final calls = find.byKey(const ValueKey('current-call-area'));
     expect(calls, findsOneWidget);
-    expect(find.byKey(const ValueKey('view-all-calls')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('view-all-calls')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('full-call-history')), findsOneWidget);
-    expect(find.text('Drawn 2/75'), findsOneWidget);
+    expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('live-game-number-board')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('spectator-number-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('spectator-number-16')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -910,80 +1052,56 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets(
-    'all balls board opens without highlighting recent calls or shifting the ticket',
-    (tester) async {
-      final controller = await mount(tester, count: 21);
-      final grid = find.byKey(const ValueKey('live-ticket-grid-101'));
-      final initial = tester.getRect(grid);
-      expect(find.byKey(const ValueKey('full-call-history')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('view-all-calls')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      final history = find.byKey(const ValueKey('full-call-history'));
-      expect(history, findsOneWidget);
-      expect(find.text('Drawn 21/75'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('call-history-ticket-count')),
-        findsNothing,
-      );
+  testWidgets('75-ball board is always visible without a separate All link', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 21);
+    final board = find.byKey(const ValueKey('live-game-number-board'));
+    final grid = find.byKey(const ValueKey('live-ticket-grid-101'));
+    final initial = tester.getRect(grid);
 
-      Color boardNumberColor(int number) =>
-          (tester
-                      .widget<Container>(
-                        find.descendant(
-                          of: history,
-                          matching: find.byKey(
-                            ValueKey('spectator-number-$number'),
-                          ),
+    expect(board, findsOneWidget);
+    expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
+
+    Color boardNumberColor(int number) =>
+        (tester
+                    .widget<Container>(
+                      find.descendant(
+                        of: board,
+                        matching: find.byKey(
+                          ValueKey('spectator-number-$number'),
                         ),
-                      )
-                      .decoration!
-                  as BoxDecoration)
-              .color!;
-      final latestNumber = controller.state.draws.last.numberDrawn;
-      expect(
-        boardNumberColor(latestNumber),
-        BingoNumberBoard.columnColors[(latestNumber - 1) ~/ 15],
-      );
-      expect(boardNumberColor(1), BingoNumberBoard.columnColors[0]);
+                      ),
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color!;
+    final latestNumber = controller.state.draws.last.numberDrawn;
+    expect(
+      boardNumberColor(latestNumber),
+      BingoNumberBoard.columnColors[(latestNumber - 1) ~/ 15],
+    );
+    expect(boardNumberColor(1), BingoNumberBoard.columnColors[0]);
 
-      controller.state = state(75);
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('Drawn 75/75'), findsOneWidget);
-      final boardNumbers = find.descendant(
-        of: history,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>).value.startsWith(
-                'spectator-number-',
-              ),
-        ),
-      );
-      expect(boardNumbers, findsNWidgets(75));
-      expect(
-        find.byTooltip('Close call history').hitTestable(),
-        findsOneWidget,
-      );
-      await tester.ensureVisible(
-        find.descendant(
-          of: history,
-          matching: find.byKey(const ValueKey('spectator-number-1')),
-        ),
-      );
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      await capture(tester, 'call-history-sheet');
-      await tester.tap(find.byTooltip('Close call history'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('full-call-history')), findsNothing);
-      expect(tester.getRect(grid), initial);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    controller.state = state(75);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('spectator-number-75')), findsOneWidget);
+    final boardNumbers = find.descendant(
+      of: board,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'spectator-number-',
+            ),
+      ),
+    );
+    expect(boardNumbers, findsNWidgets(75));
+    expect(find.text('Drawn 75/75'), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(grid), initial);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'countdown is an observed estimate and stops during reconnection',
@@ -1174,7 +1292,7 @@ void main() {
     );
     expect(
       tester.getTopLeft(claimStatus).dy,
-      lessThan(
+      greaterThan(
         tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
       ),
     );
@@ -1404,10 +1522,10 @@ void main() {
     tester,
   ) async {
     await mount(tester, count: 21);
-    final scroll = tester.widget<SingleChildScrollView>(
-      find.byKey(const ValueKey('live-play-screen')),
+    final scroll = tester.widget<ListView>(
+      find.byKey(const ValueKey('live-ticket-list-scroll')),
     );
-    expect(scroll.child, isA<Padding>());
+    expect(scroll.physics, isA<AlwaysScrollableScrollPhysics>());
     await tester.ensureVisible(
       find.byKey(const ValueKey('claim-auto-submission-message')),
     );

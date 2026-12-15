@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
-import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/core/platform/player_notifications.dart';
 import 'package:flutter/material.dart';
 
@@ -43,12 +42,10 @@ class LiveCallPanel extends StatefulWidget {
 
 class _LiveCallPanelState extends State<LiveCallPanel> {
   Timer? _timer;
-  late final ValueNotifier<List<LiveDrawEvent>> _history;
 
   @override
   void initState() {
     super.initState();
-    _history = ValueNotifier(widget.draws);
     _syncTimer();
   }
 
@@ -102,11 +99,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
         ),
       );
     }
-    if (!identical(oldWidget.draws, widget.draws)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _history.value = widget.draws;
-      });
-    }
     _syncTimer();
   }
 
@@ -124,7 +116,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
   @override
   void dispose() {
     _timer?.cancel();
-    _history.dispose();
     super.dispose();
   }
 
@@ -146,63 +137,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     return Duration(milliseconds: intervals[intervals.length ~/ 2]);
   }
 
-  Future<void> _showHistory(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => ValueListenableBuilder<List<LiveDrawEvent>>(
-        valueListenable: _history,
-        builder: (context, calls, _) {
-          final calledNumbers = calls.map((call) => call.numberDrawn).toSet();
-          return SizedBox(
-            height: MediaQuery.sizeOf(context).height * .7,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l.calledNumbersTitle,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: l.closeCallHistory,
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '${l.drawnCountLabel} ${calledNumbers.length}/75',
-                    key: const ValueKey('call-history-progress'),
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      key: const ValueKey('full-call-history'),
-                      child: BingoNumberBoard(
-                        calledNumbers: calledNumbers,
-                        compactRows: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
@@ -213,10 +147,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       MediaQuery.textScalerOf(context).scale(14) / 14,
     );
     final interval = _observedInterval;
-    final drawnCount = widget.draws
-        .map((draw) => draw.numberDrawn)
-        .toSet()
-        .length;
     final canEstimate =
         widget.isLive && widget.connected && interval != null && latest != null;
     final elapsed = latest == null
@@ -243,117 +173,81 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       children: [
         SizedBox(
           key: const ValueKey('current-call-area'),
-          height: 76 + (scale - 1) * 150,
+          height: 84 + (scale - 1) * 150,
           child: SectionCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Row(
-                    children: [
-                      Semantics(
-                        liveRegion: true,
-                        label: latest == null
-                            ? l.waitingForFirstCall
-                            : '${l.currentNumber}: ${bingoLetter(latest.numberDrawn)} ${latest.numberDrawn}',
-                        child: ExcludeSemantics(
-                          child: CircleAvatar(
-                            radius: 24,
-                            backgroundColor: colors.primaryContainer,
-                            foregroundColor: colors.onPrimaryContainer,
-                            child: FittedBox(
-                              child: latest == null
-                                  ? const Text(
-                                      '—',
-                                      style: TextStyle(fontSize: 28),
-                                    )
-                                  : Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          bingoLetter(latest.numberDrawn),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall
-                                              ?.copyWith(
-                                                color:
-                                                    colors.onPrimaryContainer,
-                                              ),
+                Semantics(
+                  liveRegion: true,
+                  label: latest == null
+                      ? l.waitingForFirstCall
+                      : '${l.currentNumber}: ${bingoLetter(latest.numberDrawn)} ${latest.numberDrawn}',
+                  child: ExcludeSemantics(
+                    child: CircleAvatar(
+                      key: const ValueKey('current-call-number-ball'),
+                      radius: 34,
+                      backgroundColor: colors.primaryContainer,
+                      foregroundColor: colors.onPrimaryContainer,
+                      child: FittedBox(
+                        child: latest == null
+                            ? const Text('—', style: TextStyle(fontSize: 28))
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    bingoLetter(latest.numberDrawn),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: colors.onPrimaryContainer,
+                                          fontWeight: FontWeight.w800,
                                         ),
-                                        Text(
-                                          '${latest.numberDrawn}',
-                                          key: const ValueKey(
-                                            'current-call-number',
-                                          ),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge
-                                              ?.copyWith(
-                                                color:
-                                                    colors.onPrimaryContainer,
-                                                fontWeight: FontWeight.w800,
-                                              ),
+                                  ),
+                                  Text(
+                                    '${latest.numberDrawn}',
+                                    key: const ValueKey('current-call-number'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineLarge
+                                        ?.copyWith(
+                                          color: colors.onPrimaryContainer,
+                                          fontWeight: FontWeight.w900,
                                         ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        ),
+                                  ),
+                                ],
+                              ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              l.currentNumber,
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              timing,
-                              key: const ValueKey('call-timing'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                            const SizedBox(height: 6),
-                            LinearProgressIndicator(
-                              key: const ValueKey('call-progress'),
-                              value: progress,
-                              minHeight: 3,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                const VerticalDivider(width: 24),
+                const SizedBox(width: 16),
                 Expanded(
-                  flex: 2,
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        '$drawnCount/75',
-                        key: const ValueKey('call-count-progress'),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      TextButton(
-                        key: const ValueKey('view-all-calls'),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        l.currentNumber,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
-                        onPressed: () => _showHistory(context),
-                        child: Text(l.allNumbersLabel),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        timing,
+                        key: const ValueKey('call-timing'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        key: const ValueKey('call-progress'),
+                        value: progress,
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ],
                   ),

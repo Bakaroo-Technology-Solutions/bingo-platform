@@ -257,6 +257,7 @@
   "ticketCountLabel": "Tickets",
   "drawCountLabel": "Draws",
   "registeredCardsLabel": "Registered cards",
+  "bonusLabel": "Bonus",
   "drawnCountLabel": "Drawn",
   "calledNumbersTitle": "Called numbers",
   "myTicketsTitle": "My tickets",

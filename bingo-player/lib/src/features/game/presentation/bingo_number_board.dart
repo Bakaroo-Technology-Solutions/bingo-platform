@@ -7,11 +7,13 @@ class BingoNumberBoard extends StatelessWidget {
     required this.calledNumbers,
     this.latestNumber,
     this.compactRows = false,
+    this.forceCompactRows = false,
   });
 
   final Set<int> calledNumbers;
   final int? latestNumber;
   final bool compactRows;
+  final bool forceCompactRows;
 
   static const latestColor = Color(0xFFFFC857);
   static const letters = ['B', 'I', 'N', 'G', 'O'];
@@ -33,7 +35,8 @@ class BingoNumberBoard extends StatelessWidget {
         final useCompactRows =
             compactRows &&
             (!constraints.maxWidth.isFinite ||
-                constraints.maxWidth >= compactMinimumWidth);
+                constraints.maxWidth >= compactMinimumWidth ||
+                (forceCompactRows && constraints.maxWidth >= 260 * textScale));
         return Table(
           key: ValueKey(
             compactRows
@@ -153,7 +156,7 @@ class BingoNumberBoard extends StatelessWidget {
                   : called
                   ? columnColor
                   : colors.outlineVariant,
-              width: latest ? 2 : 1,
+              width: 1,
             ),
           ),
           child: Text(
