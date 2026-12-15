@@ -12,6 +12,10 @@ describe("dashboard BigDecimal formatting", () => {
     expect(formatAmount("125", "en-US", "Unavailable")).toBe("ETB 125.00");
   });
 
+  it("preserves the minus sign for negative amounts below one ETB", () => {
+    expect(formatAmount("-0.50", "en-US", "Unavailable")).toBe("ETB -0.50");
+  });
+
   it("groups currency amounts using the selected locale", () => {
     expect(formatCurrencyAmount("12345.6", "ETB", "en-US")).toBe(
       "12,345.6 ETB",

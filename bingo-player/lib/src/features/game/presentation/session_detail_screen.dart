@@ -162,7 +162,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
 
   @override
   void dispose() {
-    _activeGameVisibilityChanged?.call(false);
+    final visibilityChanged = _activeGameVisibilityChanged;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      visibilityChanged?.call(false);
+    });
     unawaited(_syncScreenAwake(false));
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -742,7 +745,11 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-          if (textScale > 1.2 || constraints.maxHeight < 600) {
+          final boardWidth = constraints.maxWidth - 32;
+          final boardTextScale = MediaQuery.textScalerOf(context).scale(1);
+          if (textScale > 1.2 ||
+              constraints.maxHeight < 600 ||
+              boardWidth < 260 * boardTextScale) {
             return RefreshIndicator(
               onRefresh: controller.refresh,
               child: SingleChildScrollView(
@@ -2535,7 +2542,7 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
                 value: value,
                 columnLetter: const ['B', 'I', 'N', 'G', 'O'][column],
                 isFree: isFree,
-                isCalled: false,
+                isCalled: isDrawn,
                 isDrawn: isDrawn,
                 isLatest: false,
                 localizations: localizations,

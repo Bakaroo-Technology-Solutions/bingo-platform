@@ -1486,7 +1486,7 @@ class _WithdrawalSubmissionScreenState
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${formatCurrencyAmount(limits['minimumAmount'], limits['currency'], Localizations.localeOf(context).toLanguageTag())} per request',
+                                  '${formatCurrencyAmount(limits['minimumAmount'], null, Localizations.localeOf(context).toLanguageTag())}–${formatCurrencyAmount(limits['maximumAmount'], limits['currency'], Localizations.localeOf(context).toLanguageTag())} per request',
                                 ),
                                 Text(
                                   'Up to ${formatCurrencyAmount(limits['dailyAmountLimit'], limits['currency'], Localizations.localeOf(context).toLanguageTag())} and ${limits['dailyRequestLimit']} requests per day',

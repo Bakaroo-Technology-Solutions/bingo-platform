@@ -266,6 +266,26 @@ void main() {
     },
   );
 
+  testWidgets(
+    'live layout scrolls when the compact board cannot fit at narrow width',
+    (tester) async {
+      await mount(tester, size: const Size(320, 800), scale: 1.15);
+
+      expect(
+        tester.widget<SingleChildScrollView>(
+          find.byKey(const ValueKey('live-play-screen')),
+        ),
+        isNotNull,
+      );
+      expect(
+        find.byKey(const ValueKey('live-ticket-list-scroll')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('flashes the last number needed for a configured line', (
     tester,
   ) async {
@@ -721,6 +741,7 @@ void main() {
   testWidgets('completed games show a dismissible result summary', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     final controller = await mount(tester, count: 0);
     controller.state = state(0, status: 'CLOSED').copyWith(
       draws: [
@@ -738,6 +759,7 @@ void main() {
         ),
       ],
     );
+    expect(controller.state.calledNumbers, [1, 16]);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
@@ -761,6 +783,29 @@ void main() {
     expect(boardSection, findsOneWidget);
     expect(find.text('75-Ball Number Board'), findsOneWidget);
     expect(find.text('Winning Ticket'), findsOneWidget);
+    Semantics ticketCellSemantics(String key) => tester.widget<Semantics>(
+      find
+          .descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics && widget.properties.selected != null,
+            ),
+          )
+          .first,
+    );
+    expect(
+      ticketCellSemantics(
+        'completed-winning-ticket-cell-0-0',
+      ).properties.selected,
+      isTrue,
+    );
+    expect(
+      ticketCellSemantics(
+        'completed-winning-ticket-cell-0-2',
+      ).properties.selected,
+      isFalse,
+    );
     expect(boardTitle, findsOneWidget);
     expect(winningTicketTitle, findsOneWidget);
     expect(tester.widget<Text>(boardTitle).style?.fontWeight, FontWeight.w800);
@@ -829,6 +874,7 @@ void main() {
     expect(find.byKey(const ValueKey('spectator-number-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('spectator-number-16')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
