@@ -179,6 +179,31 @@ void main() {
       expect(ranked.first.claimState, TicketClaimState.claimable);
     });
 
+    test('keeps an eligible winner first after the claim window closes', () {
+      final approaching = _ticket();
+      final winner = TicketResponse(
+        id: 11,
+        sessionId: approaching.sessionId,
+        ownerId: approaching.ownerId,
+        publicTicketCode: 'T-11',
+        operationId: 'op-11',
+        grid: approaching.grid,
+        purchasedAt: approaching.purchasedAt,
+        eligibleClaimPatterns: const ['LINE'],
+      );
+      final ranked = TicketRanking.rank(
+        tickets: [approaching, winner],
+        called: {1, 2, 3, 4, 5},
+        configuredPatterns: const ['LINE', 'FULL_HOUSE'],
+        priorities: const ['FULL_HOUSE'],
+        claimStatuses: const {},
+        claimWindowOpen: false,
+      );
+
+      expect(ranked.map((item) => item.ticket.id), [11, 10]);
+      expect(ranked.first.remainingCells, 0);
+    });
+
     test(
       'uses only configured prizes and never lets priority add an unawarded pattern',
       () {

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Box, Button, Card, CardContent, Chip, Divider, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useNavigate, useParams } from "react-router-dom";
 import { walletTransferDetail } from "../../api/admin";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
@@ -30,6 +31,7 @@ function DetailSection({ title, items }: { title: string; items: Array<[string, 
 
 export function WalletTransferDetailPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const { transferId = "" } = useParams();
   const id = Number(transferId);
@@ -60,8 +62,8 @@ export function WalletTransferDetailPage() {
     [t("Completed"), transfer.completedAt ? formatEthiopianDateTime(transfer.completedAt) : t("Pending")],
   ];
   const balances: Array<[string, string]> = [
-    [t("Sender before/after"), `${transfer.senderBalanceBefore} → ${transfer.senderBalanceAfter} ${transfer.currency}`],
-    [t("Recipient before/after"), `${transfer.recipientBalanceBefore} → ${transfer.recipientBalanceAfter} ${transfer.currency}`],
+    [t("Sender before/after"), `${formatCurrency(transfer.senderBalanceBefore, null)} → ${formatCurrency(transfer.senderBalanceAfter, transfer.currency)}`],
+    [t("Recipient before/after"), `${formatCurrency(transfer.recipientBalanceBefore, null)} → ${formatCurrency(transfer.recipientBalanceAfter, transfer.currency)}`],
   ];
   const additionalDetails: Array<[string, string]> = [
     ...(transfer.note ? [[t("Note"), transfer.note] as [string, string]] : []),
@@ -82,7 +84,7 @@ export function WalletTransferDetailPage() {
             <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1}>
               <Box>
                 <Typography variant="overline" color="text.secondary">{t("Transfer amount")}</Typography>
-                <Typography variant="h4" fontWeight={700}>{transfer.amount} {transfer.currency}</Typography>
+                <Typography variant="h4" fontWeight={700}>{formatCurrency(transfer.amount, transfer.currency)}</Typography>
                 <Typography variant="body2" color="text.secondary">{t("Operation")}: {transfer.operationId}</Typography>
               </Box>
               <Chip
@@ -107,7 +109,7 @@ export function WalletTransferDetailPage() {
                   <TableCell>{t("Entry")}</TableCell><TableCell>{t("Wallet owner")}</TableCell><TableCell>{t("Type")}</TableCell><TableCell align="right">{t("Amount")}</TableCell><TableCell>{t("Balance before → after")}</TableCell>
                 </TableRow></TableHead>
                 <TableBody>{ledgerEntries.map((entry) => <TableRow key={entry.id} data-testid={`wallet-transfer-ledger-${entry.id}`}>
-                  <TableCell>{entry.id}</TableCell><TableCell>{entry.walletOwnerDisplayName}</TableCell><TableCell>{translateAdminValue(entry.transactionType, t)}</TableCell><TableCell align="right">{entry.amount} {entry.currency}</TableCell><TableCell>{entry.balanceBefore} → {entry.balanceAfter}</TableCell>
+                  <TableCell>{entry.id}</TableCell><TableCell>{entry.walletOwnerDisplayName}</TableCell><TableCell>{translateAdminValue(entry.transactionType, t)}</TableCell><TableCell align="right">{formatCurrency(entry.amount, entry.currency)}</TableCell><TableCell>{formatCurrency(entry.balanceBefore, null)} → {formatCurrency(entry.balanceAfter, null)}</TableCell>
                 </TableRow>)}</TableBody>
               </Table>
             </Box> : <Alert severity="warning" data-testid="wallet-transfer-ledger-missing">{t("No linked wallet ledger entries were found for this transfer.")}</Alert>}

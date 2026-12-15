@@ -38,6 +38,7 @@ import {
   formatEthiopianDateTime,
 } from "../../utils/ethiopianDateTime";
 import { WinningTicketCard } from "../../components/WinningTicketCard";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export type EntitlementReference = {
   kind: "player" | "claim" | "credit" | "session" | "ticket";
@@ -72,6 +73,11 @@ function detailFields(
   reference: EntitlementReference,
   record: ReferenceRecord,
   t: (key: string) => string,
+  formatCurrency: (
+    amount: string | number | null | undefined,
+    currency: string | null | undefined,
+    unavailable?: string,
+  ) => string,
   creditClaim?: WinClaimResponse,
   creditClaimLoading = false,
 ): DetailField[] {
@@ -95,11 +101,19 @@ function detailFields(
       },
       {
         label: t("Available balance"),
-        value: player.walletAvailableBalance ?? t("Not available"),
+        value: formatCurrency(
+          player.walletAvailableBalance,
+          player.walletCurrency,
+          t("Not available"),
+        ),
       },
       {
         label: t("Promotional balance"),
-        value: player.walletPromotionalBalance ?? t("Not available"),
+        value: formatCurrency(
+          player.walletPromotionalBalance,
+          player.walletCurrency,
+          t("Not available"),
+        ),
       },
       {
         label: t("Wallet transactions"),
@@ -198,7 +212,7 @@ function detailFields(
       { label: t("Ended"), value: formatDate(session.endedAt, t) },
       {
         label: t("Ticket price"),
-        value: `${session.ticketPrice} ${session.currency}`,
+        value: formatCurrency(session.ticketPrice, session.currency),
       },
       {
         label: t("Capacity / max per player"),
@@ -239,7 +253,7 @@ function detailFields(
           creditClaim?.claimantPhoneNumber ??
           (creditClaimLoading ? t("Loading...") : t("Not available")),
       },
-      { label: t("Prize"), value: `${entitlement.prizeAmount} ${entitlement.currency}` },
+      { label: t("Prize"), value: formatCurrency(entitlement.prizeAmount, entitlement.currency) },
       { label: t("Credit status"), value: entitlement.status === "SETTLED" ? t("Credited") : translateAdminStatus(entitlement.status, t) },
       { label: t("External reference"), value: entitlement.settlementReference ?? t("Not provided") },
       { label: t("Credited by"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },
@@ -266,6 +280,7 @@ export function EntitlementReferenceDialog({
   onClose,
 }: EntitlementReferenceDialogProps) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const detailQuery = useQuery<ReferenceRecord>({
@@ -336,6 +351,7 @@ export function EntitlementReferenceDialog({
           reference,
           detailQuery.data,
           t,
+          formatCurrency,
           creditClaimQuery.data,
           creditClaimQuery.isLoading,
         )

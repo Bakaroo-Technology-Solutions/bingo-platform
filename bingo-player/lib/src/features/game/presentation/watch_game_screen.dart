@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
 import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
@@ -137,7 +138,7 @@ class WatchGameScreen extends ConsumerWidget {
               Text(localizations.prizeLabel, style: theme.textTheme.titleSmall),
               for (final prize in current.configuredPrizes)
                 Text(
-                  '${prize.prizeType.replaceAll('_', ' ')} · ${prize.amount} ${current.currency}',
+                  '${prize.prizeType.replaceAll('_', ' ')} · ${formatCurrencyAmount(prize.amount, current.currency, localizations.localeName)}',
                   style: theme.textTheme.bodySmall,
                 ),
             ],

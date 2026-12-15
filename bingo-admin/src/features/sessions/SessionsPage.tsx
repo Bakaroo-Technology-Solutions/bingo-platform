@@ -4,6 +4,7 @@ import {
   formatDeviceDateTime,
 } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import {
   keepPreviousData,
   useMutation,
@@ -96,6 +97,7 @@ function availableTransitions(session: {
 
 export function SessionsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const isWideScreen = useMediaQuery("(min-width:1200px)");
   const queryClient = useQueryClient();
   const stateKey = useIdempotencyKey("admin-session-state-transition");
@@ -220,7 +222,7 @@ export function SessionsPage() {
           variant="body2"
           sx={{ overflowWrap: "anywhere" }}
         >
-          {translateAdminValue(prize.prizeType, t)}: {prize.amount} {session.currency}
+          {translateAdminValue(prize.prizeType, t)}: {formatCurrency(prize.amount, session.currency)}
         </Typography>
       ))
     ) : (
@@ -471,7 +473,7 @@ export function SessionsPage() {
                         {t("Ticket price")}
                       </Typography>
                       <Typography sx={{ overflowWrap: "anywhere" }}>
-                        {session.currency} {session.ticketPrice}
+                        {formatCurrency(session.ticketPrice, session.currency)}
                       </Typography>
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
@@ -569,7 +571,7 @@ export function SessionsPage() {
                         {session.roomName}
                       </Link>
                     </TableCell>
-                    <TableCell>{session.currency} {session.ticketPrice}</TableCell>
+                    <TableCell>{formatCurrency(session.ticketPrice, session.currency)}</TableCell>
                     <TableCell>{session.prizePercentage}%</TableCell>
                     <TableCell><Stack spacing={0.25}>{renderPrizes(session)}</Stack></TableCell>
                     <TableCell><AdminStatusChip status={session.state} label={translateAdminStatus(session.state, t)} size="small" /></TableCell>
@@ -630,8 +632,7 @@ export function SessionsPage() {
                 </Typography>
                 <Divider />
                 <Typography>
-                  {t("Ticket price")}: {selectedRoom.ticketPrice}{" "}
-                  {selectedRoom.currency}
+                  {t("Ticket price")}: {formatCurrency(selectedRoom.ticketPrice, selectedRoom.currency)}
                 </Typography>
                 <Typography>
                   {t("Timezone")}: {selectedRoom.timezone}
@@ -669,8 +670,7 @@ export function SessionsPage() {
                   {selectedRoom.configuredPrizes.length > 0 ? (
                     selectedRoom.configuredPrizes.map((prize) => (
                       <Typography key={prize.prizeType} color="text.secondary">
-                        {translateAdminValue(prize.prizeType, t)}: {prize.amount}{" "}
-                        {selectedRoom.currency}
+                        {translateAdminValue(prize.prizeType, t)}: {formatCurrency(prize.amount, selectedRoom.currency)}
                       </Typography>
                     ))
                   ) : (

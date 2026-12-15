@@ -56,6 +56,7 @@ import {
   isValidCampaignDateRange as isValidRewardDateRange,
   todayCampaignDateValue as getTodayDateValue,
 } from "./campaignDates";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 function isValidRewardAmount(value: string | number) {
   const amount = String(value).trim();
@@ -69,6 +70,7 @@ function formatPolicyDate(value: string | null, inclusiveEnd = false) {
 
 export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean } = {}) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const calendarPreference = currentCalendarPreference();
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -720,10 +722,10 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                             />
                           </TableCell>
                           <TableCell align="right">
-                            {entry.maxSingleTransferAmount}
+                            {formatCurrency(entry.maxSingleTransferAmount, null)}
                           </TableCell>
                           <TableCell align="right">
-                            {entry.periodOutgoingLimitAmount}
+                            {formatCurrency(entry.periodOutgoingLimitAmount, null)}
                           </TableCell>
                           <TableCell>{entry.currency}</TableCell>
                           <TableCell>
@@ -863,7 +865,7 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                           <TableCell>
                             {entry.triggerType === "SIGNUP" ? t("Signup reward")
                               : entry.triggerType === "REFERRAL" ? t("Referral reward")
-                              : entry.triggerType === "WALLET_CREDIT" ? `${t("Wallet credit reward")} · ${entry.thresholdAmount ?? "—"} ${entry.currency}`
+                              : entry.triggerType === "WALLET_CREDIT" ? `${t("Wallet credit reward")} · ${formatCurrency(entry.thresholdAmount, entry.currency)}`
                               : t("Manual")}
                           </TableCell>
                           <TableCell>
@@ -876,7 +878,7 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                             />
                           </TableCell>
                           <TableCell align="right">
-                            {entry.rewardAmount}
+                            {formatCurrency(entry.rewardAmount, null)}
                           </TableCell>
                           <TableCell>{entry.currency}</TableCell>
                           <TableCell>

@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:flutter/material.dart';
 
 class BingoNumberBoard extends StatelessWidget {
@@ -7,20 +8,22 @@ class BingoNumberBoard extends StatelessWidget {
     required this.calledNumbers,
     this.latestNumber,
     this.compactRows = false,
+    this.forceCompactRows = false,
   });
 
   final Set<int> calledNumbers;
   final int? latestNumber;
   final bool compactRows;
+  final bool forceCompactRows;
 
-  static const latestColor = Color(0xFFFFC857);
+  static const latestColor = BingoGamePalette.latest;
   static const letters = ['B', 'I', 'N', 'G', 'O'];
   static const columnColors = [
-    Color(0xFF208252),
-    Color(0xFF0B6F86),
-    Color(0xFF3155C6),
-    Color(0xFFBA2456),
-    Color(0xFFBA4900),
+    BingoGamePalette.greenLight,
+    BingoGamePalette.blueLight,
+    BingoGamePalette.indigoLight,
+    BingoGamePalette.roseLight,
+    BingoGamePalette.orangeLight,
   ];
 
   @override
@@ -33,7 +36,8 @@ class BingoNumberBoard extends StatelessWidget {
         final useCompactRows =
             compactRows &&
             (!constraints.maxWidth.isFinite ||
-                constraints.maxWidth >= compactMinimumWidth);
+                constraints.maxWidth >= compactMinimumWidth ||
+                (forceCompactRows && constraints.maxWidth >= 260 * textScale));
         return Table(
           key: ValueKey(
             compactRows
@@ -153,7 +157,7 @@ class BingoNumberBoard extends StatelessWidget {
                   : called
                   ? columnColor
                   : colors.outlineVariant,
-              width: latest ? 2 : 1,
+              width: 1,
             ),
           ),
           child: Text(

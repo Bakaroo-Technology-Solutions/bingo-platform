@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:bingo_player/src/features/support/presentation/support_shortcut.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'dart:math';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
@@ -21,7 +22,6 @@ import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -581,13 +581,19 @@ class _DepositSubmissionScreenState
     bool paymentInstructionsReady,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
-    final amountFormat = NumberFormat.decimalPattern(localizations.localeName)
-      ..maximumFractionDigits = 2;
-    final minimum = amountFormat.format(
-      num.tryParse(balance.minimumDepositAmount) ?? 0,
+    final minimum = formatCurrencyAmount(
+      balance.minimumDepositAmount,
+      null,
+      localizations.localeName,
+      unavailable: '0',
+      minimumFractionDigits: 0,
     );
-    final maximum = amountFormat.format(
-      num.tryParse(balance.maximumDepositAmount) ?? 0,
+    final maximum = formatCurrencyAmount(
+      balance.maximumDepositAmount,
+      null,
+      localizations.localeName,
+      unavailable: '0',
+      minimumFractionDigits: 0,
     );
     final isFormEnabled =
         !_submittingDeposit &&
@@ -1165,7 +1171,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                           children: [
                             Expanded(
                               child: Text(
-                                '${r.amount} ${r.currency} · ${r.destinationType}',
+                                '${formatCurrencyAmount(r.amount, r.currency, Localizations.localeOf(context).toLanguageTag())} · ${r.destinationType}',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                             ),
@@ -1479,10 +1485,10 @@ class _WithdrawalSubmissionScreenState
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${limits['minimumAmount']}–${limits['maximumAmount']} ${limits['currency']} per request',
+                                  '${formatCurrencyAmount(limits['minimumAmount'], null, Localizations.localeOf(context).toLanguageTag())}–${formatCurrencyAmount(limits['maximumAmount'], limits['currency'], Localizations.localeOf(context).toLanguageTag())} per request',
                                 ),
                                 Text(
-                                  'Up to ${limits['dailyAmountLimit']} ${limits['currency']} and ${limits['dailyRequestLimit']} requests per day',
+                                  'Up to ${formatCurrencyAmount(limits['dailyAmountLimit'], limits['currency'], Localizations.localeOf(context).toLanguageTag())} and ${limits['dailyRequestLimit']} requests per day',
                                 ),
                                 Text(
                                   'Daily limits use ${limits['timeZone']} time',
@@ -1888,7 +1894,13 @@ class _TransferSubmissionScreenState
             Text(recipient.displayName),
             Text(recipient.normalizedPhone),
             const SizedBox(height: 12),
-            Text('${request.amount} ${request.currency}'),
+            Text(
+              formatCurrencyAmount(
+                request.amount,
+                request.currency,
+                Localizations.localeOf(context).toLanguageTag(),
+              ),
+            ),
           ],
         ),
         actions: [
@@ -2255,7 +2267,11 @@ class _PlayerTransferHistoryState
                         children: [
                           Expanded(
                             child: Text(
-                              '${transfer.amount} ${transfer.currency}',
+                              formatCurrencyAmount(
+                                transfer.amount,
+                                transfer.currency,
+                                localizations.localeName,
+                              ),
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                           ),
@@ -2405,9 +2421,15 @@ class _TransactionsPane extends StatelessWidget {
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 subtitle: Text(
-                                  '${entry.amount} ${entry.currency} · $transactionDate',
+                                  '${formatCurrencyAmount(entry.amount, entry.currency, localizations.localeName)} · $transactionDate',
                                 ),
-                                trailing: Text('${entry.balanceAfter}'),
+                                trailing: Text(
+                                  formatCurrencyAmount(
+                                    entry.balanceAfter,
+                                    null,
+                                    localizations.localeName,
+                                  ),
+                                ),
                               );
                             },
                           ),
@@ -2508,7 +2530,13 @@ class _DepositsPane extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                '${entry.submittedCashAmount} ${entry.currency}',
+                                formatCurrencyAmount(
+                                  entry.submittedCashAmount,
+                                  entry.currency,
+                                  Localizations.localeOf(
+                                    context,
+                                  ).toLanguageTag(),
+                                ),
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                             ),
@@ -2588,7 +2616,7 @@ class _WalletBalanceBanner extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${l.totalBalance}: ${balance.totalBalance} ${balance.currency}',
+                    '${l.totalBalance}: ${formatCurrencyAmount(balance.totalBalance, balance.currency, l.localeName)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -2679,7 +2707,11 @@ class _BalanceFigure extends StatelessWidget {
         style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 10),
       ),
       Text(
-        '$value $currency',
+        formatCurrencyAmount(
+          value,
+          currency,
+          Localizations.localeOf(context).toLanguageTag(),
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
