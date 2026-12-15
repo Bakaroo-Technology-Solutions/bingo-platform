@@ -31,7 +31,7 @@ import { translateAdminStatus } from "../../i18n";
 import {
   formatEthiopianDateTime,
 } from "../../utils/ethiopianDateTime";
-import { formatAmount } from "./moneyFormatting";
+import { formatAmount } from "../../utils/moneyFormatting";
 
 const staleAfterMs = 5 * 60 * 1000;
 

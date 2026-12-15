@@ -15,12 +15,14 @@ import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { useSession } from "../../api/session";
 import { translateAdminStatus } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { maskPaymentReference } from "./depositReference";
 
 const statusOptions = ["PENDING", "COMPLETION_PENDING", "APPROVED", "REJECTED"] as const;
 
 export function DepositsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const authSession = useSession();
   const [searchParams] = useSearchParams();
@@ -127,8 +129,8 @@ export function DepositsPage() {
                   <TableCell>{deposit.playerDisplayName || t("Player details unavailable")}</TableCell>
                   <TableCell>{deposit.playerPhoneNumber ?? t("n/a")}</TableCell>
                   <TableCell>{displayPaymentReference(deposit.normalizedTelebirrReference)}</TableCell>
-                  <TableCell align="right">{deposit.submittedCashAmount} {deposit.currency}</TableCell>
-                  <TableCell align="right">{deposit.calculatedCreditAmount} {deposit.currency}</TableCell>
+                  <TableCell align="right">{formatCurrency(deposit.submittedCashAmount, deposit.currency)}</TableCell>
+                  <TableCell align="right">{formatCurrency(deposit.calculatedCreditAmount, deposit.currency)}</TableCell>
                   <TableCell>
                     <AdminStatusChip
                       status={deposit.status}

@@ -36,9 +36,11 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { useListSessionState } from "../../components/useListSessionState";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { StatusState } from "../../components/StatusState";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export function SignupRewardGrantsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const [campaignId, setCampaignId] = useState("");
   const [playerId, setPlayerId] = useState("");
@@ -124,8 +126,7 @@ export function SignupRewardGrantsPage() {
                   )
                   .map((campaign) => (
                     <MenuItem key={campaign.id} value={String(campaign.id)}>
-                      {campaign.name} · {campaign.rewardAmount}{" "}
-                      {campaign.currency}
+                      {campaign.name} · {formatCurrency(campaign.rewardAmount, campaign.currency)}
                     </MenuItem>
                   ))}
               </TextField>
@@ -223,7 +224,7 @@ export function SignupRewardGrantsPage() {
                       <TableCell>{grant.playerDisplayName}</TableCell>
                       <TableCell>{grant.campaignName}</TableCell>
                       <TableCell>{grant.playerPhoneNumber}</TableCell>
-                      <TableCell align="right">{grant.rewardAmount}</TableCell>
+                      <TableCell align="right">{formatCurrency(grant.rewardAmount, grant.currency)}</TableCell>
                       <TableCell>{grant.currency}</TableCell>
                       <TableCell>
                         {formatEthiopianDateTime(grant.awardedAt)}

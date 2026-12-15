@@ -44,6 +44,7 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export type PlayerActivityType =
   "wallet" | "deposits" | "support" | "tickets" | "wins";
@@ -77,6 +78,7 @@ export function PlayerActivityDialog({
   onClose,
 }: PlayerActivityDialogProps) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const [activity, setActivity] = useState(initialActivity);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
@@ -235,10 +237,10 @@ export function PlayerActivityDialog({
                             )}
                           </TableCell>
                           <TableCell align="right">
-                            {transaction.amount} {transaction.currency}
+                            {formatCurrency(transaction.amount, transaction.currency)}
                           </TableCell>
                           <TableCell>
-                            {transaction.balanceAfter} {transaction.currency}
+                            {formatCurrency(transaction.balanceAfter, transaction.currency)}
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2">
@@ -289,10 +291,10 @@ export function PlayerActivityDialog({
                             {deposit.normalizedTelebirrReference}
                           </TableCell>
                           <TableCell align="right">
-                            {deposit.submittedCashAmount} {deposit.currency}
+                            {formatCurrency(deposit.submittedCashAmount, deposit.currency)}
                           </TableCell>
                           <TableCell align="right">
-                            {deposit.calculatedCreditAmount} {deposit.currency}
+                            {formatCurrency(deposit.calculatedCreditAmount, deposit.currency)}
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2">
