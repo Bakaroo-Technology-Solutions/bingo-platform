@@ -710,17 +710,17 @@ export interface AdminGamePerformanceSessionResponse {
   startedAt: string;
   currency: string;
   netTicketCount: number;
-  netTicketSales: number | string;
-  settledPrizes: number | string;
-  requiredPlatformRetention: number | string;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
 }
 
 export interface AdminGamePerformanceCurrencyTotals {
   currency: string;
   netTicketCount: number;
-  netTicketSales: number | string;
-  settledPrizes: number | string;
-  requiredPlatformRetention: number | string;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
 }
 
 export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerformanceSessionResponse> & {

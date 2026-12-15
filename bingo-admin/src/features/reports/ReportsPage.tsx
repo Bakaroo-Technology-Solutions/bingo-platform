@@ -23,11 +23,14 @@ import { useTranslation } from "react-i18next";
 import {
   auditActivityReport,
   depositReport,
+  gamePerformanceReport,
   playerVerificationReport,
   prizeEntitlementsReport,
   sessionActivityReport,
   supportTicketReport,
   type AdminAuditLogSummaryResponse,
+  type AdminGamePerformanceCurrencyTotals,
+  type AdminGamePerformanceSessionResponse,
   type AdminSessionSummaryResponse,
   type DepositReportResponse,
   type PlayerVerificationReviewResponse,
@@ -40,12 +43,18 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ListRefreshButton } from "../../components/ListRefreshButton";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
-import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatEthiopianDateInput } from "../../utils/ethiopianDateTime";
+import {
+  currentCalendarPreference,
+  ethiopianDateInputToGregorianDate,
+  formatEthiopianDateInput,
+  formatEthiopianDateTime,
+} from "../../utils/ethiopianDateTime";
 
 type ReportKind =
   | "supportTickets"
   | "auditActivity"
   | "sessionActivity"
+  | "gamePerformance"
   | "playerVerifications"
   | "depositActivity"
   | "prizeEntitlements";
@@ -57,6 +66,7 @@ type ReportResult = {
   status: string;
   headers: string[];
   rows: string[][];
+  currencyTotals?: AdminGamePerformanceCurrencyTotals[];
 };
 type ReportFilters = Pick<ReportResult, "kind" | "from" | "to" | "query" | "status">;
 
@@ -64,6 +74,7 @@ const reportTitles: Record<ReportKind, string> = {
   supportTickets: "Support tickets",
   auditActivity: "Admin audit activity",
   sessionActivity: "Game session activity",
+  gamePerformance: "Game financial performance",
   playerVerifications: "Player verification activity",
   depositActivity: "Deposit review activity",
   prizeEntitlements: "Prize credit activity",
@@ -73,6 +84,7 @@ const reportDateBasis: Record<ReportKind, string> = {
   supportTickets: "Support tickets are filtered by creation date.",
   auditActivity: "Audit entries are filtered by event date.",
   sessionActivity: "Sessions are filtered by scheduled start date.",
+  gamePerformance: "Games are filtered by actual start date. Required retention is a funding threshold, not commission collected.",
   playerVerifications: "Verification reviews are filtered by review date.",
   depositActivity: "Deposits are filtered by submission date.",
   prizeEntitlements: "Prize wallet credits are filtered by creation date.",
@@ -82,6 +94,7 @@ const reportStatuses: Record<ReportKind, string[]> = {
   supportTickets: ["OPEN", "IN_PROGRESS", "WAITING_FOR_CUSTOMER", "RESOLVED", "CLOSED"],
   auditActivity: [],
   sessionActivity: ["DRAFT", "OPEN", "STARTED", "DRAWING", "CLOSED", "SETTLED", "CANCELLED"],
+  gamePerformance: ["STARTED", "DRAWING", "CLOSED", "SETTLED", "CANCELLED"],
   playerVerifications: ["IN_REVIEW", "VERIFIED", "NEEDS_INFORMATION", "REJECTED"],
   depositActivity: ["PENDING", "AWAITING_VERIFICATION", "VERIFIED", "VERIFICATION_EXCEPTION", "APPROVED", "REJECTED"],
   prizeEntitlements: ["PENDING", "SETTLED", "VOID"],
@@ -135,6 +148,7 @@ export function ReportsPage() {
   const today = dateInputValue(new Date());
   const calendarPreference = currentCalendarPreference();
   const defaultFrom = dateInputValue(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000));
+  const gamePerformanceFrom = dateInputValue(new Date(Date.now() - 29 * 24 * 60 * 60 * 1000));
   const [kind, setKind] = useState<ReportKind>("supportTickets");
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(today);
@@ -197,6 +211,28 @@ export function ReportsPage() {
           rows: rows.map((row) => [String(row.id), row.roomName, row.sessionName, row.state, row.scheduledStartAt,
             row.startedAt ?? "", row.endedAt ?? "", String(row.ticketPrice), row.currency, String(row.ticketCount),
             String(row.drawCount), String(row.winClaimCount), String(row.supportTicketCount)]),
+        };
+      }
+      if (kind === "gamePerformance") {
+        let currencyTotals: AdminGamePerformanceCurrencyTotals[] = [];
+        const rows = await collectReportPages<AdminGamePerformanceSessionResponse>(
+          async (page, size) => {
+            const response = await gamePerformanceReport(
+              fromInstant, throughInstant, page, size, searchQuery, status || undefined,
+            );
+            if (page === 0) currencyTotals = response.currencyTotals;
+            return response;
+          },
+        );
+        return {
+          ...reportContext,
+          currencyTotals,
+          headers: ["Session ID", "Room", "Game", "State", "Actual start", "Net tickets sold",
+            "Net ticket sales", "Settled prizes", "Currency",
+            "Required platform retention (threshold, not commission collected)"],
+          rows: rows.map((row) => [String(row.sessionId), row.roomName, row.sessionName, row.state,
+            row.startedAt, String(row.netTicketCount), row.netTicketSales, row.settledPrizes,
+            row.currency, row.requiredPlatformRetention]),
         };
       }
       if (kind === "playerVerifications") {
@@ -274,12 +310,18 @@ export function ReportsPage() {
                 <InputLabel id="report-type-label">{t("Report type")}</InputLabel>
                 <Select id="report-type" labelId="report-type-label" label={t("Report type")} value={kind}
                   onChange={(event) => {
-                    setKind(event.target.value as ReportKind);
+                    const nextKind = event.target.value as ReportKind;
+                    setKind(nextKind);
                     setStatus("");
+                    if (nextKind === "gamePerformance") {
+                      setFrom(gamePerformanceFrom);
+                      setTo(today);
+                    }
                   }}>
                   <MenuItem value="supportTickets">{t("Support tickets")}</MenuItem>
                   {isAdmin ? <MenuItem value="auditActivity">{t("Admin audit activity")}</MenuItem> : null}
                   {canAccessAdminReports ? <MenuItem value="sessionActivity">{t("Game session activity")}</MenuItem> : null}
+                  {isAdmin ? <MenuItem value="gamePerformance">{t("Game financial performance")}</MenuItem> : null}
                   {canAccessAdminReports ? <MenuItem value="playerVerifications">{t("Player verification activity")}</MenuItem> : null}
                   {isAdmin ? <MenuItem value="prizeEntitlements">{t("Prize credit activity")}</MenuItem> : null}
                   {session?.user.roles.some((role) => ["ADMIN", "SUPPORT", "ADMIN"].includes(role))
@@ -365,15 +407,51 @@ export function ReportsPage() {
                 </Stack>
               </Stack>
               {result.rows.length ? (
+                <>
+                {result.currencyTotals?.length ? (
+                  <Box sx={{ overflowX: "auto", maxWidth: "100%" }}>
+                    <Typography variant="subtitle1" fontWeight={700}>{t("Totals by currency")}</Typography>
+                    <Table size="small" aria-label={t("Game financial totals by currency")}>
+                      <TableHead><TableRow>
+                        <TableCell>{t("Currency")}</TableCell>
+                        <TableCell align="right">{t("Net tickets sold")}</TableCell>
+                        <TableCell align="right">{t("Net ticket sales")}</TableCell>
+                        <TableCell align="right">{t("Settled prizes")}</TableCell>
+                        <TableCell align="right">{t("Required platform retention")}</TableCell>
+                      </TableRow></TableHead>
+                      <TableBody>{result.currencyTotals.map((total) => (
+                        <TableRow key={total.currency}>
+                          <TableCell>{total.currency}</TableCell>
+                          <TableCell align="right">{total.netTicketCount}</TableCell>
+                          <TableCell align="right">{total.netTicketSales} {total.currency}</TableCell>
+                          <TableCell align="right">{total.settledPrizes} {total.currency}</TableCell>
+                          <TableCell align="right">{total.requiredPlatformRetention} {total.currency}</TableCell>
+                        </TableRow>
+                      ))}</TableBody>
+                    </Table>
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      {t("Required platform retention is a funding threshold, not commission collected.")}
+                    </Alert>
+                  </Box>
+                ) : null}
                 <Box sx={{ overflowX: "auto", maxWidth: "100%" }}>
                   <Table size="small" aria-label={t("Report preview")}>
                     <TableHead><TableRow>{result.headers.map((header) => <TableCell key={header}>{t(header)}</TableCell>)}</TableRow></TableHead>
                     <TableBody>{previewRows.map((row, rowIndex) => (
-                      <TableRow key={`${row[0]}-${rowIndex}`}>{row.map((cell, index) => <TableCell key={`${index}-${cell}`}>{cell || "—"}</TableCell>)}</TableRow>
+                      <TableRow key={`${row[0]}-${rowIndex}`}>{row.map((cell, index) => (
+                        <TableCell key={`${index}-${cell}`}>
+                          {cell
+                            ? result.kind === "gamePerformance" && result.headers[index] === "Actual start"
+                              ? formatEthiopianDateTime(cell)
+                              : cell
+                            : "—"}
+                        </TableCell>
+                      ))}</TableRow>
                     ))}</TableBody>
                   </Table>
                   {result.rows.length > previewRows.length ? <Typography variant="caption" color="text.secondary">{t("Showing the first 15 rows. Download CSV for the full report.")}</Typography> : null}
                 </Box>
+                </>
               ) : <Alert severity="info">{t("No records found for this date range.")}</Alert>}
             </Stack>
           </CardContent>

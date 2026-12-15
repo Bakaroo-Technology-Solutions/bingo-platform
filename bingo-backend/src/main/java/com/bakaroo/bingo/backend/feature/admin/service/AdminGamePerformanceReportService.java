@@ -6,6 +6,10 @@ import com.bakaroo.bingo.backend.feature.admin.dto.AdminGamePerformanceCurrencyT
 import com.bakaroo.bingo.backend.feature.admin.dto.AdminGamePerformanceReportResponse;
 import com.bakaroo.bingo.backend.feature.admin.dto.AdminGamePerformanceSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
+import java.math.RoundingMode;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -93,8 +97,8 @@ public class AdminGamePerformanceReportService {
                 ? null
                 : "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
         MapSqlParameterSource parameters = new MapSqlParameterSource()
-                .addValue("from", from)
-                .addValue("to", to)
+                .addValue("from", Timestamp.from(from))
+                .addValue("to", Timestamp.from(to))
                 .addValue("currency", normalizedCurrency)
                 .addValue("state", state == null ? null : state.name())
                 .addValue("query", normalizedQuery);
@@ -119,9 +123,9 @@ public class AdminGamePerformanceReportService {
                 result.getTimestamp("started_at").toInstant(),
                 result.getString("currency_snapshot"),
                 result.getLong("net_ticket_count"),
-                result.getBigDecimal("net_ticket_sales"),
-                result.getBigDecimal("settled_prizes"),
-                result.getBigDecimal("required_platform_retention")));
+                amount(result, "net_ticket_sales"),
+                amount(result, "settled_prizes"),
+                amount(result, "required_platform_retention")));
         List<AdminGamePerformanceCurrencyTotals> totals = jdbc.query(SESSION_METRICS + """
                 select currency_snapshot,
                        coalesce(sum(net_ticket_count), 0) as net_ticket_count,
@@ -134,9 +138,9 @@ public class AdminGamePerformanceReportService {
                 """, parameters, (result, rowNumber) -> new AdminGamePerformanceCurrencyTotals(
                 result.getString("currency_snapshot"),
                 result.getLong("net_ticket_count"),
-                result.getBigDecimal("net_ticket_sales"),
-                result.getBigDecimal("settled_prizes"),
-                result.getBigDecimal("required_platform_retention")));
+                amount(result, "net_ticket_sales"),
+                amount(result, "settled_prizes"),
+                amount(result, "required_platform_retention")));
 
         PageImpl<AdminGamePerformanceSessionResponse> resultPage =
                 new PageImpl<>(rows, page, total == null ? 0 : total);
@@ -165,5 +169,9 @@ public class AdminGamePerformanceReportService {
             throw new BadRequestException("INVALID_REPORT_CURRENCY", "Currency must be a three-letter code");
         }
         return normalized;
+    }
+
+    private static String amount(ResultSet result, String column) throws SQLException {
+        return result.getBigDecimal(column).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
     }
 }

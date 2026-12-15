@@ -1,6 +1,5 @@
 package com.bakaroo.bingo.backend.feature.admin.dto;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 
 public record AdminGamePerformanceSessionResponse(
@@ -11,7 +10,7 @@ public record AdminGamePerformanceSessionResponse(
         Instant startedAt,
         String currency,
         long netTicketCount,
-        BigDecimal netTicketSales,
-        BigDecimal settledPrizes,
-        BigDecimal requiredPlatformRetention) {
+        String netTicketSales,
+        String settledPrizes,
+        String requiredPlatformRetention) {
 }
