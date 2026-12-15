@@ -661,7 +661,7 @@
   "closeCallHistory": "የጥሪ ታሪክን ዝጋ",
   "waitingForFirstCall": "የመጀመሪያውን ጥሪ በመጠባበቅ ላይ",
   "waitingForNextCall": "ቀጣዩን ጥሪ በመጠባበቅ ላይ",
-  "nextCallEstimate": "ቀጣዩ ጥሪ በግምት በ{seconds} ሰከንድ",
+  "nextCallEstimate": "ጥሪ በ{seconds} ሰከንድ ውስጥ",
   "ticketPosition": "{current} ከ {total}",
   "@viewAllCalls": {
     "placeholders": {
@@ -703,20 +703,6 @@
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
   "winningTicketTitle": "አሸናፊ ቲኬት",
   "gameResultsTitle": "የጨዋታ ውጤቶች",
-  "ticketPatternProgress": "{completed}/{total} {pattern}",
-  "@ticketPatternProgress": {
-    "placeholders": {
-      "completed": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      },
-      "pattern": {
-        "type": "String"
-      }
-    }
-  },
   "winningTicketNotAvailable": "ለዚህ ጨዋታ አሸናፊ ቲኬት አልተመዘገበም።",
   "winningTicketLoadFailed": "አሸናፊውን ቲኬት መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
   "oneAwayFromWinHint": "የማሸነፊያ ቅርጽን ለማጠናቀቅ አንድ ቁጥር ብቻ ይቀራል።",

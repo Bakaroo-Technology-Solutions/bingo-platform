@@ -1865,9 +1865,16 @@ class _TicketsCard extends ConsumerWidget {
 }
 
 String _displayTicketCode(TicketResponse ticket) {
-  final code = ticket.publicTicketCode.trim();
-  if (code.isEmpty) return '#${ticket.id}';
-  return code.length <= 6 ? code : code.substring(code.length - 6);
+  final ticketDigits = ticket.publicTicketCode.replaceAll(
+    RegExp(r'[^0-9]'),
+    '',
+  );
+  final digits = (ticketDigits.isEmpty ? '${ticket.id}' : ticketDigits).padLeft(
+    6,
+    '0',
+  );
+  final suffix = digits.substring(digits.length - 6);
+  return '${suffix.substring(0, 3)}-${suffix.substring(3)}';
 }
 
 int _countMissedCalls(
@@ -2135,64 +2142,6 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
     final colors = Theme.of(context).colorScheme;
     final oneAwayNumbers = _oneAwayNumbers;
     final calledSet = calledNumbers.toSet();
-    final ticketNumberCount = ticket.grid
-        .expand((row) => row)
-        .where((number) => number != 0)
-        .length;
-    final calledTicketNumberCount = ticket.grid
-        .expand((row) => row)
-        .where((number) => number != 0 && calledSet.contains(number))
-        .length;
-    final configuredPatterns =
-        state.session?.configuredPatterns
-            .where(TicketRanking.supportedPatterns.contains)
-            .toList(growable: false) ??
-        const <String>[];
-    String? progressPattern;
-    var patternRemaining = 1 << 30;
-    var patternTotal = 0;
-    var patternCompleted = 0;
-    String? winningPattern;
-    for (final pattern in ticket.eligibleClaimPatterns) {
-      if (configuredPatterns.contains(pattern)) {
-        winningPattern = pattern;
-        break;
-      }
-    }
-    for (final pattern in configuredPatterns) {
-      if (winningPattern != null && pattern != winningPattern) continue;
-      final total = TicketRanking.remainingCells(
-        ticket.grid,
-        const {},
-        pattern,
-      );
-      final remaining = TicketRanking.remainingCells(
-        ticket.grid,
-        calledSet,
-        pattern,
-      );
-      if (winningPattern != null || remaining < patternRemaining) {
-        progressPattern = pattern;
-        patternRemaining = remaining;
-        patternTotal = total;
-        patternCompleted = (total - remaining).clamp(0, total).toInt();
-      }
-    }
-    final ticketProgress = patternTotal > 0
-        ? patternCompleted / patternTotal
-        : ticketNumberCount == 0
-        ? 0.0
-        : calledTicketNumberCount / ticketNumberCount;
-    final progressText = progressPattern == null || patternTotal == 0
-        ? null
-        : localizations.ticketPatternProgress(
-            patternCompleted,
-            patternTotal,
-            progressPattern.replaceAll('_', ' '),
-          );
-    final progressSemantics =
-        progressText ??
-        '${localizations.calledNumbersLabel}: $calledTicketNumberCount/$ticketNumberCount';
     final grid = LayoutBuilder(
       builder: (context, constraints) => Container(
         padding: const EdgeInsets.all(2),
@@ -2292,11 +2241,11 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
               ),
             ],
           ),
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           child: Column(
             children: [
               SizedBox(
-                height: 32,
+                height: 24,
                 child: Column(
                   children: [
                     Expanded(
@@ -2315,12 +2264,6 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Text(
-                            '${widget.ticketOrdinal}/${widget.totalOwnedTickets}',
-                            key: ValueKey('ticket-position-${ticket.id}'),
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
                           if (ticket.eligibleClaimPatterns.isNotEmpty)
                             Icon(
                               Icons.emoji_events,
@@ -2333,51 +2276,20 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                               size: 18,
                               color: Color(0xFF36C86A),
                             ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${widget.ticketOrdinal}/${widget.totalOwnedTickets}',
+                            key: ValueKey('ticket-position-${ticket.id}'),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
                         ],
                       ),
-                    ),
-                    Row(
-                      children: [
-                        if (progressText != null)
-                          Expanded(
-                            flex: 5,
-                            child: Text(
-                              progressText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        ticket.eligibleClaimPatterns.isNotEmpty
-                                        ? colors.primary
-                                        : colors.onSurfaceVariant,
-                                  ),
-                            ),
-                          ),
-                        if (progressText != null) const SizedBox(width: 4),
-                        Expanded(
-                          flex: 3,
-                          child: Semantics(
-                            label: progressSemantics,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                key: ValueKey('ticket-progress-${ticket.id}'),
-                                value: ticketProgress,
-                                minHeight: 3,
-                                backgroundColor: colors.surfaceContainerHighest,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Expanded(child: grid),
             ],
           ),
@@ -2886,16 +2798,6 @@ class _TicketCell extends StatelessWidget {
                               ),
                         ),
                       ),
-                    ),
-                  ),
-                if (isCalled && !isFree)
-                  PositionedDirectional(
-                    top: 1,
-                    end: 1,
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 9,
-                      color: numberColor,
                     ),
                   ),
               ],

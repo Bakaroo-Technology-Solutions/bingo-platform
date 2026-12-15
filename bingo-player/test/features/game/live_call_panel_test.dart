@@ -145,4 +145,49 @@ void main() {
     expect(alerts, hasLength(1));
     expect(alerts.single['body'], 'Bingo number 3 was called.');
   });
+
+  testWidgets('finished status aligns with the ball without recent calls', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: LiveCallPanel(
+              draws: List.generate(8, (index) => _draw(index + 1)),
+              isLive: false,
+              connected: true,
+              finished: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final ballRect = tester.getRect(
+      find.byKey(const ValueKey('current-call-number-ball')),
+    );
+    final currentNumberRect = tester.getRect(find.text('Current number'));
+    final finishedRect = tester.getRect(
+      find.byKey(const ValueKey('call-timing')),
+    );
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('call-timing'))).data,
+      'Completed',
+    );
+    expect(currentNumberRect.center.dy, closeTo(ballRect.center.dy, 1));
+    expect(finishedRect.center.dy, closeTo(ballRect.center.dy, 1));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('recent-call-'),
+      ),
+      findsNothing,
+    );
+  });
 }

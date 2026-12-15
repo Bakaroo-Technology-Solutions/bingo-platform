@@ -67,7 +67,7 @@ TicketResponse ticket({
   id: id,
   sessionId: 42,
   ownerId: 7,
-  publicTicketCode: 'TK-42-101',
+  publicTicketCode: '123456789${id.toString().padLeft(3, '0')}',
   eligibleClaimPatterns: eligibleClaimPatterns,
   operationId: 'fixture',
   grid:
@@ -255,7 +255,7 @@ void main() {
                   'recent-call-',
                 ),
           ),
-          findsNWidgets(count.clamp(0, 5)),
+          findsNothing,
         );
         expect(tester.takeException(), isNull);
       }
@@ -390,7 +390,7 @@ void main() {
             widget.key is ValueKey<String> &&
             (widget.key! as ValueKey<String>).value.startsWith('recent-call-'),
       ),
-      findsNWidgets(5),
+      findsNothing,
     );
     await tester.tap(find.byKey(const ValueKey('live-game-details')));
     await tester.pumpAndSettle();
@@ -678,13 +678,33 @@ void main() {
           .width,
       greaterThan(48),
     );
-    final ticketProgress = tester.widget<LinearProgressIndicator>(
-      find.byKey(const ValueKey('ticket-progress-101')),
+    final currentNumberLabel = find.text('Current number');
+    final callTiming = find.byKey(const ValueKey('call-timing'));
+    final callBallRect = tester.getRect(
+      find.byKey(const ValueKey('current-call-number-ball')),
     );
-    expect(ticketProgress.value, greaterThan(0));
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('ticket-identity-101'))).data,
-      '42-101',
+      tester.getRect(currentNumberLabel).center.dy,
+      closeTo(callBallRect.center.dy, 1),
+    );
+    expect(
+      tester.getRect(callTiming).center.dy,
+      closeTo(callBallRect.center.dy, 1),
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('recent-call-'),
+      ),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('ticket-progress-101')), findsNothing);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('ticket-identity-101')))
+          .data,
+      '789-101',
     );
     await tester.ensureVisible(
       find.byKey(const ValueKey('live-ticket-grid-101')),
@@ -743,10 +763,7 @@ void main() {
     expect(find.text('Winning Ticket'), findsOneWidget);
     expect(boardTitle, findsOneWidget);
     expect(winningTicketTitle, findsOneWidget);
-    expect(
-      tester.widget<Text>(boardTitle).style?.fontWeight,
-      FontWeight.w800,
-    );
+    expect(tester.widget<Text>(boardTitle).style?.fontWeight, FontWeight.w800);
     expect(
       tester.widget<Text>(winningTicketTitle).style?.fontWeight,
       FontWeight.w800,
@@ -835,8 +852,6 @@ void main() {
         ],
       );
       await tester.pump();
-
-      expect(find.text('4/4 LINE'), findsOneWidget);
 
       AnimatedContainer cell(String key) => tester.widget<AnimatedContainer>(
         find.descendant(
@@ -987,7 +1002,7 @@ void main() {
     expect(tester.widget<Text>(number).style?.decoration, TextDecoration.none);
     expect(
       find.descendant(of: cell, matching: find.byIcon(Icons.check_rounded)),
-      findsOneWidget,
+      findsNothing,
     );
     await tester.tap(cell);
     await tester.pump();
@@ -1333,11 +1348,41 @@ void main() {
     await mount(tester, count: 0, ownedCount: 3);
 
     for (var index = 0; index < 3; index++) {
-      final position = tester.widget<Text>(
-        find.byKey(ValueKey('ticket-position-${101 + index}')),
+      final ticketId = 101 + index;
+      final positionFinder = find.byKey(ValueKey('ticket-position-$ticketId'));
+      final position = tester.widget<Text>(positionFinder);
+      final identityFinder = find.byKey(ValueKey('ticket-identity-$ticketId'));
+      final cardFinder = find.byKey(ValueKey('live-ticket-card-$ticketId'));
+      final bingoHeader = find.descendant(
+        of: cardFinder,
+        matching: find.byKey(const ValueKey('bingo-header-B')),
       );
       expect(position.data, '${index + 1}/3');
+      expect(
+        tester.widget<Text>(identityFinder).data,
+        '789-${ticketId.toString().padLeft(3, '0')}',
+      );
+      expect(
+        tester.getRect(identityFinder).top - tester.getRect(cardFinder).top,
+        lessThan(10),
+      );
+      expect(
+        tester.getRect(bingoHeader).top - tester.getRect(positionFinder).bottom,
+        lessThan(12),
+      );
+      expect(
+        tester.getRect(positionFinder).right,
+        closeTo(tester.getRect(cardFinder).right - 6, 1),
+      );
     }
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            RegExp(r'^\d+/\d+\s+[A-Z ]+$').hasMatch(widget.data ?? ''),
+      ),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

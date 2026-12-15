@@ -278,7 +278,7 @@
   "liveConnectionPaused": "Paused",
   "liveConnectionDisconnected": "Disconnected",
   "liveConnectionExpired": "Session expired",
-  "liveConnectionFinished": "Finished",
+  "liveConnectionFinished": "Completed",
   "freeCenterLabel": "FREE",
   "claimPatternPending": "Pending review",
   "claimPatternApproved": "Approved",
@@ -661,7 +661,7 @@
   "closeCallHistory": "Close call history",
   "waitingForFirstCall": "Waiting for the first call",
   "waitingForNextCall": "Waiting for the next call",
-  "nextCallEstimate": "Next call in about {seconds}s",
+  "nextCallEstimate": "Call in {seconds} seconds",
   "ticketPosition": "{current} of {total}",
   "@viewAllCalls": {
     "placeholders": {
@@ -703,20 +703,6 @@
   "ticketDidNotWin": "This ticket did not win this game.",
   "winningTicketTitle": "Winning Ticket",
   "gameResultsTitle": "Game results",
-  "ticketPatternProgress": "{completed}/{total} {pattern}",
-  "@ticketPatternProgress": {
-    "placeholders": {
-      "completed": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      },
-      "pattern": {
-        "type": "String"
-      }
-    }
-  },
   "winningTicketNotAvailable": "No winning ticket was recorded for this game.",
   "winningTicketLoadFailed": "Could not load the winning ticket. Check your connection and try again.",
   "oneAwayFromWinHint": "One number away from completing a winning pattern.",

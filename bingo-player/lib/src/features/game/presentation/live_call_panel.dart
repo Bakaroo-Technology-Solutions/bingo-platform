@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
-import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/core/platform/player_notifications.dart';
 import 'package:flutter/material.dart';
@@ -100,11 +98,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final latest = widget.draws.isEmpty ? null : widget.draws.last;
-    final recentCalls = widget.draws.reversed.take(5).toList(growable: false);
-    final scale = math.max(
-      1.0,
-      MediaQuery.textScalerOf(context).scale(14) / 14,
-    );
     final timing = widget.finished
         ? l.liveConnectionFinished
         : !widget.connected
@@ -120,7 +113,7 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       children: [
         SizedBox(
           key: const ValueKey('current-call-area'),
-          height: 96 + (scale - 1) * 150,
+          height: 96,
           child: SectionCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
@@ -197,49 +190,33 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        l.currentNumber,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: Text(
+                          l.currentNumber,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ),
-                      const SizedBox(height: 1),
-                      Text(
-                        timing,
-                        key: const ValueKey('call-timing'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      if (recentCalls.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Tooltip(
-                          message: l.calledNumbersLabel,
-                          child: Row(
-                            children: [
-                              for (final draw in recentCalls)
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    end: 3,
-                                  ),
-                                  child: _RecentCallBall(
-                                    key: ValueKey(
-                                      'recent-call-${draw.sequenceNo}',
-                                    ),
-                                    number: draw.numberDrawn,
-                                    isLatest:
-                                        draw.sequenceNo == latest?.sequenceNo,
-                                  ),
-                                ),
-                            ],
-                          ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          timing,
+                          key: const ValueKey('call-timing'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -265,53 +242,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _RecentCallBall extends StatelessWidget {
-  const _RecentCallBall({
-    super.key,
-    required this.number,
-    required this.isLatest,
-  });
-
-  final int number;
-  final bool isLatest;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = isLatest
-        ? BingoGamePalette.orange
-        : BingoNumberBoard.columnColors[(number - 1) ~/ 15];
-    final foreground = color.computeLuminance() > 0.179
-        ? Colors.black
-        : Colors.white;
-
-    return Semantics(
-      label: '${bingoLetter(number)} $number',
-      child: ExcludeSemantics(
-        child: Container(
-          width: 23,
-          height: 20,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(7),
-            border: isLatest
-                ? Border.all(color: BingoGamePalette.ink, width: 1.5)
-                : null,
-          ),
-          child: Text(
-            '$number',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

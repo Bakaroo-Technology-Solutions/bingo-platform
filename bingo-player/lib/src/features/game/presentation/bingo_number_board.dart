@@ -19,11 +19,11 @@ class BingoNumberBoard extends StatelessWidget {
   static const latestColor = BingoGamePalette.latest;
   static const letters = ['B', 'I', 'N', 'G', 'O'];
   static const columnColors = [
-    BingoGamePalette.green,
-    BingoGamePalette.blue,
-    BingoGamePalette.indigo,
-    BingoGamePalette.rose,
-    BingoGamePalette.orangeDark,
+    BingoGamePalette.greenLight,
+    BingoGamePalette.blueLight,
+    BingoGamePalette.indigoLight,
+    BingoGamePalette.roseLight,
+    BingoGamePalette.orangeLight,
   ];
 
   @override

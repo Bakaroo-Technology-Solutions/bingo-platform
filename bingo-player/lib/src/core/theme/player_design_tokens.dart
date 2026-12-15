@@ -22,9 +22,13 @@ abstract final class BingoGamePalette {
   static const purple = Color(0xFF8B5CF6);
   static const lime = Color(0xFF84CC16);
   static const green = Color(0xFF15803D);
+  static const greenLight = Color(0xFF86EFAC);
   static const blue = Color(0xFF0B6F86);
+  static const blueLight = Color(0xFF67D5E5);
   static const indigo = Color(0xFF3155C6);
+  static const indigoLight = Color(0xFFA5B4FC);
   static const rose = Color(0xFFBA2456);
+  static const roseLight = Color(0xFFFDA4AF);
   static const ink = Color(0xFF1E293B);
   static const latest = Color(0xFFFFC857);
 }
