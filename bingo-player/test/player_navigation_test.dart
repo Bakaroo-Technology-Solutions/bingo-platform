@@ -177,7 +177,7 @@ void main() {
     'session navigation stays available and returns to its previous detail',
     (tester) async {
       responsive.viewport(tester, const Size(390, 844));
-      await tester.pumpWidget(app(sessions: [_session(state: 'STARTED')]));
+      await tester.pumpWidget(app(sessions: [_session()]));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('home-play-bingo')));
       await tester.pumpAndSettle();
@@ -197,6 +197,27 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('active game hides navigation until leaving the game', (
+    tester,
+  ) async {
+    responsive.viewport(tester, const Size(390, 844));
+    await tester.pumpWidget(app(sessions: [_session(state: 'STARTED')]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-play-bingo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('live-game-7')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SessionDetailScreen), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('live-game-7')), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('wallet keeps the selected history tab when switching sections', (
     tester,

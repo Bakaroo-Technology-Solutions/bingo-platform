@@ -1,5 +1,6 @@
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -36,6 +37,7 @@ import { translateAdminStatus } from "../../i18n";
 
 export function WalletTransfersPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const [query, setQuery] = usePrivateListSearch("wallet-transfers");
   const [status, setStatus] = useListSessionState(
@@ -299,7 +301,7 @@ export function WalletTransfersPage() {
                         </Stack>
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
-                        {transfer.amount} {transfer.currency}
+                        {formatCurrency(transfer.amount, transfer.currency)}
                       </TableCell>
                       <TableCell>
                         <Chip
@@ -432,8 +434,7 @@ export function WalletTransfersPage() {
                       {t(")")}
                     </Typography>
                     <Typography>
-                      {t("Amount:")} {selectedTransfer.amount}{" "}
-                      {selectedTransfer.currency}
+                      {t("Amount:")} {formatCurrency(selectedTransfer.amount, selectedTransfer.currency)}
                     </Typography>
                     <Typography>
                       {t("Status:")}{" "}
@@ -451,13 +452,13 @@ export function WalletTransfersPage() {
                     </Typography>
                     <Typography>
                       {t("Sender before/after:")}{" "}
-                      {selectedTransfer.senderBalanceBefore} {t("→")}{" "}
-                      {selectedTransfer.senderBalanceAfter}
+                      {formatCurrency(selectedTransfer.senderBalanceBefore, null)} {t("→")}{" "}
+                      {formatCurrency(selectedTransfer.senderBalanceAfter, selectedTransfer.currency)}
                     </Typography>
                     <Typography>
                       {t("Recipient before/after:")}{" "}
-                      {selectedTransfer.recipientBalanceBefore} {t("→")}{" "}
-                      {selectedTransfer.recipientBalanceAfter}
+                      {formatCurrency(selectedTransfer.recipientBalanceBefore, null)} {t("→")}{" "}
+                      {formatCurrency(selectedTransfer.recipientBalanceAfter, selectedTransfer.currency)}
                     </Typography>
                     <Typography>
                       {t("Note:")} {selectedTransfer.note ?? t("None")}
@@ -498,11 +499,11 @@ export function WalletTransfersPage() {
                                   )}
                                 </TableCell>
                                 <TableCell align="right">
-                                  {entry.amount} {entry.currency}
+                                  {formatCurrency(entry.amount, entry.currency)}
                                 </TableCell>
                                 <TableCell>
-                                  {entry.balanceBefore} {t("→")}{" "}
-                                  {entry.balanceAfter}
+                                  {formatCurrency(entry.balanceBefore, null)} {t("→")}{" "}
+                                  {formatCurrency(entry.balanceAfter, null)}
                                 </TableCell>
                               </TableRow>
                             ),

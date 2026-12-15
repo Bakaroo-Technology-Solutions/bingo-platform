@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -116,7 +117,11 @@ class TicketPreviewScreen extends ConsumerWidget {
                         const SizedBox(height: 12),
                         _PreviewLine(
                           label: l10n.roomPriceLabel,
-                          value: '${session.ticketPrice} ${session.currency}',
+                          value: formatCurrencyAmount(
+                            session.ticketPrice,
+                            session.currency,
+                            Localizations.localeOf(context).toLanguageTag(),
+                          ),
                           key: const ValueKey('ticket-preview-price'),
                         ),
                         _PreviewLine(
@@ -159,7 +164,7 @@ class TicketPreviewScreen extends ConsumerWidget {
                     ),
                   for (final prize in session.configuredPrizes)
                     Text(
-                      '${prize.prizeType}: ${prize.amount} ${session.currency}',
+                      '${prize.prizeType}: ${formatCurrencyAmount(prize.amount, session.currency, Localizations.localeOf(context).toLanguageTag())}',
                     ),
                   const SizedBox(height: 12),
                   SectionCard(

@@ -38,6 +38,7 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import {
   PlayerActivityDialog,
   type PlayerActivityType,
@@ -124,6 +125,7 @@ function PlayerActivityCard({
 export function PlayerDetailPage() {
   const location = useLocation();
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const { playerId } = useParams();
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
@@ -461,7 +463,7 @@ export function PlayerDetailPage() {
                   value={
                     player.walletAvailableBalance == null
                       ? t("No wallet")
-                      : `${player.walletAvailableBalance} ${player.walletCurrency ?? ""}`
+                      : formatCurrency(player.walletAvailableBalance, player.walletCurrency)
                   }
                   description={t("View wallet history")}
                   onClick={() => setActivity("wallet")}
@@ -473,7 +475,7 @@ export function PlayerDetailPage() {
                   value={
                     player.walletPromotionalBalance == null
                       ? t("No wallet")
-                      : `${player.walletPromotionalBalance} ${player.walletCurrency ?? ""}`
+                      : formatCurrency(player.walletPromotionalBalance, player.walletCurrency)
                   }
                   description={t("View wallet history")}
                   onClick={() => setActivity("wallet")}
@@ -525,7 +527,7 @@ export function PlayerDetailPage() {
                         <Typography>
                           {t("#")}
                           {request.id}
-                          {t(":")} {request.amount} {request.currency} {t("·")}{" "}
+                          {t(":")} {formatCurrency(request.amount, request.currency)} {t("·")}{" "}
                           {translateAdminStatus(request.status, t)}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
@@ -937,7 +939,7 @@ export function PlayerDetailPage() {
           "Submit a {{direction}} request of {{amount}} {{currency}} for {{name}}? A different finance approver must review it; no balance changes until approved.",
           {
             direction: draft?.direction?.toLowerCase() ?? "",
-            amount: draft?.amount ?? "",
+            amount: formatCurrency(draft?.amount, null, ""),
             currency: player.walletCurrency ?? draft?.currency ?? "",
             name: player.displayName,
           },

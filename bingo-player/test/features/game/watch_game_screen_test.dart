@@ -24,6 +24,14 @@ class _Transport implements LiveGameTransport {
 }
 
 void main() {
+  test('BINGO column colors are light and readable with dark text', () {
+    for (final color in BingoNumberBoard.columnColors) {
+      final luminance = color.computeLuminance();
+      expect(luminance, greaterThan(0.45));
+      expect((luminance + 0.05) / 0.05, greaterThanOrEqualTo(4.5));
+    }
+  });
+
   testWidgets(
     'spectator sees all 75 numbers, live marks and game closure without a ticket',
     (tester) async {
@@ -54,7 +62,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('75-number game board'), findsOneWidget);
+      expect(find.text('75-Ball Number Board'), findsOneWidget);
       expect(find.textContaining('not eligible'), findsNothing);
       expect(find.text('Spectator ticket'), findsNothing);
       for (var number = 1; number <= 75; number++) {

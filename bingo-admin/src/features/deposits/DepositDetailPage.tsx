@@ -13,6 +13,7 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { StatusState } from "../../components/StatusState";
 import { translateAdminStatus } from "../../i18n";
 import { formatDualCalendarDateTime } from "../../utils/ethiopianDateTime";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 type Decision = "APPROVE" | "REJECT";
@@ -55,6 +56,7 @@ function DetailSection({ title, items }: { title: string; items: Array<[string, 
 
 export function DepositDetailPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const { depositId = "" } = useParams();
   const id = Number(depositId);
@@ -163,8 +165,8 @@ export function DepositDetailPage() {
     [t("Player"), `${depositClaim.playerDisplayName || `${t("Player")} #${depositClaim.playerId}`} (#${depositClaim.playerId})`],
     [t("Phone number"), depositClaim.playerPhoneNumber ?? t("n/a")],
     [t("Submitted payment reference"), depositClaim.normalizedTelebirrReference],
-    [t("Submitted cash"), `${depositClaim.submittedCashAmount} ${depositClaim.currency}`],
-    [t("Credit"), `${depositClaim.calculatedCreditAmount} ${depositClaim.currency}`],
+    [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
+    [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
     [t("Conversion rate"), depositClaim.conversionRateSnapshot],
     [t("Submitted"), formatDualCalendarDateTime(depositClaim.submittedAt)],
     [t("Operation ID"), depositClaim.operationId],
@@ -226,7 +228,7 @@ export function DepositDetailPage() {
             <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1}>
               <Box>
                 <Typography variant="overline" color="text.secondary">{t("Deposit credit")}</Typography>
-                <Typography variant="h4" fontWeight={700}>{depositClaim.calculatedCreditAmount} {depositClaim.currency}</Typography>
+                <Typography variant="h4" fontWeight={700}>{formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {depositClaim.playerDisplayName} · {depositClaim.playerPhoneNumber ?? `#${depositClaim.playerId}`}
                 </Typography>

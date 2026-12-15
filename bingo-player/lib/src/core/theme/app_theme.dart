@@ -5,7 +5,7 @@ import 'player_design_tokens.dart';
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFFFF7900),
+    seedColor: BingoGamePalette.orange,
     brightness: brightness,
     primary: const Color(0xFFBA4900),
     onPrimary: Colors.white,

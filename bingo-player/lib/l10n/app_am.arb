@@ -287,6 +287,7 @@
   "ticketCountLabel": "ቲኬቶች",
   "drawCountLabel": "መዝገቦች",
   "registeredCardsLabel": "የተመዘገቡ ካርዶች",
+  "bonusLabel": "ቦነስ",
   "drawnCountLabel": "የተጠሩ",
   "calledNumbersTitle": "የተጠሩ ቁጥሮች",
   "myTicketsTitle": "የእኔ ቲኬቶች",
@@ -660,7 +661,7 @@
   "closeCallHistory": "የጥሪ ታሪክን ዝጋ",
   "waitingForFirstCall": "የመጀመሪያውን ጥሪ በመጠባበቅ ላይ",
   "waitingForNextCall": "ቀጣዩን ጥሪ በመጠባበቅ ላይ",
-  "nextCallEstimate": "ቀጣዩ ጥሪ በግምት በ{seconds} ሰከንድ",
+  "nextCallEstimate": "ጥሪ በ{seconds} ሰከንድ ውስጥ",
   "ticketPosition": "{current} ከ {total}",
   "@viewAllCalls": {
     "placeholders": {
@@ -701,6 +702,7 @@
   },
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
   "winningTicketTitle": "አሸናፊ ቲኬት",
+  "gameResultsTitle": "የጨዋታ ውጤቶች",
   "winningTicketNotAvailable": "ለዚህ ጨዋታ አሸናፊ ቲኬት አልተመዘገበም።",
   "winningTicketLoadFailed": "አሸናፊውን ቲኬት መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
   "oneAwayFromWinHint": "የማሸነፊያ ቅርጽን ለማጠናቀቅ አንድ ቁጥር ብቻ ይቀራል።",
@@ -797,7 +799,7 @@
   "selectionColor": "የምርጫ ቀለም",
   "gameSettingsTitle": "የጨዋታ ቅንብሮች",
   "ticketGridColumns": "የቲኬት ፍርግርግ አምዶች",
-  "fullGameBoardTitle": "የ75 ቁጥሮች የጨዋታ ቦርድ",
+  "fullGameBoardTitle": "የ75 ኳሶች የቁጥር ሰሌዳ",
   "unregisteredCard": "ያልተመዘገበ ካርድ",
   "missedCallCount": "በካርዶችዎ ላይ የተጠሩ ቁጥሮች ሳይምሉ ቀርተዋል: {count}።",
   "@missedCallCount": {

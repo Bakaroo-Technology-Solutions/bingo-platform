@@ -9,6 +9,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { useTranslation } from "react-i18next";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus } from "../../i18n";
 
@@ -16,6 +17,7 @@ const ALL_STATUSES = "ALL";
 
 export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const [status, setStatus] = useState("PENDING");
   const [query, setQuery] = useState("");
@@ -102,7 +104,7 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
                   <TableCell>
                     {withdrawal.playerDisplayName} · {withdrawal.playerPhoneNumber ?? `#${withdrawal.playerId}`}
                   </TableCell>
-                  <TableCell>{withdrawal.amount} {withdrawal.currency}</TableCell>
+                  <TableCell>{formatCurrency(withdrawal.amount, withdrawal.currency)}</TableCell>
                   <TableCell>
                     <Typography>{withdrawal.destinationType} · {withdrawal.accountName}</Typography>
                     <Typography variant="caption">

@@ -3,6 +3,7 @@ import 'package:bingo_player/src/features/game/presentation/watch_game_screen.da
 import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/support/presentation/support_shortcut.dart';
@@ -1161,7 +1162,7 @@ class _SessionList extends StatelessWidget {
                         runSpacing: 4,
                         children: [
                           Text(
-                            '${localizations.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
+                            '${localizations.roomPriceLabel}: ${formatCurrencyAmount(session.ticketPrice, session.currency, localizations.localeName)}',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           if (onBuy != null) ...[
@@ -1174,7 +1175,7 @@ class _SessionList extends StatelessWidget {
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                             Text(
-                              '${localizations.prizeLabel}: ${session.configuredPrizes.isEmpty ? '—' : session.configuredPrizes.map((prize) => '${prize.prizeType.replaceAll('_', ' ')} ${prize.amount} ${session.currency}').join(' · ')}',
+                              '${localizations.prizeLabel}: ${session.configuredPrizes.isEmpty ? '—' : session.configuredPrizes.map((prize) => '${prize.prizeType.replaceAll('_', ' ')} ${formatCurrencyAmount(prize.amount, session.currency, localizations.localeName)}').join(' · ')}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
@@ -1362,8 +1363,11 @@ Future<void> _buyTickets(
                         Expanded(
                           child: Text(
                             localizations.purchaseTotalLabel(
-                              (session.ticketPrice * quantity).toStringAsFixed(
-                                2,
+                              formatCurrencyAmount(
+                                session.ticketPrice * quantity,
+                                null,
+                                localizations.localeName,
+                                minimumFractionDigits: 2,
                               ),
                               session.currency,
                             ),
@@ -1472,7 +1476,12 @@ Future<void> _buyTickets(
                 children: [
                   Text(
                     localizations.insufficientTicketBalance(
-                      total.toStringAsFixed(2),
+                      formatCurrencyAmount(
+                        total,
+                        null,
+                        localizations.localeName,
+                        minimumFractionDigits: 2,
+                      ),
                       confirmedSession.currency,
                     ),
                   ),
@@ -1624,7 +1633,11 @@ class RoomDetailsScreen extends ConsumerWidget {
                       const SizedBox(height: 12),
                       _DetailLine(
                         localizations.roomPriceLabel,
-                        '${room.ticketPrice} ${room.currency}',
+                        formatCurrencyAmount(
+                          room.ticketPrice,
+                          room.currency,
+                          localizations.localeName,
+                        ),
                       ),
                       _DetailLine(
                         localizations.roomScheduleLabel,
@@ -1741,7 +1754,11 @@ class _SessionCard extends StatelessWidget {
           ),
           _DetailLine(
             localizations.roomPriceLabel,
-            '${session.ticketPrice} ${session.currency}',
+            formatCurrencyAmount(
+              session.ticketPrice,
+              session.currency,
+              localizations.localeName,
+            ),
           ),
           _DetailLine(
             localizations.roomCapacityLabel,
