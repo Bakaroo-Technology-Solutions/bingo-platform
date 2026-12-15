@@ -68,6 +68,17 @@ class PlayerApkStorageServiceTest {
     }
 
     @Test
+    void resolvesVersionedReleaseFromRegularFilePublicationMarker() throws Exception {
+        String fileName = "bingo-player-android-v0.1.2+32.apk";
+        Path versionedApk = temporaryDirectory.resolve(fileName);
+        Files.writeString(versionedApk, "versioned-release");
+        Files.writeString(temporaryDirectory.resolve("bingo-player-android.apk"), "stable-copy");
+        Files.writeString(temporaryDirectory.resolve(".bingo-player-android-current"), fileName);
+
+        assertEquals(versionedApk, service(true).currentApkForDownload().orElseThrow());
+    }
+
+    @Test
     void rejectsFakeManifestAndKeepsExistingReleaseIntact() throws Exception {
         Path storedApk = temporaryDirectory.resolve("bingo-player-android.apk");
         byte[] currentRelease = "working-release".getBytes();

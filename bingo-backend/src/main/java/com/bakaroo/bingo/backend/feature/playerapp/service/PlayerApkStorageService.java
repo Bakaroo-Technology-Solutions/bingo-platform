@@ -5,11 +5,13 @@ import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerApkReleaseResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -29,6 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class PlayerApkStorageService {
     public static final long MAX_APK_SIZE_BYTES = 100L * 1024 * 1024;
     private static final String APK_FILENAME = "bingo-player-android.apk";
+    private static final String CURRENT_APK_TARGET_FILENAME = ".bingo-player-android-current";
     private static final Pattern VERSIONED_APK_FILENAME =
             Pattern.compile("bingo-player-android-v[0-9]+(?:\\.[0-9]+){1,2}\\+[0-9]+\\.apk");
     private static final DateTimeFormatter BACKUP_TIMESTAMP_FORMATTER =
@@ -102,7 +105,7 @@ public class PlayerApkStorageService {
         try {
             copyBounded(file, temporaryApk);
             PlayerApkReleaseIdentity identity = apkValidator.validate(temporaryApk);
-            Files.setPosixFilePermissions(temporaryApk, PUBLIC_READ_FILE_PERMISSIONS);
+            setPosixPermissionsIfSupported(temporaryApk, PUBLIC_READ_FILE_PERMISSIONS);
             Path versionedApk = storageDirectory.resolve(identity.fileName());
             if (Files.exists(versionedApk, LinkOption.NOFOLLOW_LINKS)) {
                 if (!Files.isRegularFile(versionedApk, LinkOption.NOFOLLOW_LINKS)) {
@@ -124,8 +127,7 @@ public class PlayerApkStorageService {
             }
 
             temporaryAlias = storageDirectory.resolve(".bingo-player-android-current-" + UUID.randomUUID() + ".tmp");
-            Files.createSymbolicLink(temporaryAlias, versionedApk.getFileName());
-            moveFile(temporaryAlias, apkPath(), true);
+            publishCurrentApk(versionedApk, temporaryAlias);
             return releaseMetadata(versionedApk);
         } finally {
             if (temporaryAlias != null) {
@@ -142,22 +144,64 @@ public class PlayerApkStorageService {
         }
         if (Files.isSymbolicLink(publishedApk)) {
             Path targetName = Files.readSymbolicLink(publishedApk);
-            if (targetName.isAbsolute()
-                    || targetName.getNameCount() != 1
-                    || !VERSIONED_APK_FILENAME.matcher(targetName.toString()).matches()) {
+            if (targetName.isAbsolute() || targetName.getNameCount() != 1) {
                 throw new IOException("The configured APK link does not point to a versioned release");
             }
-            Path target = storageDirectory.resolve(targetName).normalize();
-            if (!storageDirectory.equals(target.getParent())
-                    || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("The configured APK link target is not a regular file");
-            }
-            return target;
+            return versionedApkTarget(targetName.toString());
         }
         if (!Files.isRegularFile(publishedApk, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("The configured APK path is not a regular file");
         }
+        Path currentTargetFile = storageDirectory.resolve(CURRENT_APK_TARGET_FILENAME);
+        if (Files.exists(currentTargetFile, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(currentTargetFile, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("The configured APK target marker is not a regular file");
+            }
+            return versionedApkTarget(Files.readString(currentTargetFile, StandardCharsets.UTF_8));
+        }
         return publishedApk;
+    }
+
+    private Path versionedApkTarget(String fileName) throws IOException {
+        if (!VERSIONED_APK_FILENAME.matcher(fileName).matches()) {
+            throw new IOException("The configured APK target does not have a versioned filename");
+        }
+        Path target = storageDirectory.resolve(fileName).normalize();
+        if (!storageDirectory.equals(target.getParent())
+                || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("The configured APK target is not a regular file");
+        }
+        return target;
+    }
+
+    private void publishCurrentApk(Path versionedApk, Path temporaryAlias) throws IOException {
+        try {
+            Files.createSymbolicLink(temporaryAlias, versionedApk.getFileName());
+        } catch (IOException | UnsupportedOperationException symlinkFailure) {
+            publishRegularFileAlias(versionedApk, temporaryAlias, symlinkFailure);
+            return;
+        }
+        moveFile(temporaryAlias, apkPath(), true);
+    }
+
+    private void publishRegularFileAlias(
+            Path versionedApk,
+            Path temporaryAlias,
+            Exception symlinkFailure) throws IOException {
+        Path temporaryTargetFile = Files.createTempFile(storageDirectory, ".bingo-player-android-target-", ".tmp");
+        try {
+            Files.copy(versionedApk, temporaryAlias, StandardCopyOption.REPLACE_EXISTING);
+            setPosixPermissionsIfSupported(temporaryAlias, PUBLIC_READ_FILE_PERMISSIONS);
+            Files.writeString(temporaryTargetFile, versionedApk.getFileName().toString(), StandardCharsets.UTF_8);
+            moveFile(temporaryAlias, apkPath(), true);
+            moveFile(temporaryTargetFile, storageDirectory.resolve(CURRENT_APK_TARGET_FILENAME), true);
+        } catch (IOException exception) {
+            exception.addSuppressed(symlinkFailure);
+            throw exception;
+        } finally {
+            Files.deleteIfExists(temporaryAlias);
+            Files.deleteIfExists(temporaryTargetFile);
+        }
     }
 
     private void backupCurrentApk(Path currentApk) throws IOException {
@@ -169,10 +213,19 @@ public class PlayerApkStorageService {
                         + ".apk");
         try {
             Files.copy(currentApk, temporaryBackup, StandardCopyOption.REPLACE_EXISTING);
-            Files.setPosixFilePermissions(temporaryBackup, PRIVATE_BACKUP_FILE_PERMISSIONS);
+            setPosixPermissionsIfSupported(temporaryBackup, PRIVATE_BACKUP_FILE_PERMISSIONS);
             moveFile(temporaryBackup, backup, false);
         } finally {
             Files.deleteIfExists(temporaryBackup);
+        }
+    }
+
+    private static void setPosixPermissionsIfSupported(
+            Path path,
+            Set<PosixFilePermission> permissions) throws IOException {
+        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+        if (view != null) {
+            view.setPermissions(permissions);
         }
     }
 
