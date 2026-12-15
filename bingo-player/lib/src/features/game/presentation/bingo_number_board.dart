@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:flutter/material.dart';
 
 class BingoNumberBoard extends StatelessWidget {
@@ -15,14 +16,14 @@ class BingoNumberBoard extends StatelessWidget {
   final bool compactRows;
   final bool forceCompactRows;
 
-  static const latestColor = Color(0xFFFFC857);
+  static const latestColor = BingoGamePalette.latest;
   static const letters = ['B', 'I', 'N', 'G', 'O'];
   static const columnColors = [
-    Color(0xFF208252),
-    Color(0xFF0B6F86),
-    Color(0xFF3155C6),
-    Color(0xFFBA2456),
-    Color(0xFFBA4900),
+    BingoGamePalette.green,
+    BingoGamePalette.blue,
+    BingoGamePalette.indigo,
+    BingoGamePalette.rose,
+    BingoGamePalette.orangeDark,
   ];
 
   @override

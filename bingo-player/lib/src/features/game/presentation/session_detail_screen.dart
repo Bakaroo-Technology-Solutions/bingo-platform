@@ -12,7 +12,9 @@ import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/device/screen_awake.dart';
+import 'package:bingo_player/src/core/navigation/active_game_navigation_scope.dart';
 import 'package:bingo_player/src/core/storage/player_preferences.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -41,6 +43,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     with WidgetsBindingObserver {
   final Set<String> _celebratedWins = {};
   final Set<int> _completedGameSummariesShown = {};
+  ValueChanged<bool>? _activeGameVisibilityChanged;
+  bool? _lastActiveGameVisibility;
   bool _celebrationQueued = false;
   bool _completedGameSummaryQueued = false;
   late final ScreenAwakeController _screenAwakeController;
@@ -145,7 +149,20 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visibilityChanged = ActiveGameNavigationScope.maybeOf(
+      context,
+    )?.onActiveGameChanged;
+    if (visibilityChanged != _activeGameVisibilityChanged) {
+      _activeGameVisibilityChanged = visibilityChanged;
+      _lastActiveGameVisibility = null;
+    }
+  }
+
+  @override
   void dispose() {
+    _activeGameVisibilityChanged?.call(false);
     unawaited(_syncScreenAwake(false));
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -203,14 +220,31 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         : null;
     _maybeShowCompletedGameSummary(state, spectatorBoard);
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
+    final normalizedSessionState = session.state.toUpperCase();
+    final isActiveGame =
+        normalizedSessionState == 'STARTED' ||
+        normalizedSessionState == 'DRAWING';
+    if (_lastActiveGameVisibility != isActiveGame) {
+      _lastActiveGameVisibility = isActiveGame;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _activeGameVisibilityChanged?.call(isActiveGame);
+      });
+    }
+    final isPaused =
+        normalizedSessionState == 'PAUSED' ||
+        state.connectionState == LiveGameConnectionState.paused;
     final connectionLabel = state.isTerminalSession
         ? localizations.liveConnectionFinished
-        : state.connectionState == LiveGameConnectionState.connected
+        : isPaused
+        ? localizations.liveConnectionPaused
+        : isActiveGame &&
+              state.connectionState == LiveGameConnectionState.connected
         ? localizations.gameInProgress
         : _connectionLabel(state.connectionState, localizations);
     final connectionColor = state.isTerminalSession
         ? Theme.of(context).colorScheme.onSurfaceVariant
-        : state.connectionState == LiveGameConnectionState.connected
+        : isActiveGame &&
+              state.connectionState == LiveGameConnectionState.connected
         ? const Color(0xFF36C86A)
         : Theme.of(context).colorScheme.tertiary;
     unawaited(_syncScreenAwake(_isLiveGame(session)));
@@ -260,36 +294,39 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       appBar: AppBar(
         title: isPreGame
             ? Text(localizations.liveGameTitle)
-            : SizedBox(
-                width: 120,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(localizations.liveGameTitle),
-                    ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.circle, size: 8, color: connectionColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            connectionLabel,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: Colors.white70,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                          ),
-                        ],
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    session.sessionName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(color: Colors.white),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 8, color: connectionColor),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          connectionLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Colors.white70,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
         actions: [
           if (!isPreGame)
@@ -571,6 +608,9 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         ? 0
         : _countMissedCalls(onBoard, state.calledNumbers, preferences);
     final session = state.session;
+    final isActiveGame =
+        session?.state.toUpperCase() == 'STARTED' ||
+        session?.state.toUpperCase() == 'DRAWING';
     final prizeSummary = session == null || session.configuredPrizes.isEmpty
         ? '—'
         : session.configuredPrizes
@@ -616,16 +656,20 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                           .markNumbers(ticket.id, calledOnTicket);
                     }
                   },
-            isLive: !state.isTerminalSession,
+            isLive: isActiveGame,
             connected:
                 state.connectionState == LiveGameConnectionState.connected,
             finished: state.isTerminalSession,
           ),
           const SizedBox(height: 8),
-          Card(
+          KeyedSubtree(
+            key: ValueKey('live-game-overview-${state.isTerminalSession}'),
             child: ExpansionTile(
               key: const ValueKey('live-game-overview'),
-              initiallyExpanded: true,
+              initiallyExpanded: state.isTerminalSession,
+              maintainState: true,
+              tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+              childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
               title: Row(
                 key: const ValueKey('live-game-overview-title'),
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,8 +681,10 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.tertiary,
-                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? BingoGamePalette.lime
+                            : BingoGamePalette.green,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -650,25 +696,24 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.secondary,
-                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? BingoGamePalette.orangeLight
+                            : BingoGamePalette.orangeDark,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                 ],
               ),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: BingoNumberBoard(
-                    key: const ValueKey('live-game-number-board'),
-                    calledNumbers: state.calledNumbers.toSet(),
-                    latestNumber: state.draws.isEmpty
-                        ? null
-                        : state.draws.last.numberDrawn,
-                    compactRows: true,
-                    forceCompactRows: true,
-                  ),
+                BingoNumberBoard(
+                  key: const ValueKey('live-game-number-board'),
+                  calledNumbers: state.calledNumbers.toSet(),
+                  latestNumber: state.draws.isEmpty
+                      ? null
+                      : state.draws.last.numberDrawn,
+                  compactRows: true,
+                  forceCompactRows: true,
                 ),
               ],
             ),
@@ -1741,7 +1786,7 @@ class _TicketsCard extends ConsumerWidget {
                   final textScale = MediaQuery.textScalerOf(
                     context,
                   ).scale(1).clamp(1.0, 2.0);
-                  final minimumCardWidth = 160 * textScale;
+                  final minimumCardWidth = 136 * textScale;
                   const spacing = 8.0;
                   final fittingColumns = constraints.maxWidth.isFinite
                       ? ((constraints.maxWidth + spacing) /
@@ -1762,7 +1807,7 @@ class _TicketsCard extends ConsumerWidget {
                       crossAxisCount: columns,
                       crossAxisSpacing: spacing,
                       mainAxisSpacing: spacing,
-                      childAspectRatio: 1.15,
+                      childAspectRatio: 1.05,
                     ),
                     itemBuilder: (context, index) {
                       final ticket = boardTickets[index];
@@ -1817,6 +1862,12 @@ class _TicketsCard extends ConsumerWidget {
     );
     return showAllTickets ? content : SectionCard(child: content);
   }
+}
+
+String _displayTicketCode(TicketResponse ticket) {
+  final code = ticket.publicTicketCode.trim();
+  if (code.isEmpty) return '#${ticket.id}';
+  return code.length <= 6 ? code : code.substring(code.length - 6);
 }
 
 int _countMissedCalls(
@@ -2092,9 +2143,56 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
         .expand((row) => row)
         .where((number) => number != 0 && calledSet.contains(number))
         .length;
-    final ticketProgress = ticketNumberCount == 0
+    final configuredPatterns =
+        state.session?.configuredPatterns
+            .where(TicketRanking.supportedPatterns.contains)
+            .toList(growable: false) ??
+        const <String>[];
+    String? progressPattern;
+    var patternRemaining = 1 << 30;
+    var patternTotal = 0;
+    var patternCompleted = 0;
+    String? winningPattern;
+    for (final pattern in ticket.eligibleClaimPatterns) {
+      if (configuredPatterns.contains(pattern)) {
+        winningPattern = pattern;
+        break;
+      }
+    }
+    for (final pattern in configuredPatterns) {
+      if (winningPattern != null && pattern != winningPattern) continue;
+      final total = TicketRanking.remainingCells(
+        ticket.grid,
+        const {},
+        pattern,
+      );
+      final remaining = TicketRanking.remainingCells(
+        ticket.grid,
+        calledSet,
+        pattern,
+      );
+      if (winningPattern != null || remaining < patternRemaining) {
+        progressPattern = pattern;
+        patternRemaining = remaining;
+        patternTotal = total;
+        patternCompleted = (total - remaining).clamp(0, total).toInt();
+      }
+    }
+    final ticketProgress = patternTotal > 0
+        ? patternCompleted / patternTotal
+        : ticketNumberCount == 0
         ? 0.0
         : calledTicketNumberCount / ticketNumberCount;
+    final progressText = progressPattern == null || patternTotal == 0
+        ? null
+        : localizations.ticketPatternProgress(
+            patternCompleted,
+            patternTotal,
+            progressPattern.replaceAll('_', ' '),
+          );
+    final progressSemantics =
+        progressText ??
+        '${localizations.calledNumbersLabel}: $calledTicketNumberCount/$ticketNumberCount';
     final grid = LayoutBuilder(
       builder: (context, constraints) => Container(
         padding: const EdgeInsets.all(2),
@@ -2174,7 +2272,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
       onTap: widget.onTap,
       child: AspectRatio(
         key: ValueKey('live-ticket-grid-${ticket.id}'),
-        aspectRatio: 1.15,
+        aspectRatio: 1.05,
         child: Container(
           key: ValueKey('live-ticket-card-${ticket.id}'),
           clipBehavior: Clip.antiAlias,
@@ -2198,7 +2296,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
           child: Column(
             children: [
               SizedBox(
-                height: 18,
+                height: 32,
                 child: Column(
                   children: [
                     Expanded(
@@ -2209,9 +2307,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                               alignment: AlignmentDirectional.centerStart,
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                ticket.publicTicketCode.isEmpty
-                                    ? '#${ticket.id}'
-                                    : ticket.publicTicketCode,
+                                _displayTicketCode(ticket),
                                 key: ValueKey('ticket-identity-${ticket.id}'),
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(fontWeight: FontWeight.w700),
@@ -2240,18 +2336,43 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                         ],
                       ),
                     ),
-                    Semantics(
-                      label:
-                          '${localizations.calledNumbersLabel}: $calledTicketNumberCount/$ticketNumberCount',
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          key: ValueKey('ticket-progress-${ticket.id}'),
-                          value: ticketProgress,
-                          minHeight: 2,
-                          backgroundColor: colors.surfaceContainerHighest,
+                    Row(
+                      children: [
+                        if (progressText != null)
+                          Expanded(
+                            flex: 5,
+                            child: Text(
+                              progressText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        ticket.eligibleClaimPatterns.isNotEmpty
+                                        ? colors.primary
+                                        : colors.onSurfaceVariant,
+                                  ),
+                            ),
+                          ),
+                        if (progressText != null) const SizedBox(width: 4),
+                        Expanded(
+                          flex: 3,
+                          child: Semantics(
+                            label: progressSemantics,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                key: ValueKey('ticket-progress-${ticket.id}'),
+                                value: ticketProgress,
+                                minHeight: 3,
+                                backgroundColor: colors.surfaceContainerHighest,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -2311,10 +2432,21 @@ class _CompletedWinningTicketCard extends StatelessWidget {
               message: localizations.winningTicketNotAvailable,
             );
           }
-          return _CompletedWinningTicketGrid(
-            grid: response.grid,
-            calledNumbers: calledNumbers,
-            localizations: localizations,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _ResultsSectionHeading(
+                headingKey: const ValueKey('completed-winning-ticket-title'),
+                icon: Icons.emoji_events_rounded,
+                title: localizations.winningTicketTitle,
+              ),
+              const SizedBox(height: 12),
+              _CompletedWinningTicketGrid(
+                grid: response.grid,
+                calledNumbers: calledNumbers,
+                localizations: localizations,
+              ),
+            ],
           );
         },
       ),
@@ -2341,7 +2473,7 @@ class _CompletedGameSummaryDialog extends ConsumerWidget {
       key: const ValueKey('completed-game-summary'),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(localizations.winningTicketTitle),
+          title: Text(localizations.gameResultsTitle),
           leading: IconButton(
             key: const ValueKey('completed-game-summary-close'),
             tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -2359,9 +2491,12 @@ class _CompletedGameSummaryDialog extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      localizations.fullGameBoardTitle,
-                      style: Theme.of(context).textTheme.titleSmall,
+                    _ResultsSectionHeading(
+                      headingKey: const ValueKey(
+                        'completed-number-board-title',
+                      ),
+                      icon: Icons.grid_view_rounded,
+                      title: localizations.fullGameBoardTitle,
                     ),
                     const SizedBox(height: 8),
                     BingoNumberBoard(
@@ -2385,6 +2520,48 @@ class _CompletedGameSummaryDialog extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ResultsSectionHeading extends StatelessWidget {
+  const _ResultsSectionHeading({
+    required this.headingKey,
+    required this.icon,
+    required this.title,
+  });
+
+  final Key headingKey;
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: colors.primaryContainer,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 19, color: colors.onPrimaryContainer),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            key: headingKey,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: colors.onSurface,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -2446,7 +2623,7 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
                 value: value,
                 columnLetter: const ['B', 'I', 'N', 'G', 'O'][column],
                 isFree: isFree,
-                isCalled: isDrawn,
+                isCalled: false,
                 isDrawn: isDrawn,
                 isLatest: false,
                 localizations: localizations,
@@ -2665,7 +2842,11 @@ class _TicketCell extends StatelessWidget {
               : BoxDecoration(
                   borderRadius: cellRadius,
                   border: Border.all(
-                    color: Color.lerp(colors.tertiary, colors.primary, pulse)!,
+                    color: Color.lerp(
+                      BingoGamePalette.purple,
+                      BingoGamePalette.orange,
+                      pulse,
+                    )!,
                     width: 2,
                   ),
                 ),
@@ -2698,17 +2879,23 @@ class _TicketCell extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 color: numberColor,
-                                decoration: isCalled
-                                    ? TextDecoration.underline
-                                    : TextDecoration.none,
-                                decorationColor: numberColor,
-                                decorationThickness: 2,
+                                decoration: TextDecoration.none,
                                 fontWeight: isCalled
                                     ? FontWeight.w800
                                     : FontWeight.w500,
                               ),
                         ),
                       ),
+                    ),
+                  ),
+                if (isCalled && !isFree)
+                  PositionedDirectional(
+                    top: 1,
+                    end: 1,
+                    child: Icon(
+                      Icons.check_rounded,
+                      size: 9,
+                      color: numberColor,
                     ),
                   ),
               ],

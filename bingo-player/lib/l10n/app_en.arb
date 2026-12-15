@@ -701,7 +701,22 @@
     }
   },
   "ticketDidNotWin": "This ticket did not win this game.",
-  "winningTicketTitle": "Winning ticket",
+  "winningTicketTitle": "Winning Ticket",
+  "gameResultsTitle": "Game results",
+  "ticketPatternProgress": "{completed}/{total} {pattern}",
+  "@ticketPatternProgress": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "pattern": {
+        "type": "String"
+      }
+    }
+  },
   "winningTicketNotAvailable": "No winning ticket was recorded for this game.",
   "winningTicketLoadFailed": "Could not load the winning ticket. Check your connection and try again.",
   "oneAwayFromWinHint": "One number away from completing a winning pattern.",
@@ -798,7 +813,7 @@
   "selectionColor": "Selection Color",
   "gameSettingsTitle": "Game Settings",
   "ticketGridColumns": "Ticket grid columns",
-  "fullGameBoardTitle": "75-number game board",
+  "fullGameBoardTitle": "75-Ball Number Board",
   "unregisteredCard": "Unregistered card",
   "missedCallCount": "{count} called numbers on your cards need marking.",
   "@missedCallCount": {

@@ -669,6 +669,21 @@
   "errorClaimPatternIncomplete": "እዚ ቲኬት እቲ ዝዕወት ቅርጺ ኣየማልአን።",
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
   "winningTicketTitle": "ዝዕወት ቲኬት",
+  "gameResultsTitle": "ውጽኢት ጸወታ",
+  "ticketPatternProgress": "{completed}/{total} {pattern}",
+  "@ticketPatternProgress": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "pattern": {
+        "type": "String"
+      }
+    }
+  },
   "winningTicketNotAvailable": "ኣብዚ ጸወታ ዝዕወት ቲኬት ኣይተመዝገበን።",
   "winningTicketLoadFailed": "እቲ ዝዕወት ቲኬት ምጽዓን ኣይተኻእለን። እቲ ርክብካ ኣረጋግጽካ እንደገና ፈትን።",
   "oneAwayFromWinHint": "እቲ ዝዕወት ቅርጺ ንምምላእ ሓደ ቁጽሪ ጥራይ ይተርፍ።",
@@ -765,7 +780,7 @@
   "selectionColor": "ሕብሪ ምርጫ",
   "gameSettingsTitle": "ቅጥዕታት ጸወታ",
   "ticketGridColumns": "ኣምድታት ግሪድ ቲኬት",
-  "fullGameBoardTitle": "ናይ 75 ቁጽርታት ጸወታ ሰሌዳ",
+  "fullGameBoardTitle": "ናይ 75 ኩዕሶታት ቁጽሪ ሰሌዳ",
   "unregisteredCard": "ዘይተመዝገበ ካርድ",
   "missedCallCount": "ኣብ ካርድታትካ ዘለዉ {count} ዝተጸውዑ ቁጽርታት ምልክት የድልዮም።",
   "@missedCallCount": {

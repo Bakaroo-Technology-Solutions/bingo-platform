@@ -702,6 +702,21 @@
   },
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
   "winningTicketTitle": "አሸናፊ ቲኬት",
+  "gameResultsTitle": "የጨዋታ ውጤቶች",
+  "ticketPatternProgress": "{completed}/{total} {pattern}",
+  "@ticketPatternProgress": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "pattern": {
+        "type": "String"
+      }
+    }
+  },
   "winningTicketNotAvailable": "ለዚህ ጨዋታ አሸናፊ ቲኬት አልተመዘገበም።",
   "winningTicketLoadFailed": "አሸናፊውን ቲኬት መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
   "oneAwayFromWinHint": "የማሸነፊያ ቅርጽን ለማጠናቀቅ አንድ ቁጥር ብቻ ይቀራል።",
@@ -798,7 +813,7 @@
   "selectionColor": "የምርጫ ቀለም",
   "gameSettingsTitle": "የጨዋታ ቅንብሮች",
   "ticketGridColumns": "የቲኬት ፍርግርግ አምዶች",
-  "fullGameBoardTitle": "የ75 ቁጥሮች የጨዋታ ቦርድ",
+  "fullGameBoardTitle": "የ75 ኳሶች የቁጥር ሰሌዳ",
   "unregisteredCard": "ያልተመዘገበ ካርድ",
   "missedCallCount": "በካርዶችዎ ላይ የተጠሩ ቁጥሮች ሳይምሉ ቀርተዋል: {count}።",
   "@missedCallCount": {
