@@ -178,13 +178,13 @@ describe("RoomsPage", () => {
     await user.click(screen.getByRole("button", { name: "Preview pattern" }));
 
     let previewDialog = await screen.findByRole("dialog", {
-      name: "Pattern preview: Line",
+      name: "Pattern preview: Two lines",
     });
     expect(
       within(previewDialog).getAllByRole("gridcell", {
         name: /Winning square/,
       }),
-    ).toHaveLength(5);
+    ).toHaveLength(10);
     expect(
       within(previewDialog).getByRole("grid", { name: "Example bingo card" }),
     ).toBeInTheDocument();
@@ -247,17 +247,37 @@ describe("RoomsPage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: "Pattern" }));
 
-    for (const label of [
+    const expectedPatterns = [
+      "Line",
+      "Two lines",
       "Four corners",
-      "Postage stamp",
+      "Full house",
       "X shape",
       "T shape",
       "L shape",
       "Outer frame",
-      "Full house",
-    ]) {
-      expect(await screen.findByRole("option", { name: label })).toBeInTheDocument();
-    }
+      "Postage stamp",
+      "Horizontal line",
+      "Vertical line",
+      "Diagonal lines",
+      "Big H",
+      "Big U",
+      "Big Z",
+      "Small X",
+      "Small T",
+      "Small cross",
+      "Square",
+      "Rectangle",
+      "Half house",
+      "Non-crossing lines",
+      "Line touching free space",
+      "Line not touching free space",
+      "Corner balls",
+    ];
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent?.trim())).toEqual(
+      expectedPatterns,
+    );
   });
 
   it("does not offer settlement choices for room prizes", async () => {
@@ -381,9 +401,13 @@ describe("RoomsPage", () => {
           ticketSalesCloseOnSessionStart: true,
           allowMultipleWinnersPerPrize: true,
           active: false,
-          configuredPatterns: ["LINE"],
+          configuredPatterns: ["TWO_LINES"],
           configuredPrizes: [
-            { prizeType: "LINE", amount: 60, settlementPath: "PLAYER_WALLET" },
+            {
+              prizeType: "TWO_LINES",
+              amount: 60,
+              settlementPath: "PLAYER_WALLET",
+            },
           ],
         }),
       ),

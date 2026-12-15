@@ -5,5 +5,5 @@ import java.nio.file.Path;
 
 @FunctionalInterface
 public interface PlayerApkValidator {
-    void validate(Path apk) throws IOException;
+    PlayerApkReleaseIdentity validate(Path apk) throws IOException;
 }
