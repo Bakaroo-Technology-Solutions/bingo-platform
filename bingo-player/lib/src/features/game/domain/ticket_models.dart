@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 
 class TicketResponse {
@@ -63,7 +64,7 @@ class TicketResponse {
           )
           .toList(),
       purchasedAt:
-          DateTime.tryParse(json['purchasedAt']?.toString() ?? '') ??
+          tryParseApiInstant(json['purchasedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
@@ -94,6 +95,7 @@ class TicketBulkPurchaseResponse {
   final List<TicketResponse> tickets;
   final int? chargedAmountMinor;
   final String? currency;
+
   /// Set only when a compatibility fallback confirmed some tickets but a
   /// later per-ticket request failed.
   final ApiError? failure;
@@ -102,11 +104,15 @@ class TicketBulkPurchaseResponse {
     return TicketBulkPurchaseResponse(
       tickets: (json['tickets'] as List? ?? const [])
           .whereType<Map>()
-          .map((ticket) => TicketResponse.fromJson(Map<String, dynamic>.from(ticket)))
+          .map(
+            (ticket) =>
+                TicketResponse.fromJson(Map<String, dynamic>.from(ticket)),
+          )
           .toList(growable: false),
       chargedAmountMinor: json['chargedAmount'] == null
           ? null
-          : ((double.tryParse(json['chargedAmount'].toString()) ?? 0) * 100).round(),
+          : ((double.tryParse(json['chargedAmount'].toString()) ?? 0) * 100)
+                .round(),
       currency: json['currency']?.toString(),
     );
   }

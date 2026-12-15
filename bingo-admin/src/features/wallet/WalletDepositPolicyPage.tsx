@@ -5,6 +5,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { currentWalletDepositPolicy, saveWalletDepositPolicy, walletDepositPolicyHistory, type WalletDepositPolicyRequest } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
+import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 type SavePolicyVariables = { request: WalletDepositPolicyRequest; idempotencyKey: string };
@@ -83,7 +84,7 @@ export function WalletDepositPolicyPage() {
           <TableBody>{(history.data?.content ?? []).map(row => (
             <TableRow key={row.id}>
               <TableCell>{row.maximumAmount} {row.currency}</TableCell>
-              <TableCell>{row.effectiveFrom ? new Date(row.effectiveFrom).toLocaleString() : "—"}</TableCell>
+              <TableCell>{row.effectiveFrom ? formatEthiopianDateTime(row.effectiveFrom) : "—"}</TableCell>
               <TableCell>{row.reason ?? "—"}</TableCell>
             </TableRow>
           ))}</TableBody>

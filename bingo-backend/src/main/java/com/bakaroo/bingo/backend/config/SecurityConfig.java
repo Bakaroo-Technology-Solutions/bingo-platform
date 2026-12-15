@@ -93,6 +93,10 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/performance-target").permitAll();
                                         }
                                         authorize
+                                                .requestMatchers(HttpMethod.GET, "/download-apk")
+                                                .permitAll()
+                                                .requestMatchers(HttpMethod.HEAD, "/download-apk")
+                                                .permitAll()
                                                 .requestMatchers("/api/v1/me", "/api/v1/me/preferences", "/api/v1/auth/me")
                                                 .hasAnyRole("PLAYER", "ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",

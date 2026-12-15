@@ -6,6 +6,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { currentWalletWithdrawalPolicy, saveWalletWithdrawalPolicy, setWalletWithdrawalPolicyStatus, walletWithdrawalPolicyHistory } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { useTranslation } from "react-i18next";
+import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
 export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
@@ -50,7 +51,7 @@ export function WalletWithdrawalPolicyPage({ tabs }: { tabs?: ReactNode }) {
       <Typography variant="h6" sx={{ mb: 2 }}>{t("Policy history")}</Typography>
       {history.error && <Alert severity="error">{t(getUserFacingErrorMessage(history.error) ?? "Unable to load withdrawal policy history.")}</Alert>}
       <Table size="small"><TableHead><TableRow>{["Status", "Minimum", "Maximum", "Daily amount", "Daily requests", "Effective from", "Reason", "Action"].map(label => <TableCell key={label}>{t(label)}</TableCell>)}</TableRow></TableHead>
-        <TableBody>{(history.data?.content ?? []).map(row => <TableRow key={row.id}><TableCell>{t(row.activeNow ? "Active" : row.enabled ? "Scheduled" : "Inactive")}</TableCell><TableCell>{row.minimumAmount} {row.currency}</TableCell><TableCell>{row.maximumAmount} {row.currency}</TableCell><TableCell>{row.dailyAmountLimit} {row.currency}</TableCell><TableCell>{row.dailyRequestLimit}</TableCell><TableCell>{new Date(row.effectiveFrom).toLocaleString()}</TableCell><TableCell>{row.reason ?? "—"}</TableCell><TableCell>{row.id !== null && <Button size="small" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: row.id!, enabled: !row.enabled })}>{t(row.enabled ? "Deactivate" : "Activate")}</Button>}</TableCell></TableRow>)}</TableBody>
+        <TableBody>{(history.data?.content ?? []).map(row => <TableRow key={row.id}><TableCell>{t(row.activeNow ? "Active" : row.enabled ? "Scheduled" : "Inactive")}</TableCell><TableCell>{row.minimumAmount} {row.currency}</TableCell><TableCell>{row.maximumAmount} {row.currency}</TableCell><TableCell>{row.dailyAmountLimit} {row.currency}</TableCell><TableCell>{row.dailyRequestLimit}</TableCell><TableCell>{formatEthiopianDateTime(row.effectiveFrom)}</TableCell><TableCell>{row.reason ?? "—"}</TableCell><TableCell>{row.id !== null && <Button size="small" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: row.id!, enabled: !row.enabled })}>{t(row.enabled ? "Deactivate" : "Activate")}</Button>}</TableCell></TableRow>)}</TableBody>
       </Table>
     </CardContent></Card>
   </Stack>;

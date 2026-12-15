@@ -48,8 +48,9 @@ and a versioned copy named
 `bingo-player-android-v<version>+<build-number>.apk`; both have SHA-256 checksum
 files alongside them. Upload the versioned copy; the server names the stored
 release from the APK's verified manifest version and build number while keeping
-the stable public download URL pointed at the current release. The login screen displays that same version and build
-number. It is a universal production release APK
+the stable public download URL pointed at the current release. Downloads from
+that URL use the exact versioned filename. The login screen displays that same
+version and build number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
 tracked `android-production-build-number` file and uses that value as Android's

@@ -8,6 +8,9 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -76,6 +79,7 @@ public class DepositFinancialService {
     private final SignupRewardService signupRewardService;
     private final WalletService walletService;
     private final DepositBankAccountService depositBankAccountService;
+    private final FinancialLedgerService financialLedgerService;
 
     public DepositFinancialService(JdbcTemplate jdbc,
             DepositClaimRepository claims,
@@ -92,6 +96,7 @@ public class DepositFinancialService {
             SignupRewardService signupRewardService,
             WalletService walletService,
             DepositBankAccountService depositBankAccountService,
+            FinancialLedgerService financialLedgerService,
             @Value("${app.wallet.deposit-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.claims = claims;
@@ -108,6 +113,7 @@ public class DepositFinancialService {
         this.signupRewardService = signupRewardService;
         this.walletService = walletService;
         this.depositBankAccountService = depositBankAccountService;
+        this.financialLedgerService = financialLedgerService;
         this.simulationEnabled = simulationEnabled;
         simulationGuard.validateConfiguration(simulationEnabled, "Player deposit");
     }
@@ -530,6 +536,21 @@ public class DepositFinancialService {
                             values (?, 1, 'BANK_CASH_ASSET', ?, 0.00, 'ETB'), (?, 2, ?, 0.00, ?, 'ETB')
                             """, journalId, amount, journalId, CREDIT_ACCOUNT, amount);
                     assertBalancedJournal(journalId, amount);
+                    financialLedgerService.post(new FinancialLedgerPosting(
+                            "DEPOSIT_CLAIM",
+                            depositId.toString(),
+                            "DEPOSIT_CREDIT",
+                            operationId,
+                            postingReference,
+                            "ETB",
+                            "Verified player deposit",
+                            simulationEnabled,
+                            checker.getId(),
+                            null,
+                            now,
+                            List.of(
+                                    FinancialLedgerLine.debit("BANK_CASH_ASSET", null, amount),
+                                    FinancialLedgerLine.credit(CREDIT_ACCOUNT, claim.getPlayer().getId(), amount))));
                     wallet.setAvailableBalance(after);
                     wallets.save(wallet);
                     transactions.save(WalletTransaction.create(wallet, operationId,

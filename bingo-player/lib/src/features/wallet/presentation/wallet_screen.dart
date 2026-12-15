@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
+import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -1175,7 +1176,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                           ],
                         ),
                         subtitle: Text(
-                          '${r.accountName}${r.transferReference == null ? '' : ' · Ref ${r.transferReference}'}${r.reviewNote == null ? '' : ' · ${r.reviewNote}'}\n${DateFormat.yMMMd().add_jm().format(r.createdAt.toLocal())}',
+                          '${r.accountName}${r.transferReference == null ? '' : ' · Ref ${r.transferReference}'}${r.reviewNote == null ? '' : ' · ${r.reviewNote}'}\n${EthiopianDateTime.deviceDateTime(r.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),
                       ),
                   ],
@@ -2265,7 +2266,7 @@ class _PlayerTransferHistoryState
                         ],
                       ),
                       subtitle: Text(
-                        '${localizations.recipientPhoneLabel}: ${transfer.recipientPhoneNumber}\n${DateFormat.yMMMd().add_jm().format(transfer.createdAt.toLocal())}',
+                        '${localizations.recipientPhoneLabel}: ${transfer.recipientPhoneNumber}\n${EthiopianDateTime.deviceDateTime(transfer.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
                       ),
                     ),
                   if (result.totalPages > 1)
@@ -2366,9 +2367,13 @@ class _TransactionsPane extends StatelessWidget {
                                   : incoming
                                   ? Colors.green.shade700
                                   : Theme.of(context).colorScheme.secondary;
-                              final transactionDate = DateFormat.yMMMd()
-                                  .add_jm()
-                                  .format(entry.createdAt.toLocal());
+                              final transactionDate =
+                                  EthiopianDateTime.deviceDateTime(
+                                    entry.createdAt,
+                                    languageCode: Localizations.localeOf(
+                                      context,
+                                    ).languageCode,
+                                  );
                               return ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: CircleAvatar(

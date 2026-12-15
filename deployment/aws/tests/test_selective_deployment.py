@@ -632,7 +632,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn("APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''", deployment)
 
         nginx = (AWS / 'nginx-bingo.conf.template').read_text()
-        self.assertEqual(nginx.count('http://127.0.0.1:${API_PORT}'), 4)
+        self.assertEqual(nginx.count('http://127.0.0.1:${API_PORT}'), 5)
         test_nginx = (AWS / 'nginx-bingo-test.conf.template').read_text()
         self.assertEqual(test_nginx.count('http://127.0.0.1:${API_PORT}'), 3)
         self.assertIn('/var/www/bingotest/admin', test_nginx)
@@ -646,7 +646,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn('/var/www/bingo/admin', nginx)
         self.assertIn('/var/www/bingo/website', nginx)
         self.assertIn('location = /download-apk {', nginx)
-        self.assertIn('alias /opt/bingo-apk/bingo-player-android.apk;', nginx)
+        self.assertIn('proxy_pass http://127.0.0.1:${API_PORT}/download-apk;', nginx)
+        self.assertNotIn('alias /opt/bingo-apk/bingo-player-android.apk;', nginx)
         self.assertIn('location = /api/v1/admin/player-app/apk {', nginx)
         self.assertIn('client_max_body_size 110m;', nginx)
         self.assertNotIn('location = /download-apk.sha256 {', nginx)
