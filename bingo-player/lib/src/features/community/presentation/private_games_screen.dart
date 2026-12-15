@@ -13,6 +13,34 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+const _privateWinningPatternOptions = <String>[
+  'LINE',
+  'TWO_LINES',
+  'FOUR_CORNERS',
+  'FULL_HOUSE',
+  'X_SHAPE',
+  'T_SHAPE',
+  'L_SHAPE',
+  'OUTER_FRAME',
+  'POSTAGE_STAMP',
+  'HORIZONTAL_LINE',
+  'VERTICAL_LINE',
+  'DIAGONAL_LINES',
+  'BIG_H',
+  'BIG_U',
+  'BIG_Z',
+  'SMALL_X',
+  'SMALL_T',
+  'SMALL_CROSS',
+  'SQUARE',
+  'RECTANGLE',
+  'HALF_HOUSE',
+  'NON_CROSSING_LINES',
+  'LINE_TOUCHING_FREE',
+  'LINE_NOT_TOUCHING_FREE',
+  'CORNER_BALLS',
+];
+
 class PrivateGamesScreen extends ConsumerStatefulWidget {
   const PrivateGamesScreen({super.key});
   @override
@@ -874,27 +902,14 @@ class _CreatePrivateGameScreenState
                           decoration: InputDecoration(
                             labelText: l.privateWinningPatterns,
                           ),
-                          items:
-                              [
-                                    'LINE',
-                                    'TWO_LINES',
-                                    'FULL_HOUSE',
-                                    'FOUR_CORNERS',
-                                    'POSTAGE_STAMP',
-                                    'X_SHAPE',
-                                    'T_SHAPE',
-                                    'L_SHAPE',
-                                    'OUTER_FRAME',
-                                  ]
-                                  .map(
-                                    (pattern) => DropdownMenuItem(
-                                      value: pattern,
-                                      child: Text(
-                                        _privatePatternLabel(l, pattern),
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
+                          items: _privateWinningPatternOptions
+                              .map(
+                                (pattern) => DropdownMenuItem(
+                                  value: pattern,
+                                  child: Text(_privatePatternLabel(l, pattern)),
+                                ),
+                              )
+                              .toList(),
                           onChanged: _busy
                               ? null
                               : (value) => setState(() {
@@ -1092,42 +1107,68 @@ String _privatePatternLabel(AppLocalizations l, String pattern) =>
     switch (pattern) {
       'LINE' => l.patternLine,
       'TWO_LINES' => l.patternTwoLines,
-      'FULL_HOUSE' => l.patternFullHouse,
       'FOUR_CORNERS' => l.patternFourCorners,
-      'POSTAGE_STAMP' => l.patternPostageStamp,
+      'FULL_HOUSE' => l.patternFullHouse,
       'X_SHAPE' => l.patternXShape,
       'T_SHAPE' => l.patternTShape,
       'L_SHAPE' => l.patternLShape,
       'OUTER_FRAME' => l.patternOuterFrame,
-      _ => pattern.replaceAll('_', ' '),
+      'POSTAGE_STAMP' => l.patternPostageStamp,
+      'HORIZONTAL_LINE' => l.patternHorizontalLine,
+      'VERTICAL_LINE' => l.patternVerticalLine,
+      'DIAGONAL_LINES' => l.patternDiagonalLines,
+      'BIG_H' => l.patternBigH,
+      'BIG_U' => l.patternBigU,
+      'BIG_Z' => l.patternBigZ,
+      'SMALL_X' => l.patternSmallX,
+      'SMALL_T' => l.patternSmallT,
+      'SMALL_CROSS' => l.patternSmallCross,
+      'SQUARE' => l.patternSquare,
+      'RECTANGLE' => l.patternRectangle,
+      'HALF_HOUSE' => l.patternHalfHouse,
+      'NON_CROSSING_LINES' => l.patternNonCrossingLines,
+      'LINE_TOUCHING_FREE' => l.patternLineTouchingFree,
+      'LINE_NOT_TOUCHING_FREE' => l.patternLineNotTouchingFree,
+      'CORNER_BALLS' => l.patternCornerBalls,
+      _ => pattern,
     };
 
-Set<int> _privatePatternPreviewCells(String pattern) => switch (pattern) {
-  'LINE' => {for (var column = 0; column < 5; column++) 10 + column},
-  'TWO_LINES' => {
-    for (var column = 0; column < 5; column++) column,
-    for (var column = 0; column < 5; column++) 20 + column,
-  },
-  'FULL_HOUSE' => {for (var index = 0; index < 25; index++) index},
-  'FOUR_CORNERS' => {0, 4, 20, 24},
-  'POSTAGE_STAMP' => {0, 1, 5, 6},
-  'X_SHAPE' => {0, 4, 6, 8, 12, 16, 18, 20, 24},
-  'T_SHAPE' => {
-    for (var column = 0; column < 5; column++) column,
-    for (var row = 1; row < 5; row++) row * 5 + 2,
-  },
-  'L_SHAPE' => {
-    for (var row = 0; row < 5; row++) row * 5,
-    for (var column = 0; column < 5; column++) 20 + column,
-  },
-  'OUTER_FRAME' => {
-    for (var index = 0; index < 5; index++) index,
-    for (var index = 0; index < 5; index++) 20 + index,
-    for (var row = 1; row < 4; row++) row * 5,
-    for (var row = 1; row < 4; row++) row * 5 + 4,
-  },
-  _ => const {},
+const _privatePatternPreviewRows = <String, List<String>>{
+  'LINE': ['.....', '.....', '#####', '.....', '.....'],
+  'TWO_LINES': ['#####', '.....', '.....', '.....', '#####'],
+  'FOUR_CORNERS': ['#...#', '.....', '.....', '.....', '#...#'],
+  'FULL_HOUSE': ['#####', '#####', '#####', '#####', '#####'],
+  'X_SHAPE': ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+  'T_SHAPE': ['#####', '..#..', '..#..', '..#..', '..#..'],
+  'L_SHAPE': ['#....', '#....', '#....', '#....', '#####'],
+  'OUTER_FRAME': ['#####', '#...#', '#...#', '#...#', '#####'],
+  'POSTAGE_STAMP': ['##...', '##...', '.....', '.....', '.....'],
+  'HORIZONTAL_LINE': ['.....', '.....', '#####', '.....', '.....'],
+  'VERTICAL_LINE': ['..#..', '..#..', '..#..', '..#..', '..#..'],
+  'DIAGONAL_LINES': ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+  'BIG_H': ['#...#', '#...#', '#####', '#...#', '#...#'],
+  'BIG_U': ['#...#', '#...#', '#...#', '#...#', '#####'],
+  'BIG_Z': ['#####', '....#', '...#.', '..#..', '#####'],
+  'SMALL_X': ['.....', '.#.#.', '..#..', '.#.#.', '.....'],
+  'SMALL_T': ['.....', '.###.', '..#..', '..#..', '.....'],
+  'SMALL_CROSS': ['.....', '..#..', '.###.', '..#..', '.....'],
+  'SQUARE': ['.....', '.###.', '.###.', '.###.', '.....'],
+  'RECTANGLE': ['.....', '.###.', '.###.', '.....', '.....'],
+  'HALF_HOUSE': ['#####', '#####', '.....', '.....', '.....'],
+  'NON_CROSSING_LINES': ['#####', '.....', '.....', '.....', '#####'],
+  'LINE_TOUCHING_FREE': ['.....', '.....', '#####', '.....', '.....'],
+  'LINE_NOT_TOUCHING_FREE': ['#####', '.....', '.....', '.....', '.....'],
+  'CORNER_BALLS': ['#...#', '.....', '.....', '.....', '#...#'],
 };
+
+Set<int> _privatePatternPreviewCells(String pattern) {
+  final rows = _privatePatternPreviewRows[pattern];
+  if (rows == null) return const {};
+  return {
+    for (var index = 0; index < 25; index++)
+      if (rows[index ~/ 5][index % 5] == '#') index,
+  };
+}
 
 class _PrivatePatternPreviewGrid extends StatelessWidget {
   const _PrivatePatternPreviewGrid({required this.pattern});

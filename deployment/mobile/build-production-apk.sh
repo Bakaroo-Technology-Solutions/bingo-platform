@@ -91,7 +91,7 @@ VERSIONED_CHECKSUM_PATH="$VERSIONED_APK_PATH.sha256"
 cp "$APK_PATH" "$VERSIONED_APK_PATH"
 (cd "$(dirname "$VERSIONED_APK_PATH")" && shasum -a 256 "$(basename "$VERSIONED_APK_PATH")" > "$(basename "$VERSIONED_CHECKSUM_PATH")")
 printf '%s\n' "$BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
-printf 'Build number: %s\nApp version: %s+%s\nProduction APK: %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APP_VERSION" "$BUILD_NUMBER" "$VERSIONED_APK_PATH" "$VERSIONED_CHECKSUM_PATH"
+printf 'Build number: %s\nApp version: %s+%s\nVersioned production APK (upload this file): %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APP_VERSION" "$BUILD_NUMBER" "$VERSIONED_APK_PATH" "$VERSIONED_CHECKSUM_PATH"
 printf 'Stable artifact: %s\nStable checksum: %s\n' "$APK_PATH" "$CHECKSUM_PATH"
 printf 'Build complete. No upload or publication was performed.\n'
 printf 'To publish it later, upload the APK from Admin > Player app > Android APK.\n'

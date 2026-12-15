@@ -173,7 +173,11 @@ describe("admin API client", () => {
   });
 
   it("loads APK metadata and uploads APK bytes through the authenticated admin endpoint", async () => {
-    const file = new File(["apk"], "release.apk", { type: "application/vnd.android.package-archive" });
+    const file = new File(
+      ["apk"],
+      "bingo-player-android-v0.1.2+31.apk",
+      { type: "application/vnd.android.package-archive" },
+    );
 
     await playerApkRelease();
     await uploadPlayerApk(file);
