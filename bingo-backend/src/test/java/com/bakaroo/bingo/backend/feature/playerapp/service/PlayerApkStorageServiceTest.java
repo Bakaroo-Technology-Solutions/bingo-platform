@@ -50,6 +50,7 @@ class PlayerApkStorageServiceTest {
         assertTrue(Files.isSymbolicLink(storedApk));
         assertTrue(Files.exists(storedApk));
         assertTrue(Files.isSameFile(storedApk, versionedApk));
+        assertEquals(versionedApk, service.currentApkForDownload().orElseThrow());
         assertEquals(uploaded, service.currentRelease());
     }
 
@@ -64,6 +65,17 @@ class PlayerApkStorageServiceTest {
 
         assertEquals(current, service.currentRelease());
         assertFalse(Files.exists(temporaryDirectory.resolve("backups")));
+    }
+
+    @Test
+    void resolvesVersionedReleaseFromRegularFilePublicationMarker() throws Exception {
+        String fileName = "bingo-player-android-v0.1.2+32.apk";
+        Path versionedApk = temporaryDirectory.resolve(fileName);
+        Files.writeString(versionedApk, "versioned-release");
+        Files.writeString(temporaryDirectory.resolve("bingo-player-android.apk"), "stable-copy");
+        Files.writeString(temporaryDirectory.resolve(".bingo-player-android-current"), fileName);
+
+        assertEquals(versionedApk, service(true).currentApkForDownload().orElseThrow());
     }
 
     @Test

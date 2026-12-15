@@ -38,6 +38,11 @@ changes may require Maven project reimport and a full backend restart. Database
 schema changes still require Flyway migrations; Hibernate validates the schema
 and does not apply schema updates.
 
+The `dev` profile enables APK uploads for local testing by default, stores
+releases under `bingo-backend/target/player-apk`, and serves the current
+versioned APK at <http://localhost:8080/download-apk>. Set
+`APP_PLAYER_APK_ENABLED=false` to disable this local feature.
+
 The launcher pins the local `dev` profile to `localhost:3306/bingo` even when
 `SPRING_DATASOURCE_URL` is set in the shell or imported `.env` file. QA and test
 databases remain available only through their explicit profiles and guarded
