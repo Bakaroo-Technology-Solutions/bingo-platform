@@ -59,9 +59,10 @@ describe("SessionCreatePage", () => {
         ticketSalesCloseOnSessionStart: true,
         allowMultipleWinnersPerPrize: true,
         active: true,
-        configuredPatterns: ["LINE"],
+        configuredPatterns: ["LINE", "TWO_LINES"],
         configuredPrizes: [
           { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+          { prizeType: "TWO_LINES", amount: 50, settlementPath: "PLAYER_WALLET" },
         ],
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
@@ -106,12 +107,28 @@ describe("SessionCreatePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+    const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    expect(nameInput).toHaveValue("Evening Room");
+    const prizesHeading = await screen.findByRole("heading", {
+      name: "Session prizes",
+    });
+    const ticketPriceField = screen.getByRole("spinbutton", {
+      name: "Ticket price (ETB)",
+    });
+    expect(
+      prizesHeading.compareDocumentPosition(ticketPriceField) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getAllByRole("combobox", { name: "Pattern" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Add prize" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Preview pattern" }));
     expect(
       await screen.findByRole("dialog", { name: "Pattern preview: Line" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close" }));
-    await user.type(screen.getByRole("textbox", { name: "Session name" }), "Friday Draw");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Friday Draw");
     const prizePercentage = screen.getByRole("spinbutton", { name: "Prize percentage (%)" });
     const ticketPrice = screen.getByRole("spinbutton", { name: "Ticket price (ETB)" });
     const sessionCapacity = screen.getByRole("spinbutton", { name: "Session capacity override" });
@@ -161,7 +178,9 @@ describe("SessionCreatePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
-    await user.type(screen.getByRole("textbox", { name: "Session name" }), "Retry Draw");
+    const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    await user.clear(nameInput);
+    await user.type(nameInput, "Retry Draw");
     await user.click(screen.getByRole("button", { name: "Create session" }));
     await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole("button", { name: "Create session" })).toBeEnabled());
@@ -178,7 +197,9 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     expect(screen.queryByRole("combobox", { name: "Settlement" })).not.toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "Session name" }), "Wallet Prize Draw");
+    const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    await user.clear(nameInput);
+    await user.type(nameInput, "Wallet Prize Draw");
     await user.click(screen.getByRole("button", { name: "Create session" }));
 
     await waitFor(() =>
@@ -274,6 +295,7 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    await user.clear(nameInput);
     await user.type(nameInput, "Retry session");
     await user.click(screen.getByRole("button", { name: "Create session" }));
 
