@@ -50,6 +50,7 @@ class PlayerApkStorageServiceTest {
         assertTrue(Files.isSymbolicLink(storedApk));
         assertTrue(Files.exists(storedApk));
         assertTrue(Files.isSameFile(storedApk, versionedApk));
+        assertEquals(versionedApk, service.currentApkForDownload().orElseThrow());
         assertEquals(uploaded, service.currentRelease());
     }
 

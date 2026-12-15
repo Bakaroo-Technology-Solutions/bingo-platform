@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -71,6 +72,13 @@ public class PlayerApkStorageService {
         }
 
         return releaseMetadata(apk);
+    }
+
+    public synchronized Optional<Path> currentApkForDownload() throws IOException {
+        if (!enabled) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(currentApkTarget());
     }
 
     public synchronized PlayerApkReleaseResponse upload(MultipartFile file) throws IOException {

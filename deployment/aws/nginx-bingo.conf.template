@@ -41,15 +41,12 @@ server {
     }
 
     location = /download-apk {
-        alias /opt/bingo-apk/bingo-player-android.apk;
-        default_type application/vnd.android.package-archive;
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "DENY" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-        add_header Permissions-Policy "camera=(), geolocation=(), microphone=()" always;
-        add_header Content-Disposition 'attachment; filename="bingo-player-android.apk"' always;
-        add_header Cache-Control "no-cache" always;
+        proxy_pass http://127.0.0.1:${API_PORT}/api/v1/player-app/apk/download;
+        include /etc/nginx/proxy_params;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+        proxy_buffering off;
     }
 
     location / {
