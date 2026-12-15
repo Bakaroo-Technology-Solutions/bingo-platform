@@ -26,7 +26,7 @@ if ($null -eq $maven) {
     throw 'Maven was not found on PATH. Install Maven 3.9+ and open a new terminal.'
 }
 
-$javaTempDirectory = Join-Path $env:LOCALAPPDATA 'BingoPlatform\java-tmp\backend'
+$javaTempDirectory = Join-Path $repoRoot '.tmp\java-tmp\backend'
 New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null
 $javaOptions = @($env:JAVA_TOOL_OPTIONS, "-Djava.io.tmpdir=`"$javaTempDirectory`"") |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) }

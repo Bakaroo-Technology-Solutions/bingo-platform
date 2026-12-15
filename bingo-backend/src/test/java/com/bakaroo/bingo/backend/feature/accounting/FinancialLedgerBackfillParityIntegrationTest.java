@@ -62,9 +62,10 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         Timestamp timestamp = Timestamp.from(now);
         long phoneSuffix = Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L);
         playerId = insertId("""
-                insert into users (normalized_phone, display_name, password_hash, status, created_at, updated_at)
-                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?)
-                """, "+2519" + phoneSuffix, "Ledger parity player " + fixtureTag,
+                insert into users (normalized_phone, display_name, password_hash, status, referral_code,
+                    created_at, updated_at)
+                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
+                """, "+2519" + phoneSuffix, "Ledger parity player " + fixtureTag, referralCode(),
                 timestamp, timestamp);
         financeActorIds.add(addFinanceActor("preview", false));
         financeActorIds.add(addFinanceActor("approver", true));
@@ -257,12 +258,17 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         long suffix = Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L);
         Timestamp now = Timestamp.from(Instant.now());
         long id = insertId("""
-                insert into users (normalized_phone, display_name, password_hash, status, created_at, updated_at)
-                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?)
-                """, "+2518" + suffix, "Ledger " + label + " " + fixtureTag, now, now);
+                insert into users (normalized_phone, display_name, password_hash, status, referral_code,
+                    created_at, updated_at)
+                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
+                """, "+2518" + suffix, "Ledger " + label + " " + fixtureTag, referralCode(), now, now);
         jdbc.update("insert into user_roles (user_id, role) values (?, 'ADMIN')", id);
         if (applyPermission) jdbc.update("insert into user_roles (user_id, role) values (?, 'LEDGER_APPLY')", id);
         return id;
+    }
+
+    private String referralCode() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(java.util.Locale.ROOT);
     }
 
     private long addTicket(Instant at, String label) {

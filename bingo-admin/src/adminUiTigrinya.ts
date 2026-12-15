@@ -661,6 +661,7 @@ export const adminUiTigrinya = {
   "No prizes configured.": "ዝተዳለወ ሽልማት የለን።",
   "Game funding": "ምንጪ ገንዘብ ጸወታ",
   "Ticket sales": "ሽያጥ ቲኬት",
+  "Settled prizes": "ዝተኸፍሉ ሽልማታት",
   "Prize liability": "ግዴታ ሽልማት",
   "Cost reserve": "ተቐማጢ ወጻኢ",
   "Ticket card": "ካርድ ቲኬት",
