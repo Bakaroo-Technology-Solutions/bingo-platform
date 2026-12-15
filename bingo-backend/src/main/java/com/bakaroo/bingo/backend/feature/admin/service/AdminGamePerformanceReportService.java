@@ -36,17 +36,19 @@ public class AdminGamePerformanceReportService {
                   and s.started_at >= :from and s.started_at < :to
                   and (:currency is null or s.currency_snapshot=:currency)
                   and (:state is null or s.state=:state)
-                  and (:query is null or lower(s.session_name) like :query or lower(r.name) like :query)
+                  and (:query is null or lower(s.session_name) like :query or lower(r.name) like :query
+                       or cast(s.id as char) like :query)
             )
             """;
 
     private static final String SESSION_METRICS = FILTERED_SESSIONS + """
             , refunded_tickets as (
-                select distinct reference_id as ticket_id
-                from wallet_transactions
-                where transaction_type='TICKET_REFUND_CREDIT'
-                  and reference_type='CANCELLED_TICKET'
-                  and reference_id is not null
+                select distinct wt.reference_id as ticket_id
+                from wallet_transactions wt
+                join bingo_tickets t on t.id=wt.reference_id
+                join eligible_sessions s on s.id=t.session_id
+                where wt.transaction_type='TICKET_REFUND_CREDIT'
+                  and wt.reference_type='CANCELLED_TICKET'
             ),
             ticket_totals as (
                 select s.id as session_id,

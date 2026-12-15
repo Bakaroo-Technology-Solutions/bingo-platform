@@ -84,3 +84,7 @@ Before activation, produce a read-only report containing:
 The Admin-only preview is available at `GET /api/v1/admin/finance/ledger/backfill/report`. It reports unmappable source evidence and wallet-liability differences without writing journals. Applying a backfill is available at `POST /api/v1/admin/finance/ledger/backfill/apply` only when `app.accounting.backfill-enabled=true`; the setting defaults to `false`. Review the preview and obtain the required approvals before enabling it. The Admin finance view is available at `/finance/ledger`.
 
 Do not run a backfill or schema migration against a protected QA/production database without the required DBA, Finance, Security, and Operations approvals. Synthetic test evidence is not bank evidence or production settlement.
+
+## Admin Game Financial Performance Report
+
+The Admin-only game performance report on `/reports` is an operational summary, not a ledger or commission statement. It filters sessions by actual start time, reports net tickets and ticket sales after cancelled-ticket refunds, and counts only settled prize entitlements. Required platform retention is shown as a funding threshold derived from the session's saved rules; it must not be interpreted as commission collected. Totals remain separated by currency.
