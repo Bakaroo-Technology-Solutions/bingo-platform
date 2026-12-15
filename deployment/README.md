@@ -122,6 +122,25 @@ HTTPS. After the test certificate and Nginx vhosts are installed and verified,
 update the `test` GitHub Environment URL/origin variables to their HTTPS
 origins before deploying applications or publishing test mobile builds.
 
+## Monitor CPU and memory during a game
+
+To sample host CPU/RAM and the backend service's CPU/RSS while running a
+high-load game, use the SSH monitor from a trusted workstation:
+
+```sh
+BINGO_SERVER_SSH_KEY="$HOME/.ssh/bingo-server.pem" \
+  bash deployment/aws/monitor-server.sh ubuntu@YOUR_SERVER 5 bingo-backend
+```
+
+Use an SSH host alias instead of `ubuntu@YOUR_SERVER` if configured. The key
+argument is optional when SSH agent or `~/.ssh/config` already provides it.
+Production uses `bingo-backend`; the test service is `bingo-backend-test`.
+Press Ctrl+C to stop. The script prints readings every five seconds and saves
+the raw CSV under `$TMPDIR` (or `/tmp`); pass a fourth argument to choose a
+different CSV path. It requires a pinned server host key, uses only SSH plus
+standard Ubuntu `/proc` and `systemctl` metrics, and does not install agents or
+change the server.
+
 ## Verification and recovery
 
 Follow the deployment run's health checks and inspect sanitized systemd logs

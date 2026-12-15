@@ -105,6 +105,69 @@ void main() {
       const Offset(0, -300),
     );
     await tester.pumpAndSettle();
+    final patternButton = tester.widget<DropdownButton<String>>(
+      find.descendant(
+        of: patternDropdown,
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    expect(patternButton.items!.map((item) => item.value).toList(), [
+      'LINE',
+      'TWO_LINES',
+      'FOUR_CORNERS',
+      'FULL_HOUSE',
+      'X_SHAPE',
+      'T_SHAPE',
+      'L_SHAPE',
+      'OUTER_FRAME',
+      'POSTAGE_STAMP',
+      'HORIZONTAL_LINE',
+      'VERTICAL_LINE',
+      'DIAGONAL_LINES',
+      'BIG_H',
+      'BIG_U',
+      'BIG_Z',
+      'SMALL_X',
+      'SMALL_T',
+      'SMALL_CROSS',
+      'SQUARE',
+      'RECTANGLE',
+      'HALF_HOUSE',
+      'NON_CROSSING_LINES',
+      'LINE_TOUCHING_FREE',
+      'LINE_NOT_TOUCHING_FREE',
+      'CORNER_BALLS',
+    ]);
+    expect(
+      patternButton.items!.map((item) => (item.child as Text).data).toList(),
+      [
+        'Line',
+        'Two lines',
+        'Four corners',
+        'Full house',
+        'X shape',
+        'T shape',
+        'L shape',
+        'Outer frame',
+        'Postage stamp',
+        'Horizontal line',
+        'Vertical line',
+        'Diagonal lines',
+        'Big H',
+        'Big U',
+        'Big Z',
+        'Small X',
+        'Small T',
+        'Small cross',
+        'Square',
+        'Rectangle',
+        'Half house',
+        'Non-crossing lines',
+        'Line touching free space',
+        'Line not touching free space',
+        'Corner balls',
+      ],
+    );
     await tester.tap(patternDropdown);
     await tester.pumpAndSettle();
     await tester.tap(find.text('L shape').last);

@@ -78,19 +78,13 @@ def configure_bundle_id(
     matches = list(BUNDLE_IDENTIFIER_PATTERN.finditer(content))
     app_settings = [match for match in matches if match.group("test_suffix") is None]
     test_settings = [match for match in matches if match.group("test_suffix") is not None]
-    existing_ids = {match.group("bundle_id") for match in matches}
     if (
         len(app_settings) != EXPECTED_APP_TARGET_SETTINGS
         or len(test_settings) != EXPECTED_TEST_TARGET_SETTINGS
-        or len(existing_ids) != 1
     ):
         raise ValueError(
             "Runner project bundle ID settings did not match the expected app and RunnerTests targets."
         )
-
-    current_bundle_id = existing_ids.pop()
-    if current_bundle_id not in SUPPORTED_BUNDLE_IDS:
-        raise ValueError("Runner project contains an unsupported Player bundle ID.")
 
     updated = BUNDLE_IDENTIFIER_PATTERN.sub(
         lambda match: (

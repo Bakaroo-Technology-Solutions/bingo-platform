@@ -50,10 +50,11 @@ import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
+import { BingoPatternPreviewDialog } from "./BingoPatternPreviewDialog";
 import {
-  BingoPatternPreviewDialog,
-} from "./BingoPatternPreviewDialog";
-import type { BingoPatternValue } from "./bingoPatternPreview";
+  isBingoPatternValue,
+  type BingoPatternValue,
+} from "./bingoPatternPreview";
 
 const scheduleOptions = [
   { value: "HOURLY", label: "Hourly" },
@@ -67,30 +68,27 @@ const patternOptions: readonly { value: BingoPatternValue; label: string }[] = [
   { value: "LINE", label: "Line" },
   { value: "TWO_LINES", label: "Two lines" },
   { value: "FOUR_CORNERS", label: "Four corners" },
-  { value: "POSTAGE_STAMP", label: "Postage stamp" },
+  { value: "FULL_HOUSE", label: "Full house" },
   { value: "X_SHAPE", label: "X shape" },
   { value: "T_SHAPE", label: "T shape" },
   { value: "L_SHAPE", label: "L shape" },
   { value: "OUTER_FRAME", label: "Outer frame" },
-  { value: "FULL_HOUSE", label: "Full house" },
+  { value: "POSTAGE_STAMP", label: "Postage stamp" },
   { value: "HORIZONTAL_LINE", label: "Horizontal line" },
   { value: "VERTICAL_LINE", label: "Vertical line" },
   { value: "DIAGONAL_LINES", label: "Diagonal lines" },
-  { value: "LINE_TOUCHING_FREE", label: "Line touching free space" },
-  { value: "LINE_NOT_TOUCHING_FREE", label: "Line not touching free space" },
-  { value: "NON_CROSSING_LINES", label: "Non-crossing lines" },
-  { value: "SQUARE", label: "Square" },
-  { value: "RECTANGLE", label: "Rectangle" },
+  { value: "BIG_H", label: "Big H" },
+  { value: "BIG_U", label: "Big U" },
+  { value: "BIG_Z", label: "Big Z" },
   { value: "SMALL_X", label: "Small X" },
   { value: "SMALL_T", label: "Small T" },
   { value: "SMALL_CROSS", label: "Small cross" },
-  { value: "BIG_T", label: "Big T" },
-  { value: "BIG_Z", label: "Big Z" },
-  { value: "BIG_H", label: "Big H" },
-  { value: "BIG_L", label: "Big L" },
-  { value: "BIG_U", label: "Big U" },
+  { value: "SQUARE", label: "Square" },
+  { value: "RECTANGLE", label: "Rectangle" },
   { value: "HALF_HOUSE", label: "Half house" },
-  { value: "BIG_O", label: "Big O (border)" },
+  { value: "NON_CROSSING_LINES", label: "Non-crossing lines" },
+  { value: "LINE_TOUCHING_FREE", label: "Line touching free space" },
+  { value: "LINE_NOT_TOUCHING_FREE", label: "Line not touching free space" },
   { value: "CORNER_BALLS", label: "Corner balls" },
 ] as const;
 
@@ -162,7 +160,7 @@ function withCalculatedPrizeAmount(draft: RoomDraft): RoomDraft {
 }
 
 const emptyDraft: RoomDraft = {
-  name: "Line",
+  name: "Two lines",
   description: "",
   ticketPrice: "0.01",
   prizePercentage: "0",
@@ -176,14 +174,14 @@ const emptyDraft: RoomDraft = {
   active: true,
   configuredPrizes: [
     {
-      prizeType: "LINE",
+      prizeType: "TWO_LINES",
       amount: "0.00",
     },
   ],
 };
 
 function isPatternValue(value: string): value is PatternValue {
-  return patternOptions.some((option) => option.value === value);
+  return isBingoPatternValue(value);
 }
 
 function roomToDraft(room: BingoRoomResponse): RoomDraft {

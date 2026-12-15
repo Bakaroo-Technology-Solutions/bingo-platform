@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -27,6 +28,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class PlayerApkStorageService {
     public static final long MAX_APK_SIZE_BYTES = 100L * 1024 * 1024;
     private static final String APK_FILENAME = "bingo-player-android.apk";
+    private static final Pattern VERSIONED_APK_FILENAME =
+            Pattern.compile("bingo-player-android-v[0-9]+(?:\\.[0-9]+){1,2}\\+[0-9]+\\.apk");
     private static final DateTimeFormatter BACKUP_TIMESTAMP_FORMATTER =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC);
     private static final Set<PosixFilePermission> PUBLIC_READ_FILE_PERMISSIONS = Set.of(
@@ -59,15 +62,12 @@ public class PlayerApkStorageService {
 
     public synchronized PlayerApkReleaseResponse currentRelease() throws IOException {
         if (!enabled) {
-            return new PlayerApkReleaseResponse(false, false, null, 0, null, null);
+            return new PlayerApkReleaseResponse(false, false, null, null, 0, null, null);
         }
 
-        Path apk = apkPath();
-        if (!Files.exists(apk, LinkOption.NOFOLLOW_LINKS)) {
-            return new PlayerApkReleaseResponse(true, false, downloadUrl, 0, null, null);
-        }
-        if (!Files.isRegularFile(apk, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("The configured APK path is not a regular file");
+        Path apk = currentApkTarget();
+        if (apk == null) {
+            return new PlayerApkReleaseResponse(true, false, downloadUrl, null, 0, null, null);
         }
 
         return releaseMetadata(apk);
@@ -90,22 +90,66 @@ public class PlayerApkStorageService {
 
         Files.createDirectories(storageDirectory);
         Path temporaryApk = Files.createTempFile(storageDirectory, ".bingo-player-android-", ".tmp");
+        Path temporaryAlias = null;
         try {
             copyBounded(file, temporaryApk);
-            apkValidator.validate(temporaryApk);
+            PlayerApkReleaseIdentity identity = apkValidator.validate(temporaryApk);
             Files.setPosixFilePermissions(temporaryApk, PUBLIC_READ_FILE_PERMISSIONS);
-            Path target = apkPath();
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("The configured APK path is not a regular file");
+            Path versionedApk = storageDirectory.resolve(identity.fileName());
+            if (Files.exists(versionedApk, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.isRegularFile(versionedApk, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("The versioned APK path is not a regular file");
                 }
-                backupCurrentApk(target);
+                if (!sha256(temporaryApk).equals(sha256(versionedApk))) {
+                    throw new BadRequestException(
+                            "APK_VERSION_CONFLICT",
+                            "An APK with this version and build number already exists");
+                }
             }
-            moveFile(temporaryApk, target, true);
-            return releaseMetadata(target);
+
+            Path currentApk = currentApkTarget();
+            if (currentApk != null) {
+                backupCurrentApk(currentApk);
+            }
+            if (!Files.exists(versionedApk, LinkOption.NOFOLLOW_LINKS)) {
+                moveFile(temporaryApk, versionedApk, false);
+            }
+
+            temporaryAlias = storageDirectory.resolve(".bingo-player-android-current-" + UUID.randomUUID() + ".tmp");
+            Files.createSymbolicLink(temporaryAlias, versionedApk.getFileName());
+            moveFile(temporaryAlias, apkPath(), true);
+            return releaseMetadata(versionedApk);
         } finally {
+            if (temporaryAlias != null) {
+                Files.deleteIfExists(temporaryAlias);
+            }
             Files.deleteIfExists(temporaryApk);
         }
+    }
+
+    private Path currentApkTarget() throws IOException {
+        Path publishedApk = apkPath();
+        if (!Files.exists(publishedApk, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        if (Files.isSymbolicLink(publishedApk)) {
+            Path targetName = Files.readSymbolicLink(publishedApk);
+            if (targetName.isAbsolute()
+                    || targetName.getNameCount() != 1
+                    || !VERSIONED_APK_FILENAME.matcher(targetName.toString()).matches()) {
+                throw new IOException("The configured APK link does not point to a versioned release");
+            }
+            Path target = storageDirectory.resolve(targetName).normalize();
+            if (!storageDirectory.equals(target.getParent())
+                    || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("The configured APK link target is not a regular file");
+            }
+            return target;
+        }
+        if (!Files.isRegularFile(publishedApk, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("The configured APK path is not a regular file");
+        }
+        return publishedApk;
     }
 
     private void backupCurrentApk(Path currentApk) throws IOException {
@@ -164,6 +208,7 @@ public class PlayerApkStorageService {
                 true,
                 true,
                 downloadUrl,
+                apk.getFileName().toString(),
                 Files.size(apk),
                 sha256(apk),
                 Files.getLastModifiedTime(apk, LinkOption.NOFOLLOW_LINKS).toInstant());

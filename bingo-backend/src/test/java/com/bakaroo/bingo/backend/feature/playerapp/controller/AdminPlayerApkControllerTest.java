@@ -16,7 +16,13 @@ class AdminPlayerApkControllerTest {
     private final PlayerApkStorageService service = mock(PlayerApkStorageService.class);
     private final AdminPlayerApkController controller = new AdminPlayerApkController(service);
     private final PlayerApkReleaseResponse release = new PlayerApkReleaseResponse(
-            true, true, "https://bingo.bakaroo.com/download-apk", 123, "sha256", Instant.EPOCH);
+            true,
+            true,
+            "https://bingo.bakaroo.com/download-apk",
+            "bingo-player-android-v0.1.2+31.apk",
+            123,
+            "sha256",
+            Instant.EPOCH);
 
     @Test
     void readsAndUploadsThroughTheApkService() throws Exception {

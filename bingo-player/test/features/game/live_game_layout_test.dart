@@ -539,7 +539,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('completed games show winning ticket and open calls from All', (
+  testWidgets('completed games show a dismissible result summary', (
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
@@ -561,24 +561,42 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
 
-    final calls = find.byKey(const ValueKey('current-call-area'));
+    final summary = find.byKey(const ValueKey('completed-game-summary'));
     final winningTicket = find.byKey(
       const ValueKey('completed-winning-ticket'),
     );
+    expect(summary, findsOneWidget);
+    expect(winningTicket, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('completed-game-number-board')),
+      findsOneWidget,
+    );
+    expect(find.text('Drawn 2/75'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('live-play-screen')),
+        matching: winningTicket,
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('completed-game-summary-close')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(summary, findsNothing);
+    expect(winningTicket, findsNothing);
     expect(
       find.byKey(const ValueKey('completed-game-number-board')),
       findsNothing,
     );
-    expect(winningTicket, findsOneWidget);
+
+    final calls = find.byKey(const ValueKey('current-call-area'));
     expect(calls, findsOneWidget);
     expect(find.byKey(const ValueKey('view-all-calls')), findsOneWidget);
-    expect(
-      tester.getTopLeft(winningTicket).dy,
-      greaterThan(
-        tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
-      ),
-    );
 
     await tester.tap(find.byKey(const ValueKey('view-all-calls')));
     await tester.pump();

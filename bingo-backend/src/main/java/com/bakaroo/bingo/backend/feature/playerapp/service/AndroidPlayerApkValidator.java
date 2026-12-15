@@ -3,6 +3,8 @@ package com.bakaroo.bingo.backend.feature.playerapp.service;
 import com.android.apksig.ApkVerifier;
 import com.android.apksig.apk.ApkFormatException;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -17,8 +19,6 @@ import net.dongliu.apk.parser.ApkFile;
 import net.dongliu.apk.parser.bean.ApkMeta;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
 public class AndroidPlayerApkValidator implements PlayerApkValidator {
@@ -37,11 +37,17 @@ public class AndroidPlayerApkValidator implements PlayerApkValidator {
     }
 
     @Override
-    public void validate(Path apk) throws IOException {
+    public PlayerApkReleaseIdentity validate(Path apk) throws IOException {
+        ApkMeta metadata;
         try (ApkFile apkFile = new ApkFile(apk.toFile())) {
-            ApkMeta metadata = apkFile.getApkMeta();
+            metadata = apkFile.getApkMeta();
+            Long versionCode = metadata.getVersionCode();
             if (!EXPECTED_PACKAGE.equals(metadata.getPackageName())
-                    || Integer.parseInt(metadata.getMinSdkVersion()) != MINIMUM_ANDROID_SDK) {
+                    || Integer.parseInt(metadata.getMinSdkVersion()) != MINIMUM_ANDROID_SDK
+                    || metadata.getVersionName() == null
+                    || !metadata.getVersionName().matches("[0-9]+(?:\\.[0-9]+){1,2}")
+                    || versionCode == null
+                    || versionCode < 1) {
                 throw invalidApk();
             }
         } catch (IOException | RuntimeException exception) {
@@ -65,6 +71,7 @@ public class AndroidPlayerApkValidator implements PlayerApkValidator {
         if (signers.size() != 1 || !expectedSignerSha256.equals(sha256(signers.getFirst()))) {
             throw invalidApk();
         }
+        return new PlayerApkReleaseIdentity(metadata.getVersionName(), metadata.getVersionCode());
     }
 
     private static String sha256(X509Certificate certificate) throws IOException {

@@ -38,14 +38,18 @@ class PlayerApkStorageServiceTest {
 
         var uploaded = service.upload(file);
         Path storedApk = temporaryDirectory.resolve("bingo-player-android.apk");
+        Path versionedApk = temporaryDirectory.resolve("bingo-player-android-v0.1.2+1.apk");
 
         assertTrue(uploaded.enabled());
         assertTrue(uploaded.available());
         assertEquals(DOWNLOAD_URL, uploaded.downloadUrl());
+        assertEquals("bingo-player-android-v0.1.2+1.apk", uploaded.fileName());
         assertEquals(file.getSize(), uploaded.sizeBytes());
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file.getBytes())),
                 uploaded.sha256());
+        assertTrue(Files.isSymbolicLink(storedApk));
         assertTrue(Files.exists(storedApk));
+        assertTrue(Files.isSameFile(storedApk, versionedApk));
         assertEquals(uploaded, service.currentRelease());
     }
 
@@ -86,9 +90,16 @@ class PlayerApkStorageServiceTest {
                 "file", "replacement.apk", "application/octet-stream", apkBytes(new byte[] {4, 5, 6}));
 
         var updated = service.upload(replacement);
+        Path previousRelease = temporaryDirectory.resolve("bingo-player-android-v0.1.2+1.apk");
+        Path currentRelease = temporaryDirectory.resolve("bingo-player-android-v0.1.2+4.apk");
+        Path publishedApk = temporaryDirectory.resolve("bingo-player-android.apk");
 
         assertNotEquals(first.sha256(), updated.sha256());
+        assertEquals("bingo-player-android-v0.1.2+4.apk", updated.fileName());
         assertEquals(updated, service.currentRelease());
+        assertTrue(Files.exists(previousRelease));
+        assertTrue(Files.isSymbolicLink(publishedApk));
+        assertTrue(Files.isSameFile(publishedApk, currentRelease));
         try (var backups = Files.list(temporaryDirectory.resolve("backups"))) {
             Path backup = backups.findFirst().orElseThrow();
             assertTrue(backup.getFileName().toString().matches(
@@ -126,10 +137,18 @@ class PlayerApkStorageServiceTest {
                 enabled ? DOWNLOAD_URL : "", PlayerApkStorageServiceTest::validateTestArchive);
     }
 
-    private static void validateTestArchive(Path apk) throws IOException {
+    private static PlayerApkReleaseIdentity validateTestArchive(Path apk) throws IOException {
         try (ZipFile archive = new ZipFile(apk.toFile())) {
-            if (archive.getEntry("AndroidManifest.xml") == null) {
+            ZipEntry manifestEntry = archive.getEntry("AndroidManifest.xml");
+            if (manifestEntry == null) {
                 throw new BadRequestException("INVALID_APK_FILE", "Invalid test archive");
+            }
+            try (InputStream manifest = archive.getInputStream(manifestEntry)) {
+                int versionCode = manifest.read();
+                if (versionCode < 1) {
+                    throw new BadRequestException("INVALID_APK_FILE", "Invalid test archive");
+                }
+                return new PlayerApkReleaseIdentity("0.1.2", versionCode);
             }
         } catch (java.util.zip.ZipException exception) {
             throw new BadRequestException("INVALID_APK_FILE", "Invalid test archive");

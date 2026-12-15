@@ -58,6 +58,7 @@ describe("PlayerAppPage", () => {
       enabled: true,
       available: false,
       downloadUrl: "https://bingo.bakaroo.com/download-apk",
+      fileName: null,
       sizeBytes: 0,
       sha256: null,
       uploadedAt: null,
@@ -121,7 +122,7 @@ describe("PlayerAppPage", () => {
     expect(screen.getByRole("heading", { name: "Player messages and announcements" })).toBeInTheDocument();
   });
 
-  it("uploads a production APK and shows its stable public download link", async () => {
+  it("uploads a production APK and shows its stored versioned filename and public download link", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -129,6 +130,7 @@ describe("PlayerAppPage", () => {
       enabled: true,
       available: true,
       downloadUrl: "https://bingo.bakaroo.com/download-apk",
+      fileName: "bingo-player-android-v0.1.2+31.apk",
       sizeBytes: 2048,
       sha256: "abc123",
       uploadedAt: "2026-12-06T12:00:00Z",
@@ -140,7 +142,7 @@ describe("PlayerAppPage", () => {
     expect(screen.getByText(
       "When replacing an existing APK, the current file is backed up on the server before the public download is updated. Maximum size: 100 MB.",
     )).toBeInTheDocument();
-    const file = new File(["valid apk"], "bingo-player.apk", {
+    const file = new File(["valid apk"], "bingo-player-android-v0.1.2+31.apk", {
       type: "application/vnd.android.package-archive",
     });
     const fileInput = document.querySelector('input[accept=".apk,application/vnd.android.package-archive"]');
@@ -151,6 +153,7 @@ describe("PlayerAppPage", () => {
     await user.click(screen.getByRole("button", { name: "Upload APK" }));
 
     await waitFor(() => expect(uploadPlayerApk).toHaveBeenCalledWith(file, expect.any(Function)));
+    expect(screen.getByText(/bingo-player-android-v0\.1\.2\+31\.apk/)).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Public download link" }))
       .toHaveValue("https://bingo.bakaroo.com/download-apk");
     expect(screen.getByText("SHA-256: abc123")).toBeInTheDocument();
@@ -164,6 +167,7 @@ describe("PlayerAppPage", () => {
       enabled: false,
       available: false,
       downloadUrl: null,
+      fileName: null,
       sizeBytes: 0,
       sha256: null,
       uploadedAt: null,
