@@ -122,16 +122,30 @@ abstract final class EthiopianDateTime {
   }
 
   static String date(DateTime instant, {String languageCode = 'en'}) {
+    final local = instant.toLocal();
+    return _dateForCalendarDay(
+      local.year,
+      local.month,
+      local.day,
+      languageCode: languageCode,
+    );
+  }
+
+  static String _dateForCalendarDay(
+    int year,
+    int month,
+    int day, {
+    required String languageCode,
+  }) {
     if (!usesEthiopianCalendar(languageCode)) {
-      final wall = _ethiopiaWallTime(instant);
       final months = switch (languageCode) {
         'am' => _gregorianAmharicMonths,
         'ti' => _gregorianTigrinyaMonths,
         _ => _gregorianEnglishMonths,
       };
-      return '${wall.day} ${months[wall.month - 1]} ${wall.year}';
+      return '$day ${months[month - 1]} $year';
     }
-    final value = calendarDate(instant);
+    final value = calendarDate(DateTime.utc(year, month, day, 12));
     final months = switch (languageCode) {
       'am' => _amharicMonths,
       'ti' => _tigrinyaMonths,
@@ -154,20 +168,34 @@ abstract final class EthiopianDateTime {
   }
 
   static String dateTime(DateTime instant, {String languageCode = 'en'}) =>
-      '${date(instant, languageCode: languageCode)} · '
-      '${time(instant, languageCode: languageCode)}';
+      deviceDateTime(instant, languageCode: languageCode);
 
   static String deviceDateTime(
     DateTime instant, {
     String languageCode = 'en',
+    DateTime Function(DateTime)? localize,
+    String Function(DateTime)? zoneName,
+    Duration Function(DateTime)? zoneOffset,
   }) {
-    final local = instant.toLocal();
-    final localCalendarDay = DateTime.utc(local.year, local.month, local.day, 12);
+    final local = (localize ?? (value) => value.toLocal())(instant);
     final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
     final period = local.hour < 12 ? 'AM' : 'PM';
-    final zone = local.timeZoneName;
-    return '${date(localCalendarDay, languageCode: languageCode)} · '
+    final zone = (zoneName ?? (value) => value.timeZoneName)(local).trim();
+    final offset = (zoneOffset ?? (value) => value.timeZoneOffset)(local);
+    final displayZone = zone.isNotEmpty && !zone.contains(RegExp(r'\s'))
+        ? zone
+        : _gmtOffset(offset);
+    return '${_dateForCalendarDay(local.year, local.month, local.day, languageCode: languageCode)} · '
         '$hour:${local.minute.toString().padLeft(2, '0')} $period'
-        '${zone.isEmpty ? '' : ' $zone'}';
+        ' $displayZone';
+  }
+
+  static String _gmtOffset(Duration offset) {
+    final minutes = offset.inMinutes;
+    final sign = minutes < 0 ? '-' : '+';
+    final absolute = minutes.abs();
+    final hours = absolute ~/ 60;
+    final remainder = absolute % 60;
+    return 'GMT$sign$hours${remainder == 0 ? '' : ':${remainder.toString().padLeft(2, '0')}'}';
   }
 }

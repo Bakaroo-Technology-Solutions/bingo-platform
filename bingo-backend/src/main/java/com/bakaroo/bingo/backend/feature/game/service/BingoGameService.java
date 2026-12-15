@@ -8,6 +8,9 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
@@ -125,6 +128,7 @@ public class BingoGameService {
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
+    private final FinancialLedgerService financialLedgerService;
     private final GameProperties gameProperties;
     private final GameSnapshotMapper snapshotMapper;
     private final BingoCardGenerator cardGenerator;
@@ -162,6 +166,7 @@ public class BingoGameService {
             GameLiveDrawService gameLiveDrawService,
             com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess,
             GameFundingService funding, GameWinnerService winners, GameRefundService refunds,
+            FinancialLedgerService financialLedgerService,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
             PlatformTransactionManager transactionManager,
             RoomSessionCadenceService roomSessionCadence,
@@ -170,6 +175,7 @@ public class BingoGameService {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
+        this.financialLedgerService = financialLedgerService;
         this.policy = policy;
         this.isolatedSessionTransaction = new TransactionTemplate(transactionManager);
         this.isolatedSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -891,6 +897,8 @@ public class BingoGameService {
                             session.getSessionName(),
                             ticket.getWalletFundingSnapshotJson(),
                             Instant.now()));
+                    postTicketSaleLedger(ticket, operationId, player.getId(), transferableUsed, promotionalUsed,
+                            price, wallet.getCurrency(), Instant.now());
 
                     return new TicketPurchaseResponse(toTicketResponse(ticket));
                 });
@@ -965,6 +973,8 @@ public class BingoGameService {
                                 WalletTransactionType.TICKET_PURCHASE_DEBIT, price, cashBefore, cash,
                                 promoBefore, promotional, wallet.getCurrency(), "BINGO_TICKET", ticket.getId(),
                                 session.getSessionName(), ticket.getWalletFundingSnapshotJson(), Instant.now()));
+                        postTicketSaleLedger(ticket, operationId, player.getId(), cashUsed, promoUsed,
+                                price, wallet.getCurrency(), Instant.now());
                         purchased.add(toTicketResponse(ticket));
                     }
                     wallet.setAvailableBalance(cash);
@@ -1303,10 +1313,12 @@ public class BingoGameService {
         claim.setReviewNote(request.reviewNote());
         claim = winClaimRepository.saveAndFlush(claim);
         PrizeEntitlement entitlement = createEntitlementForClaim(claim, admin, request.reviewNote());
+        postPrizeEntitlement(entitlement, admin.getId(), Instant.now());
         entitlement.setStatus(PrizeEntitlementStatus.VOID);
         entitlement.setSettledAt(Instant.now());
         entitlement.setSettledBy(admin);
         entitlement.setSettlementNote("Expired unclaimed win disposition: " + request.reviewNote());
+        postPrizeSuspense(entitlement, admin.getId(), Instant.now());
         entitlement = prizeEntitlementRepository.save(entitlement);
         claim.setEntitlement(entitlement);
         return toPrizeEntitlementResponse(entitlement);
@@ -1349,10 +1361,28 @@ public class BingoGameService {
         }
 
         if (!approve) {
+            BigDecimal suspenseAmount = claim.isServerValidationPassed() ? winners.share(claim) : null;
             claim.setStatus(WinClaimStatus.REJECTED);
             claim.setReviewedBy(reviewer);
             claim.setReviewedAt(Instant.now());
             claim.setReviewNote(request.reviewNote());
+            if (suspenseAmount != null && suspenseAmount.signum() > 0) {
+                financialLedgerService.post(new FinancialLedgerPosting(
+                        "WIN_CLAIM",
+                        claim.getId().toString(),
+                        "VALID_CLAIM_REJECTED",
+                        claim.getOperationId(),
+                        "PRIZE-SUSPENSE-CLAIM-" + claim.getId(),
+                        claim.getSession().getCurrencySnapshot(),
+                        "Valid prize claim rejected; amount held in suspense",
+                        false,
+                        reviewer.getId(),
+                        null,
+                        Instant.now(),
+                        List.of(
+                                FinancialLedgerLine.debit("PRIZE_EXPENSE", null, suspenseAmount),
+                                FinancialLedgerLine.credit("PRIZE_SUSPENSE", null, suspenseAmount))));
+            }
             return toWinClaimResponse(claim);
         }
 
@@ -1361,6 +1391,7 @@ public class BingoGameService {
         }
         winners.share(claim);
         PrizeEntitlement entitlement = createEntitlementForClaim(claim, reviewer, request.reviewNote());
+        postPrizeEntitlement(entitlement, reviewer.getId(), Instant.now());
         entitlement.setStatus(PrizeEntitlementStatus.SETTLED);
         entitlement.setSettledAt(Instant.now());
         entitlement.setSettledBy(reviewer);
@@ -1535,6 +1566,83 @@ public class BingoGameService {
                 WalletTransactionType.PRIZE_CREDIT, entitlement.getPrizeAmount(), before, after,
                 wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
                 "BINGO_PRIZE", entitlement.getId(), "Bingo prize credit", null, Instant.now()));
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "PRIZE_ENTITLEMENT",
+                entitlement.getId().toString(),
+                "PRIZE_WALLET_CREDIT",
+                entitlement.getOperationId(),
+                "PRIZE-SETTLEMENT-" + entitlement.getId(),
+                entitlement.getCurrency(),
+                "Approved bingo prize credited to player wallet",
+                false,
+                entitlement.getSettledBy().getId(),
+                null,
+                Instant.now(),
+                List.of(
+                        FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
+                        FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY",
+                                entitlement.getClaimant().getId(), entitlement.getPrizeAmount()))));
+    }
+
+    private void postTicketSaleLedger(Ticket ticket, String operationId, Long playerId, BigDecimal cashUsed,
+            BigDecimal promotionalUsed, BigDecimal price, String currency, Instant postedAt) {
+        List<FinancialLedgerLine> lines = new ArrayList<>();
+        if (cashUsed.signum() > 0) {
+            lines.add(FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", playerId, cashUsed));
+        }
+        if (promotionalUsed.signum() > 0) {
+            lines.add(FinancialLedgerLine.debit("PLAYER_PROMOTIONAL_WALLET_LIABILITY", playerId, promotionalUsed));
+        }
+        lines.add(FinancialLedgerLine.credit("TICKET_SALES_REVENUE", null, price));
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "BINGO_TICKET",
+                ticket.getId().toString(),
+                "TICKET_SALE",
+                operationId,
+                "TICKET-SALE-" + ticket.getId(),
+                currency,
+                "Ticket sale for session #" + ticket.getSession().getId() + " ticket #" + ticket.getId(),
+                false,
+                playerId,
+                null,
+                postedAt,
+                lines));
+    }
+
+    private void postPrizeEntitlement(PrizeEntitlement entitlement, Long actorUserId, Instant postedAt) {
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "PRIZE_ENTITLEMENT",
+                entitlement.getId().toString(),
+                "PRIZE_ENTITLEMENT_CREATED",
+                entitlement.getOperationId(),
+                "PRIZE-ENTITLEMENT-" + entitlement.getId(),
+                entitlement.getCurrency(),
+                "Eligible bingo prize entitlement created",
+                false,
+                actorUserId,
+                null,
+                postedAt,
+                List.of(
+                        FinancialLedgerLine.debit("PRIZE_EXPENSE", null, entitlement.getPrizeAmount()),
+                        FinancialLedgerLine.credit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()))));
+    }
+
+    private void postPrizeSuspense(PrizeEntitlement entitlement, Long actorUserId, Instant postedAt) {
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "PRIZE_ENTITLEMENT",
+                entitlement.getId().toString(),
+                "PRIZE_ENTITLEMENT_SUSPENSE",
+                entitlement.getOperationId(),
+                "PRIZE-SUSPENSE-" + entitlement.getId(),
+                entitlement.getCurrency(),
+                "Expired prize entitlement held in suspense",
+                false,
+                actorUserId,
+                null,
+                postedAt,
+                List.of(
+                        FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
+                        FinancialLedgerLine.credit("PRIZE_SUSPENSE", null, entitlement.getPrizeAmount()))));
     }
 
     private Wallet ensureWallet(User owner) {

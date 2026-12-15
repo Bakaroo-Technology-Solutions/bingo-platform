@@ -7,6 +7,9 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.config.BusinessProperties;
@@ -61,6 +64,7 @@ public class WalletTransferService {
     private final RequestHashService requestHashService;
     private final ObjectMapper objectMapper;
     private final BusinessProperties businessProperties;
+    private final FinancialLedgerService financialLedgerService;
 
     public WalletTransferService(UserRepository userRepository,
             WalletRepository walletRepository,
@@ -72,7 +76,8 @@ public class WalletTransferService {
             IdempotencyService idempotencyService,
             RequestHashService requestHashService,
             ObjectMapper objectMapper,
-            BusinessProperties businessProperties) {
+            BusinessProperties businessProperties,
+            FinancialLedgerService financialLedgerService) {
         this.userRepository = userRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -84,6 +89,7 @@ public class WalletTransferService {
         this.requestHashService = requestHashService;
         this.objectMapper = objectMapper;
         this.businessProperties = businessProperties;
+        this.financialLedgerService = financialLedgerService;
     }
 
     @Transactional(readOnly = true)
@@ -335,6 +341,21 @@ public class WalletTransferService {
                 request.note(),
                 metadataJson,
                 now));
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "WALLET_TRANSFER",
+                transfer.getId().toString(),
+                "TRANSFER_COMPLETED",
+                operationId,
+                "WALLET-TRANSFER-" + transfer.getId(),
+                transfer.getCurrency(),
+                "Player wallet transfer",
+                false,
+                sender.getId(),
+                null,
+                now,
+                List.of(
+                        FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", sender.getId(), amount),
+                        FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", recipient.getId(), amount))));
 
         return toTransferResponse(transfer);
     }

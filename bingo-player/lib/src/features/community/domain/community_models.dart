@@ -1,3 +1,4 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
 class PrivateGame {
@@ -32,7 +33,7 @@ class PrivateGame {
     accessMode: j['accessMode'] as String? ?? 'INVITE_CODE',
     scheduledStartAt: j['scheduledStartAt'] == null
         ? null
-        : DateTime.parse(j['scheduledStartAt'] as String),
+        : parseApiInstant(j['scheduledStartAt'] as String),
   );
 }
 
@@ -89,7 +90,7 @@ class DailyProgress {
   factory DailyProgress.fromJson(Map<String, dynamic> j) => DailyProgress(
     businessDate: j['businessDate'] as String,
     timezone: j['timezone'] as String,
-    resetsAt: DateTime.parse(j['resetsAt'] as String),
+    resetsAt: parseApiInstant(j['resetsAt'] as String),
     totalPoints: (j['totalPoints'] as num).toInt(),
     challenges: (j['challenges'] as List)
         .map(

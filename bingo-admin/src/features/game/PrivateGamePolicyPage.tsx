@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { activatePrivateGamePolicy, createPrivateGamePolicy, privateGamePolicyHistory } from "../../api/admin";
 import type { PrivateGamePolicyItemResponse } from "../../api/admin";
 import { useSession } from "../../api/session";
@@ -215,7 +216,7 @@ export function PrivateGamePolicyPage() {
                     color={policy.status === "ACTIVE" ? "success" : policy.status === "DRAFT" ? "warning" : "default"}
                   />
                 </TableCell>
-                <TableCell>{new Date(policy.createdAt).toLocaleString()}</TableCell>
+                <TableCell>{formatEthiopianDateTime(policy.createdAt)}</TableCell>
                 <TableCell>{policy.reason}</TableCell>
                 <TableCell>
                   {policy.status === "DRAFT" && <Button

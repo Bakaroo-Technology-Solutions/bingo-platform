@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
+
 import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
@@ -77,7 +79,7 @@ class AuthSessionController extends StateNotifier<AuthSessionState> {
       );
       final session = AuthSession(
         accessToken: token,
-        expiresAt: DateTime.parse(expiresAt),
+        expiresAt: parseApiInstant(expiresAt),
         user: user,
       );
       if (session.isExpired) {

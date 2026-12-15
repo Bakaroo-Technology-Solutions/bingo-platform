@@ -7,6 +7,9 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -33,6 +36,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletWithdrawalPolic
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -53,11 +57,13 @@ public class WithdrawalService {
     private final WithdrawalTransferReferenceReservationRepository referenceReservations;
     private final WithdrawalReferenceNormalizer referenceNormalizer;
     private final WalletWithdrawalPolicyRepository policyRepository;
+    private final FinancialLedgerService financialLedgerService;
 
     public WithdrawalService(WithdrawalRequestRepository requests, WalletRepository wallets,
             WalletTransactionRepository transactions, WalletProperties properties, IdempotencyService idempotency,
             RequestHashService hashes, WithdrawalTransferReferenceReservationRepository referenceReservations,
-            WithdrawalReferenceNormalizer referenceNormalizer, WalletWithdrawalPolicyRepository policyRepository) {
+            WithdrawalReferenceNormalizer referenceNormalizer, WalletWithdrawalPolicyRepository policyRepository,
+            FinancialLedgerService financialLedgerService) {
         this.requests = requests;
         this.wallets = wallets;
         this.transactions = transactions;
@@ -67,6 +73,7 @@ public class WithdrawalService {
         this.referenceReservations = referenceReservations;
         this.referenceNormalizer = referenceNormalizer;
         this.policyRepository = policyRepository;
+        this.financialLedgerService = financialLedgerService;
     }
 
     @Transactional(readOnly = true)
@@ -152,6 +159,10 @@ public class WithdrawalService {
                             WalletTransactionType.WALLET_WITHDRAWAL_DEBIT, amount, before, after,
                             wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
                             "WALLET_WITHDRAWAL", request.getId(), "Withdrawal request submitted", null, Instant.now()));
+                    postLedger(request, "WITHDRAWAL_REQUEST", operationId, player.getId(),
+                            "Withdrawal request submitted", Instant.now(), List.of(
+                                    FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", player.getId(), amount),
+                                    FinancialLedgerLine.credit("WITHDRAWAL_PAYABLE", null, amount)));
                     return WithdrawalResponse.from(request);
                 });
     }
@@ -299,6 +310,7 @@ public class WithdrawalService {
         }
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/completion";
         String hash = hashes.hash("POST", path, dto);
+        String operationId = "WITHDRAWAL-" + id + "-PAYMENT";
         return idempotency.execute(maker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
@@ -309,9 +321,14 @@ public class WithdrawalService {
                         throw new ConflictException("WITHDRAWAL_SELF_REVIEW", "You cannot submit payment for your own withdrawal");
                     }
                     String reference = dto.transferReference().trim();
-                    referenceReservations.reserve(providerKey(request), normalizedReference, request.getId(), Instant.now());
+                    Instant now = Instant.now();
+                    referenceReservations.reserve(providerKey(request), normalizedReference, request.getId(), now);
                     request.requestCompletion(maker, reference, normalizedReference, providerKey(request),
-                            blank(dto.paymentEvidence()), blank(dto.reviewNote()), dto.approvalReason(), Instant.now());
+                            blank(dto.paymentEvidence()), blank(dto.reviewNote()), dto.approvalReason(), now);
+                    postLedger(request, "WITHDRAWAL_PAYMENT_SUBMITTED", operationId, maker.getId(),
+                            "External withdrawal payment submitted for independent review", now, List.of(
+                                    FinancialLedgerLine.debit("WITHDRAWAL_PAYABLE", null, request.getAmount()),
+                                    FinancialLedgerLine.credit("WITHDRAWAL_SUSPENSE", null, request.getAmount())));
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }
@@ -322,7 +339,8 @@ public class WithdrawalService {
         User checker = requireStaff(principal);
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
         String hash = hashes.hash("POST", path, Map.of());
-        return idempotency.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
+        String operationId = "WITHDRAWAL-" + id + "-COMPLETION";
+        return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
                 HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
                     if (request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
@@ -334,7 +352,12 @@ public class WithdrawalService {
                         throw new ConflictException("WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED",
                                 "The payment maker and completion checker must be different staff members");
                     }
-                    request.complete(checker, null, Instant.now());
+                    Instant now = Instant.now();
+                    request.complete(checker, null, now);
+                    postLedger(request, "WITHDRAWAL_PAYMENT_COMPLETED", operationId, checker.getId(),
+                            "Verified external withdrawal payment", now, List.of(
+                                    FinancialLedgerLine.debit("WITHDRAWAL_SUSPENSE", null, request.getAmount()),
+                                    FinancialLedgerLine.credit("BANK_CASH_ASSET", null, request.getAmount())));
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }
@@ -363,6 +386,7 @@ public class WithdrawalService {
                             && request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
                         throw alreadyReviewed();
                     }
+                    boolean paymentWasSubmitted = request.getStatus() == WithdrawalStatus.COMPLETION_PENDING;
                     if (request.getStatus() == WithdrawalStatus.COMPLETION_PENDING
                             && (request.getCompletionMaker() == null
                                     || checker.getId().equals(request.getCompletionMaker().getId())
@@ -381,8 +405,23 @@ public class WithdrawalService {
                             WalletTransactionType.WALLET_WITHDRAWAL_REFUND, request.getAmount(), before, after,
                             wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
                             "WALLET_WITHDRAWAL", request.getId(), dto.rejectionReason().name(), null, now));
+                    postLedger(request, "WITHDRAWAL_REFUND", operationId, checker.getId(),
+                            "Rejected withdrawal request refund: " + dto.rejectionReason().name(), now, List.of(
+                                    FinancialLedgerLine.debit(
+                                            paymentWasSubmitted ? "WITHDRAWAL_SUSPENSE" : "WITHDRAWAL_PAYABLE",
+                                            null, request.getAmount()),
+                                    FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY",
+                                            request.getPlayer().getId(), request.getAmount())));
                     return WithdrawalResponse.from(requests.save(request));
                 });
+    }
+
+    private void postLedger(WithdrawalRequest request, String eventType, String operationId, Long actorUserId,
+            String description, Instant postedAt, List<FinancialLedgerLine> lines) {
+        financialLedgerService.post(new FinancialLedgerPosting(
+                "WALLET_WITHDRAWAL", request.getId().toString(), eventType, operationId,
+                "WITHDRAWAL-" + request.getId() + "-" + eventType, request.getCurrency(), description,
+                false, actorUserId, null, postedAt, lines));
     }
 
     private WithdrawalRequest lockRequest(Long id) {

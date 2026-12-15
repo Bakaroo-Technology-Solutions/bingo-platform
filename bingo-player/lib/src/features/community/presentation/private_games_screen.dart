@@ -2,7 +2,7 @@ import 'community_info_button.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
-import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
@@ -343,7 +343,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${l.roomPriceLabel}: ${formatCurrencyAmount(session.ticketPrice, session.currency, l.localeName)}',
+                          '${l.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
                         ),
                         Text(
                           '${l.gamePatterns}: ${session.configuredPatterns.join(', ')}',
@@ -431,7 +431,7 @@ Future<void> _showInvite(BuildContext context, String code, String? expiry) {
           if (expiry != null)
             Text(
               EthiopianDateTime.dateTime(
-                DateTime.parse(expiry),
+                parseApiInstant(expiry),
                 languageCode: Localizations.localeOf(context).languageCode,
               ),
             ),
@@ -1012,12 +1012,7 @@ class _CreatePrivateGameScreenState
                         Text(
                           l.privatePayoutPolicySummary(
                             policy.winnerPayoutPercentage.toStringAsFixed(2),
-                            formatCurrencyAmount(
-                              policy.minimumPlatformFee,
-                              null,
-                              l.localeName,
-                              minimumFractionDigits: 2,
-                            ),
+                            policy.minimumPlatformFee.toStringAsFixed(2),
                           ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
