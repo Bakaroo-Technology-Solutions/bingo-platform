@@ -37,6 +37,10 @@ app:
     bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   dev:
     seed-enabled: ${APP_DEV_SEED_ENABLED:false}
+  player-apk:
+    enabled: ${APP_PLAYER_APK_ENABLED:true}
+    storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:./target/player-apk}
+    download-url: ${APP_PLAYER_APK_DOWNLOAD_URL:http://localhost:8080/download-apk}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5180,http://127.0.0.1:5180,http://localhost:5181,http://127.0.0.1:5181}
   websocket:

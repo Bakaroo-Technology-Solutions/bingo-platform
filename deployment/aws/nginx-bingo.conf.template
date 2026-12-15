@@ -41,7 +41,7 @@ server {
     }
 
     location = /download-apk {
-        proxy_pass http://127.0.0.1:${API_PORT}/api/v1/player-app/apk/download;
+        proxy_pass http://127.0.0.1:${API_PORT}/download-apk;
         include /etc/nginx/proxy_params;
         proxy_connect_timeout 60s;
         proxy_send_timeout 3600s;

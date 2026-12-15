@@ -11,11 +11,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/player-app/apk")
 public class PlayerApkDownloadController {
     private final PlayerApkStorageService service;
 
@@ -23,7 +21,7 @@ public class PlayerApkDownloadController {
         this.service = service;
     }
 
-    @GetMapping("/download")
+    @GetMapping("/download-apk")
     public ResponseEntity<Resource> download() throws IOException {
         var currentApk = service.currentApkForDownload();
         if (currentApk.isEmpty()) {

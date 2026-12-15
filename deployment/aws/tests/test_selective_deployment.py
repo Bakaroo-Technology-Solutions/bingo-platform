@@ -646,7 +646,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn('/var/www/bingo/admin', nginx)
         self.assertIn('/var/www/bingo/website', nginx)
         self.assertIn('location = /download-apk {', nginx)
-        self.assertIn('proxy_pass http://127.0.0.1:${API_PORT}/api/v1/player-app/apk/download;', nginx)
+        self.assertIn('proxy_pass http://127.0.0.1:${API_PORT}/download-apk;', nginx)
         self.assertNotIn('alias /opt/bingo-apk/bingo-player-android.apk;', nginx)
         self.assertIn('location = /api/v1/admin/player-app/apk {', nginx)
         self.assertIn('client_max_body_size 110m;', nginx)
