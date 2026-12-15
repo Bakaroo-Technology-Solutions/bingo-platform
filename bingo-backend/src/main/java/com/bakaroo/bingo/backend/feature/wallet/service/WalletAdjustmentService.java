@@ -173,7 +173,7 @@ public class WalletAdjustmentService {
                 "Simulated wallet adjustment: " + input.reviewNote().trim(),
                 true,
                 checker.getId(),
-                request.makerId(),
+                null,
                 now,
                 List.of(
                         FinancialLedgerLine.debit(debitAccount, credit ? null : request.playerId(), magnitude),

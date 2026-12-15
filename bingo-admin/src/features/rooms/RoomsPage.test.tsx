@@ -225,6 +225,19 @@ describe("RoomsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("updates the room name when the prize pattern changes during editing", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
+
+    const nameField = await screen.findByRole("textbox", { name: "Room name" });
+    expect(nameField).toHaveValue("Evening Room");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+
+    expect(nameField).toHaveValue("Four corners");
+  });
+
   it("offers the supported suggested session cadences", async () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
@@ -259,6 +272,29 @@ describe("RoomsPage", () => {
     ]) {
       expect(await screen.findByRole("option", { name: label })).toBeInTheDocument();
     }
+  });
+
+  it("places prize setup first and defaults the editable room name to its pattern", async () => {
+    const user = userEvent.setup();
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    const prizeSetup = await screen.findByRole("heading", { name: "Prize setup" });
+    const nameField = await screen.findByRole("textbox", { name: "Room name" });
+    expect(
+      prizeSetup.compareDocumentPosition(nameField) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(nameField).toHaveValue("Line");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+    expect(nameField).toHaveValue("Four corners");
+
+    await user.clear(nameField);
+    await user.type(nameField, "Friday Special");
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "X shape" }));
+    expect(nameField).toHaveValue("Friday Special");
   });
 
   it("does not offer settlement choices for room prizes", async () => {
@@ -441,7 +477,8 @@ describe("RoomsPage", () => {
 
     expect(await screen.findByRole("textbox", { name: "Room name" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Game rules" })).not.toBeInTheDocument();
-    expect(screen.getByText("Prize 1")).toBeInTheDocument();
+    expect(screen.queryByText("Prize 1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add prize" }),
     ).not.toBeInTheDocument();

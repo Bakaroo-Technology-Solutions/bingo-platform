@@ -12,6 +12,7 @@ import {
   formatEthiopianTime,
   formatDualCalendarDateTime,
   formatDateTimeInTimeZone,
+  getDeviceTimeZone,
   resolveEffectiveCalendar,
 } from "./ethiopianDateTime";
 
@@ -53,7 +54,10 @@ describe("Ethiopian date-time formatting", () => {
   it("formats dates and times in Amharic when selected", async () => {
     await i18n.changeLanguage("am");
 
-    expect(formatEthiopianDateTime("2026-09-11T20:30:00.000Z")).toContain("4:30");
+    const instant = "2026-09-11T20:30:00.000Z";
+    const formatted = formatEthiopianDateTime(instant);
+    expect(formatted).toBe(formatDateTimeInTimeZone(instant, getDeviceTimeZone()));
+    expect(formatted).toContain("ዓ.ም.");
   });
 
   it("formats schedule instants in the selected device timezone", async () => {

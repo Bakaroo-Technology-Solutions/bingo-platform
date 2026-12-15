@@ -658,6 +658,24 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         String playerNormalized = phoneNormalizer.normalize(PLAYER_PHONE);
         String registerNormalized = phoneNormalizer.normalize(REGISTER_PHONE);
         String secondRegisterNormalized = phoneNormalizer.normalize(SECOND_REGISTER_PHONE);
+        jdbcTemplate.update("""
+                delete from financial_ledger_journal_lines
+                where journal_id in (
+                    select id from financial_ledger_journals
+                    where source_type='SIGNUP_REWARD_GRANT'
+                      and source_id in (
+                          select cast(id as char) from signup_reward_grants
+                          where player_id in (
+                              select id from users where normalized_phone in (?, ?, ?, ?))))
+                """, adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
+        jdbcTemplate.update("""
+                delete from financial_ledger_journals
+                where source_type='SIGNUP_REWARD_GRANT'
+                  and source_id in (
+                      select cast(id as char) from signup_reward_grants
+                      where player_id in (
+                          select id from users where normalized_phone in (?, ?, ?, ?)))
+                """, adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
         jdbcTemplate.update("delete from signup_reward_grants where player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
                 adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
         jdbcTemplate.update("delete from signup_reward_device_registrations where first_player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
