@@ -130,6 +130,7 @@ export interface PlayerApkReleaseResponse {
   enabled: boolean;
   available: boolean;
   downloadUrl: string | null;
+  fileName: string | null;
   sizeBytes: number;
   sha256: string | null;
   uploadedAt: string | null;

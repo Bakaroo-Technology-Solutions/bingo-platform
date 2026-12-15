@@ -46,7 +46,9 @@ bash deployment/mobile/build-production-apk.sh
 Output includes the stable `deployment/mobile/artifacts/bingo-player-android.apk`
 and a versioned copy named
 `bingo-player-android-v<version>+<build-number>.apk`; both have SHA-256 checksum
-files alongside them. The login screen displays that same version and build
+files alongside them. Upload the versioned copy; the server names the stored
+release from the APK's verified manifest version and build number while keeping
+the stable public download URL pointed at the current release. The login screen displays that same version and build
 number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
@@ -101,6 +103,47 @@ bash deployment/mobile/build-packages.sh ios
 The helper writes signed IPAs to `artifacts/`. No installable iOS IPA can be
 produced until the signing identity and registered-device profiles are supplied.
 Unsigned archives are not substitutes for installable packages.
+
+## iOS encryption export compliance
+
+The current Player dependency inventory is in
+[`bingo-player/pubspec.yaml`](../../bingo-player/pubspec.yaml),
+[`pubspec.lock`](../../bingo-player/pubspec.lock), and
+[`ios/Podfile.lock`](../../bingo-player/ios/Podfile.lock):
+
+- HTTPS uses Dio's native `IOHttpClientAdapter` and Dart `dart:io` `HttpClient`.
+  WSS uses `web_socket_channel` and Dart `dart:io` `WebSocket.connect`. On iOS
+  these use Dart/Flutter's TLS implementation backed by BoringSSL, not
+  `URLSession` or `URLSessionWebSocketTask`.
+- `flutter_secure_storage` uses the iOS Keychain through Apple's Security
+  framework. This is OS-provided secure storage, not app-implemented AES.
+- The transitive Dart `crypto` package provides standard hashes/HMAC (including
+  SHA-1 for the WebSocket handshake and UUID v5 support); it is not an
+  encryption library. No separate OpenSSL, CryptoKit, PointyCastle, or other
+  encryption Pod/package, and no proprietary encryption implementation, was
+  found. BoringSSL supports standard TLS cipher suites; whether AES or RSA is
+  used on a particular connection depends on TLS negotiation and the server
+  certificate, and the app does not directly invoke those primitives.
+
+For the stated Ethiopia-only App Store availability, this inventory is standard
+TLS rather than proprietary encryption. Apple's current
+[export-compliance documentation matrix](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)
+requires the French encryption declaration for standard encryption outside
+Apple's OS only when the app is distributed in France; no such declaration is
+needed for Ethiopia-only availability. The Info.plist therefore sets
+`ITSAppUsesNonExemptEncryption` to `false`. This means the app has no
+non-exempt encryption for this declared distribution; it does **not** mean the
+app makes no encrypted connections. Answer any App Store Connect export
+questions accurately and revisit this setting if territories or cryptographic
+dependencies change.
+
+This Apple App Store Connect assessment is not a legal classification under
+the U.S. Export Administration Regulations. The exporter should retain this
+inventory and determine whether the mass-market ENC rules in
+[BIS section 740.17](https://media.bis.gov/learn-support/encryption-controls/mass-market)
+apply. If self-classifying under 740.17(b)(1), check whether an annual
+self-classification report is required; Ethiopia-only availability does not by
+itself remove any applicable U.S. export-reporting obligations.
 
 ## CORS
 

@@ -194,7 +194,10 @@ export function PlayerAppPage() {
           {apkQuery.data?.enabled && <>
             {apkQuery.data.available && apkQuery.data.downloadUrl ? <>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                {t("Current APK")} · {(apkQuery.data.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                {t("Current APK")}
+                {apkQuery.data.fileName ? ` · ${apkQuery.data.fileName}` : ""}
+                {" · "}
+                {(apkQuery.data.sizeBytes / (1024 * 1024)).toFixed(1)} MB
                 {apkQuery.data.uploadedAt ? ` · ${formatEthiopianDateTime(apkQuery.data.uploadedAt)}` : ""}
               </Typography>
               <Stack spacing={1} sx={{ mb: 2 }}>
