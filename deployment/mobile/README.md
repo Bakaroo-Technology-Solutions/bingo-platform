@@ -23,6 +23,10 @@ Keep the Mac and phones on a trusted LAN, allow local network access when
 prompted, and allow inbound backend traffic through macOS Firewall. The
 installer checks backend health before building; that check does not guarantee
 that a phone can reach the Mac if the Wi-Fi blocks device-to-device traffic.
+For VS Code simulator debugging, use the `Bingo Player — Android emulator`
+launch profile (`10.0.2.2`) or `Bingo Player — iOS simulator` profile
+(`127.0.0.1`). These simulator-specific addresses should not be used for
+physical phones.
 
 Android installs target every authorized connected emulator and physical
 device. Physical iPhones must be discoverable by Flutter and require signing,

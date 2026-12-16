@@ -49,6 +49,7 @@ class _ScreenshotCommunity extends CommunityRepository {
       startMode: 'SCHEDULED',
       accessMode: 'INVITE_CODE',
       scheduledStartAt: DateTime.utc(2026, 11, 7, 16),
+      invitationPending: false,
     ),
     PrivateGame(
       roomId: 2,
@@ -62,6 +63,7 @@ class _ScreenshotCommunity extends CommunityRepository {
       startMode: 'SCHEDULED',
       accessMode: 'INVITE_CODE',
       scheduledStartAt: DateTime.utc(2026, 11, 8, 15),
+      invitationPending: false,
     ),
   ];
 

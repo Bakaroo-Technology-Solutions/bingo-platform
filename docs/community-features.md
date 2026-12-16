@@ -10,6 +10,10 @@ Each host can have five unfinished rooms. Membership is capped at the smaller of
 
 Private rooms are excluded from public discovery. Membership is enforced on room/session reads, tickets, draw history, ticket issuance and WebSocket subscriptions. At least two distinct ticketed members are required for the host to start. Existing server draw scheduling controls play. Hosts can cancel only an open game with no tickets; funded cancellation remains an administrative support operation.
 
+Private games always use selected-player access and never appear in public discovery. The host creates the game settings first, then searches for one or more players by phone number from the invitation manager. Lookup results include only active player accounts; invalid, unregistered, or self-owned numbers are reported as not found. The host can save selected players in an owner-scoped invite group, select multiple saved groups for one game, and reuse those groups for future games. Search requests are throttled per account.
+
+Invited players see pending games only in their own Private Games list, where they can review the host and game settings and accept or decline. Acceptance adds the player as a member; only members can access the ordinary game details and ticket purchase routes. Hosts can view invited, accepted and declined statuses and add more invitees before the game starts, subject to the room capacity. A shared six-digit code does not bypass the selected-player allowlist.
+
 Admin disabling closes new entry and ticket sales without reversing payouts or cancelling a funded game. Existing members retain access to their session. Private room display names may repeat; public room names remain unique.
 
 ## Daily challenges
@@ -32,9 +36,9 @@ Daily, Monday-based weekly and all-time rankings use claimed challenge points. P
 
 ## Release and verification
 
-Deploy the backend and apply Flyway migration
-`V23__private_games_and_player_progress.sql` before the updated Admin and
-Player clients. Back up the production database through the normal deployment
+Deploy the backend and apply the pending Flyway migrations, including
+`V83__private_game_invitation_responses.sql`, before the updated Admin and Player
+clients. Back up the production database through the normal deployment
 process. Local tests do not authorize a production migration or deployment.
 
 Current execution status belongs in the
@@ -49,11 +53,13 @@ The home cards open their matching community screens. Requests use the shared au
 
 | Control | Verified action |
 | --- | --- |
-| Create game | Submit selected public template, name, UTC start time and idempotency key; generate an invite and open the created private room |
-| Join with code | Submit code with an idempotency key and open the returned private room |
-| Game list row | Open that room's private details |
-| Open room & tickets | Open the existing room/ticket flow for that private room ID; refresh private details on return |
-| Generate invite / Copy | Confirm rotation, request a fresh invite, copy the returned code to the clipboard |
+| Create game | Save private game settings and open invitation management |
+| Search registered players | Search one or comma-separated phone numbers; display matched accounts and explicitly identify invalid or unregistered numbers |
+| Save selected players as a group / Select saved groups | Save owner-scoped reusable groups, select one or multiple groups, and send invitations to the private game |
+| Share invite / Copy | Share or copy the generated six-digit invitation code; selected-player validation still applies |
+| Pending game list row | Open invitation details; accept to join as a member or decline the invitation |
+| Host invitation status / Manage invitations | Review invited, accepted and declined players; search and invite more players while the game is open |
+| Game list row | Open that room's private details, or show the pending invitation response screen |
 | Start game | POST the room's start endpoint; refresh state and hide controls once started |
 | Cancel game | Require confirmation, POST cancellation, refresh state |
 | Refresh / Try again | Fetch the corresponding list, room, challenge or leaderboard again |
@@ -64,4 +70,4 @@ The home cards open their matching community screens. Requests use the shared au
 
 Fixed refresh callbacks that returned a Future from `setState`, stale action controls while refreshed data loads, empty create/join submission controls, missing template-load retry, and duplicate/prematurely dismissed pending actions. Pull-to-refresh is available on short lists and presents failures through the screen's retry UI. Host controls remain hidden for members, disabled rooms and non-open games; incomplete or already-claimed challenges cannot be claimed again through the UI.
 
-Validation: Flutter analysis passes; 28 home/navigation and community interaction tests pass. Tests exercise the actual repository through an in-memory Dio HTTP adapter, asserting request methods, paths, payloads, query parameters and relevant idempotency headers. They run in an isolated copy with native secure storage stubbed out because the workstation's Xcode licence still blocks native asset hooks. These checks do not claim physical-device testing or end-to-end validation against the deployed production backend.
+Validation: Flutter analysis and the focused community interaction tests pass. The tests exercise the actual repository through an in-memory Dio HTTP adapter, asserting request methods, paths, payloads, query parameters and relevant idempotency headers. These checks do not claim physical-device testing or end-to-end validation against the deployed production backend.

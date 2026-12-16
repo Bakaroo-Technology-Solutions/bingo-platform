@@ -94,6 +94,12 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
           "delete i from private_game_invited_players i join private_games p on p.room_id=i.room_id"
               + " where p.host_id=?",
           actor);
+      jdbc.update(
+          "delete gm from private_game_invite_group_members gm join private_game_invite_groups g"
+              + " on g.id=gm.group_id where g.owner_id=?",
+          actor);
+      jdbc.update("delete from private_game_invite_groups where owner_id=?", actor);
+      jdbc.update("delete from private_game_invite_group_members where player_id=?", actor);
       jdbc.update("delete from private_game_members where player_id=?", actor);
       jdbc.update("delete from private_games where host_id=?", actor);
       jdbc.update("delete from player_challenge_claims where player_id=?", actor);
@@ -299,9 +305,179 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   }
 
   @Test
+  void selectedPlayerInvitationsSupportAcceptanceDeclineAndStayOutOfPublicFeeds()
+      throws Exception {
+    Long room =
+        createPrivate(
+            new CreatePrivateGame(
+                "Invite-only",
+                new BigDecimal("10.00"),
+                4,
+                2,
+                BingoPatternType.LINE,
+                PrivateGameStartMode.MANUAL,
+                null,
+                PrivateGameAccessMode.SELECTED_PLAYERS,
+                List.of()));
+    Long session = privateSession(room);
+    JsonNode invited =
+        postJson(
+            "/api/v1/private-games/" + room + "/invitees",
+            host,
+            Map.of("playerIds", List.of(member.getId(), outsider.getId())),
+            200);
+    assertThat(invited.get("pendingCount").asInt()).isEqualTo(2);
+
+    String memberGames =
+        mvc.perform(get("/api/v1/private-games").header("Authorization", bearer(member)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(json.readTree(memberGames).get(0).get("invitationPending").asBoolean()).isTrue();
+
+    mvc.perform(
+            get("/api/v1/private-games/" + room + "/invitation")
+                .header("Authorization", bearer(member)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.game.roomId").value(room))
+        .andExpect(jsonPath("$.hostDisplayName").isNotEmpty())
+        .andExpect(jsonPath("$.ticketPrice").value(10.0));
+
+    postJson("/api/v1/private-games/" + room + "/accept", member, Map.of(), 200);
+    mvc.perform(
+            get("/api/v1/private-games/" + room)
+                .header("Authorization", bearer(member)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.game.invitationPending").value(false));
+
+    JsonNode statuses =
+        json.readTree(
+            mvc.perform(
+                    get("/api/v1/private-games/" + room + "/invitees")
+                        .header("Authorization", bearer(host)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    assertThat(statuses.get("acceptedCount").asInt()).isEqualTo(1);
+    assertThat(statuses.get("pendingCount").asInt()).isEqualTo(1);
+
+    mvc.perform(
+            post("/api/v1/private-games/" + room + "/decline")
+                .header("Authorization", bearer(outsider)))
+        .andExpect(status().isNoContent());
+    mvc.perform(
+            get("/api/v1/private-games/" + room + "/invitation")
+                .header("Authorization", bearer(outsider)))
+        .andExpect(status().isNotFound());
+
+    for (String path : List.of("/api/v1/rooms", "/api/v1/sessions", "/api/v1/sessions/active")) {
+      String body =
+          mvc.perform(get(path).header("Authorization", bearer(outsider)))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertThat(json.readTree(body).findValues("id").stream().map(JsonNode::asLong))
+          .doesNotContain(path.equals("/api/v1/rooms") ? room : session);
+    }
+  }
+
+  @Test
+  void selectedPlayerInvitationCapacityIncludesExistingMembersAndPendingInvites()
+      throws Exception {
+    Long room =
+        createPrivate(
+            new CreatePrivateGame(
+                "Capacity",
+                new BigDecimal("10.00"),
+                2,
+                1,
+                BingoPatternType.LINE,
+                PrivateGameStartMode.MANUAL,
+                null,
+                PrivateGameAccessMode.SELECTED_PLAYERS,
+                List.of()));
+    postJson(
+        "/api/v1/private-games/" + room + "/invitees",
+        host,
+        Map.of("playerIds", List.of(member.getId(), outsider.getId())),
+        409);
+    mvc.perform(
+            post("/api/v1/private-games/" + room + "/invitees")
+                .header("Authorization", bearer(outsider))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("playerIds", List.of(member.getId())))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void phoneSearchFindsRegisteredPlayersAndInviteGroupsStayOwnerScoped() throws Exception {
+    String searchResponse =
+        mvc.perform(
+                post("/api/v1/private-games/invitees/search")
+                    .header("Authorization", bearer(host))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        json.writeValueAsBytes(
+                            Map.of(
+                                "phoneNumbers",
+                                List.of(
+                                    member.getNormalizedPhone(),
+                                    host.getNormalizedPhone(),
+                                    "not-a-phone")))))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode search = json.readTree(searchResponse);
+    assertThat(search.get("found").get(0).get("playerId").asLong()).isEqualTo(member.getId());
+    List<String> notFound = new ArrayList<>();
+    search.get("notFound").forEach(value -> notFound.add(value.asText()));
+    assertThat(notFound).containsExactly("not-a-phone");
+    List<String> cannotInvite = new ArrayList<>();
+    search.get("cannotInvite").forEach(value -> cannotInvite.add(value.asText()));
+    assertThat(cannotInvite).containsExactly(host.getNormalizedPhone());
+
+    JsonNode saved =
+        postJson(
+            "/api/v1/private-games/invite-groups",
+            host,
+            Map.of("name", "Family", "playerIds", List.of(member.getId())),
+            200);
+    assertThat(saved.get("name").asText()).isEqualTo("Family");
+    assertThat(saved.get("members").get(0).get("playerId").asLong()).isEqualTo(member.getId());
+
+    String hostGroups =
+        mvc.perform(
+                get("/api/v1/private-games/invite-groups")
+                    .header("Authorization", bearer(host)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String outsiderGroups =
+        mvc.perform(
+                get("/api/v1/private-games/invite-groups")
+                    .header("Authorization", bearer(outsider)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(json.readTree(hostGroups)).hasSize(1);
+    assertThat(json.readTree(outsiderGroups)).isEmpty();
+  }
+
+  @Test
   void privateInviteCodeMustBeSixDigits() throws Exception {
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame("12345"), 400);
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame("ABCDEF"), 400);
+    postJson(
+        "/api/v1/private-games/join",
+        member,
+        new JoinPrivateGame("ABCDEFGH234567"),
+        404);
   }
 
   private Long privateSession(Long room) {
@@ -395,6 +571,20 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
             .getContentAsString();
     assertThat(json.readTree(rooms).findValues("id").stream().map(JsonNode::asLong))
         .doesNotContain(room);
+    String sessions =
+        mvc.perform(get("/api/v1/sessions").header("Authorization", bearer(host)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(json.readTree(sessions).findValues("id").stream().map(JsonNode::asLong))
+        .doesNotContain(session);
+    String activeSessions =
+        mvc.perform(get("/api/v1/sessions/active").header("Authorization", bearer(host)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(json.readTree(activeSessions).findValues("id").stream().map(JsonNode::asLong))
+        .doesNotContain(session);
   }
 
   @Test

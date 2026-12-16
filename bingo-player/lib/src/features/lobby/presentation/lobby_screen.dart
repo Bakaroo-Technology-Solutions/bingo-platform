@@ -704,12 +704,15 @@ class _MyGamesList extends ConsumerWidget {
                 label: Text(localizations.gameHistoryLoadError),
               ),
             ),
-          if (completedGames.isEmpty) ...[
-            AppStatusView(
-              title: localizations.noCompletedGames,
-              message: localizations.completedGamesEmptyBody,
-            ),
-          ] else
+          if (completedGames.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                localizations.noCompletedGames,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
             for (final game in completedGames)
               _CompletedGameCard(
                 sessionId: game.key,

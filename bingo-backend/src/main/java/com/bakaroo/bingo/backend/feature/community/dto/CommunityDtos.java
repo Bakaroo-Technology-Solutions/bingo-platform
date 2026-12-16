@@ -24,6 +24,40 @@ public final class CommunityDtos {
       @NotNull PrivateGameAccessMode accessMode,
       @Size(max = 49) List<@NotBlank @Size(max = 32) String> invitedPlayerPhoneNumbers) {}
 
+  public record SearchPrivateInviteesRequest(
+      @NotEmpty @Size(max = 49) List<@NotBlank @Size(max = 32) String> phoneNumbers) {}
+
+  public record CreatePrivateInviteGroupRequest(
+      @NotBlank @Size(max = 80) String name,
+      @NotEmpty @Size(max = 49) List<@NotNull Long> playerIds) {}
+
+  public record PrivateInvitee(Long playerId, String displayName, String normalizedPhone) {}
+
+  public record PrivateGameInviteeStatus(
+      Long playerId, String displayName, String normalizedPhone, String status, Instant invitedAt) {}
+
+  public record PrivateGameInvitees(
+      List<PrivateGameInviteeStatus> players,
+      int acceptedCount,
+      int pendingCount,
+      int declinedCount) {}
+
+  public record PrivateGameInvitationDetails(
+      PrivateGame game,
+      String hostDisplayName,
+      BigDecimal ticketPrice,
+      String currency,
+      int maxTicketsPerPlayer,
+      List<BingoPatternType> winningPatterns) {}
+
+  public record InvitePrivateGamePlayersRequest(
+      @NotEmpty @Size(max = 49) List<@NotNull Long> playerIds) {}
+
+  public record PrivateInviteeSearchResponse(
+      List<PrivateInvitee> found, List<String> notFound, List<String> cannotInvite) {}
+
+  public record PrivateInviteGroup(Long id, String name, List<PrivateInvitee> members) {}
+
   public enum PrivateGameStartMode {
     MANUAL,
     SCHEDULED
@@ -62,7 +96,9 @@ public final class CommunityDtos {
       Instant activatedAt) {}
 
   public record JoinPrivateGame(
-      @NotBlank @Pattern(regexp = "[1-9][0-9]{5}") String code) {}
+      @NotBlank
+          @Pattern(regexp = "(?:[1-9][0-9]{5}|[A-Za-z2-9\\s-]{12,24})")
+          String code) {}
 
   public record PrivateGame(
       Long roomId,
@@ -76,14 +112,19 @@ public final class CommunityDtos {
       Instant inviteExpiresAt,
       PrivateGameStartMode startMode,
       PrivateGameAccessMode accessMode,
-      Instant scheduledStartAt) {}
+      Instant scheduledStartAt,
+      boolean invitationPending) {}
 
   public record PrivateGameCreated(PrivateGame game) {}
 
   public record Invite(String code, Instant expiresAt) {}
 
   public record PrivateGameDetails(
-      PrivateGame game, PlayerRoomResponse room, PlayerGameSessionResponse session) {}
+      PrivateGame game,
+      PlayerRoomResponse room,
+      PlayerGameSessionResponse session,
+      List<PrivateGameInviteeStatus> invitees,
+      int ticketedPlayerCount) {}
 
   public record Challenge(
       String code,
