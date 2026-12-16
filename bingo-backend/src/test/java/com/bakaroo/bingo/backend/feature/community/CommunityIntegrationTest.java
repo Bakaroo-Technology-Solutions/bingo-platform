@@ -473,6 +473,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   void privateInviteCodeMustBeSixDigits() throws Exception {
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame("12345"), 400);
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame("ABCDEF"), 400);
+    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("123456"), 404);
     postJson(
         "/api/v1/private-games/join",
         member,
