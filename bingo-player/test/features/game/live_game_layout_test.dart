@@ -144,22 +144,30 @@ Future<LiveGameController> mount(
   int ownedCount = 1,
   bool disableAnimations = false,
   ValueChanged<bool>? onActiveGameChanged,
+  String initialStatus = 'DRAWING',
+  List<TicketResponse> initialWinningTickets = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final controller = LiveGameController(
-    sessionId: 42,
-    repository: _UnusedRepository(),
-    transport: _Transport(),
-    readAuthSession: () => const AuthSessionState(isLoading: false),
-    clearAuthSession: ({String? reason}) async {},
-    appConfig: const AppConfig(
-      apiBaseUrl: 'https://example.invalid',
-      apiBaseUrlLabel: 'API_BASE_URL',
-    ),
-  )..state = state(count, ownedCount: ownedCount);
+  final controller =
+      LiveGameController(
+          sessionId: 42,
+          repository: _UnusedRepository(),
+          transport: _Transport(),
+          readAuthSession: () => const AuthSessionState(isLoading: false),
+          clearAuthSession: ({String? reason}) async {},
+          appConfig: const AppConfig(
+            apiBaseUrl: 'https://example.invalid',
+            apiBaseUrlLabel: 'API_BASE_URL',
+          ),
+        )
+        ..state = state(
+          count,
+          ownedCount: ownedCount,
+          status: initialStatus,
+        ).copyWith(winningTickets: initialWinningTickets);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -738,145 +746,214 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('completed games show a dismissible result summary', (
-    tester,
-  ) async {
-    final semantics = tester.ensureSemantics();
-    final controller = await mount(tester, count: 0);
-    controller.state = state(0, status: 'CLOSED').copyWith(
-      draws: [
-        LiveDrawEvent(
-          sessionId: 42,
-          sequenceNo: 1,
-          numberDrawn: 1,
-          drawnAt: DateTime.utc(2026, 11, 11),
-        ),
-        LiveDrawEvent(
-          sessionId: 42,
-          sequenceNo: 2,
-          numberDrawn: 16,
-          drawnAt: DateTime.utc(2026, 11, 11, 0, 1),
-        ),
-      ],
-    );
-    expect(controller.state.calledNumbers, [1, 16]);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
+  testWidgets(
+    'completed games expand the board and show player tickets before Winner',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final controller = await mount(tester, count: 0);
+      controller.state = state(0, status: 'CLOSED').copyWith(
+        draws: [
+          LiveDrawEvent(
+            sessionId: 42,
+            sequenceNo: 1,
+            numberDrawn: 1,
+            drawnAt: DateTime.utc(2026, 11, 11),
+          ),
+          LiveDrawEvent(
+            sessionId: 42,
+            sequenceNo: 2,
+            numberDrawn: 16,
+            drawnAt: DateTime.utc(2026, 11, 11, 0, 1),
+          ),
+        ],
+      );
+      expect(controller.state.calledNumbers, [1, 16]);
+      await tester.pump();
+      await tester.pumpAndSettle();
 
-    final summary = find.byKey(const ValueKey('completed-game-summary'));
-    final winningTicket = find.byKey(
-      const ValueKey('completed-winning-ticket'),
-    );
-    expect(summary, findsOneWidget);
-    expect(find.text('Game results'), findsOneWidget);
-    expect(winningTicket, findsOneWidget);
-    final boardSection = find.byKey(
-      const ValueKey('completed-game-number-board'),
-    );
-    final boardTitle = find.byKey(
-      const ValueKey('completed-number-board-title'),
-    );
-    final winningTicketTitle = find.byKey(
-      const ValueKey('completed-winning-ticket-title'),
-    );
-    expect(boardSection, findsOneWidget);
-    expect(find.text('75-Ball Number Board'), findsOneWidget);
-    expect(find.text('Winning Ticket'), findsOneWidget);
-    Semantics ticketCellSemantics(String key) => tester.widget<Semantics>(
-      find
-          .descendant(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Semantics && widget.properties.selected != null,
-            ),
-          )
-          .first,
-    );
-    expect(
-      ticketCellSemantics(
-        'completed-winning-ticket-cell-0-0',
-      ).properties.selected,
-      isTrue,
-    );
-    expect(
-      ticketCellSemantics(
-        'completed-winning-ticket-cell-0-2',
-      ).properties.selected,
-      isFalse,
-    );
-    expect(boardTitle, findsOneWidget);
-    expect(winningTicketTitle, findsOneWidget);
-    expect(tester.widget<Text>(boardTitle).style?.fontWeight, FontWeight.w800);
-    expect(
-      tester.widget<Text>(winningTicketTitle).style?.fontWeight,
-      FontWeight.w800,
-    );
-    expect(
-      find.descendant(
-        of: boardSection,
-        matching: find.byIcon(Icons.grid_view_rounded),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: winningTicket,
-        matching: find.byIcon(Icons.emoji_events_rounded),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<Table>(
-            find.descendant(
-              of: boardSection,
-              matching: find.byKey(
-                const ValueKey('ticket-transparency-number-board'),
+      final summary = find.byKey(const ValueKey('completed-game-summary'));
+      final winningTicket = find.byKey(
+        const ValueKey('completed-winning-ticket'),
+      );
+      expect(summary, findsNothing);
+      expect(
+        find.byKey(const ValueKey('winner-celebration-dialog')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('live-ticket-card-101')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('current-call-number-ball')),
+        findsNothing,
+      );
+      final numberBoard = find.byKey(const ValueKey('live-game-number-board'));
+      final overview = find.byKey(const ValueKey('live-game-overview'));
+      expect(tester.widget<ExpansionTile>(overview).initiallyExpanded, isTrue);
+      expect(numberBoard, findsOneWidget);
+      final overviewTile = find
+          .descendant(of: overview, matching: find.byType(ListTile))
+          .first;
+      await tester.tap(overviewTile);
+      await tester.pumpAndSettle();
+      expect(numberBoard, findsNothing);
+      await tester.tap(overviewTile);
+      await tester.pumpAndSettle();
+      expect(numberBoard, findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('call-timing'))).data,
+        'Completed',
+      );
+      expect(find.text('Current number'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('completed-winner-link')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('completed-winner-link')));
+      await tester.pumpAndSettle();
+
+      expect(summary, findsOneWidget);
+      expect(find.text('Game results'), findsOneWidget);
+      expect(winningTicket, findsOneWidget);
+      final boardSection = find.byKey(
+        const ValueKey('completed-game-number-board'),
+      );
+      final boardTitle = find.byKey(
+        const ValueKey('completed-number-board-title'),
+      );
+      final winningTicketTitle = find.byKey(
+        const ValueKey('completed-winning-ticket-title'),
+      );
+      expect(boardSection, findsOneWidget);
+      expect(find.text('75-Ball Number Board'), findsOneWidget);
+      expect(find.text('Winning Ticket'), findsOneWidget);
+      Semantics ticketCellSemantics(String key) => tester.widget<Semantics>(
+        find
+            .descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics && widget.properties.selected != null,
               ),
-            ),
-          )
-          .children,
-      hasLength(5),
-    );
-    expect(
-      tester.getTopLeft(boardSection).dy,
-      lessThan(tester.getTopLeft(winningTicket).dy),
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('live-play-screen')),
-        matching: winningTicket,
-      ),
-      findsNothing,
-    );
+            )
+            .first,
+      );
+      expect(
+        ticketCellSemantics(
+          'completed-winning-ticket-cell-0-0',
+        ).properties.selected,
+        isTrue,
+      );
+      expect(
+        ticketCellSemantics(
+          'completed-winning-ticket-cell-0-2',
+        ).properties.selected,
+        isFalse,
+      );
+      expect(boardTitle, findsOneWidget);
+      expect(winningTicketTitle, findsOneWidget);
+      expect(
+        tester.widget<Text>(boardTitle).style?.fontWeight,
+        FontWeight.w800,
+      );
+      expect(
+        tester.widget<Text>(winningTicketTitle).style?.fontWeight,
+        FontWeight.w800,
+      );
+      expect(
+        find.descendant(
+          of: boardSection,
+          matching: find.byIcon(Icons.grid_view_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: winningTicket,
+          matching: find.byIcon(Icons.emoji_events_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Table>(
+              find.descendant(
+                of: boardSection,
+                matching: find.byKey(
+                  const ValueKey('ticket-transparency-number-board'),
+                ),
+              ),
+            )
+            .children,
+        hasLength(5),
+      );
+      expect(
+        tester.getTopLeft(boardSection).dy,
+        lessThan(tester.getTopLeft(winningTicket).dy),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('live-play-screen')),
+          matching: winningTicket,
+        ),
+        findsNothing,
+      );
 
-    await tester.tap(
-      find.byKey(const ValueKey('completed-game-summary-close')),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(summary, findsNothing);
-    expect(winningTicket, findsNothing);
-    expect(
-      find.byKey(const ValueKey('completed-game-number-board')),
-      findsNothing,
-    );
+      await tester.tap(
+        find.byKey(const ValueKey('completed-game-summary-close')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(summary, findsNothing);
+      expect(winningTicket, findsNothing);
+      expect(
+        find.byKey(const ValueKey('completed-game-number-board')),
+        findsNothing,
+      );
 
-    final calls = find.byKey(const ValueKey('current-call-area'));
-    expect(calls, findsOneWidget);
-    expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('live-game-number-board')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('spectator-number-1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('spectator-number-16')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    semantics.dispose();
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      final calls = find.byKey(const ValueKey('current-call-area'));
+      expect(calls, findsOneWidget);
+      expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('live-game-number-board')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('live-ticket-card-101')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('current-call-number-ball')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a completed winning player sees a trophy instead of results link',
+    (tester) async {
+      final controller = await mount(tester, count: 0);
+      controller.state = state(
+        0,
+        status: 'CLOSED',
+      ).copyWith(winningTickets: [ticket(id: 1042)]);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('completed-winner-trophy')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('completed-winner-link')), findsNothing);
+      expect(find.text('Game results'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'called ticket numbers use BINGO colors when auto-mark is disabled',
@@ -1543,7 +1620,7 @@ void main() {
   });
 
   testWidgets(
-    'server-confirmed winners see their celebration once with exact totals and OK',
+    'final live-game winners see their celebration once with exact totals and OK',
     (tester) async {
       final controller = await mount(tester, count: 21);
       final winners = [
@@ -1607,6 +1684,37 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('opening completed history does not replay a win celebration', (
+    tester,
+  ) async {
+    final controller = await mount(
+      tester,
+      count: 21,
+      initialStatus: 'CLOSED',
+      initialWinningTickets: [
+        TicketResponse.fromJson({
+          'id': 1042,
+          'grid': ticket().grid,
+          'eligibleClaimPatterns': ['LINE'],
+          'winningPrizeAmounts': {'LINE': 200},
+          'prizeCurrency': 'ETB',
+        }),
+      ],
+    );
+
+    expect(
+      find.byKey(const ValueKey('winner-celebration-dialog')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('completed-winner-trophy')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
 
   testWidgets('claims submit automatically only after a server-confirmed win', (
     tester,

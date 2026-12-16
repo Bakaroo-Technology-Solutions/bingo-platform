@@ -15,6 +15,9 @@ class LiveCallPanel extends StatefulWidget {
     required this.isLive,
     required this.connected,
     required this.finished,
+    this.completed = false,
+    this.isWinner = false,
+    this.onShowWinner,
     this.soundEnabled = false,
     this.notificationsEnabled = false,
     this.notificationMode = 'my_card',
@@ -28,6 +31,9 @@ class LiveCallPanel extends StatefulWidget {
   final bool isLive;
   final bool connected;
   final bool finished;
+  final bool completed;
+  final bool isWinner;
+  final VoidCallback? onShowWinner;
   final bool soundEnabled;
   final bool notificationsEnabled;
   final String notificationMode;
@@ -107,6 +113,54 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
         : latest == null
         ? l.waitingForFirstCall
         : l.waitingForNextCall;
+
+    if (widget.completed) {
+      return Column(
+        key: const ValueKey('live-call-panel'),
+        children: [
+          ConstrainedBox(
+            key: const ValueKey('current-call-area'),
+            constraints: const BoxConstraints(minHeight: 64),
+            child: SectionCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      l.liveConnectionFinished,
+                      key: const ValueKey('call-timing'),
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (widget.isWinner)
+                    Icon(
+                      Icons.emoji_events_rounded,
+                      key: const ValueKey('completed-winner-trophy'),
+                      color: BingoGamePalette.latest,
+                      semanticLabel: l.winnerLabel,
+                    )
+                  else
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          key: const ValueKey('completed-winner-link'),
+                          onPressed: widget.onShowWinner,
+                          child: Text(l.winnerLabel),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Column(
       key: const ValueKey('live-call-panel'),

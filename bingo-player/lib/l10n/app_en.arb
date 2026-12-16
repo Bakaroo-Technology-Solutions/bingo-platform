@@ -701,6 +701,7 @@
     }
   },
   "ticketDidNotWin": "This ticket did not win this game.",
+  "winnerLabel": "Winner",
   "winningTicketTitle": "Winning Ticket",
   "gameResultsTitle": "Game results",
   "winningTicketNotAvailable": "No winning ticket was recorded for this game.",

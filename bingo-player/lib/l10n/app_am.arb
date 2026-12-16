@@ -701,6 +701,7 @@
     }
   },
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
+  "winnerLabel": "አሸናፊ",
   "winningTicketTitle": "አሸናፊ ቲኬት",
   "gameResultsTitle": "የጨዋታ ውጤቶች",
   "winningTicketNotAvailable": "ለዚህ ጨዋታ አሸናፊ ቲኬት አልተመዘገበም።",
