@@ -298,6 +298,12 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame(code.code()), 200);
   }
 
+  @Test
+  void privateInviteCodeMustBeSixDigits() throws Exception {
+    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("12345"), 400);
+    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("ABCDEF"), 400);
+  }
+
   private Long privateSession(Long room) {
     return jdbc.queryForObject(
         "select session_id from private_games where room_id=?", Long.class, room);
