@@ -80,7 +80,6 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
                     or lower(d.player.displayName) like concat('%', :query, '%')
                     or lower(d.player.normalizedPhone) like concat('%', :query, '%')
                     or (:numericQuery is not null and (d.id = :numericQuery or d.player.id = :numericQuery)))
-            order by d.submittedAt desc, d.id desc
             """)
     Page<DepositClaim> searchReport(
             @Param("from") Instant from,

@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.service;
 
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.reporting.StableReportPageable;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
@@ -174,7 +175,8 @@ public class WalletService {
             }
         }
         return depositClaimRepository
-                .searchReport(from, to, normalizedQuery, numericQuery, status, pageable)
+                .searchReport(from, to, normalizedQuery, numericQuery, status,
+                        StableReportPageable.withDefault(pageable, "submittedAt"))
                 .map(DepositReportResponse::from);
     }
 

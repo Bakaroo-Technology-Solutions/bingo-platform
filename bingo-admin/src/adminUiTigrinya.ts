@@ -1,4 +1,8 @@
 export const adminUiTigrinya = {
+  "Operational ticket, refund, settled prize and retention-threshold summary.": "ሓፈሻዊ ሓበሬታ ናይ ቲኬት፣ ገንዘብ ምምላስ፣ ዝተኸፍለ ሽልማትን ዝተሓዝአ መጠንን።",
+  "Deposit review workflow activity.": "ንጥፈት መስርሕ ግምገማ ተቐማጢ ገንዘብ።",
+  "Prize entitlement and settlement activity.": "ንጥፈት መሰል ሽልማትን ክፍሊትን።",
+  "Payments": "ክፍሊታት",
   "No pages found": "ገጻት ኣይተረኽቡን",
   "Search pages": "ገጻት ድለ",
   "Signup rewards are credited once after player registration on a new app installation.": "ኣብ ሓድሽ ናይ መተግበሪ ቅጥዒ ድሕሪ ምዝገባ ተጫዋቲ ሓደ ግዜ ይወሃብ።",

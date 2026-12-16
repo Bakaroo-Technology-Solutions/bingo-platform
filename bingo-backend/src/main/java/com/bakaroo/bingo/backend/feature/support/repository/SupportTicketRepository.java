@@ -84,7 +84,6 @@ public interface SupportTicketRepository
                         or t.requester.id = :numericQuery
                         or t.linkedEntityId = :numericQuery
                         or assigned.id = :numericQuery)))
-            order by t.createdAt desc, t.id desc
             """)
     Page<SupportTicket> searchReport(
             @Param("from") Instant from,

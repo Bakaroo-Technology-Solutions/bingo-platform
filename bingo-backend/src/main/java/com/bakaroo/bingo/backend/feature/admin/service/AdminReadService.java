@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.admin.service;
 
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.reporting.StableReportPageable;
 import com.bakaroo.bingo.backend.feature.admin.dto.*;
 import com.bakaroo.bingo.backend.feature.audit.repository.AuditLogRepository;
 import com.bakaroo.bingo.backend.feature.audit.dto.AuditLogDetailResponse;
@@ -209,7 +210,8 @@ public class AdminReadService {
                         }
                 }
                 return gameSessionRepository.reportAdminSessions(from, to, normalizedQuery, numericQuery, state,
-                                SupportLinkedEntityType.GAME_SESSION, pageable);
+                                SupportLinkedEntityType.GAME_SESSION,
+                                StableReportPageable.withDefault(pageable, "scheduledStartAt"));
         }
 
         @Transactional(readOnly = true)
@@ -254,7 +256,7 @@ public class AdminReadService {
                                         normalizeFilter(operationId),
                                         from,
                                         to,
-                                        pageable)
+                                        StableReportPageable.withDefault(pageable, "createdAt"))
                                         .map(this::toAuditLogSummary);
         }
 

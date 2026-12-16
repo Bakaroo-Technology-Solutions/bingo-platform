@@ -1,6 +1,24 @@
 import { http, publicHttp } from './http';
 import type { PageResponse } from './types';
 
+export type ReportCategory = 'OPERATIONS' | 'SECURITY' | 'GAMES' | 'FINANCE' | 'PLAYERS' | 'PAYMENTS' | 'PRIZES' | 'SUPPORT';
+export interface ReportDefinition {
+  id: string; name: string; description: string; category: ReportCategory;
+  columns: { key: string; label: string; dataType: string; format: string | null; sensitive: boolean; currencyField: string | null }[];
+  filters: { key: string; label: string; dataType: string; required: boolean; allowedValues: string[] }[];
+  supportedDateFields: string[]; summaryMetrics: { key: string; label: string; description: string; dataType: string }[];
+  sortableColumns: string[]; groupableColumns: string[]; exportFormats: string[];
+  drillDownTemplate: string | null; executable: boolean; maximumPeriodDays: number; maximumPageSize: number;
+}
+export interface ReportExecutionRequest {
+  from: string; to: string; dateField?: string; timezone: string; filters: Record<string, string>;
+  page: number; pageSize: number; sortBy?: string; sortDirection?: 'ASC' | 'DESC'; groupBy?: string;
+}
+export interface ReportExecutionResponse {
+  reportId: string; generatedAt: string; reportingTimezone: string; page: number; pageSize: number;
+  totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
+}
+
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;
@@ -2043,3 +2061,48 @@ export async function updateSupportTicketStatus(ticketId: number, body: SupportT
   const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
+
+export async function reportingCatalog() {
+  const { data } = await http.get<ReportDefinition[]>('/api/v1/admin/reporting/reports');
+  return data;
+}
+
+export async function executeReport(reportId: string, request: ReportExecutionRequest, signal?: AbortSignal) {
+  const { data } = await http.post<ReportExecutionResponse>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/execute`, request, { signal },
+  );
+  return data;
+}
+
+export async function exportReport(reportId: string, request: ReportExecutionRequest, format = "CSV") {
+  const { data } = await http.post<Blob>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/export`, request,
+    { responseType: 'blob', params: { format } },
+  );
+  return data;
+}
+
+export type SavedReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[]; createdAt: string; updatedAt: string };
+export type SavedReportConfigurationRequest = { name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; frequency: string; localExecutionTime: string; timezone: string; dayOfWeek: number | null; dayOfMonth: number | null; relativePeriod: string; enabled: boolean; nextExecutionAt: string | null; lastExecutionAt: string | null; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfigurationRequest = Omit<ScheduledReportConfiguration, "id" | "nextExecutionAt" | "lastExecutionAt"> & { configuration: ReportExecutionRequest };
+
+export async function savedReportConfigurations() {
+  const { data } = await http.get<SavedReportConfiguration[]>("/api/v1/admin/reporting/saved-configurations"); return data;
+}
+export async function saveReportConfiguration(body: SavedReportConfigurationRequest, id?: string) {
+  const { data } = id ? await http.put<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`,body)
+    : await http.post<SavedReportConfiguration>("/api/v1/admin/reporting/saved-configurations",body); return data;
+}
+export async function deleteReportConfiguration(id: string) { await http.delete(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`); }
+export async function duplicateReportConfiguration(id: string) { const { data } = await http.post<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/duplicate`); return data; }
+export async function executeSavedReport(id: string) { const { data } = await http.post<ReportExecutionResponse>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/execute`); return data; }
+export async function scheduledReportConfigurations() { const { data } = await http.get<ScheduledReportConfiguration[]>("/api/v1/admin/reporting/schedules"); return data; }
+export async function saveScheduledReport(body: ScheduledReportConfigurationRequest,id?:string) {
+  const { data }=id?await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`,body):await http.post<ScheduledReportConfiguration>("/api/v1/admin/reporting/schedules",body); return data;
+}
+export async function deleteScheduledReport(id:string){await http.delete(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`);}
+export async function setScheduledReportEnabled(id:string,enabled:boolean){const {data}=await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/enabled`,null,{params:{enabled}});return data;}
+export async function runScheduledReport(id:string){const {data}=await http.post<{executionId:string}>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/run`);return data;}
+export async function scheduledReportHistory(id:string){const {data}=await http.get<Record<string,unknown>[]>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/executions`);return data;}
+export async function downloadScheduledReport(executionId:string){const response=await http.get<Blob>(`/api/v1/admin/reporting/executions/${encodeURIComponent(executionId)}/download`,{responseType:"blob"});const disposition=String(response.headers["content-disposition"]??"");const filename=disposition.match(/filename="?([^";]+)"?/i)?.[1]??"scheduled-report";return {blob:response.data,filename};}

@@ -115,7 +115,7 @@ public class AdminGamePerformanceReportService {
                 select id, room_name, session_name, state, started_at, currency_snapshot,
                        net_ticket_count, net_ticket_sales, settled_prizes, required_platform_retention
                 from session_metrics
-                order by started_at desc, id desc
+                """ + orderBy(page) + """
                 limit :limit offset :offset
                 """, pagedParameters, (result, rowNumber) -> new AdminGamePerformanceSessionResponse(
                 result.getLong("id"),
@@ -161,7 +161,20 @@ public class AdminGamePerformanceReportService {
         if (pageable == null || pageable.isUnpaged()) return PageRequest.of(0, MAX_PAGE_SIZE);
         int page = Math.max(0, pageable.getPageNumber());
         int size = Math.max(1, Math.min(MAX_PAGE_SIZE, pageable.getPageSize()));
-        return PageRequest.of(page, size);
+        return PageRequest.of(page, size, pageable.getSort());
+    }
+
+    private String orderBy(PageRequest page) {
+        if (page.getSort().isUnsorted()) return " order by started_at desc, id desc ";
+        List<String> terms = page.getSort().stream().map(order -> {
+            String column = switch (order.getProperty()) {
+                case "startedAt" -> "started_at";
+                case "currency" -> "currency_snapshot";
+                default -> throw new BadRequestException("INVALID_REPORT_SORT", "Unsupported report sort column");
+            };
+            return column + (order.isAscending() ? " asc" : " desc");
+        }).toList();
+        return " order by " + String.join(", ", terms) + ", id desc ";
     }
 
     private String normalizeCurrency(String currency) {

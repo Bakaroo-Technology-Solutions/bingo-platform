@@ -104,6 +104,22 @@ class AdminGamePerformanceReportServiceTest {
         verifyNoInteractions(jdbc);
     }
 
+    @Test
+    void appliesAllowlistedServerSideSortAndStableIdTieBreaker() {
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Long.class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class))).thenReturn(List.of());
+
+        service.report(Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-02T00:00:00Z"),
+                null, null, null, PageRequest.of(0, 25,
+                        org.springframework.data.domain.Sort.by(
+                                org.springframework.data.domain.Sort.Order.asc("startedAt"),
+                                org.springframework.data.domain.Sort.Order.desc("currency"))));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, times(2)).query(sql.capture(), any(SqlParameterSource.class), any(RowMapper.class));
+        assertThat(sql.getAllValues().getFirst()).contains("order by started_at asc, currency_snapshot desc, id desc");
+    }
+
     private ResultSet resultSet(String sql) throws SQLException {
         ResultSet result = mock(ResultSet.class);
         when(result.getString("currency_snapshot")).thenReturn("ETB");

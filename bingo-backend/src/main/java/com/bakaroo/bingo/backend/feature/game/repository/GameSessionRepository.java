@@ -55,7 +55,6 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                         or lower(s.sessionName) like concat('%', :query, '%')
                                         or lower(s.room.name) like concat('%', :query, '%')
                                         or (:numericQuery is not null and s.id = :numericQuery))
-                        order by s.scheduledStartAt desc, s.id desc
                         """,
                         countQuery = """
                         select count(s) from GameSession s

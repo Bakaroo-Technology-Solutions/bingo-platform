@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalSu
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceItem;
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceResponse;
 import com.bakaroo.bingo.backend.feature.accounting.dto.WalletLedgerReconciliationItem;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerIntegrityItem;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -212,6 +213,46 @@ public class FinancialLedgerQueryService {
                             walletTransferable, ledgerTransferable, walletTransferable.subtract(ledgerTransferable),
                             walletPromotional, ledgerPromotional, walletPromotional.subtract(ledgerPromotional));
                 });
+        return new PageImpl<>(rows, page, total == null ? 0 : total);
+    }
+
+    /** Reports posted journal headers that have no lines or whose debit and credit totals differ. */
+    @Transactional(readOnly = true)
+    public Page<FinancialLedgerIntegrityItem> unbalancedJournals(String currency, Pageable pageable) {
+        PageRequest page = boundedPage(pageable);
+        String normalizedCurrency = normalizeCurrency(currency, true);
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("currency", normalizedCurrency)
+                .addValue("limit", page.getPageSize())
+                .addValue("offset", page.getOffset());
+        String exceptions = """
+                from financial_ledger_journals j
+                left join financial_ledger_journal_lines l on l.journal_id=j.id
+                where (:currency is null or j.currency=:currency)
+                group by j.id, j.source_type, j.source_id, j.event_type, j.operation_id,
+                         j.posting_reference, j.currency, j.description, j.synthetic, j.posted_at
+                having count(l.id)=0 or coalesce(sum(l.debit_amount),0)<>coalesce(sum(l.credit_amount),0)
+                """;
+        Long total = jdbc.queryForObject("select count(*) from (select j.id " + exceptions + ") exceptions",
+                parameters, Long.class);
+        List<FinancialLedgerIntegrityItem> rows = jdbc.query("""
+                select j.id, j.source_type, j.source_id, j.event_type, j.operation_id,
+                       j.currency, j.synthetic, j.posted_at,
+                       count(l.id) as line_count,
+                       coalesce(sum(l.debit_amount),0.00) as total_debits,
+                       coalesce(sum(l.credit_amount),0.00) as total_credits,
+                       case when count(l.id)=0 then 'MISSING_LINES' else 'DEBITS_DO_NOT_EQUAL_CREDITS' end as exception_reason
+                """ + exceptions + """
+                order by j.posted_at desc, j.id desc
+                limit :limit offset :offset
+                """, parameters, (result, rowNumber) -> new FinancialLedgerIntegrityItem(
+                result.getLong("id"), result.getString("source_type"), result.getString("source_id"),
+                result.getString("event_type"), result.getString("operation_id"),
+                result.getString("currency"), result.getBoolean("synthetic"),
+                result.getTimestamp("posted_at").toInstant(), result.getInt("line_count"),
+                result.getBigDecimal("total_debits"), result.getBigDecimal("total_credits"),
+                result.getBigDecimal("total_debits").subtract(result.getBigDecimal("total_credits")),
+                result.getString("exception_reason")));
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }
 
