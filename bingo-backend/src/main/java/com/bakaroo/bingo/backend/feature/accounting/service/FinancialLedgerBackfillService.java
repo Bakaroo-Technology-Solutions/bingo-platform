@@ -259,7 +259,7 @@ public class FinancialLedgerBackfillService {
                 "select * from bingo_prize_entitlements where created_at<=? order by id",
                 "select * from bingo_win_claims where created_at<=? order by id",
                 "select * from wallet_withdrawal_requests where created_at<=? order by id",
-                "select * from signup_reward_grants where created_at<=? order by id",
+                "select * from signup_reward_grants where awarded_at<=? order by id",
                 "select * from wallet_adjustment_requests where submitted_at<=? order by id")) {
             snapshot.add(jdbc.queryForList(query, at));
         }

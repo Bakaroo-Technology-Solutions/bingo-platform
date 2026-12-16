@@ -109,16 +109,32 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     const nameInput = screen.getByRole("textbox", { name: "Session name" });
     expect(nameInput).toHaveValue("Evening Room");
-    const prizesHeading = await screen.findByRole("heading", {
-      name: "Session prizes",
-    });
-    const ticketPriceField = screen.getByRole("spinbutton", {
-      name: "Ticket price (ETB)",
+    const prizeCalculation = await screen.findByRole("region", {
+      name: "Prize calculation",
     });
     expect(
-      prizesHeading.compareDocumentPosition(ticketPriceField) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      within(prizeCalculation).getByRole("heading", { name: "Session prizes" }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Session capacity override",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Prize percentage (%)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Prize amount (ETB)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Ticket price (ETB)",
+      }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: "Pattern" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Add prize" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
