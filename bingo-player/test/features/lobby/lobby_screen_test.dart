@@ -317,7 +317,16 @@ void main() {
     history.fail = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('You have no upcoming or live games.'), findsOneWidget);
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(LobbyScreen)),
+    )!;
+    expect(find.text(localizations.noMyGames), findsOneWidget);
+    expect(find.text(localizations.noCompletedGames), findsOneWidget);
+    expect(find.text(localizations.completedGamesEmptyBody), findsNothing);
+    expect(
+      tester.widget<Text>(find.text(localizations.noCompletedGames)).style,
+      tester.widget<Text>(find.text(localizations.noMyGames)).style,
+    );
   });
 
   testWidgets('history pagination stops on repeated pages and deduplicates', (

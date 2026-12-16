@@ -5,7 +5,9 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_client.dart';
 import 'package:bingo_player/src/features/community/presentation/daily_challenges_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/leaderboard_screen.dart';
+import 'package:bingo_player/src/features/community/presentation/private_game_invitation_screens.dart';
 import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
+import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,10 +17,13 @@ import 'package:flutter_test/flutter_test.dart';
 class CommunityServer implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool host = true, active = true, claimed = false, visible = false;
+  bool invitationPending = false;
   bool failList = false, failClaim = false, failPolicy = false;
   bool tiedRanks = false;
   String state = 'OPEN', alias = 'BingoStar';
-  Completer<void>? holdPage, holdJoin;
+  String startMode = 'MANUAL';
+  final savedInviteGroups = <Map<String, dynamic>>[];
+  Completer<void>? holdPage, holdJoin, holdDetails;
   Map<String, dynamic> get game => {
     'roomId': 7,
     'sessionId': 9,
@@ -28,6 +33,9 @@ class CommunityServer implements HttpClientAdapter {
     'active': active,
     'memberCount': 2,
     'capacity': 10,
+    'startMode': startMode,
+    'accessMode': 'SELECTED_PLAYERS',
+    'invitationPending': invitationPending,
     'scheduledStartAt': '2026-11-01T12:00:00Z',
   };
   Map<String, dynamic> get session => {
@@ -38,7 +46,15 @@ class CommunityServer implements HttpClientAdapter {
     'state': state,
     'ticketPrice': 10,
     'currency': 'ETB',
+    'sessionCapacity': 10,
+    'ticketCount': 0,
+    'maxTicketsPerPlayer': 5,
+    'scheduledStartAt': '2026-11-01T12:00:00Z',
+    'startedAt': state == 'OPEN' ? null : '2026-11-01T12:00:00Z',
     'configuredPatterns': ['LINE'],
+    'configuredPrizes': [
+      {'prizeType': 'FULL_HOUSE', 'amount': 0.1, 'settlementPath': 'BALANCE'},
+    ],
   };
   Map<String, dynamic> get room => {
     'id': 7,
@@ -85,15 +101,106 @@ class CommunityServer implements HttpClientAdapter {
       case 'GET /api/v1/rooms/7/sessions':
         data = [session];
       case 'POST /api/v1/private-games':
-        data = {'game': game};
+        data = {
+          'game': {...game, 'accessMode': (r.data as Map)['accessMode']},
+        };
         status = 201;
+      case 'GET /api/v1/private-games/7/invitees':
+        data = _inviteesResponse;
+      case 'POST /api/v1/private-games/7/invitees':
+        final ids = (r.data as Map)['playerIds'] as List;
+        data = {
+          'players': [
+            for (final id in ids)
+              {
+                'playerId': id,
+                'displayName': 'Aster Player',
+                'normalizedPhone': '251911111111',
+                'status': 'INVITED',
+              },
+          ],
+          'acceptedCount': 0,
+          'pendingCount': ids.length,
+          'declinedCount': 0,
+        };
+      case 'GET /api/v1/private-games/7/invitation':
+        data = {
+          'game': {...game, 'invitationPending': true},
+          'hostDisplayName': 'Game Host',
+          'ticketPrice': 10,
+          'currency': 'ETB',
+          'maxTicketsPerPlayer': 5,
+          'winningPatterns': ['FULL_HOUSE'],
+        };
+      case 'POST /api/v1/private-games/7/accept':
+        invitationPending = false;
+        data = {...game, 'invitationPending': false};
+      case 'POST /api/v1/private-games/7/decline':
+        invitationPending = false;
+        data = '';
+        status = 204;
+      case 'POST /api/v1/private-games/invitees/search':
+        final phones = (r.data as Map)['phoneNumbers'] as List;
+        final foundPhones = phones
+            .where((phone) => phone == '0911111111' || phone == '251911111111')
+            .toList();
+        final cannotInvite = phones
+            .where((phone) => phone == '0900000000')
+            .toList();
+        data = {
+          'found': foundPhones.isEmpty
+              ? []
+              : [
+                  {
+                    'playerId': 11,
+                    'displayName': 'Aster Player',
+                    'normalizedPhone': '251911111111',
+                  },
+                ],
+          'notFound': phones
+              .where(
+                (phone) =>
+                    !foundPhones.contains(phone) &&
+                    !cannotInvite.contains(phone),
+              )
+              .toList(),
+          'cannotInvite': cannotInvite,
+        };
+      case 'GET /api/v1/private-games/invite-groups':
+        data = savedInviteGroups;
+      case 'POST /api/v1/private-games/invite-groups':
+        final request = Map<String, dynamic>.from(r.data as Map);
+        final group = {
+          'id': 100 + savedInviteGroups.length,
+          'name': request['name'],
+          'members': [
+            for (final playerId in request['playerIds'] as List)
+              if (playerId == 11)
+                {
+                  'playerId': 11,
+                  'displayName': 'Aster Player',
+                  'normalizedPhone': '251911111111',
+                },
+          ],
+        };
+        savedInviteGroups.insert(0, group);
+        data = group;
       case 'POST /api/v1/private-games/join':
         if (holdJoin != null) {
           await holdJoin!.future;
         }
         data = game;
       case 'GET /api/v1/private-games/7':
-        data = {'game': game, 'session': session, 'room': room};
+        if (holdDetails != null) {
+          await holdDetails!.future;
+        }
+        data = {
+          'game': game,
+          'session': session,
+          'room': room,
+          'invitees': const [],
+          'ticketedPlayerCount': 0,
+        };
       case 'POST /api/v1/private-games/7/invite':
         data = {'code': 'ABCDEFGH234567', 'expiresAt': '2026-11-02T12:00:00Z'};
       case 'POST /api/v1/private-games/7/start':
@@ -182,6 +289,17 @@ class CommunityServer implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+
+  Map<String, dynamic> get _inviteesResponse => {
+    'players': [
+      for (final group in savedInviteGroups)
+        for (final member in group['members'] as List)
+          {...Map<String, dynamic>.from(member as Map), 'status': 'INVITED'},
+    ],
+    'acceptedCount': 0,
+    'pendingCount': savedInviteGroups.length,
+    'declinedCount': 0,
+  };
 }
 
 Future<void> mount(
@@ -190,6 +308,7 @@ Future<void> mount(
   Widget screen, {
   Size size = const Size(1000, 1600),
   double scale = 1,
+  bool settle = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -213,7 +332,11 @@ Future<void> mount(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
 Future<void> tap(WidgetTester tester, String text) async {
@@ -286,6 +409,24 @@ void main() {
     );
   }
 
+  testWidgets('invitation screens fit narrow phones with enlarged text', (
+    t,
+  ) async {
+    for (final screen in <Widget>[
+      const PrivateGameInvitationsScreen(roomId: 7, gameName: 'Friends'),
+      const PrivateGameInvitationScreen(roomId: 7),
+    ]) {
+      await mount(
+        t,
+        CommunityServer(),
+        screen,
+        size: const Size(320, 800),
+        scale: 1.5,
+      );
+      expect(t.takeException(), isNull);
+    }
+  });
+
   testWidgets('join validates input, posts code and opens the joined room', (
     t,
   ) async {
@@ -303,8 +444,55 @@ void main() {
     expect(find.byType(PrivateGameScreen), findsOneWidget);
   });
 
+  testWidgets('pending invite opens details and acceptance opens the room', (
+    t,
+  ) async {
+    final s = CommunityServer()
+      ..host = false
+      ..invitationPending = true;
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Friends');
+    expect(find.byType(PrivateGameInvitationScreen), findsOneWidget);
+    expect(find.text('Invited by Game Host'), findsOneWidget);
+    await tap(t, 'Accept invitation');
+    expect(s.calls('POST', '/api/v1/private-games/7/accept'), hasLength(1));
+    expect(find.byType(PrivateGameScreen), findsOneWidget);
+  });
+
+  testWidgets('pending invite can be declined without opening the room', (
+    t,
+  ) async {
+    final s = CommunityServer()
+      ..host = false
+      ..invitationPending = true;
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Friends');
+    await tap(t, 'Decline');
+    expect(s.calls('POST', '/api/v1/private-games/7/decline'), hasLength(1));
+    expect(find.byType(PrivateGameScreen), findsNothing);
+  });
+
+  testWidgets('invite-code rotation requires confirmation', (t) async {
+    final s = CommunityServer();
+    await mount(
+      t,
+      s,
+      const PrivateGameInvitationsScreen(
+        roomId: 7,
+        gameName: 'Friends',
+        initialCode: '123456',
+      ),
+    );
+    await tap(t, 'Generate a new code');
+    await tap(t, 'Back');
+    expect(s.calls('POST', '/api/v1/private-games/7/invite'), isEmpty);
+    await tap(t, 'Generate a new code');
+    await tap(t, 'Continue');
+    expect(s.calls('POST', '/api/v1/private-games/7/invite'), hasLength(1));
+  });
+
   testWidgets(
-    'create submits selected rules, generates invite and copies exact code',
+    'create opens invitation management and copies the generated code',
     (t) async {
       final s = CommunityServer();
       await mount(t, s, const PrivateGamesScreen());
@@ -322,9 +510,11 @@ void main() {
       expect(r.data['winningPattern'], 'FULL_HOUSE');
       expect(r.data['startMode'], 'MANUAL');
       expect(r.data['scheduledStartAt'], isNull);
-      expect(r.data['accessMode'], 'INVITE_CODE');
+      expect(r.data['accessMode'], 'SELECTED_PLAYERS');
+      expect(r.data['invitedPlayerPhoneNumbers'], isEmpty);
       expect(r.headers['Idempotency-Key'], isNotEmpty);
       expect(s.calls('POST', '/api/v1/private-games/7/invite'), hasLength(1));
+      expect(find.byType(PrivateGameInvitationsScreen), findsOneWidget);
       String? copied;
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -342,12 +532,209 @@ void main() {
           null,
         ),
       );
-      await tap(t, 'Copy');
+      expect(find.text('ABCDEFGH234567'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.copy));
+      await t.pumpAndSettle();
       expect(copied, 'ABCDEFGH234567');
-      await tap(t, 'Back');
+      await t.pageBack();
+      await t.pumpAndSettle();
       expect(find.byType(PrivateGameScreen), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'create form opens player search and lets players create reusable groups',
+    (t) async {
+      final s = CommunityServer();
+      await mount(t, s, const PrivateGamesScreen());
+      await tap(t, 'Create game');
+      await tap(t, 'Invite players');
+
+      expect(find.byType(PrivateGameInviteePickerScreen), findsOneWidget);
+      final phoneField = find.byKey(
+        const ValueKey('private-invite-picker-phones'),
+      );
+      await t.enterText(phoneField, '0911111111');
+      await t.pump();
+      expect(t.widget<TextField>(phoneField).controller!.text, '0911111111');
+      expect(
+        t
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('private-picker-search')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tap(t, 'Search registered players');
+      expect(
+        s.calls('POST', '/api/v1/private-games/invitees/search'),
+        hasLength(1),
+      );
+      await t.tap(find.byKey(const ValueKey('private-picker-player-11')));
+      await t.pumpAndSettle();
+      await tap(t, 'Save selected players as a group');
+      await t.enterText(
+        find.byKey(const ValueKey('private-invite-group-name')),
+        'Bingo Guru',
+      );
+      await tap(t, 'Save group');
+      expect(
+        s.calls('POST', '/api/v1/private-games/invite-groups').single.data,
+        {
+          'name': 'Bingo Guru',
+          'playerIds': [11],
+        },
+      );
+
+      await tap(t, 'Saved groups');
+      await t.tap(find.byKey(const ValueKey('private-picker-group-100')));
+      await t.pumpAndSettle();
+      await tap(t, 'Use selected players');
+      expect(find.textContaining('Aster Player'), findsOneWidget);
+
+      await t.enterText(find.byType(TextField).first, 'Friends');
+      await tap(t, 'Create game');
+      expect(
+        s
+            .calls('POST', '/api/v1/private-games')
+            .single
+            .data['invitedPlayerPhoneNumbers'],
+        ['251911111111'],
+      );
+    },
+  );
+
+  testWidgets('searching your own phone explains why it cannot be invited', (
+    t,
+  ) async {
+    final s = CommunityServer();
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Create game');
+    await tap(t, 'Invite players');
+
+    await t.enterText(
+      find.byKey(const ValueKey('private-invite-picker-phones')),
+      '0900000000',
+    );
+    await t.pump();
+    await tap(t, 'Search registered players');
+
+    expect(
+      find.text("You can't invite your own phone number:"),
+      findsOneWidget,
+    );
+    expect(find.text('These phone numbers were not found:'), findsNothing);
+  });
+
+  testWidgets(
+    'invitation manager searches phones, saves a group and invites players',
+    (t) async {
+      final s = CommunityServer();
+      await mount(t, s, const PrivateGamesScreen());
+      await tap(t, 'Create game');
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).first, 'Friends');
+      await tap(t, 'Create game');
+      await t.pumpAndSettle();
+
+      final phoneField = find.byKey(const ValueKey('private-invite-phones'));
+      await t.enterText(phoneField, '0911111111');
+      await t.pump();
+      expect(action(t, 'Search registered players').onPressed, isNotNull);
+      await tap(t, 'Search registered players');
+      await t.pumpAndSettle();
+      expect(
+        s.calls('POST', '/api/v1/private-games/invitees/search'),
+        hasLength(1),
+      );
+      expect(find.textContaining('Aster Player'), findsWidgets);
+
+      await t.enterText(phoneField, '0911111111, 0912345678');
+      await t.pump();
+      await tap(t, 'Search registered players');
+      await t.pumpAndSettle();
+      expect(find.text('0912345678'), findsOneWidget);
+      expect(
+        s.calls('POST', '/api/v1/private-games/invitees/search'),
+        hasLength(2),
+      );
+
+      await t.tap(find.byKey(const ValueKey('private-invite-player-11')));
+      await t.pumpAndSettle();
+      await tap(t, 'Save selected players as a group');
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.byKey(const ValueKey('private-invite-group-name')),
+        'Family',
+      );
+      await tap(t, 'Save group');
+      await t.pumpAndSettle();
+      expect(
+        s.calls('POST', '/api/v1/private-games/invite-groups'),
+        hasLength(1),
+      );
+      expect(
+        s.calls('POST', '/api/v1/private-games/invite-groups').single.data,
+        {
+          'name': 'Family',
+          'playerIds': [11],
+        },
+      );
+
+      await tap(t, 'Send invitations');
+      expect(s.calls('POST', '/api/v1/private-games/7/invitees').single.data, {
+        'playerIds': [11],
+      });
+      expect(find.text('Invited'), findsOneWidget);
+    },
+  );
+
+  testWidgets('invitation manager can invite multiple reusable groups', (
+    t,
+  ) async {
+    final s = CommunityServer()
+      ..savedInviteGroups.addAll([
+        {
+          'id': 42,
+          'name': 'Bingo Guru',
+          'members': [
+            {
+              'playerId': 11,
+              'displayName': 'Aster Player',
+              'normalizedPhone': '251911111111',
+            },
+          ],
+        },
+        {
+          'id': 43,
+          'name': 'Friends Circle',
+          'members': [
+            {
+              'playerId': 12,
+              'displayName': 'Dawit Player',
+              'normalizedPhone': '251922222222',
+            },
+          ],
+        },
+      ]);
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Create game');
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Friends');
+    await tap(t, 'Create game');
+    await t.pumpAndSettle();
+    await tap(t, 'Saved groups');
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('private-invite-group-42')));
+    await t.tap(find.byKey(const ValueKey('private-invite-group-43')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Aster Player'), findsWidgets);
+
+    await tap(t, 'Send invitations');
+    expect(s.calls('POST', '/api/v1/private-games/7/invitees').single.data, {
+      'playerIds': [11, 12],
+    });
+  });
 
   testWidgets(
     'private game setup lets creator configure settings independently',
@@ -356,7 +743,7 @@ void main() {
       await tap(t, 'Create game');
       await t.pumpAndSettle();
       expect(find.text('Access method'), findsOneWidget);
-      expect(find.text('Invitation code'), findsOneWidget);
+      expect(find.text('Invitation code'), findsNothing);
       expect(find.text('Inherited from selected room'), findsNothing);
       expect(find.text('Ticket price'), findsOneWidget);
       expect(find.text('Maximum players'), findsOneWidget);
@@ -390,15 +777,84 @@ void main() {
     (t) async {
       final s = CommunityServer();
       await mount(t, s, const PrivateGameScreen(roomId: 7));
+      expect(
+        find.byKey(const ValueKey('private-buy-tickets-9')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
       await tap(t, 'Start game');
       expect(s.calls('POST', '/api/v1/private-games/7/start'), hasLength(1));
       expect(find.text('Start game'), findsNothing);
+      expect(find.byKey(const ValueKey('private-buy-tickets-9')), findsNothing);
+      expect(find.byType(SessionDetailScreen), findsOneWidget);
     },
   );
-  for (final entry in [
-    ('Generate invite', 'invite'),
-    ('Cancel game', 'cancel'),
-  ]) {
+  testWidgets(
+    'manual-start games hide the placeholder date and unstarted prize',
+    (t) async {
+      await mount(t, CommunityServer(), const PrivateGameScreen(roomId: 7));
+      expect(find.textContaining('Scheduled start'), findsNothing);
+      expect(find.textContaining('Prize:'), findsNothing);
+    },
+  );
+  testWidgets('scheduled games show their scheduled start', (t) async {
+    final s = CommunityServer()..startMode = 'SCHEDULED';
+    await mount(t, s, const PrivateGameScreen(roomId: 7));
+    expect(find.textContaining('Scheduled start'), findsOneWidget);
+    expect(find.textContaining('Prize:'), findsNothing);
+  });
+  testWidgets('completed private games provide a results action', (t) async {
+    final s = CommunityServer()
+      ..state = 'CLOSED'
+      ..host = false;
+    await mount(t, s, const PrivateGameScreen(roomId: 7));
+    expect(
+      find.byKey(const ValueKey('private-game-results-9')),
+      findsOneWidget,
+    );
+    await tap(t, 'Game results');
+    expect(find.byType(SessionDetailScreen), findsOneWidget);
+  });
+  testWidgets('detail refreshes do not replace an in-flight request', (
+    t,
+  ) async {
+    final s = CommunityServer()..holdDetails = Completer<void>();
+    await mount(t, s, const PrivateGameScreen(roomId: 7), settle: false);
+
+    await t.pump(const Duration(seconds: 5));
+
+    expect(s.calls('GET', '/api/v1/private-games/7'), hasLength(1));
+    s.holdDetails!.complete();
+    await t.pump();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('private-game-name')), findsOneWidget);
+  });
+  testWidgets(
+    'a started game waits until the private-game route is uncovered',
+    (t) async {
+      final s = CommunityServer()..host = false;
+      await mount(t, s, const PrivateGameScreen(roomId: 7));
+      unawaited(
+        Navigator.of(t.element(find.byType(PrivateGameScreen))).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Deposit form')),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      s.state = 'STARTED';
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      expect(find.text('Deposit form'), findsOneWidget);
+      expect(find.byType(SessionDetailScreen), findsNothing);
+
+      Navigator.of(t.element(find.text('Deposit form'))).pop();
+      await t.pumpAndSettle();
+      expect(find.byType(SessionDetailScreen), findsOneWidget);
+    },
+  );
+  for (final entry in [('Cancel game', 'cancel')]) {
     testWidgets(
       '${entry.$1} requires confirmation and sends the matching action',
       (t) async {
@@ -416,28 +872,42 @@ void main() {
       },
     );
   }
-  testWidgets('member and disabled-room views do not expose host actions', (
+  testWidgets(
+    'members can buy tickets but do not see host actions before start',
+    (t) async {
+      final s = CommunityServer()..host = false;
+      await mount(t, s, const PrivateGameScreen(roomId: 7));
+      expect(
+        find.byKey(const ValueKey('private-buy-tickets-9')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
+      expect(find.text('Start game'), findsNothing);
+      expect(find.text('Cancel game'), findsNothing);
+      expect(find.text('Generate invite'), findsNothing);
+    },
+  );
+  testWidgets('participants get Live game when the host starts the game', (
     t,
   ) async {
     final s = CommunityServer()..host = false;
     await mount(t, s, const PrivateGameScreen(roomId: 7));
-    expect(find.text('Start game'), findsNothing);
-    expect(find.text('Cancel game'), findsNothing);
-    expect(find.text('Generate invite'), findsNothing);
+    expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
+
+    s.state = 'STARTED';
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+
+    expect(find.byType(SessionDetailScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('private-buy-tickets-9')), findsNothing);
+    expect(t.takeException(), isNull);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.byType(PrivateGameScreen), findsOneWidget);
+    expect(find.byType(SessionDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('private-live-game-9')), findsOneWidget);
   });
-  testWidgets(
-    'open room uses the private room ID and returning reloads details',
-    (t) async {
-      final s = CommunityServer();
-      await mount(t, s, const PrivateGameScreen(roomId: 7));
-      await tap(t, 'Open room & tickets');
-      expect(s.calls('GET', '/api/v1/rooms/7'), hasLength(1));
-      expect(s.calls('GET', '/api/v1/rooms/7/sessions'), hasLength(1));
-      await t.pageBack();
-      await t.pumpAndSettle();
-      expect(s.calls('GET', '/api/v1/private-games/7'), hasLength(2));
-    },
-  );
   testWidgets(
     'private list error retry fetches again and game tile opens its room',
     (t) async {

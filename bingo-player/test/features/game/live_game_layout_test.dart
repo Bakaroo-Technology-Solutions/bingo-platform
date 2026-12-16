@@ -145,12 +145,18 @@ Future<LiveGameController> mount(
   bool disableAnimations = false,
   ValueChanged<bool>? onActiveGameChanged,
   String initialStatus = 'DRAWING',
+  bool initialLoading = false,
   List<TicketResponse> initialWinningTickets = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final initialState = state(
+    count,
+    ownedCount: ownedCount,
+    status: initialStatus,
+  ).copyWith(winningTickets: initialWinningTickets);
   final controller =
       LiveGameController(
           sessionId: 42,
@@ -163,11 +169,19 @@ Future<LiveGameController> mount(
             apiBaseUrlLabel: 'API_BASE_URL',
           ),
         )
-        ..state = state(
-          count,
-          ownedCount: ownedCount,
-          status: initialStatus,
-        ).copyWith(winningTickets: initialWinningTickets);
+        ..state = initialLoading
+            ? LiveGameState(
+                isLoading: true,
+                connectionState: initialState.connectionState,
+                ticketPageIndex: initialState.ticketPageIndex,
+                selectedTicketIndex: initialState.selectedTicketIndex,
+                ticketPage: initialState.ticketPage,
+                allTickets: initialState.allTickets,
+                winningTickets: initialState.winningTickets,
+                draws: initialState.draws,
+                selectedClaimPattern: initialState.selectedClaimPattern,
+              )
+            : initialState;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -1715,6 +1729,40 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
+
+  testWidgets(
+    'stale live navigation status does not celebrate wins while initial state loads',
+    (tester) async {
+      final controller = await mount(
+        tester,
+        count: 21,
+        initialStatus: 'DRAWING',
+        initialLoading: true,
+      );
+      controller.state = state(21, status: 'CLOSED').copyWith(
+        winningTickets: [
+          TicketResponse.fromJson({
+            'id': 1042,
+            'grid': ticket().grid,
+            'eligibleClaimPatterns': ['LINE'],
+            'winningPrizeAmounts': {'LINE': 200},
+            'prizeCurrency': 'ETB',
+          }),
+        ],
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(
+        find.byKey(const ValueKey('winner-celebration-dialog')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
 
   testWidgets('claims submit automatically only after a server-confirmed win', (
     tester,

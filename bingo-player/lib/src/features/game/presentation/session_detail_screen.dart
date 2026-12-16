@@ -166,7 +166,12 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final localizations = AppLocalizations.of(context)!;
     final state = ref.watch(liveGameControllerProvider(widget.session.id));
     final session = state.session ?? widget.session;
-    if (_isLiveGame(session)) _hasObservedLiveGame = true;
+    final loadedSession = state.session;
+    if (!state.isLoading &&
+        loadedSession != null &&
+        _isLiveGame(loadedSession)) {
+      _hasObservedLiveGame = true;
+    }
     _maybeCelebrate(state);
     final controller = ref.read(
       liveGameControllerProvider(widget.session.id).notifier,

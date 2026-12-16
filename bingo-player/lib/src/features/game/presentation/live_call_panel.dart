@@ -140,7 +140,9 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                     Icon(
                       Icons.emoji_events_rounded,
                       key: const ValueKey('completed-winner-trophy'),
-                      color: BingoGamePalette.latest,
+                      color: Theme.of(context).brightness == Brightness.light
+                          ? BingoGamePalette.orangeDark
+                          : BingoGamePalette.latest,
                       semanticLabel: l.winnerLabel,
                     )
                   else
