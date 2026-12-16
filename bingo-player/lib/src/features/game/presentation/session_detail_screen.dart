@@ -45,6 +45,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   ValueChanged<bool>? _activeGameVisibilityChanged;
   bool? _lastActiveGameVisibility;
   bool _celebrationQueued = false;
+  bool _hasObservedLiveGame = false;
   late final ScreenAwakeController _screenAwakeController;
 
   Set<String> _winKeys(List<TicketResponse> tickets) => {
@@ -64,7 +65,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     if (_celebrationQueued ||
         state.isLoading ||
         sessionStatus == 'CANCELLED' ||
-        _isCompletedGame(session) ||
+        (_isCompletedGame(session) && !_hasObservedLiveGame) ||
         _winKeys(state.winningTickets).difference(_celebratedWins).isEmpty) {
       return;
     }
@@ -76,7 +77,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       final latestSession = latest.session ?? widget.session;
       if (tickets.isNotEmpty &&
           latestSession.state.toUpperCase() != 'CANCELLED' &&
-          !_isCompletedGame(latestSession)) {
+          (!_isCompletedGame(latestSession) || _hasObservedLiveGame)) {
         _celebratedWins.addAll(_winKeys(tickets));
         await showDialog<void>(
           context: context,
@@ -164,6 +165,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
     final state = ref.watch(liveGameControllerProvider(widget.session.id));
+    final session = state.session ?? widget.session;
+    if (_isLiveGame(session)) _hasObservedLiveGame = true;
     _maybeCelebrate(state);
     final controller = ref.read(
       liveGameControllerProvider(widget.session.id).notifier,
@@ -171,7 +174,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final purchasesEnabled = ref
         .watch(appConfigProvider)
         .playerTicketPurchasesEnabled;
-    final session = state.session ?? widget.session;
     final isCompletedGame = _isCompletedGame(session);
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
     final normalizedSessionState = session.state.toUpperCase();

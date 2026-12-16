@@ -118,20 +118,22 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       return Column(
         key: const ValueKey('live-call-panel'),
         children: [
-          SizedBox(
+          ConstrainedBox(
             key: const ValueKey('current-call-area'),
-            height: 64,
+            constraints: const BoxConstraints(minHeight: 64),
             child: SectionCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    l.liveConnectionFinished,
-                    key: const ValueKey('call-timing'),
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Text(
+                      l.liveConnectionFinished,
+                      key: const ValueKey('call-timing'),
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   if (widget.isWinner)
@@ -142,10 +144,15 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                       semanticLabel: l.winnerLabel,
                     )
                   else
-                    TextButton(
-                      key: const ValueKey('completed-winner-link'),
-                      onPressed: widget.onShowWinner,
-                      child: Text(l.winnerLabel),
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          key: const ValueKey('completed-winner-link'),
+                          onPressed: widget.onShowWinner,
+                          child: Text(l.winnerLabel),
+                        ),
+                      ),
                     ),
                 ],
               ),

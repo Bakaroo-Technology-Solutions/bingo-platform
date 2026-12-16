@@ -144,22 +144,30 @@ Future<LiveGameController> mount(
   int ownedCount = 1,
   bool disableAnimations = false,
   ValueChanged<bool>? onActiveGameChanged,
+  String initialStatus = 'DRAWING',
+  List<TicketResponse> initialWinningTickets = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final controller = LiveGameController(
-    sessionId: 42,
-    repository: _UnusedRepository(),
-    transport: _Transport(),
-    readAuthSession: () => const AuthSessionState(isLoading: false),
-    clearAuthSession: ({String? reason}) async {},
-    appConfig: const AppConfig(
-      apiBaseUrl: 'https://example.invalid',
-      apiBaseUrlLabel: 'API_BASE_URL',
-    ),
-  )..state = state(count, ownedCount: ownedCount);
+  final controller =
+      LiveGameController(
+          sessionId: 42,
+          repository: _UnusedRepository(),
+          transport: _Transport(),
+          readAuthSession: () => const AuthSessionState(isLoading: false),
+          clearAuthSession: ({String? reason}) async {},
+          appConfig: const AppConfig(
+            apiBaseUrl: 'https://example.invalid',
+            apiBaseUrlLabel: 'API_BASE_URL',
+          ),
+        )
+        ..state = state(
+          count,
+          ownedCount: ownedCount,
+          status: initialStatus,
+        ).copyWith(winningTickets: initialWinningTickets);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -1612,7 +1620,7 @@ void main() {
   });
 
   testWidgets(
-    'server-confirmed winners see their celebration once with exact totals and OK',
+    'final live-game winners see their celebration once with exact totals and OK',
     (tester) async {
       final controller = await mount(tester, count: 21);
       final winners = [
@@ -1626,7 +1634,7 @@ void main() {
           }),
       ];
       final winnerState = state(21).copyWith(
-        session: game(status: 'DRAWING'),
+        session: game(status: 'CLOSED'),
         winningTickets: winners,
         ticketPage: PageResult(
           content: [ticket()],
@@ -1676,6 +1684,37 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('opening completed history does not replay a win celebration', (
+    tester,
+  ) async {
+    final controller = await mount(
+      tester,
+      count: 21,
+      initialStatus: 'CLOSED',
+      initialWinningTickets: [
+        TicketResponse.fromJson({
+          'id': 1042,
+          'grid': ticket().grid,
+          'eligibleClaimPatterns': ['LINE'],
+          'winningPrizeAmounts': {'LINE': 200},
+          'prizeCurrency': 'ETB',
+        }),
+      ],
+    );
+
+    expect(
+      find.byKey(const ValueKey('winner-celebration-dialog')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('completed-winner-trophy')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
 
   testWidgets('claims submit automatically only after a server-confirmed win', (
     tester,

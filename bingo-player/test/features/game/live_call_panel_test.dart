@@ -257,4 +257,48 @@ void main() {
     expect(tester.widget<Icon>(trophy).color, BingoGamePalette.latest);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('completed results action remains visible at large text sizes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(3)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: LiveCallPanel(
+            draws: [_draw(1)],
+            isLive: false,
+            connected: true,
+            finished: true,
+            completed: true,
+            onShowWinner: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Completed'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('completed-winner-link')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('current-call-area'))).height,
+      greaterThan(64),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
