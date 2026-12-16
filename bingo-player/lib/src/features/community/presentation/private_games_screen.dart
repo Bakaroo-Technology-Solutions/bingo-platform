@@ -1,14 +1,20 @@
+import 'dart:async';
+
 import 'community_info_button.dart';
+import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
-import 'package:bingo_player/src/core/date_time/api_instant.dart';
+import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
 import 'package:bingo_player/src/features/community/domain/community_models.dart';
+import 'package:bingo_player/src/features/community/presentation/private_game_invitation_screens.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
+import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +69,17 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
   }
 
   Future<void> _open(PrivateGame game) async {
+    if (game.invitationPending) {
+      final accepted = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PrivateGameInvitationScreen(roomId: game.roomId),
+        ),
+      );
+      if (!mounted) return;
+      _reload();
+      if (accepted != true) return;
+    }
     await Navigator.push<void>(
       context,
       MaterialPageRoute(builder: (_) => PrivateGameScreen(roomId: game.roomId)),
@@ -79,22 +96,29 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
     final game = PrivateGame.fromJson(
       Map<String, dynamic>.from(result['game'] as Map),
     );
+    if (!mounted) return;
+    Map<String, dynamic>? invite;
     try {
-      final invite = await ref
+      invite = await ref
           .read(communityRepositoryProvider)
           .manage(game.roomId, 'invite');
-      if (mounted) {
-        await _showInvite(
-          context,
-          invite['code'] as String,
-          invite['expiresAt'] as String?,
-        );
-      }
     } catch (error) {
       if (mounted) {
         _showSafeError(context, error, AppLocalizations.of(context)!);
       }
     }
+    if (!mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PrivateGameInvitationsScreen(
+          roomId: game.roomId,
+          gameName: game.name,
+          initialCode: invite?['code'] as String?,
+          expiresAt: invite?['expiresAt'] as String?,
+        ),
+      ),
+    );
     if (mounted) await _open(game);
   }
 
@@ -200,7 +224,9 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 subtitle: Text(
-                                  '${game.memberCount}/${game.capacity} · ${game.state}',
+                                  game.invitationPending
+                                      ? l.privateInvitationPending
+                                      : '${game.memberCount}/${game.capacity} · ${game.state}',
                                 ),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => _open(game),
@@ -229,31 +255,138 @@ class PrivateGameScreen extends ConsumerStatefulWidget {
 
 class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
   late Future<Map<String, dynamic>> _future;
+  Future<Map<String, dynamic>>? _detailsRequest;
+  Timer? _refreshTimer;
+  ModalRoute<dynamic>? _route;
   bool _busy = false;
+  bool _liveGameOpened = false;
+  bool _liveGameNavigationPending = false;
+  GameSession? _pendingLiveGame;
+
   @override
   void initState() {
     super.initState();
-    _future = ref.read(communityRepositoryProvider).details(widget.roomId);
+    _future = _loadDetails();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && !_busy) _reload();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (identical(route, _route)) return;
+    _route?.secondaryAnimation?.removeStatusListener(
+      _handleRouteAnimationStatus,
+    );
+    _route = route;
+    _route?.secondaryAnimation?.addStatusListener(_handleRouteAnimationStatus);
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed) {
+      _tryOpenPendingLiveGame();
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadDetails() async {
+    final inFlight = _detailsRequest;
+    if (inFlight != null) return inFlight;
+
+    final request = ref
+        .read(communityRepositoryProvider)
+        .details(widget.roomId);
+    _detailsRequest = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_detailsRequest, request)) _detailsRequest = null;
+    }
   }
 
   void _reload() {
+    if (!mounted || _detailsRequest != null) return;
     setState(() {
-      _future = ref.read(communityRepositoryProvider).details(widget.roomId);
+      _future = _loadDetails();
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _route?.secondaryAnimation?.removeStatusListener(
+      _handleRouteAnimationStatus,
+    );
+    super.dispose();
+  }
+
+  Future<void> _purchaseTickets(GameSession session) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await buySessionTickets(
+        context,
+        ref,
+        session,
+        openGameAfterPurchase: false,
+      );
+      if (mounted) _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openLiveGame(GameSession session) async {
+    _liveGameOpened = true;
+    _pendingLiveGame = null;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SessionDetailScreen(session: session),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  void _openLiveGameWhenStarted(GameSession session) {
+    if (_liveGameOpened) return;
+    _pendingLiveGame = session;
+    _tryOpenPendingLiveGame();
+  }
+
+  void _tryOpenPendingLiveGame() {
+    if (_liveGameOpened ||
+        _liveGameNavigationPending ||
+        _busy ||
+        _route?.isCurrent != true ||
+        _pendingLiveGame == null) {
+      return;
+    }
+    _liveGameNavigationPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _liveGameNavigationPending = false;
+      final session = _pendingLiveGame;
+      if (_liveGameOpened ||
+          _busy ||
+          _route?.isCurrent != true ||
+          session == null) {
+        return;
+      }
+      unawaited(_openLiveGame(session));
     });
   }
 
   Future<void> _action(String action) async {
     final l = AppLocalizations.of(context)!;
-    if (action == 'cancel' || action == 'invite') {
+    if (action == 'cancel') {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(action == 'invite' ? l.privateInvite : l.privateCancel),
-          content: Text(
-            action == 'invite'
-                ? l.privateRotateWarning
-                : l.privateCancelWarning,
-          ),
+          title: Text(l.privateCancel),
+          content: Text(l.privateCancelWarning),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -270,18 +403,8 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
     }
     setState(() => _busy = true);
     try {
-      final result = await ref
-          .read(communityRepositoryProvider)
-          .manage(widget.roomId, action);
+      await ref.read(communityRepositoryProvider).manage(widget.roomId, action);
       if (!mounted) return;
-      if (action == 'invite') {
-        setState(() => _busy = false);
-        await _showInvite(
-          context,
-          result['code'] as String,
-          result['expiresAt'] as String?,
-        );
-      }
       if (mounted) _reload();
     } catch (error) {
       if (mounted) _showSafeError(context, error, l);
@@ -290,9 +413,25 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
     }
   }
 
+  Future<void> _manageInvitations(String gameName) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PrivateGameInvitationsScreen(
+          roomId: widget.roomId,
+          gameName: gameName,
+        ),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
+    final purchasesEnabled = ref
+        .watch(appConfigProvider)
+        .playerTicketPurchasesEnabled;
     return Scaffold(
       appBar: AppBar(
         title: Text(l.homePrivateGame),
@@ -302,6 +441,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
             body: '${l.privateStartHelp}\n\n${l.privateRulesFixed}',
           ),
           IconButton(
+            key: const ValueKey('private-game-refresh'),
             onPressed: _reload,
             icon: const Icon(Icons.refresh),
             tooltip: l.refresh,
@@ -329,73 +469,254 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
             final session = GameSession.fromJson(
               Map<String, dynamic>.from(data['session'] as Map),
             );
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(game.name, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text('${game.memberCount}/${game.capacity} · ${game.state}'),
-                const SizedBox(height: 8),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
+            final invitees = (data['invitees'] as List? ?? const [])
+                .map(
+                  (item) => PrivateGameInviteeStatus.fromJson(
+                    Map<String, dynamic>.from(item as Map),
+                  ),
+                )
+                .toList();
+            final sessionStatus = session.state.toUpperCase();
+            final canOpenLiveGame = const {
+              'STARTED',
+              'DRAWING',
+              'PAUSED',
+            }.contains(sessionStatus);
+            final isCompletedGame =
+                sessionStatus == 'CLOSED' || sessionStatus == 'SETTLED';
+            final shouldRefresh =
+                sessionStatus == 'OPEN' ||
+                (canOpenLiveGame && !_liveGameOpened);
+            if (!shouldRefresh) {
+              _refreshTimer?.cancel();
+              _refreshTimer = null;
+            }
+            if (isCompletedGame || sessionStatus == 'CANCELLED') {
+              _pendingLiveGame = null;
+            }
+            final canBuyTickets =
+                game.open &&
+                sessionStatus == 'OPEN' &&
+                session.availableSeats > 0;
+            if (canOpenLiveGame) _openLiveGameWhenStarted(session);
+            final scheduledStart = game.scheduledStartAt;
+            final isStarted =
+                session.startedAt != null ||
+                const {
+                  'STARTED',
+                  'DRAWING',
+                  'PAUSED',
+                  'CLOSED',
+                  'SETTLED',
+                }.contains(sessionStatus);
+
+            return RefreshIndicator(
+              onRefresh: () async {
+                _reload();
+                try {
+                  await _future;
+                } catch (_) {
+                  // The full-screen error state provides the retry action.
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  SectionCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${l.roomPriceLabel}: ${session.ticketPrice} ${session.currency}',
+                          game.name,
+                          key: const ValueKey('private-game-name'),
+                          style: Theme.of(context).textTheme.headlineSmall,
                         ),
-                        Text(
-                          '${l.gamePatterns}: ${session.configuredPatterns.join(', ')}',
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            Chip(label: Text(l.sessionStatus(session.state))),
+                            Chip(
+                              avatar: const Icon(Icons.people_outline),
+                              label: Text(
+                                '${game.memberCount}/${game.capacity}',
+                              ),
+                            ),
+                          ],
                         ),
+                        const Divider(height: 24),
+                        _PrivateGameDetail(
+                          label: l.roomPriceLabel,
+                          value: formatCurrencyAmount(
+                            session.ticketPrice,
+                            session.currency,
+                            Localizations.localeOf(context).toLanguageTag(),
+                          ),
+                        ),
+                        _PrivateGameDetail(
+                          label: l.availableSeatsLabel,
+                          value: session.availableSeats.toString(),
+                        ),
+                        if (game.startMode.toUpperCase() == 'SCHEDULED' &&
+                            scheduledStart != null)
+                          _PrivateGameDetail(
+                            label: l.sessionSchedule,
+                            value: EthiopianDateTime.deviceDateTime(
+                              scheduledStart,
+                              languageCode: Localizations.localeOf(
+                                context,
+                              ).languageCode,
+                            ),
+                          ),
+                        if (session.configuredPatterns.isNotEmpty)
+                          _PrivateGameDetail(
+                            label: l.gamePatterns,
+                            value: session.configuredPatterns
+                                .map((pattern) => pattern.replaceAll('_', ' '))
+                                .join(', '),
+                          ),
+                        if (isStarted && session.configuredPrizes.isNotEmpty)
+                          _PrivateGameDetail(
+                            label: l.prizeLabel,
+                            value: session.configuredPrizes
+                                .map(
+                                  (prize) =>
+                                      '${prize.prizeType.replaceAll('_', ' ')} ${formatCurrencyAmount(prize.amount, session.currency, Localizations.localeOf(context).toLanguageTag())}',
+                                )
+                                .join(' · '),
+                          ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () async {
-                    await Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => RoomDetailsScreen(roomId: game.roomId),
+                  const SizedBox(height: 16),
+                  if (game.host) ...[
+                    SectionCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l.privatePlayersAndInvitations,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${l.privateAcceptedInvitations}: ${invitees.where((player) => player.status == 'ACCEPTED').length}',
+                          ),
+                          Text(
+                            '${l.privatePendingInvitations}: ${invitees.where((player) => player.status == 'INVITED').length}',
+                          ),
+                          if (sessionStatus == 'OPEN' &&
+                              game.startMode.toUpperCase() == 'MANUAL' &&
+                              (data['ticketedPlayerCount'] as num? ?? 0) >= 2)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                l.privateReadyToStart,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (game.open) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              key: const ValueKey('private-manage-invitations'),
+                              onPressed: () => _manageInvitations(game.name),
+                              icon: const Icon(Icons.group_add_outlined),
+                              label: Text(l.privateManageInvitations),
+                            ),
+                          ],
+                        ],
                       ),
-                    );
-                    if (mounted) _reload();
-                  },
-                  child: Text(l.privateOpenRoom),
-                ),
-                if (game.host && game.open) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _action('invite'),
-                        icon: const Icon(Icons.share_outlined),
-                        label: Text(l.privateInvite),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  if (sessionStatus == 'OPEN')
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: ValueKey('private-buy-tickets-${session.id}'),
+                        onPressed: !canBuyTickets || !purchasesEnabled || _busy
+                            ? null
+                            : () => _purchaseTickets(session),
+                        icon: const Icon(Icons.confirmation_number_outlined),
+                        label: Text(l.buyTicketsButton),
                       ),
-                      FilledButton.icon(
-                        onPressed: _busy ? null : () => _action('start'),
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(l.privateStart),
+                    ),
+                  if (canOpenLiveGame) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: ValueKey('private-live-game-${session.id}'),
+                        onPressed: _busy ? null : () => _openLiveGame(session),
+                        icon: const Icon(Icons.sports_esports_outlined),
+                        label: Text(l.liveGameTitle),
                       ),
-                      TextButton(
-                        onPressed: _busy ? null : () => _action('cancel'),
-                        child: Text(l.privateCancel),
+                    ),
+                  ],
+                  if (isCompletedGame) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: ValueKey('private-game-results-${session.id}'),
+                        onPressed: _busy ? null : () => _openLiveGame(session),
+                        icon: const Icon(Icons.emoji_events_outlined),
+                        label: Text(l.gameResultsTitle),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                  if (game.host && game.open) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () => _action('start'),
+                          icon: const Icon(Icons.play_arrow),
+                          label: Text(l.privateStart),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : () => _action('cancel'),
+                          child: Text(l.privateCancel),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (!canBuyTickets &&
+                      sessionStatus == 'OPEN' &&
+                      !purchasesEnabled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(l.ticketPurchaseDisabledBody),
+                    ),
+                  if (_busy) const LinearProgressIndicator(),
                 ],
-                if (_busy) const LinearProgressIndicator(),
-              ],
+              ),
             );
           },
         ),
       ),
     );
   }
+}
+
+class _PrivateGameDetail extends StatelessWidget {
+  const _PrivateGameDetail({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text('$label: $value'),
+  );
 }
 
 void _showSafeError(
@@ -406,57 +727,6 @@ void _showSafeError(
   final message = userFacingApiError(error, localizations);
   if (message == null) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-}
-
-Future<void> _showInvite(BuildContext context, String code, String? expiry) {
-  final l = AppLocalizations.of(context)!;
-  return showDialog<void>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: Text(l.privateInvite),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SelectableText(
-            code,
-            style: const TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 2,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(l.privateInviteHelp),
-          if (expiry != null)
-            Text(
-              EthiopianDateTime.dateTime(
-                parseApiInstant(expiry),
-                languageCode: Localizations.localeOf(context).languageCode,
-              ),
-            ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c),
-          child: Text(l.communityBack),
-        ),
-        FilledButton.icon(
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: code));
-            if (c.mounted) {
-              ScaffoldMessenger.of(
-                c,
-              ).showSnackBar(SnackBar(content: Text(l.communityCopied)));
-            }
-          },
-          icon: const Icon(Icons.copy),
-          label: Text(l.communityCopy),
-        ),
-      ],
-    ),
-  );
 }
 
 class _ErrorMessage extends StatelessWidget {
@@ -581,14 +851,13 @@ class _CreatePrivateGameScreenState
     extends ConsumerState<CreatePrivateGameScreen> {
   final _name = TextEditingController();
   final _ticketPrice = TextEditingController(text: '10.00');
-  final _invitedPlayers = TextEditingController();
   late Future<PrivateGamePolicy> _policy;
+  List<PrivateInvitee> _selectedInvitees = [];
   int _capacity = 20;
   int _ticketsPerPlayer = 5;
   int _minutes = 10;
   String _pattern = 'FULL_HOUSE';
   String _startMode = 'MANUAL';
-  String _accessMode = 'INVITE_CODE';
   bool _busy = false;
   String? _error;
   String _key = const Uuid().v4();
@@ -597,14 +866,14 @@ class _CreatePrivateGameScreenState
   @override
   void initState() {
     super.initState();
-    _policy = ref.read(communityRepositoryProvider).privateGamePolicy();
+    final repository = ref.read(communityRepositoryProvider);
+    _policy = repository.privateGamePolicy();
   }
 
   @override
   void dispose() {
     _name.dispose();
     _ticketPrice.dispose();
-    _invitedPlayers.dispose();
     super.dispose();
   }
 
@@ -613,11 +882,22 @@ class _CreatePrivateGameScreenState
     _fixedStart = null;
   }
 
-  List<String> _inviteePhones() => _invitedPlayers.text
-      .split(RegExp(r'[\n,;]+'))
-      .map((phone) => phone.trim())
-      .where((phone) => phone.isNotEmpty)
-      .toList();
+  Future<void> _chooseInvitees() async {
+    final selected = await Navigator.push<List<PrivateInvitee>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PrivateGameInviteePickerScreen(
+          initialSelected: _selectedInvitees,
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _selectedInvitees = selected;
+      _changed();
+      _error = null;
+    });
+  }
 
   String? _validationMessage(AppLocalizations l, PrivateGamePolicy policy) {
     final price = double.tryParse(_ticketPrice.text.trim());
@@ -628,12 +908,8 @@ class _CreatePrivateGameScreenState
         !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(_ticketPrice.text.trim())) {
       return l.privateInvalidTicketPrice;
     }
-    if (_accessMode == 'SELECTED_PLAYERS') {
-      final invitees = _inviteePhones();
-      if (invitees.isEmpty) return l.privateInviteesRequired;
-      if (invitees.length > _capacity - 1) {
-        return l.privateInviteesExceedCapacity;
-      }
+    if (_selectedInvitees.length > _capacity - 1) {
+      return l.privateInviteesExceedCapacity;
     }
     final minimumSales = price * 2;
     final availableAfterFee = minimumSales - policy.minimumPlatformFee;
@@ -673,10 +949,10 @@ class _CreatePrivateGameScreenState
             winningPattern: _pattern,
             startMode: _startMode,
             scheduledStartAt: _fixedStart,
-            accessMode: _accessMode,
-            invitedPlayerPhoneNumbers: _accessMode == 'SELECTED_PLAYERS'
-                ? _inviteePhones()
-                : const [],
+            accessMode: 'SELECTED_PLAYERS',
+            invitedPlayerPhoneNumbers: _selectedInvitees
+                .map((invitee) => invitee.normalizedPhone)
+                .toList(growable: false),
             key: _key,
           );
       if (mounted) Navigator.pop(context, result);
@@ -780,47 +1056,29 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionAccess,
                     icon: Icons.lock_outline,
-                    child: RadioGroup<String>(
-                      groupValue: _accessMode,
-                      onChanged: (value) {
-                        if (value == null || _busy) return;
-                        setState(() {
-                          _accessMode = value;
-                          _changed();
-                        });
-                      },
-                      child: Column(
-                        children: [
-                          RadioListTile<String>(
-                            value: 'INVITE_CODE',
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.privateInvitationAccess),
-                            subtitle: Text(l.privateInvitationAccessHelp),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.verified_user_outlined),
+                          title: Text(l.privateInvitedPlayersOnly),
+                          subtitle: Text(l.privateInvitedPlayersOnlyHelp),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('private-choose-invitees'),
+                          onPressed: _busy ? null : _chooseInvitees,
+                          icon: const Icon(Icons.person_search_outlined),
+                          label: Text(l.privateInvitePlayersSection),
+                        ),
+                        if (_selectedInvitees.isNotEmpty) ...[
+                          const SizedBox(height: PlayerSpacing.xs),
+                          Text(
+                            '${l.privateInviteesFound}: ${_selectedInvitees.map((invitee) => invitee.displayName).join(', ')}',
+                            key: const ValueKey('private-selected-invitees'),
                           ),
-                          RadioListTile<String>(
-                            value: 'SELECTED_PLAYERS',
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.privateInvitedPlayersOnly),
-                            subtitle: Text(l.privateInvitedPlayersOnlyHelp),
-                          ),
-                          if (_accessMode == 'SELECTED_PLAYERS')
-                            TextField(
-                              controller: _invitedPlayers,
-                              enabled: !_busy,
-                              minLines: 2,
-                              maxLines: 4,
-                              keyboardType: TextInputType.phone,
-                              onChanged: (_) => setState(() {
-                                _changed();
-                                _error = null;
-                              }),
-                              decoration: InputDecoration(
-                                labelText: l.privateInviteeNumbers,
-                                helperText: l.privateInviteeNumbersHelp,
-                              ),
-                            ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: PlayerSpacing.md),

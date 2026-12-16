@@ -29,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PrivateGameService {
-  private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   private final SecureRandom random = new SecureRandom();
   private final CommunityRepository repo;
   private final BingoRoomRepository rooms;
@@ -200,12 +199,215 @@ public class PrivateGameService {
   }
 
   @Transactional(readOnly = true)
+  public PrivateInviteeSearchResponse searchInvitees(
+      BingoUserPrincipal p, SearchPrivateInviteesRequest request) {
+    User actor = player(p);
+    throttle.requireAllowed(
+        "private-invite-search:" + actor.getId(),
+        30,
+        Duration.ofMinutes(10),
+        "INVITE_SEARCH_RATE_LIMITED",
+        "Too many invite searches; try again later");
+
+    Map<String, String> normalizedPhones = new LinkedHashMap<>();
+    List<String> notFound = new ArrayList<>();
+    List<String> cannotInvite = new ArrayList<>();
+    for (String rawPhone : request.phoneNumbers()) {
+      try {
+        normalizedPhones.putIfAbsent(phoneNormalizer.normalize(rawPhone), rawPhone.trim());
+      } catch (BadRequestException invalidPhone) {
+        notFound.add(rawPhone.trim());
+      }
+    }
+
+    List<PrivateInvitee> found = new ArrayList<>();
+    for (Map.Entry<String, String> phone : normalizedPhones.entrySet()) {
+      User invitee =
+          users
+              .findByNormalizedPhoneAndRole(phone.getKey(), UserRole.PLAYER)
+              .filter(User::isActive)
+              .orElse(null);
+      if (invitee == null) {
+        notFound.add(phone.getValue());
+      } else if (invitee.getId().equals(actor.getId())) {
+        cannotInvite.add(phone.getValue());
+      } else {
+        found.add(
+            new PrivateInvitee(
+                invitee.getId(), invitee.getDisplayName(), invitee.getNormalizedPhone()));
+      }
+    }
+    return new PrivateInviteeSearchResponse(
+        List.copyOf(found), List.copyOf(notFound), List.copyOf(cannotInvite));
+  }
+
+  @Transactional(readOnly = true)
+  public List<PrivateInviteGroup> inviteGroups(BingoUserPrincipal p) {
+    return repo.inviteGroups(player(p).getId());
+  }
+
+  @Transactional
+  public PrivateInviteGroup createInviteGroup(
+      BingoUserPrincipal p, CreatePrivateInviteGroupRequest request) {
+    User owner = player(p);
+    String name = request.name().trim();
+    if (repo.inviteGroupNameExists(owner.getId(), name)) {
+      throw new ConflictException(
+          "PRIVATE_INVITE_GROUP_NAME_EXISTS", "An invite group with this name already exists");
+    }
+    LinkedHashSet<Long> uniqueIds = new LinkedHashSet<>(request.playerIds());
+    if (uniqueIds.size() != request.playerIds().size()) {
+      throw new BadRequestException(
+          "DUPLICATE_PRIVATE_INVITE_GROUP_MEMBER",
+          "Each player can only be added to the group once");
+    }
+    if (uniqueIds.contains(owner.getId())) {
+      throw new BadRequestException(
+          "HOST_CANNOT_BE_INVITEE", "The host is already included in the game");
+    }
+    for (Long playerId : uniqueIds) {
+      users
+          .findById(playerId)
+          .filter(User::isActive)
+          .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+          .orElseThrow(
+              () ->
+                  new BadRequestException(
+                      "PRIVATE_GAME_INVITEE_NOT_FOUND",
+                      "One or more invited players could not be verified"));
+    }
+    return repo.createInviteGroup(
+        owner.getId(), name, List.copyOf(uniqueIds), time.now());
+  }
+
+  @Transactional(readOnly = true)
   public PrivateGameDetails details(Long room, BingoUserPrincipal p) {
     Long id = player(p).getId();
     if (!repo.member(room, id)) throw missing();
     var row = repo.privateGame(room, false).orElseThrow(PrivateGameService::missing);
+    List<PrivateGameInviteeStatus> invitees =
+        row.hostId().equals(id) ? repo.invitees(room) : List.of();
     return new PrivateGameDetails(
-        view(room, id), games.getPlayerRoom(room), games.getPlayerSession(row.sessionId(), p));
+        view(room, id),
+        games.getPlayerRoom(room),
+        games.getPlayerSession(row.sessionId(), p),
+        invitees,
+        repo.ticketedPlayers(row.sessionId()));
+  }
+
+  @Transactional(readOnly = true)
+  public PrivateGameInvitationDetails invitationDetails(Long room, BingoUserPrincipal p) {
+    User actor = player(p);
+    var row = repo.privateGame(room, false).orElseThrow(PrivateGameService::missing);
+    if (!repo.pendingInvitation(room, actor.getId())) throw missing();
+    var session = sessions.findById(row.sessionId()).orElseThrow(PrivateGameService::missing);
+    var roomEntity = session.getRoom();
+    String hostName =
+        users.findById(row.hostId()).map(User::getDisplayName).orElse("Bingo host");
+    return new PrivateGameInvitationDetails(
+        view(room, actor.getId()),
+        hostName,
+        roomEntity.getTicketPrice(),
+        roomEntity.getCurrency(),
+        roomEntity.getMaxTicketsPerPlayer(),
+        snapshots.readPatterns(session.getPatternsSnapshotJson()));
+  }
+
+  @Transactional
+  public PrivateGame acceptInvitation(Long room, BingoUserPrincipal p) {
+    User actor = player(p);
+    var row = repo.privateGame(room, true).orElseThrow(PrivateGameService::missing);
+    if (!repo.pendingInvitation(room, actor.getId())) throw missing();
+    var session =
+        sessions.findByIdForUpdate(row.sessionId()).orElseThrow(PrivateGameService::missing);
+    if (!session.getRoom().isActive() || session.getState() != GameSessionState.OPEN) {
+      throw new ConflictException(
+          "PRIVATE_GAME_NOT_OPEN", "This invitation is no longer available");
+    }
+    if (repo.members(room) >= session.getSessionCapacitySnapshot()) {
+      throw new ConflictException("PRIVATE_GAME_FULL", "This private game is full");
+    }
+    if (repo.updateInvitationStatus(room, actor.getId(), "ACCEPTED", time.now()) != 1) {
+      throw new ConflictException(
+          "PRIVATE_INVITATION_ALREADY_RESPONDED", "This invitation has already been answered");
+    }
+    repo.addMember(room, actor.getId(), time.now());
+    audit.record(actor, "PRIVATE_GAME_INVITATION_ACCEPTED", "BINGO_ROOM", room, null, null, Map.of());
+    return view(room, actor.getId());
+  }
+
+  @Transactional
+  public void declineInvitation(Long room, BingoUserPrincipal p) {
+    User actor = player(p);
+    repo.privateGame(room, true).orElseThrow(PrivateGameService::missing);
+    if (repo.updateInvitationStatus(room, actor.getId(), "DECLINED", time.now()) != 1) {
+      throw missing();
+    }
+    audit.record(actor, "PRIVATE_GAME_INVITATION_DECLINED", "BINGO_ROOM", room, null, null, Map.of());
+  }
+
+  @Transactional(readOnly = true)
+  public PrivateGameInvitees invitees(Long room, BingoUserPrincipal p) {
+    User actor = player(p);
+    var row = repo.privateGame(room, false).orElseThrow(PrivateGameService::missing);
+    if (!row.hostId().equals(actor.getId())) throw missing();
+    return inviteeSummary(room);
+  }
+
+  @Transactional
+  public PrivateGameInvitees invitees(
+      Long room, BingoUserPrincipal p, InvitePrivateGamePlayersRequest request) {
+    User actor = player(p);
+    var row = host(room, actor);
+    var session =
+        sessions.findByIdForUpdate(row.sessionId()).orElseThrow(PrivateGameService::missing);
+    if (!session.getRoom().isActive() || session.getState() != GameSessionState.OPEN) {
+      throw new ConflictException(
+          "PRIVATE_GAME_NOT_OPEN", "Players can only be invited before the game starts");
+    }
+    LinkedHashSet<Long> requestedIds = new LinkedHashSet<>(request.playerIds());
+    if (requestedIds.size() != request.playerIds().size()) {
+      throw new BadRequestException(
+          "DUPLICATE_PRIVATE_GAME_INVITEE", "Each player can only be invited once");
+    }
+    if (requestedIds.contains(actor.getId())) {
+      throw new BadRequestException(
+          "HOST_CANNOT_BE_INVITEE", "The host is already included in the game");
+    }
+    List<Long> playersToInvite = new ArrayList<>();
+    for (Long playerId : requestedIds) {
+      User invitee =
+          users
+              .findById(playerId)
+              .filter(User::isActive)
+              .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+              .orElseThrow(
+                  () ->
+                      new BadRequestException(
+                          "PRIVATE_GAME_INVITEE_NOT_FOUND",
+                          "One or more invited players could not be verified"));
+      if (!repo.member(room, invitee.getId())
+          && !repo.invitationStatus(room, invitee.getId()).filter("INVITED"::equals).isPresent()) {
+        playersToInvite.add(invitee.getId());
+      }
+    }
+    if (repo.members(room) + repo.pendingInviteeCount(room) + playersToInvite.size()
+        > session.getSessionCapacitySnapshot()) {
+      throw new ConflictException(
+          "PRIVATE_GAME_CAPACITY_EXCEEDED", "Invitations cannot exceed the game capacity");
+    }
+    if (!playersToInvite.isEmpty()) {
+      repo.addInvitedPlayers(room, playersToInvite, time.now());
+      audit.record(
+          actor,
+          "PRIVATE_GAME_PLAYERS_INVITED",
+          "BINGO_ROOM",
+          room,
+          null,
+          null,
+          Map.of("invitedCount", playersToInvite.size()));
+    }
+    return inviteeSummary(room);
   }
 
   @Transactional
@@ -244,6 +446,9 @@ public class PrivateGameService {
           if (!repo.member(roomId, actor.getId())) {
             if (repo.members(roomId) >= session.getSessionCapacitySnapshot())
               throw new ConflictException("PRIVATE_GAME_FULL", "This private game is full");
+            if (repo.pendingInvitation(roomId, actor.getId())) {
+              repo.updateInvitationStatus(roomId, actor.getId(), "ACCEPTED", time.now());
+            }
             repo.addMember(roomId, actor.getId(), time.now());
             audit.record(actor, "PRIVATE_GAME_JOINED", "BINGO_ROOM", roomId, null, null, Map.of());
           }
@@ -335,7 +540,17 @@ public class PrivateGameService {
         row.accessMode(),
         row.startMode() == PrivateGameStartMode.SCHEDULED
             ? s.getScheduledStartAt()
-            : null);
+            : null,
+        repo.pendingInvitation(roomId, viewer));
+  }
+
+  private PrivateGameInvitees inviteeSummary(Long room) {
+    List<PrivateGameInviteeStatus> players = repo.invitees(room);
+    return new PrivateGameInvitees(
+        players,
+        (int) players.stream().filter(player -> player.status().equals("ACCEPTED")).count(),
+        (int) players.stream().filter(player -> player.status().equals("INVITED")).count(),
+        (int) players.stream().filter(player -> player.status().equals("DECLINED")).count());
   }
 
   private Instant scheduledStartAt(CreatePrivateGame request, Instant now) {
@@ -366,11 +581,7 @@ public class PrivateGameService {
       }
       return List.of();
     }
-    if (supplied == null || supplied.isEmpty()) {
-      throw new BadRequestException(
-          "PRIVATE_GAME_INVITEES_REQUIRED",
-          "Add at least one player for selected-player access");
-    }
+    if (supplied == null || supplied.isEmpty()) return List.of();
     LinkedHashSet<String> phones = new LinkedHashSet<>();
     for (String phone : supplied) {
       phones.add(phoneNormalizer.normalize(phone));
@@ -477,8 +688,10 @@ public class PrivateGameService {
   }
 
   private String code() {
-    StringBuilder s = new StringBuilder();
-    for (int i = 0; i < 14; i++) s.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
-    return s.toString();
+    for (int attempt = 0; attempt < 10; attempt++) {
+      String candidate = Integer.toString(100_000 + random.nextInt(900_000));
+      if (repo.invitedRoom(hash(candidate)).isEmpty()) return candidate;
+    }
+    throw new IllegalStateException("Unable to generate a unique private game invite code");
   }
 }
