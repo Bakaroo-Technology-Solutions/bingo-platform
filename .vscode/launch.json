@@ -13,17 +13,6 @@
       ]
     },
     {
-      "name": "Bingo Player — iOS simulator",
-      "request": "launch",
-      "type": "dart",
-      "program": "${workspaceFolder}/bingo-player/lib/main.dart",
-      "cwd": "${workspaceFolder}/bingo-player",
-      "toolArgs": [
-        "--dart-define=API_BASE_URL=http://127.0.0.1:8080",
-        "--dart-define=WS_BASE_URL=ws://127.0.0.1:8080/ws"
-      ]
-    },
-    {
       "name": "Bingo Player — Chrome",
       "request": "launch",
       "type": "dart",
