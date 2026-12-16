@@ -1,5 +1,6 @@
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/presentation/live_call_panel.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -189,5 +190,71 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('completed non-winners can open results without a call ball', (
+    tester,
+  ) async {
+    var winnerTapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: LiveCallPanel(
+            draws: [_draw(1)],
+            isLive: false,
+            connected: true,
+            finished: true,
+            completed: true,
+            onShowWinner: () => winnerTapped = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Winner'), findsOneWidget);
+    expect(find.byKey(const ValueKey('completed-winner-trophy')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('current-call-area'))).height,
+      64,
+    );
+    expect(
+      find.byKey(const ValueKey('current-call-number-ball')),
+      findsNothing,
+    );
+    expect(find.text('Current number'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('completed-winner-link')));
+    expect(winnerTapped, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('completed winners see a non-interactive trophy', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: LiveCallPanel(
+            draws: [_draw(1)],
+            isLive: false,
+            connected: true,
+            finished: true,
+            completed: true,
+            isWinner: true,
+            onShowWinner: () => fail('winner trophy must not open results'),
+          ),
+        ),
+      ),
+    );
+
+    final trophy = find.byKey(const ValueKey('completed-winner-trophy'));
+    expect(trophy, findsOneWidget);
+    expect(find.byKey(const ValueKey('completed-winner-link')), findsNothing);
+    expect(find.text('Winner'), findsNothing);
+    expect(tester.widget<Icon>(trophy).semanticLabel, 'Winner');
+    expect(tester.widget<Icon>(trophy).color, BingoGamePalette.latest);
+    expect(tester.takeException(), isNull);
   });
 }

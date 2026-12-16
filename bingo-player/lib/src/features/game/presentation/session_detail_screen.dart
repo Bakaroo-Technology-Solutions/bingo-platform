@@ -42,11 +42,9 @@ class SessionDetailScreen extends ConsumerStatefulWidget {
 class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     with WidgetsBindingObserver {
   final Set<String> _celebratedWins = {};
-  final Set<int> _completedGameSummariesShown = {};
   ValueChanged<bool>? _activeGameVisibilityChanged;
   bool? _lastActiveGameVisibility;
   bool _celebrationQueued = false;
-  bool _completedGameSummaryQueued = false;
   late final ScreenAwakeController _screenAwakeController;
 
   Set<String> _winKeys(List<TicketResponse> tickets) => {
@@ -55,10 +53,18 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         '${ticket.id}:$pattern',
   };
 
+  bool _isCompletedGame(GameSession session) {
+    final status = session.state.toUpperCase();
+    return status == 'CLOSED' || status == 'SETTLED';
+  }
+
   void _maybeCelebrate(LiveGameState state) {
+    final session = state.session ?? widget.session;
+    final sessionStatus = session.state.toUpperCase();
     if (_celebrationQueued ||
         state.isLoading ||
-        state.session?.state == 'CANCELLED' ||
+        sessionStatus == 'CANCELLED' ||
+        _isCompletedGame(session) ||
         _winKeys(state.winningTickets).difference(_celebratedWins).isEmpty) {
       return;
     }
@@ -67,7 +73,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       if (!mounted) return;
       final latest = ref.read(liveGameControllerProvider(widget.session.id));
       final tickets = latest.winningTickets;
-      if (tickets.isNotEmpty && latest.session?.state != 'CANCELLED') {
+      final latestSession = latest.session ?? widget.session;
+      if (tickets.isNotEmpty &&
+          latestSession.state.toUpperCase() != 'CANCELLED' &&
+          !_isCompletedGame(latestSession)) {
         _celebratedWins.addAll(_winKeys(tickets));
         await showDialog<void>(
           context: context,
@@ -83,58 +92,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         _maybeCelebrate(
           ref.read(liveGameControllerProvider(widget.session.id)),
         );
-      }
-    });
-  }
-
-  void _maybeShowCompletedGameSummary(
-    LiveGameState state,
-    AsyncValue<SpectatorBoardResponse>? board,
-  ) {
-    final session = state.session ?? widget.session;
-    final isCompletedGame =
-        session.state == 'CLOSED' || session.state == 'SETTLED';
-    if (_completedGameSummaryQueued ||
-        _completedGameSummariesShown.contains(session.id) ||
-        state.isLoading ||
-        !isCompletedGame ||
-        state.winningTickets.isNotEmpty ||
-        board == null ||
-        board.isLoading) {
-      return;
-    }
-
-    _completedGameSummaryQueued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final latest = ref.read(liveGameControllerProvider(widget.session.id));
-      final latestSession = latest.session ?? widget.session;
-      final latestIsCompleted =
-          latestSession.state == 'CLOSED' || latestSession.state == 'SETTLED';
-      final latestBoard = ref.read(spectatorBoardProvider(latestSession.id));
-      if (latest.isLoading ||
-          !latestIsCompleted ||
-          latest.winningTickets.isNotEmpty ||
-          latestBoard.isLoading) {
-        _completedGameSummaryQueued = false;
-        return;
-      }
-
-      _completedGameSummariesShown.add(latestSession.id);
-      try {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          builder: (_) => _CompletedGameSummaryDialog(
-            sessionId: latestSession.id,
-            calledNumbers: latest.calledNumbers.toSet(),
-            latestNumber: latest.draws.isEmpty
-                ? null
-                : latest.draws.last.numberDrawn,
-          ),
-        );
-      } finally {
-        _completedGameSummaryQueued = false;
       }
     });
   }
@@ -215,13 +172,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         .watch(appConfigProvider)
         .playerTicketPurchasesEnabled;
     final session = state.session ?? widget.session;
-    final isCompletedGame =
-        session.state == 'CLOSED' || session.state == 'SETTLED';
-    final spectatorBoard =
-        isCompletedGame && state.winningTickets.isEmpty && session.id > 0
-        ? ref.watch(spectatorBoardProvider(session.id))
-        : null;
-    _maybeShowCompletedGameSummary(state, spectatorBoard);
+    final isCompletedGame = _isCompletedGame(session);
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
     final normalizedSessionState = session.state.toUpperCase();
     final isActiveGame =
@@ -289,6 +240,20 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
               ],
             ),
           ),
+        ),
+      );
+    }
+
+    void showWinner() {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => _CompletedGameSummaryDialog(
+          sessionId: session.id,
+          calledNumbers: state.calledNumbers.toSet(),
+          latestNumber: state.draws.isEmpty
+              ? null
+              : state.draws.last.numberDrawn,
         ),
       );
     }
@@ -400,6 +365,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                 state: state,
                 controller: controller,
                 localizations: localizations,
+                completed: isCompletedGame,
+                onShowWinner: isCompletedGame ? showWinner : null,
               )
             : RefreshIndicator(
                 onRefresh: controller.refresh,
@@ -447,6 +414,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                               state.connectionState ==
                               LiveGameConnectionState.connected,
                           finished: state.isTerminalSession,
+                          completed: isCompletedGame,
+                          isWinner: state.winningTickets.isNotEmpty,
+                          onShowWinner: isCompletedGame ? showWinner : null,
                         ),
                       const SizedBox(height: 8),
                       _TicketsCard(
@@ -485,10 +455,14 @@ class _LivePlayView extends ConsumerStatefulWidget {
     required this.state,
     required this.controller,
     required this.localizations,
+    required this.completed,
+    required this.onShowWinner,
   });
   final LiveGameState state;
   final LiveGameController controller;
   final AppLocalizations localizations;
+  final bool completed;
+  final VoidCallback? onShowWinner;
 
   @override
   ConsumerState<_LivePlayView> createState() => _LivePlayViewState();
@@ -643,6 +617,9 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                 .where((number) => number != 0)
                 .toSet(),
             missedCallCount: missedCalls,
+            completed: widget.completed,
+            isWinner: state.winningTickets.isNotEmpty,
+            onShowWinner: widget.onShowWinner,
             onMarkMissedCalls: missedCalls == 0
                 ? null
                 : () async {
@@ -669,7 +646,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
             key: ValueKey('live-game-overview-${state.isTerminalSession}'),
             child: ExpansionTile(
               key: const ValueKey('live-game-overview'),
-              initiallyExpanded: state.isTerminalSession,
+              initiallyExpanded: widget.completed,
               maintainState: true,
               tilePadding: const EdgeInsets.symmetric(horizontal: 8),
               childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
