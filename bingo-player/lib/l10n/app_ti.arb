@@ -668,6 +668,7 @@
   "claimWaitingForWin": "እቲ ዝዕወት ቅርጺ ምስ ኣማላእካ ጥርዓንካ ብኣውቶማቲክ ይቐርብ።",
   "errorClaimPatternIncomplete": "እዚ ቲኬት እቲ ዝዕወት ቅርጺ ኣየማልአን።",
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
+  "winnerLabel": "ተዓዋቲ",
   "winningTicketTitle": "ዝዕወት ቲኬት",
   "gameResultsTitle": "ውጽኢት ጸወታ",
   "winningTicketNotAvailable": "ኣብዚ ጸወታ ዝዕወት ቲኬት ኣይተመዝገበን።",
