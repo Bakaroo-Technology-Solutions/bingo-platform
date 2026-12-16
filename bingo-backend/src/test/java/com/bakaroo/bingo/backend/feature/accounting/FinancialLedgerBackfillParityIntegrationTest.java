@@ -48,6 +48,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
     private final List<Long> ticketIds = new ArrayList<>();
     private final List<Long> transactionIds = new ArrayList<>();
+    private final List<String> backfillPlanIds = new ArrayList<>();
     private long playerId;
     private final List<Long> financeActorIds = new ArrayList<>();
     private long roomId;
@@ -102,6 +103,11 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
     void tearDown() {
         if (playerId == 0) return;
         SecurityContextHolder.clearContext();
+        if (!backfillPlanIds.isEmpty()) {
+            jdbc.update("delete from financial_ledger_backfill_plans where id in ("
+                    + String.join(",", java.util.Collections.nCopies(backfillPlanIds.size(), "?")) + ")",
+                    backfillPlanIds.toArray());
+        }
         if (!ticketIds.isEmpty()) {
             String placeholders = String.join(",", java.util.Collections.nCopies(ticketIds.size(), "?"));
             jdbc.update("delete from financial_ledger_journal_lines where journal_id in "
@@ -130,6 +136,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         jdbc.update("delete from users where id=?", playerId);
         ticketIds.clear();
         transactionIds.clear();
+        backfillPlanIds.clear();
     }
 
     @Test
@@ -175,7 +182,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
     @Test
     void requiresApprovalAndDetectsChangedEvidenceBeforePosting() {
-        String planId = backfill.createPlan(user(0)).planId();
+        String planId = createPlan();
         SecurityContextHolder.getContext().setAuthentication(authentication(2));
         long before = countFixtureJournals();
         ConflictException missingApproval = assertThrows(ConflictException.class,
@@ -184,6 +191,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         assertEquals(before, countFixtureJournals());
 
         SecurityContextHolder.clearContext();
+        SecurityContextHolder.getContext().setAuthentication(authentication(1));
         backfill.approvePlan(planId, user(1), "recon-evidence-" + fixtureTag);
         jdbc.update("update wallet_transactions set amount=amount+0.01 where id=?", transactionIds.getFirst());
         SecurityContextHolder.getContext().setAuthentication(authentication(2));
@@ -214,7 +222,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
     @Test
     void enforcesDedicatedFinancePermissionForApprovalAndApply() {
-        String planId = backfill.createPlan(user(0)).planId();
+        String planId = createPlan();
         SecurityContextHolder.getContext().setAuthentication(authentication(0));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> backfill.approvePlan(planId, user(0), "evidence"));
@@ -223,10 +231,17 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
     }
 
     private String createApprovedPlan() {
-        var plan = backfill.createPlan(user(0));
+        String planId = createPlan();
         SecurityContextHolder.clearContext();
-        backfill.approvePlan(plan.planId(), user(1), "reconciliation-" + fixtureTag);
-        return plan.planId();
+        SecurityContextHolder.getContext().setAuthentication(authentication(1));
+        backfill.approvePlan(planId, user(1), "reconciliation-" + fixtureTag);
+        return planId;
+    }
+
+    private String createPlan() {
+        String planId = backfill.createPlan(user(0)).planId();
+        backfillPlanIds.add(planId);
+        return planId;
     }
 
     private void removeConflictingFixtureJournal() {
