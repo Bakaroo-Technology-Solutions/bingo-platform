@@ -29,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PrivateGameService {
-  private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   private final SecureRandom random = new SecureRandom();
   private final CommunityRepository repo;
   private final BingoRoomRepository rooms;
@@ -477,8 +476,10 @@ public class PrivateGameService {
   }
 
   private String code() {
-    StringBuilder s = new StringBuilder();
-    for (int i = 0; i < 14; i++) s.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
-    return s.toString();
+    for (int attempt = 0; attempt < 10; attempt++) {
+      String candidate = Integer.toString(100_000 + random.nextInt(900_000));
+      if (repo.invitedRoom(hash(candidate)).isEmpty()) return candidate;
+    }
+    throw new IllegalStateException("Unable to generate a unique private game invite code");
   }
 }

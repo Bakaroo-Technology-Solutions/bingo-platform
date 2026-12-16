@@ -6,6 +6,7 @@ import 'package:bingo_player/src/core/network/api_client.dart';
 import 'package:bingo_player/src/features/community/presentation/daily_challenges_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/leaderboard_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
+import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,10 @@ class CommunityServer implements HttpClientAdapter {
     'state': state,
     'ticketPrice': 10,
     'currency': 'ETB',
+    'sessionCapacity': 10,
+    'ticketCount': 0,
+    'maxTicketsPerPlayer': 5,
+    'scheduledStartAt': '2026-11-01T12:00:00Z',
     'configuredPatterns': ['LINE'],
   };
   Map<String, dynamic> get room => {
@@ -390,9 +395,16 @@ void main() {
     (t) async {
       final s = CommunityServer();
       await mount(t, s, const PrivateGameScreen(roomId: 7));
+      expect(
+        find.byKey(const ValueKey('private-buy-tickets-9')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
       await tap(t, 'Start game');
       expect(s.calls('POST', '/api/v1/private-games/7/start'), hasLength(1));
       expect(find.text('Start game'), findsNothing);
+      expect(find.byKey(const ValueKey('private-buy-tickets-9')), findsNothing);
+      expect(find.byType(SessionDetailScreen), findsOneWidget);
     },
   );
   for (final entry in [
@@ -416,28 +428,42 @@ void main() {
       },
     );
   }
-  testWidgets('member and disabled-room views do not expose host actions', (
+  testWidgets(
+    'members can buy tickets but do not see host actions before start',
+    (t) async {
+      final s = CommunityServer()..host = false;
+      await mount(t, s, const PrivateGameScreen(roomId: 7));
+      expect(
+        find.byKey(const ValueKey('private-buy-tickets-9')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
+      expect(find.text('Start game'), findsNothing);
+      expect(find.text('Cancel game'), findsNothing);
+      expect(find.text('Generate invite'), findsNothing);
+    },
+  );
+  testWidgets('participants get Live game when the host starts the game', (
     t,
   ) async {
     final s = CommunityServer()..host = false;
     await mount(t, s, const PrivateGameScreen(roomId: 7));
-    expect(find.text('Start game'), findsNothing);
-    expect(find.text('Cancel game'), findsNothing);
-    expect(find.text('Generate invite'), findsNothing);
+    expect(find.byKey(const ValueKey('private-live-game-9')), findsNothing);
+
+    s.state = 'STARTED';
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+
+    expect(find.byType(SessionDetailScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('private-buy-tickets-9')), findsNothing);
+    expect(t.takeException(), isNull);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.byType(PrivateGameScreen), findsOneWidget);
+    expect(find.byType(SessionDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('private-live-game-9')), findsOneWidget);
   });
-  testWidgets(
-    'open room uses the private room ID and returning reloads details',
-    (t) async {
-      final s = CommunityServer();
-      await mount(t, s, const PrivateGameScreen(roomId: 7));
-      await tap(t, 'Open room & tickets');
-      expect(s.calls('GET', '/api/v1/rooms/7'), hasLength(1));
-      expect(s.calls('GET', '/api/v1/rooms/7/sessions'), hasLength(1));
-      await t.pageBack();
-      await t.pumpAndSettle();
-      expect(s.calls('GET', '/api/v1/private-games/7'), hasLength(2));
-    },
-  );
   testWidgets(
     'private list error retry fetches again and game tile opens its room',
     (t) async {

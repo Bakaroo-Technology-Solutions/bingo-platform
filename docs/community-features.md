@@ -6,7 +6,7 @@ The player app home opens Private Games, Daily Challenges and Leaderboard. The a
 
 An active player creates an invite-only game from an active public room template. Ticket price, patterns, prizes and ticket limits come from the existing room rules and are snapshotted by the existing session service. Hosts cannot edit these rules, manually draw numbers or approve wins.
 
-Each host can have five unfinished rooms. Membership is capped at the smaller of the template capacity and 50. Scheduled starts must be within seven days. Invite codes contain 14 cryptographically random characters, expire after 24 hours, and are stored only as SHA-256 hashes. Generating a new invite invalidates the previous code. Invite attempts are throttled per account. Invite codes are returned only by the invite generation endpoint, never by room listings or idempotency response storage.
+Each host can have five unfinished rooms. Membership is capped at the smaller of the template capacity and 50. Scheduled starts must be within seven days. Invite codes are six-digit cryptographically random numbers, expire after 24 hours, and are stored only as SHA-256 hashes. Generating a new invite invalidates the previous code. Invite attempts are throttled per account. Invite codes are returned only by the invite generation endpoint, never by room listings or idempotency response storage.
 
 Private rooms are excluded from public discovery. Membership is enforced on room/session reads, tickets, draw history, ticket issuance and WebSocket subscriptions. At least two distinct ticketed members are required for the host to start. Existing server draw scheduling controls play. Hosts can cancel only an open game with no tickets; funded cancellation remains an administrative support operation.
 

@@ -347,6 +347,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     Long room = createPrivate();
     Long session = privateSession(room);
     var first = privateGames.rotate(room, new BingoUserPrincipal(host));
+    assertThat(first.code()).matches("[1-9]\\d{5}");
     assertThat(
             jdbc.queryForObject(
                 "select invite_hash from private_games where room_id=?", String.class, room))
@@ -359,6 +360,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                 host.getId()))
         .doesNotContain(first.code());
     var second = privateGames.rotate(room, new BingoUserPrincipal(host));
+    assertThat(second.code()).matches("[1-9]\\d{5}");
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame(first.code()), 404);
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame(second.code()), 200);
     postJson("/api/v1/private-games/join", outsider, new JoinPrivateGame(second.code()), 409);
