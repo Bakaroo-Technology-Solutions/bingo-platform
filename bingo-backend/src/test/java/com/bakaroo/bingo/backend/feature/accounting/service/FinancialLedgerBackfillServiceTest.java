@@ -151,9 +151,14 @@ class FinancialLedgerBackfillServiceTest {
                 100L, "70.00", "63.00", "5.00", "2.00");
         LegacyWalletTransaction refund = ticketTx(11, "TICKET_REFUND_CREDIT", "10.00", "CANCELLED_TICKET",
                 100L, "63.00", "70.00", "2.00", "5.00");
+        var lines = List.of(FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", 10L, new BigDecimal("7.00")),
+                FinancialLedgerLine.debit("PLAYER_PROMOTIONAL_WALLET_LIABILITY", 10L, new BigDecimal("3.00")),
+                FinancialLedgerLine.credit("TICKET_SALES_REVENUE", null, new BigDecimal("10.00")));
         var plannedSale = new FinancialLedgerPosting("BINGO_TICKET", "100", "TICKET_SALE", "ticket-op",
                 "TICKET-SALE-100", "ETB", "Ticket sale for session #200 ticket #100", false, 10L, null,
-                Instant.EPOCH, List.of());
+                Instant.EPOCH, lines);
+        when(ledger.assess(any(FinancialLedgerPosting.class))).thenReturn(
+                new JournalAssessment(JournalAssessment.Status.MISSING, null, List.of()));
         assertDoesNotThrow(() -> service.validateTicketRefundWithPlannedSale(refund,
                 List.of(purchase, refund), plannedSale));
     }

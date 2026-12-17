@@ -55,6 +55,7 @@ public class ReportCsvExporter {
             String value = values.get(i);
             String formulaCheck = value.replaceAll("^[\\s\\u0000-\\u001f]+", "");
             if (!formulaCheck.isEmpty() && "=+-@".indexOf(formulaCheck.charAt(0)) >= 0) value = "'" + value;
+            else if (value.matches("(?s).*\\n[\\t ]*[=+@-].*")) value = "'" + value;
             csv.append('"').append(value.replace("\"", "\"\"")).append('"');
         }
         csv.append("\r\n");

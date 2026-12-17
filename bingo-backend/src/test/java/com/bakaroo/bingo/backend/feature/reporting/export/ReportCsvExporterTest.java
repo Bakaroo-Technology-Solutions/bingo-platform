@@ -43,7 +43,7 @@ class ReportCsvExporterTest {
         var response = new ReportExecutionResponse("example", Instant.now(), "UTC", 0, 1, 1, 4,
                 Map.of(), List.of(Map.of("value", "safe\n=1+1")));
         String csv = new String(new ReportCsvExporter().export(definition, response), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(csv.contains("'safe\n=1+1"));
+        assertTrue(csv.contains("\"'safe\n=1+1\"") || csv.contains("\"'safe\r\n=1+1\""));
     }
 
     @Test
