@@ -469,7 +469,7 @@ public class DepositFinancialService {
                             reopeningRejectedClaim ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
                             Map.of("amount", claim.getSubmittedCashAmount(), "currency", claim.getCurrency()));
                     auditLogService.record(maker, "PLAYER_DEPOSIT_APPROVAL_SUBMITTED", "DEPOSIT_CLAIM",
-                            depositId, request.approvalReason().name(), claim.getOperationId(),
+                            depositId, request.approvalReason().name(), null,
                             Map.of("approvalReason", request.approvalReason().name()));
                     return walletService.getAdminDeposit(depositId, principal);
                 });

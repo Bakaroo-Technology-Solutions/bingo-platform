@@ -1347,7 +1347,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         @Test
         void bulkTicketPurchaseCreatesOneSummarizedNotificationAndRetriesDoNotDuplicateIt() {
                 var room = bingoGameService.createRoom(roomRequest("Bulk notice", 2, 4, true));
-                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 2));
                 var player = new BingoUserPrincipal(playerOne);
                 var request = new com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest(2);
                 bingoGameService.purchaseTickets(session.id(), player, request, "bulk-notice-key");
@@ -1395,13 +1395,17 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         private GameSessionRequest sessionRequest(GameSessionState state) {
+                return sessionRequest(state, 1);
+        }
+
+        private GameSessionRequest sessionRequest(GameSessionState state, int sessionCapacity) {
                 return new GameSessionRequest(
                                 "Session One",
                                 Instant.now().plusSeconds(3600),
                                 state,
                                 new BigDecimal("4.00"),
                                 "ETB",
-                                1,
+                                sessionCapacity,
                                 10,
                                 true,
                                 true,

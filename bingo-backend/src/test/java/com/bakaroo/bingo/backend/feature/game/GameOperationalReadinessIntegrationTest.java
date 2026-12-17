@@ -477,8 +477,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(1, secondPlayerRefund.size());
         assertEquals(new BigDecimal("100.00"), secondPlayerRefund.getFirst().getAmount());
         assertThrows(ConflictException.class, () -> state(GameSessionState.CANCELLED));
-        assertEquals(1, notificationCount("TICKET_REFUNDED", one.getId()));
-        assertEquals(1, notificationCount("TICKET_REFUNDED", two.getId()));
+        assertEquals(1, notificationCount("GAME_CANCELLED", one.getId()));
+        assertEquals(1, notificationCount("GAME_CANCELLED", two.getId()));
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "CANCELLED_TICKET", ticket).size());
     }

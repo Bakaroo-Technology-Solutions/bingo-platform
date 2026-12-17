@@ -28,7 +28,7 @@ public final class NotificationTemplateCatalog {
             event("TICKET_PURCHASED", NotificationCategory.TICKET, "amount", "currency", "gameName"),
             event("TICKET_REFUNDED", NotificationCategory.TICKET, "gameName", "amount", "currency"),
             event("WITHDRAWAL_COMPLETED", NotificationCategory.WITHDRAWAL, "amount", "currency", "safeTransactionReference"),
-            event("WITHDRAWAL_REJECTED", NotificationCategory.WITHDRAWAL, "safeTransactionReference", "rejectionReason"),
+            event("WITHDRAWAL_REJECTED", NotificationCategory.WITHDRAWAL, "amount", "currency", "rejectionReason"),
             event("TRANSFER_RECEIVED", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
             event("TRANSFER_SENT", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
             event("WALLET_ADJUSTMENT_POSTED", NotificationCategory.WALLET, "amount", "currency"),
