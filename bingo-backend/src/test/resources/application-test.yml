@@ -4,6 +4,10 @@ spring:
     username: ${BINGO_MAVEN_MYSQL_USERNAME:}
     password: ${BINGO_MAVEN_MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # Cached Spring test contexts each own a pool; keep them small so the suite stays under MySQL max_connections.
+      maximum-pool-size: 6
+      minimum-idle: 1
   jpa:
     hibernate:
       ddl-auto: validate

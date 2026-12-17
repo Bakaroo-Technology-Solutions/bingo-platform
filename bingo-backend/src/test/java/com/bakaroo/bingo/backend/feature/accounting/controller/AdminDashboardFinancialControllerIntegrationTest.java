@@ -1,11 +1,18 @@
 package com.bakaroo.bingo.backend.feature.accounting.controller;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.TestUserTokens;
+import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
+import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,17 +23,34 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
+    @Autowired UserRepository userRepository;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired EthiopianPhoneNormalizer phoneNormalizer;
+    @Autowired JwtService jwtService;
 
-    @Test
-    @WithMockUser(roles = "SUPPORT")
-    void supportCannotReadFinancialTotals() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/finance")).andExpect(status().isForbidden());
+    private TestUserTokens tokens;
+
+    @BeforeEach
+    void setUp() {
+        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        tokens.cleanUp();
     }
 
     @Test
-    @WithMockUser(roles = "ADMIN")
+    void supportCannotReadFinancialTotals() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/dashboard/finance")
+                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void adminReceivesAggregateOnlyWithoutPlayerOrBankDetails() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/finance"))
+        mockMvc.perform(get("/api/v1/admin/dashboard/finance")
+                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("ETB"))
                 .andExpect(jsonPath("$.grossGamingRevenue").isString())
@@ -36,16 +60,16 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     }
 
     @Test
-    @WithMockUser(roles = "SUPPORT")
     void supportCannotReadSystemHealth() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/system-health"))
+        mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
+                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @WithMockUser(roles = "ADMIN")
     void adminReceivesSanitizedSystemHealthIndicators() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/system-health"))
+        mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
+                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.generatedAt").isString())
                 .andExpect(jsonPath("$.indicators").isArray())

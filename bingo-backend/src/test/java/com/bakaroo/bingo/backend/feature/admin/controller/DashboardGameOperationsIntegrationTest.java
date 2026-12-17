@@ -1,11 +1,18 @@
 package com.bakaroo.bingo.backend.feature.admin.controller;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.TestUserTokens;
+import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
+import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,11 +23,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
+    @Autowired UserRepository userRepository;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired EthiopianPhoneNormalizer phoneNormalizer;
+    @Autowired JwtService jwtService;
+
+    private TestUserTokens tokens;
+
+    @BeforeEach
+    void setUp() {
+        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        tokens.cleanUp();
+    }
 
     @Test
-    @WithMockUser(roles = "SUPPORT")
     void supportCanReadAggregatedOperations() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/game-operations"))
+        mockMvc.perform(get("/api/v1/admin/dashboard/game-operations")
+                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.businessTimezone").value("Africa/Addis_Ababa"))
                 .andExpect(jsonPath("$.activeSessions").isNumber())
@@ -34,9 +57,9 @@ class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    @WithMockUser(roles = "PLAYER")
     void playerCannotReadAdminOperations() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/dashboard/game-operations"))
+        mockMvc.perform(get("/api/v1/admin/dashboard/game-operations")
+                .header("Authorization", tokens.bearerFor(UserRole.PLAYER)))
                 .andExpect(status().isForbidden());
     }
 }
