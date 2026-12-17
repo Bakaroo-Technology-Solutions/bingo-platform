@@ -144,18 +144,13 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                           ? BingoGamePalette.orangeDark
                           : BingoGamePalette.latest,
                       semanticLabel: l.winnerLabel,
-                    )
-                  else
-                    Flexible(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          key: const ValueKey('completed-winner-link'),
-                          onPressed: widget.onShowWinner,
-                          child: Text(l.winnerLabel),
-                        ),
-                      ),
                     ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: const ValueKey('completed-winner-link'),
+                    onPressed: widget.onShowWinner,
+                    child: Text(l.winnerLabel),
+                  ),
                 ],
               ),
             ),

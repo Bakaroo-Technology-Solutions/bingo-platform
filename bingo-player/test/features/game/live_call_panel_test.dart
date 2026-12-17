@@ -230,45 +230,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'completed winners see a non-interactive, theme-appropriate trophy',
-    (tester) async {
-      for (final (brightness, expectedColor) in [
-        (Brightness.light, BingoGamePalette.orangeDark),
-        (Brightness.dark, BingoGamePalette.latest),
-      ]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Theme(
-              data: ThemeData(brightness: brightness),
-              child: Scaffold(
-                body: LiveCallPanel(
-                  draws: [_draw(1)],
-                  isLive: false,
-                  connected: true,
-                  finished: true,
-                  completed: true,
-                  isWinner: true,
-                  onShowWinner: () =>
-                      fail('winner trophy must not open results'),
-                ),
+  testWidgets('completed winners see a trophy and can open results', (
+    tester,
+  ) async {
+    for (final (brightness, expectedColor) in [
+      (Brightness.light, BingoGamePalette.orangeDark),
+      (Brightness.dark, BingoGamePalette.latest),
+    ]) {
+      var winnerTapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Theme(
+            data: ThemeData(brightness: brightness),
+            child: Scaffold(
+              body: LiveCallPanel(
+                draws: [_draw(1)],
+                isLive: false,
+                connected: true,
+                finished: true,
+                completed: true,
+                isWinner: true,
+                onShowWinner: () => winnerTapped = true,
               ),
             ),
           ),
-        );
+        ),
+      );
 
-        final trophy = find.byKey(const ValueKey('completed-winner-trophy'));
-        expect(trophy, findsOneWidget);
-        expect(find.byKey(const ValueKey('completed-winner-link')), findsNothing);
-        expect(find.text('Winner'), findsNothing);
-        expect(tester.widget<Icon>(trophy).semanticLabel, 'Winner');
-        expect(tester.widget<Icon>(trophy).color, expectedColor);
-        expect(tester.takeException(), isNull);
-      }
-    },
-  );
+      final trophy = find.byKey(const ValueKey('completed-winner-trophy'));
+      expect(trophy, findsOneWidget);
+      final winnerLink = find.byKey(const ValueKey('completed-winner-link'));
+      expect(winnerLink, findsOneWidget);
+      expect(find.text('Winner'), findsOneWidget);
+      expect(tester.widget<Icon>(trophy).semanticLabel, 'Winner');
+      expect(tester.widget<Icon>(trophy).color, expectedColor);
+      await tester.tap(winnerLink);
+      expect(winnerTapped, isTrue);
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets('completed results action remains visible at large text sizes', (
     tester,

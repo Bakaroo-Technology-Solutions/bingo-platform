@@ -709,6 +709,7 @@
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
   "winnerLabel": "ተዓዋቲ",
   "winningTicketTitle": "ዝዕወት ቲኬት",
+  "winningTicketsTitle": "ዝዕወቱ ቲኬታት",
   "gameResultsTitle": "ውጽኢት ጸወታ",
   "winningTicketNotAvailable": "ኣብዚ ጸወታ ዝዕወት ቲኬት ኣይተመዝገበን።",
   "winningTicketLoadFailed": "እቲ ዝዕወት ቲኬት ምጽዓን ኣይተኻእለን። እቲ ርክብካ ኣረጋግጽካ እንደገና ፈትን።",

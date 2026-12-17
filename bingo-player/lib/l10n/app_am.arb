@@ -742,6 +742,7 @@
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
   "winnerLabel": "አሸናፊ",
   "winningTicketTitle": "አሸናፊ ቲኬት",
+  "winningTicketsTitle": "አሸናፊ ቲኬቶች",
   "gameResultsTitle": "የጨዋታ ውጤቶች",
   "winningTicketNotAvailable": "ለዚህ ጨዋታ አሸናፊ ቲኬት አልተመዘገበም።",
   "winningTicketLoadFailed": "አሸናፊውን ቲኬት መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",

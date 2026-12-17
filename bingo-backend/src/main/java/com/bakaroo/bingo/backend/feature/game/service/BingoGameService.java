@@ -288,31 +288,46 @@ public class BingoGameService {
         return toPlayerSessionResponse(session);
     }
 
-    public record SpectatorBoard(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) { }
+    public record SpectatorWinningTicket(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) { }
+
+    public record SpectatorBoard(
+            List<List<Integer>> grid,
+            List<BingoPatternType> winningPatterns,
+            List<SpectatorWinningTicket> winningTickets) { }
 
     @Transactional(readOnly = true)
     public SpectatorBoard getSpectatorBoard(Long sessionId, BingoUserPrincipal principal) {
         getPlayerSession(sessionId, principal);
         GameSession session = requireSession(sessionId);
         List<Ticket> sold = ticketRepository.findBySessionIdOrderByIdAsc(sessionId);
-        if (sold.isEmpty()) return new SpectatorBoard(List.of(), List.of());
+        if (sold.isEmpty()) return new SpectatorBoard(List.of(), List.of(), List.of());
         Ticket displayed = sold.get(0);
         List<BingoPatternType> completed = new java.util.ArrayList<>();
+        List<SpectatorWinningTicket> winningTickets = new ArrayList<>();
         if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
-            Long winnerId = null;
+            Map<Long, Set<BingoPatternType>> patternsByTicket = new LinkedHashMap<>();
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
                 var result = winners.winners(sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
-                if (!result.ticketIds().isEmpty()) {
-                    if (winnerId == null) winnerId = result.ticketIds().get(0);
-                    if (result.ticketIds().contains(winnerId)) completed.add(pattern);
+                for (Long ticketId : result.ticketIds()) {
+                    patternsByTicket.computeIfAbsent(ticketId, ignored -> new LinkedHashSet<>()).add(pattern);
                 }
             }
-            if (winnerId != null) {
-                Long selectedId = winnerId;
-                displayed = sold.stream().filter(ticket -> ticket.getId().equals(selectedId)).findFirst().orElseThrow();
+            if (!patternsByTicket.isEmpty()) {
+                Map<Long, Ticket> ticketsById = new LinkedHashMap<>();
+                sold.forEach(ticket -> ticketsById.put(ticket.getId(), ticket));
+                for (Map.Entry<Long, Set<BingoPatternType>> entry : patternsByTicket.entrySet()) {
+                    Ticket ticket = ticketsById.get(entry.getKey());
+                    if (ticket == null) {
+                        throw new IllegalStateException("Winning ticket " + entry.getKey() + " was not found");
+                    }
+                    winningTickets.add(new SpectatorWinningTicket(
+                            readGrid(ticket.getGridJson()), List.copyOf(entry.getValue())));
+                }
+                displayed = ticketsById.get(patternsByTicket.keySet().iterator().next());
+                completed.addAll(patternsByTicket.get(displayed.getId()));
             }
         }
-        return new SpectatorBoard(readGrid(displayed.getGridJson()), completed);
+        return new SpectatorBoard(readGrid(displayed.getGridJson()), completed, winningTickets);
     }
 
     @Transactional(readOnly = true)
