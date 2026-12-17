@@ -25,6 +25,8 @@ management:
 app:
   jobs:
     enabled: false
+  reporting:
+    schedules-enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}

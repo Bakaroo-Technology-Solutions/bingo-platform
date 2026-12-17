@@ -61,6 +61,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -237,7 +238,8 @@ class AdminReadServiceTest {
     void sessionReportAppliesSearchAndStateInDatabaseQuery() {
         Instant from = Instant.parse("2026-01-01T00:00:00Z");
         Instant to = Instant.parse("2026-02-01T00:00:00Z");
-        Pageable pageable = PageRequest.of(0, 100);
+        Pageable pageable = PageRequest.of(
+                0, 100, Sort.by(Sort.Order.desc("scheduledStartAt"), Sort.Order.desc("id")));
         when(gameSessionRepository.reportAdminSessions(
                 eq(from),
                 eq(to),
@@ -253,7 +255,8 @@ class AdminReadServiceTest {
 
     @Test
     void searchesAuditLogsUsingServerFiltersAndReturnsActorNames() {
-        Pageable pageable = PageRequest.of(0, 20);
+        Pageable pageable = PageRequest.of(
+                0, 20, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         AuditLogEntry entry = AuditLogEntry.create(
                 adminUser,
                 "UPDATE_SESSION_STATE",
