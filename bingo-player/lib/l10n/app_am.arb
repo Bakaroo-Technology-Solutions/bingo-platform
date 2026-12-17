@@ -863,6 +863,7 @@
   "messagesEmpty": "እስካሁን መልዕክት የለዎትም።",
   "gameHistoryTitle": "የእኔ ጨዋታዎች እና ቲኬቶች",
   "gameHistoryLoadError": "የጨዋታ ታሪክን መጫን አልተቻለም።",
+  "winClaimsLoadError": "የሽልማት ጥያቄዎችን መጫን አልተቻለም።",
   "gameHistoryEmpty": "እስካሁን ቲኬት አልገዙም። ለሚመጡ እና በቀጥታ ለሚካሄዱ ጨዋታዎች የገዙት ቲኬቶች እዚህ ይታያሉ።",
   "selectMultipleCards": "ብዙ ካርዶችን ይምረጡ",
   "selectMultipleCardsDescription": "ለቦርድዎ ብዙ ቲኬቶችን ይምረጡ።",

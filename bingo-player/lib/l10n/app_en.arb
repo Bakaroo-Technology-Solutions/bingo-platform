@@ -863,6 +863,7 @@
   "messagesEmpty": "You have no messages yet.",
   "gameHistoryTitle": "My games & tickets",
   "gameHistoryLoadError": "Unable to load game history.",
+  "winClaimsLoadError": "Unable to load prize claims.",
   "gameHistoryEmpty": "You haven't bought any tickets yet. Tickets for upcoming and live games will appear here.",
   "selectMultipleCards": "Select Multiple Cards",
   "selectMultipleCardsDescription": "Choose several tickets for your board.",
