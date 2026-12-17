@@ -99,7 +99,7 @@ class NotificationInboxIntegrationTest extends MySqlIntegrationTest {
         String key = "dispatch-" + UUID.randomUUID();
         long notificationId = events.enqueue(request(key, List.of(first.getId())));
         jdbc.update("update notification_events set available_at = ? where event_key = ?",
-                java.sql.Timestamp.from(Instant.EPOCH), key);
+                java.sql.Timestamp.from(Instant.parse("2000-01-01T00:00:00Z")), key);
 
         var claimed = eventRepository.claim(10, 6, 60);
         var event = claimed.stream().filter(row -> row.eventKey().equals(key)).findFirst().orElseThrow();
