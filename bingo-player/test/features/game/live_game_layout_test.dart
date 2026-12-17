@@ -149,6 +149,7 @@ Future<LiveGameController> mount(
   bool initialLoading = false,
   List<TicketResponse> initialWinningTickets = const [],
   List<SpectatorWinningTicket>? spectatorWinningTickets,
+  ValueNotifier<bool>? tabVisibility,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -227,7 +228,14 @@ Future<LiveGameController> mount(
               ),
               child: child!,
             ),
-            home: SessionDetailScreen(session: game()),
+            home: tabVisibility == null
+                ? SessionDetailScreen(session: game())
+                : ValueListenableBuilder<bool>(
+                    valueListenable: tabVisibility,
+                    builder: (context, visible, child) =>
+                        TickerMode(enabled: visible, child: child!),
+                    child: SessionDetailScreen(session: game()),
+                  ),
           ),
         ),
       ),
@@ -394,6 +402,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('ticket quantity dialog scrolls with the keyboard open', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetViewInsets);
+    final controller = await mount(
+      tester,
+      size: const Size(320, 480),
+      scale: 1.4,
+      count: 0,
+    );
+    controller.state = state(
+      0,
+    ).copyWith(session: game(status: 'OPEN', maxTicketsPerPlayer: 20));
+    await tester.pump();
+    final buy = find.byKey(const ValueKey('buy-ticket-button'));
+    await tester.ensureVisible(buy);
+    await tester.tap(buy);
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    expect(tester.widget<AlertDialog>(dialog).scrollable, isTrue);
+    expect(find.byKey(const ValueKey('ticket-quantity-input')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('one-away screen-reader hint remains with reduced motion', (
     tester,
   ) async {
@@ -422,6 +459,57 @@ void main() {
       'B 5, One number away from completing a winning pattern.',
     );
     semantics.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('completed results wait until the game tab is visible', (
+    tester,
+  ) async {
+    final tabVisibility = ValueNotifier(true);
+    final controller = await mount(
+      tester,
+      count: 0,
+      tabVisibility: tabVisibility,
+    );
+    tabVisibility.value = false;
+    await tester.pumpAndSettle();
+
+    controller.state = state(0, status: 'CLOSED');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('completed-game-summary')), findsNothing);
+
+    tabVisibility.value = true;
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('completed-game-summary')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    tabVisibility.dispose();
+  });
+
+  testWidgets('completed results wait until the game route is current', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    final gameContext = tester.element(find.byType(SessionDetailScreen));
+    Navigator.of(gameContext).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Covering route')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.state = state(0, status: 'CLOSED');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('completed-game-summary')), findsNothing);
+
+    Navigator.of(tester.element(find.text('Covering route'))).pop();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('completed-game-summary')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

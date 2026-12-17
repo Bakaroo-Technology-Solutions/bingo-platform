@@ -22,6 +22,7 @@ Future<int?> showTicketQuantityDialog({
         final colors = Theme.of(context).colorScheme;
 
         return AlertDialog(
+          scrollable: true,
           title: Text(localizations.purchaseTicketTitle),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),

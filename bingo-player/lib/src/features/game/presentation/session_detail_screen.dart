@@ -62,6 +62,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     return status == 'CLOSED' || status == 'SETTLED';
   }
 
+  bool get _isRouteAndTabVisible =>
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      TickerMode.valuesOf(context).enabled;
+
   void _maybeCelebrate(LiveGameState state) {
     final session = state.session ?? widget.session;
     final sessionStatus = session.state.toUpperCase();
@@ -106,6 +110,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final session = state.session ?? widget.session;
     if (_completedResultsQueued ||
         _completedResultsShown ||
+        !_isRouteAndTabVisible ||
         !_hasObservedLiveGame ||
         !_isCompletedGame(session) ||
         _celebrationQueued ||
@@ -115,7 +120,12 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     _completedResultsQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _completedResultsQueued = false;
-      if (!mounted || _completedResultsShown || _celebrationQueued) return;
+      if (!mounted ||
+          _completedResultsShown ||
+          _celebrationQueued ||
+          !_isRouteAndTabVisible) {
+        return;
+      }
       final latestState = ref.read(
         liveGameControllerProvider(widget.session.id),
       );
