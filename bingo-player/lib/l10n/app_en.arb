@@ -742,6 +742,7 @@
   "ticketDidNotWin": "This ticket did not win this game.",
   "winnerLabel": "Winner",
   "winningTicketTitle": "Winning Ticket",
+  "winningTicketsTitle": "Winning Tickets",
   "gameResultsTitle": "Game results",
   "winningTicketNotAvailable": "No winning ticket was recorded for this game.",
   "winningTicketLoadFailed": "Could not load the winning ticket. Check your connection and try again.",
