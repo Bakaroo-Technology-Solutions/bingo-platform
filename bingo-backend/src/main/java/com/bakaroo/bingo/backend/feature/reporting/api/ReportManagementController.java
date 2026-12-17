@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.feature.reporting.service.ReportManagementServi
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -43,7 +44,21 @@ public class ReportManagementController {
     @PostMapping("/saved-configurations/{id}/duplicate")
     public SavedReportResponse duplicate(@PathVariable String id,Authentication auth) { return service.duplicateSaved(id,auth); }
     @PostMapping("/saved-configurations/{id}/execute")
-    public ReportExecutionResponse executeSaved(@PathVariable String id,Authentication auth) { return service.executeSaved(id,auth); }
+    public ReportExecutionResponse executeSaved(@PathVariable String id,Authentication auth) {
+        SavedReportResponse saved=service.savedConfiguration(id,auth);
+        ReportExecutionResponse result=service.executeSaved(id,auth);
+        Object principal=auth==null?null:auth.getPrincipal();
+        User actor=principal instanceof BingoUserPrincipal userPrincipal?userPrincipal.getUser():null;
+        Map<String,Object> metadata=new java.util.LinkedHashMap<>();
+        metadata.put("reportId",result.reportId());
+        metadata.put("savedConfigurationId",id);
+        metadata.put("rowCount",result.totalRows());
+        metadata.put("from",saved.configuration().from());
+        metadata.put("to",saved.configuration().to());
+        metadata.put("filterNames",new TreeSet<>(saved.configuration().filters().keySet()));
+        audit.record(actor,"REPORT_EXECUTED","SAVED_REPORT",null,null,null,metadata);
+        return result;
+    }
 
     @GetMapping("/schedules")
     public List<ReportScheduleResponse> schedules(Authentication auth) { return service.schedules(auth); }

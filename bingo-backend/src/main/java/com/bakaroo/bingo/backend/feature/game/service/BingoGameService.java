@@ -1297,7 +1297,9 @@ public class BingoGameService {
 
         List<Integer> calledNumbers = currentCalledNumbers(sessionId);
         BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
-        boolean matches = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern);
+        boolean matches = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
+                pattern == BingoPatternType.BIG_Z && (session.getState() == GameSessionState.CLOSED
+                        || session.getState() == GameSessionState.SETTLED));
         WinClaim claim = new WinClaim();
         claim.setTicket(ticket);
         claim.setSession(session);
@@ -2115,6 +2117,15 @@ public class BingoGameService {
     }
 
     private WinClaimResponse toWinClaimResponse(WinClaim claim, PrizeEntitlement entitlement) {
+        BigDecimal prizeAmount = entitlement == null ? null : entitlement.getPrizeAmount();
+        String prizeCurrency = entitlement == null ? null : entitlement.getCurrency();
+        String nextAction = claimNextAction(claim, entitlement);
+        if (entitlement == null && claim.isServerValidationPassed()) {
+            prizeCurrency = claim.getSession().getCurrencySnapshot();
+            ClaimPrizePreview preview = calculateClaimPrizePreview(claim, winners);
+            prizeAmount = preview.amount();
+            if (preview.requiresSupport()) nextAction = "CONTACT_SUPPORT";
+        }
         return new WinClaimResponse(
                 claim.getId(),
                 claim.getTicket().getId(),
@@ -2139,17 +2150,26 @@ public class BingoGameService {
                 entitlement == null ? null : entitlement.getId(),
                 claim.getCreatedAt(),
                 claim.getUpdatedAt(),
-                entitlement == null
-                        ? (claim.isServerValidationPassed() ? winners.share(claim) : null)
-                        : entitlement.getPrizeAmount(),
-                entitlement == null
-                        ? (claim.isServerValidationPassed() ? claim.getSession().getCurrencySnapshot() : null)
-                        : entitlement.getCurrency(),
+                prizeAmount,
+                prizeCurrency,
                 entitlement == null ? null : entitlement.getStatus(),
                 entitlement == null ? null : entitlement.getSettlementPath(),
                 claim.getSession().getEndedAt() == null || claim.getSession().getClaimWindowSeconds() == null
                         ? null : claim.getSession().getEndedAt().plusSeconds(claim.getSession().getClaimWindowSeconds()),
-                claimNextAction(claim, entitlement), true);
+                nextAction, true);
+    }
+
+    static ClaimPrizePreview calculateClaimPrizePreview(WinClaim claim, GameWinnerService winners) {
+        try {
+            return new ClaimPrizePreview(winners.share(claim), false);
+        } catch (ConflictException conflict) {
+            log.warn("Unable to calculate prize preview for win claim {}: {}",
+                    claim.getId(), conflict.getCode());
+            return new ClaimPrizePreview(null, true);
+        }
+    }
+
+    record ClaimPrizePreview(BigDecimal amount, boolean requiresSupport) {
     }
 
     private String claimNextAction(WinClaim claim, PrizeEntitlement entitlement) {

@@ -17,6 +17,8 @@ class GameWinnerServiceTest {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());
+        var sessions = mock(GameSessionRepository.class);
+        when(sessions.isClosedOrSettled(42L)).thenReturn(false);
         var first = mock(Ticket.class);
         var later = mock(Ticket.class);
         var tied = mock(Ticket.class);
@@ -34,7 +36,7 @@ class GameWinnerServiceTest {
             d.setSequenceNo(n); d.setNumberDrawn(n); calls.add(d);
         }
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
-        var service = new GameWinnerService(tickets,draws,mapper);
+        var service = new GameWinnerService(tickets,draws,mapper,sessions);
         var result = service.winners(42L,BingoPatternType.LINE);
         assertEquals(5,result.sequence());
         assertEquals(List.of(10L,12L),result.ticketIds());
@@ -54,6 +56,8 @@ class GameWinnerServiceTest {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());
+        var sessions = mock(GameSessionRepository.class);
+        when(sessions.isClosedOrSettled(42L)).thenReturn(false);
         Ticket first = mock(Ticket.class);
         Ticket second = mock(Ticket.class);
         when(first.getId()).thenReturn(10L);
@@ -71,7 +75,7 @@ class GameWinnerServiceTest {
         }
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
 
-        var result = new GameWinnerService(tickets, draws, mapper)
+        var result = new GameWinnerService(tickets, draws, mapper, sessions)
                 .winners(42L, BingoPatternType.LINE, false);
         assertEquals(List.of(10L), result.ticketIds());
     }

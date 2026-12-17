@@ -425,6 +425,27 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(existingEntitlements, prizes.count());
     }
 
+    @Test void playerClaimHistorySurvivesAnUnavailablePrizePreview() {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        WinClaimResponse submitted = claim(ticket, one);
+        assertTrue(submitted.serverValidationPassed());
+        assertNull(submitted.entitlementId());
+
+        GameSession changedSession = sessions.findById(session).orElseThrow();
+        changedSession.setPrizesSnapshotJson("[]");
+        sessions.saveAndFlush(changedSession);
+
+        WinClaimResponse history = games.getMyWinClaims(
+                new BingoUserPrincipal(one),
+                org.springframework.data.domain.PageRequest.of(0, 10))
+                .getContent().getFirst();
+        assertEquals(submitted.id(), history.id());
+        assertNull(history.prizeAmount());
+        assertEquals("CONTACT_SUPPORT", history.nextAction());
+    }
+
     @Test void pendingClaimsBlockFinalSettlementAndClosedClaimsExpire() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); claim(ticket, one); state(GameSessionState.CLOSED);
         assertEquals("CLAIM_WINDOW_OPEN", assertThrows(ConflictException.class, () -> state(GameSessionState.SETTLED)).getCode());

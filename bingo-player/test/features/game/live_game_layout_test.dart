@@ -541,6 +541,8 @@ void main() {
       find.text('Prizes: LINE: 100 ETB · FULL HOUSE: 1,600 ETB'),
       findsOneWidget,
     );
+    expect(find.text('How to play'), findsNothing);
+    expect(find.text('Important rules'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1630,8 +1632,8 @@ void main() {
       find.descendant(of: rulesScroll, matching: find.byType(Scrollable)).first,
     );
     expect(scrollable.position.maxScrollExtent.isFinite, isTrue);
-    await tester.ensureVisible(find.text('Important rules'));
-    expect(find.text('Important rules'), findsOneWidget);
+    await tester.ensureVisible(find.text('Winning patterns'));
+    expect(find.text('Winning patterns'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

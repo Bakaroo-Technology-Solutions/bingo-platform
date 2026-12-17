@@ -106,6 +106,10 @@ public class ReportManagementService {
         return execution.execute(saved.reportId(), saved.configuration(), auth);
     }
 
+    public SavedReportResponse savedConfiguration(String id, Authentication auth) {
+        return savedById(id, ownerId(auth));
+    }
+
     public SavedReportResponse duplicateSaved(String id, Authentication auth) {
         SavedReportResponse original = savedById(id, ownerId(auth));
         return save(null, new SavedReportRequest(original.name() + " copy", original.reportId(),
@@ -169,12 +173,12 @@ public class ReportManagementService {
     public String queueManual(String id, Authentication auth) {
         long owner = ownerId(auth);
         ReportScheduleResponse schedule = scheduleById(id, owner);
-        ReportExecutionRequest config = scheduleConfig(id);
         registry.getVisible(schedule.reportId(), auth);
         jdbc.queryForObject("select id from scheduled_report_configurations where id=? and owner_user_id=? and deleted=false for update",String.class,id,owner);
         if (!jdbc.queryForList("select id from scheduled_report_executions where schedule_id=? and status in ('PENDING','RUNNING') for update",String.class,id).isEmpty())
             throw new ConflictException("REPORT_EXECUTION_ALREADY_ACTIVE","This report schedule already has an active execution");
-        String run=insertRun(id, schedule.reportId(), owner, "MANUAL", null, schedule.timezone());
+        Instant requestedAt=Instant.now();
+        String run=insertRun(id, schedule.reportId(), owner, "MANUAL", requestedAt, schedule.timezone());
         jdbc.update("update scheduled_report_configurations set last_execution_at=? where id=?",Instant.now(),id);
         return run;
     }
@@ -182,16 +186,20 @@ public class ReportManagementService {
     /** Atomic claim across backend instances: SKIP LOCKED prevents two pollers claiming the same schedule. */
     @Transactional
     public List<String> claimDue(Instant now, int maximum) {
-        List<DueSchedule> due = jdbc.query("select id,report_id,owner_user_id,timezone,frequency,local_execution_time,"+
+        List<DueSchedule> due = jdbc.query("select id,name,report_id,configuration_json,preferred_format,visible_columns_json,relative_period,owner_user_id,timezone,frequency,local_execution_time,"+
                 "day_of_week,day_of_month from scheduled_report_configurations s where enabled=true and deleted=false and next_execution_at<=? "+
                 "and not exists (select 1 from scheduled_report_executions e where e.schedule_id=s.id and e.status in ('PENDING','RUNNING')) "+
                 "order by next_execution_at limit ? for update skip locked", (rs,n) -> new DueSchedule(
-                        rs.getString("id"),rs.getString("report_id"),rs.getLong("owner_user_id"),rs.getString("timezone"),
+                        rs.getString("id"),rs.getString("name"),rs.getString("report_id"),rs.getString("configuration_json"),
+                        rs.getString("preferred_format"),rs.getString("visible_columns_json"),rs.getString("relative_period"),
+                        rs.getLong("owner_user_id"),rs.getString("timezone"),
                         rs.getString("frequency"),rs.getTime("local_execution_time").toLocalTime(),
                         (Integer)rs.getObject("day_of_week"),(Integer)rs.getObject("day_of_month")), now, maximum);
         java.util.ArrayList<String> runIds = new java.util.ArrayList<>();
         for (DueSchedule item : due) {
-            String run = insertRun(item.id(), item.reportId(), item.owner(), "SCHEDULED", now, item.timezone());
+            ReportExecutionRequest snapshot = resolveRelativeRange(readConfig(item.configurationJson()),
+                    item.relativePeriod(), now, item.timezone());
+            String run = insertRun(item, snapshot, now);
             Instant next = ReportScheduleCalculator.next(now, item.frequency(), item.time(), ZoneId.of(item.timezone()),
                     item.dayOfWeek(), item.dayOfMonth());
             jdbc.update("update scheduled_report_configurations set next_execution_at=?,last_execution_at=? where id=?",
@@ -213,28 +221,35 @@ public class ReportManagementService {
         return claimed;
     }
 
+    private String insertRun(DueSchedule schedule, ReportExecutionRequest snapshot, Instant scheduledAt) {
+        String id=UUID.randomUUID().toString();
+        jdbc.update("insert into scheduled_report_executions(id,schedule_id,report_id,requested_by_user_id,execution_source,status,scheduled_for,reporting_timezone,configuration_snapshot_json,format_snapshot,visible_columns_snapshot_json,created_at) values(?,?,?,?,?,'PENDING',?,?,?,?,?,?)",
+                id,schedule.id(),schedule.reportId(),schedule.owner(),"SCHEDULED",scheduledAt,schedule.timezone(),
+                json(snapshot),schedule.format(),schedule.visibleColumnsJson(),Instant.now());
+        return id;
+    }
+
     public void executeRun(String runId) {
         long start = System.nanoTime();
         try {
             RunData run = jdbc.queryForObject("select e.id,e.schedule_id,e.requested_by_user_id,e.reporting_timezone,"+
-                    "s.report_id,s.configuration_json,s.preferred_format,s.visible_columns_json from scheduled_report_executions e " +
-                    "join scheduled_report_configurations s on s.id=e.schedule_id where e.id=?", (rs,n) ->
+                    "e.report_id,e.configuration_snapshot_json,e.format_snapshot,e.visible_columns_snapshot_json from scheduled_report_executions e where e.id=?", (rs,n) ->
                     new RunData(rs.getString("id"),rs.getString("schedule_id"),rs.getLong("requested_by_user_id"),
                             rs.getString("reporting_timezone"),rs.getString("report_id"),
-                            readConfig(rs.getString("configuration_json")),rs.getString("preferred_format"),readColumns(rs.getString("visible_columns_json"))), runId);
+                            readConfig(rs.getString("configuration_snapshot_json")),rs.getString("format_snapshot"),readColumns(rs.getString("visible_columns_snapshot_json"))), runId);
             Authentication auth = currentOwnerAuthentication(run.owner());
             ReportDefinition definition = registry.getVisible(run.reportId(), auth);
-            ReportExecutionRequest ranged = resolveRelativeRange(run.configuration(), run.scheduleId(), run.timezone());
-            ReportExecutionResponse result = execution.executeAll(run.reportId(), ranged, auth);
+            execution.validateRequest(definition, run.configuration());
+            ReportExecutionResponse result = execution.executeAll(run.reportId(), run.configuration(), auth);
             ReportDefinition selectedDefinition=withColumns(definition,run.visibleColumns());
-            ReportDocumentExporter.Exported generated=documentExporter.export(run.format(),selectedDefinition,result,ranged,csv);
+            ReportDocumentExporter.Exported generated=documentExporter.export(run.format(),selectedDefinition,result,run.configuration(),csv);
             byte[] file=generated.bytes();
             if (file.length > maxArtifactBytes) throw new IllegalStateException("Report export exceeds the configured artifact limit");
             Instant completed = Instant.now();
             jdbc.update("update scheduled_report_executions set status='COMPLETED',completed_at=?,duration_millis=?,"+
                     "row_count=?,reporting_from=?,reporting_to=?,generated_file_name=?,generated_file_format=?,generated_file_content=?,file_expires_at=? " +
                     "where id=? and status='RUNNING'", completed, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
-                    System.nanoTime()-start), result.totalRows(), ranged.from(), ranged.to(), run.reportId()+"-"+runId+"."+generated.extension(),run.format().toUpperCase(),file,
+                    System.nanoTime()-start), result.totalRows(), run.configuration().from(), run.configuration().to(), run.reportId()+"-"+runId+"."+generated.extension(),run.format().toUpperCase(),file,
                     completed.plusSeconds((long)artifactRetentionDays*24*60*60), runId);
         } catch (Exception failure) {
             String detail = "Report execution failed (" + failure.getClass().getSimpleName() + ")";
@@ -303,12 +318,11 @@ public class ReportManagementService {
                 "where status='COMPLETED' and file_expires_at<=?", now);
     }
 
-    private ReportExecutionRequest resolveRelativeRange(ReportExecutionRequest config, String scheduleId, String zoneName) {
-        String period = jdbc.queryForObject("select relative_period from scheduled_report_configurations where id=?", String.class, scheduleId);
+    private ReportExecutionRequest resolveRelativeRange(ReportExecutionRequest config, String period, Instant scheduledAt, String zoneName) {
         ZoneId zone = ZoneId.of(zoneName);
         if ("FIXED_RANGE".equals(period)) return new ReportExecutionRequest(config.from(),config.to(),config.dateField(),
                 zoneName,config.filters(),config.page(),config.pageSize(),config.sortBy(),config.sortDirection(),config.groupBy());
-        LocalDate today = LocalDate.now(zone);
+        LocalDate today = scheduledAt.atZone(zone).toLocalDate();
         LocalDate from;
         LocalDate to = today.plusDays(1);
         switch (period) {
@@ -324,11 +338,6 @@ public class ReportManagementService {
         return new ReportExecutionRequest(from.atStartOfDay(zone).toInstant(), to.atStartOfDay(zone).toInstant(),
                 config.dateField(), zoneName, config.filters(), config.page(), config.pageSize(), config.sortBy(),
                 config.sortDirection(), config.groupBy());
-    }
-
-    private ReportExecutionRequest scheduleConfig(String id) {
-        return jdbc.queryForObject("select configuration_json from scheduled_report_configurations where id=?",
-                (rs,n) -> readConfig(rs.getString(1)), id);
     }
 
     private Authentication currentOwnerAuthentication(long owner) {
@@ -355,14 +364,19 @@ public class ReportManagementService {
     private Instant next(ScheduledReportRequest r, Instant now) { return ReportScheduleCalculator.next(now,
             r.frequency().toUpperCase(), r.localExecutionTime(), ZoneId.of(r.timezone()), r.dayOfWeek(), r.dayOfMonth()); }
     private Instant nextFromStored(String id, Instant now) {
-        DueSchedule item=jdbc.queryForObject("select id,report_id,owner_user_id,timezone,frequency,local_execution_time,day_of_week,day_of_month from scheduled_report_configurations where id=?",
-                (rs,n)->new DueSchedule(rs.getString("id"),rs.getString("report_id"),rs.getLong("owner_user_id"),rs.getString("timezone"),rs.getString("frequency"),rs.getTime("local_execution_time").toLocalTime(),(Integer)rs.getObject("day_of_week"),(Integer)rs.getObject("day_of_month")),id);
+        DueSchedule item=jdbc.queryForObject("select id,name,report_id,configuration_json,preferred_format,visible_columns_json,relative_period,owner_user_id,timezone,frequency,local_execution_time,day_of_week,day_of_month from scheduled_report_configurations where id=?",
+                (rs,n)->new DueSchedule(rs.getString("id"),rs.getString("name"),rs.getString("report_id"),rs.getString("configuration_json"),rs.getString("preferred_format"),rs.getString("visible_columns_json"),rs.getString("relative_period"),rs.getLong("owner_user_id"),rs.getString("timezone"),rs.getString("frequency"),rs.getTime("local_execution_time").toLocalTime(),(Integer)rs.getObject("day_of_week"),(Integer)rs.getObject("day_of_month")),id);
         return ReportScheduleCalculator.next(now,item.frequency(),item.time(),ZoneId.of(item.timezone()),item.dayOfWeek(),item.dayOfMonth());
     }
     private String insertRun(String scheduleId,String reportId,long owner,String source,Instant scheduled,String timezone) {
+        ReportScheduleResponse schedule=scheduleById(scheduleId,owner);
+        Instant executionAt=scheduled==null?Instant.now():scheduled;
+        ReportExecutionRequest snapshot=resolveRelativeRange(schedule.configuration(),schedule.relativePeriod(),
+                executionAt,timezone);
         String id=UUID.randomUUID().toString();
-        jdbc.update("insert into scheduled_report_executions(id,schedule_id,report_id,requested_by_user_id,execution_source,status,scheduled_for,reporting_timezone,created_at) values(?,?,?,?,?,'PENDING',?,?,?)",
-                id,scheduleId,reportId,owner,source,scheduled,timezone,Instant.now()); return id;
+        jdbc.update("insert into scheduled_report_executions(id,schedule_id,report_id,requested_by_user_id,execution_source,status,scheduled_for,reporting_timezone,configuration_snapshot_json,format_snapshot,visible_columns_snapshot_json,created_at) values(?,?,?,?,?,'PENDING',?,?,?,?,?,?)",
+                id,scheduleId,reportId,owner,source,scheduled,timezone,json(snapshot),schedule.preferredFormat(),
+                json(schedule.visibleColumns()),Instant.now()); return id;
     }
     private void validateFormat(ReportDefinition d,String format) { if (format==null || !d.exportFormats().contains(format.toUpperCase())) throw new BadRequestException("INVALID_REPORT_FORMAT","Export format is not supported for this report"); }
     private void validateConfiguration(ReportDefinition d,ReportExecutionRequest c) { execution.validateRequest(d,c); }
@@ -390,6 +404,8 @@ public class ReportManagementService {
     }
     private static NotFoundException notFound() { return new NotFoundException("REPORT_CONFIGURATION_NOT_FOUND","Report configuration was not found"); }
     private Map<String,Object> rowMap(ResultSet rs) throws SQLException { java.util.LinkedHashMap<String,Object> m=new java.util.LinkedHashMap<>(); for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i)); return m; }
-    private record DueSchedule(String id,String reportId,long owner,String timezone,String frequency,LocalTime time,Integer dayOfWeek,Integer dayOfMonth) {}
+    private record DueSchedule(String id,String name,String reportId,String configurationJson,String format,
+            String visibleColumnsJson,String relativePeriod,long owner,String timezone,String frequency,
+            LocalTime time,Integer dayOfWeek,Integer dayOfMonth) {}
     private record RunData(String id,String scheduleId,long owner,String timezone,String reportId,ReportExecutionRequest configuration,String format,List<String> visibleColumns) {}
 }

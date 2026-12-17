@@ -1,6 +1,6 @@
 # Account, private game, support, and system notifications
 
-Migration `V95__account_private_support_notification_events.sql` adds multilingual templates and channel defaults for the account, verification, security, private-game, and customer-support events wired in this phase. Templates are snapshotted by the existing notification outbox when the source transaction enqueues the event. Player language continues to come from the existing account language preference; unsupported translations fall back to English. No new account statuses or authentication behavior were introduced.
+Migration `V96__account_private_support_notification_events.sql` adds multilingual templates and channel defaults for the account, verification, security, private-game, and customer-support events wired in this phase. Templates are snapshotted by the existing notification outbox when the source transaction enqueues the event. Player language continues to come from the existing account language preference; unsupported translations fall back to English. No new account statuses or authentication behavior were introduced.
 
 ## Connected business events
 

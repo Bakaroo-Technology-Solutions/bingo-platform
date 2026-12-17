@@ -18,6 +18,7 @@ import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/player_content/presentation/game_history_screen.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
+import 'package:bingo_player/src/features/lobby/presentation/game_rules_screen.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
@@ -456,32 +457,73 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                   purchasesEnabled: purchasesEnabled,
                 ),
                 Consumer(
-                  builder: (context, ref, child) => ref
-                      .watch(upcomingSessionsProvider)
-                      .when(
-                        skipLoadingOnRefresh: true,
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (error, stack) => AppStatusView(
-                          title: localizations.errorGeneric,
-                          message: localizations.lobbyLoadError,
-                          onAction: () => unawaited(_refreshSessions()),
-                        ),
-                        data: (upcomingSessions) => _SessionList(
-                          sessions: upcomingSessions
-                            ..sort(
+                  builder: (context, ref, child) {
+                    final ticketCountsAsync =
+                        ref.watch(authSessionControllerProvider).isAuthenticated
+                        ? ref.watch(myGameSessionTicketCountsProvider)
+                        : null;
+                    return ref
+                        .watch(upcomingSessionsProvider)
+                        .when(
+                          skipLoadingOnRefresh: true,
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (error, stack) => AppStatusView(
+                            title: localizations.errorGeneric,
+                            message: localizations.lobbyLoadError,
+                            onAction: () => unawaited(_refreshSessions()),
+                          ),
+                          data: (upcomingSessions) {
+                            upcomingSessions.sort(
                               (a, b) => a.scheduledStartAt.compareTo(
                                 b.scheduledStartAt,
                               ),
-                            ),
-                          emptyTitle: localizations.noUpcomingGames,
-                          emptyBody: localizations.lobbyEmptyBody,
-                          onRefresh: _refreshSessions,
-                          onBuy: (session) =>
-                              buySessionTickets(context, ref, session),
-                          purchasesEnabled: purchasesEnabled,
-                        ),
-                      ),
+                            );
+                            final sessions = ticketCountsAsync == null
+                                ? _SessionList(
+                                    sessions: upcomingSessions,
+                                    emptyTitle: localizations.noUpcomingGames,
+                                    emptyBody: localizations.lobbyEmptyBody,
+                                    onRefresh: _refreshSessions,
+                                    onBuy: (session) => buySessionTickets(
+                                      context,
+                                      ref,
+                                      session,
+                                    ),
+                                    purchasesEnabled: purchasesEnabled,
+                                  )
+                                : ticketCountsAsync.when(
+                                    skipLoadingOnRefresh: true,
+                                    skipLoadingOnReload: true,
+                                    loading: () => const Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                    error: (error, stack) => AppStatusView(
+                                      title: localizations.errorGeneric,
+                                      message:
+                                          localizations.gameHistoryLoadError,
+                                      onAction: () => ref.invalidate(
+                                        myGameSessionTicketCountsProvider,
+                                      ),
+                                    ),
+                                    data: (myGames) => _SessionList(
+                                      sessions: upcomingSessions,
+                                      ownedTicketCounts: myGames.ticketCounts,
+                                      emptyTitle: localizations.noUpcomingGames,
+                                      emptyBody: localizations.lobbyEmptyBody,
+                                      onRefresh: _refreshSessions,
+                                      onBuy: (session) => buySessionTickets(
+                                        context,
+                                        ref,
+                                        session,
+                                      ),
+                                      purchasesEnabled: purchasesEnabled,
+                                    ),
+                                  );
+                            return sessions;
+                          },
+                        );
+                  },
                 ),
                 Consumer(
                   builder: (context, ref, child) => ref
@@ -701,7 +743,7 @@ class _MyGamesList extends ConsumerWidget {
               child: TextButton.icon(
                 onPressed: () => ref.invalidate(myWinClaimsProvider),
                 icon: const Icon(Icons.refresh),
-                label: Text(localizations.gameHistoryLoadError),
+                label: Text(localizations.winClaimsLoadError),
               ),
             ),
           if (completedGames.isEmpty)
@@ -1192,7 +1234,8 @@ class _SessionList extends StatelessWidget {
                               key: ValueKey('session-details-${session.id}'),
                               onPressed: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => const GameRulesScreen(),
+                                  builder: (_) =>
+                                      GameRulesScreen(session: session),
                                 ),
                               ),
                               child: Text(localizations.gameRules),
@@ -1219,7 +1262,12 @@ class _SessionList extends StatelessWidget {
                                           SnackBar(content: Text(message)),
                                         );
                                       },
-                                child: Text(localizations.buyTicketsButton),
+                                child: Text(
+                                  ownedTicketCount != null &&
+                                          ownedTicketCount > 0
+                                      ? localizations.buyMoreTicketsButton
+                                      : localizations.buyTicketsButton,
+                                ),
                               ),
                             ),
                           ] else ...[

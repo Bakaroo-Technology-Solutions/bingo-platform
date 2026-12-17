@@ -17,6 +17,12 @@ import jakarta.persistence.LockModeType;
 
 public interface GameSessionRepository extends JpaRepository<GameSession, Long> {
 
+        @Query("select case when count(s)>0 then true else false end from GameSession s "
+                        + "where s.id=:sessionId and s.state in ("
+                        + "com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.CLOSED, "
+                        + "com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.SETTLED)")
+        boolean isClosedOrSettled(@Param("sessionId") Long sessionId);
+
         @Query("""
                         select s from GameSession s
                         where (:state is null or s.state = :state)
