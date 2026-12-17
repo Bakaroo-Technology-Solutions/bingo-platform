@@ -1141,7 +1141,9 @@ public class BingoGameService {
 
         List<Integer> calledNumbers = currentCalledNumbers(sessionId);
         BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
-        boolean matches = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern);
+        boolean matches = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
+                pattern == BingoPatternType.BIG_Z && (session.getState() == GameSessionState.CLOSED
+                        || session.getState() == GameSessionState.SETTLED));
         WinClaim claim = new WinClaim();
         claim.setTicket(ticket);
         claim.setSession(session);

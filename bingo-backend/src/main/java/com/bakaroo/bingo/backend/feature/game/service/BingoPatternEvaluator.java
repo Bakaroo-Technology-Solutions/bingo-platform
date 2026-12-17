@@ -39,6 +39,8 @@ public class BingoPatternEvaluator {
             shape(".....", "..#..", ".###.", "..#..", "....."));
     private static final List<List<String>> BIG_Z = List.of(
             shape("#####", "...#.", "..#..", ".#...", "#####"));
+    private static final List<List<String>> LEGACY_BIG_Z = List.of(
+            shape("#####", "....#", "...#.", "..#..", "#####"));
     private static final List<List<String>> BIG_H = List.of(
             shape("#...#", "#...#", "#####", "#...#", "#...#"));
     private static final List<List<String>> BIG_U = List.of(
@@ -46,6 +48,11 @@ public class BingoPatternEvaluator {
     private static final List<List<String>> HALF_HOUSE = halfHouseShapes();
 
     public boolean matches(BingoCard card, Set<Integer> calledNumbers, BingoPatternType patternType) {
+        return matches(card, calledNumbers, patternType, false);
+    }
+
+    public boolean matches(BingoCard card, Set<Integer> calledNumbers, BingoPatternType patternType,
+            boolean preserveLegacyBigZ) {
         return switch (patternType) {
             case LINE -> completedLines(card, calledNumbers) >= 1;
             case TWO_LINES -> completedLines(card, calledNumbers) >= 2;
@@ -68,7 +75,7 @@ public class BingoPatternEvaluator {
             case SMALL_X -> matchesAnyShape(card, calledNumbers, SMALL_X);
             case SMALL_T -> matchesAnyShape(card, calledNumbers, SMALL_T);
             case SMALL_CROSS -> matchesAnyShape(card, calledNumbers, SMALL_CROSS);
-            case BIG_Z -> matchesAnyShape(card, calledNumbers, BIG_Z);
+            case BIG_Z -> matchesAnyShape(card, calledNumbers, preserveLegacyBigZ ? LEGACY_BIG_Z : BIG_Z);
             case BIG_H -> matchesAnyShape(card, calledNumbers, BIG_H);
             case BIG_U -> matchesAnyShape(card, calledNumbers, BIG_U);
             case HALF_HOUSE -> matchesAnyShape(card, calledNumbers, HALF_HOUSE);
@@ -79,6 +86,10 @@ public class BingoPatternEvaluator {
     public int completedLines(BingoCard card, Set<Integer> calledNumbers) {
         return horizontalLines(card, calledNumbers) + verticalLines(card, calledNumbers)
                 + diagonalLines(card, calledNumbers);
+    }
+
+    public boolean matchesLegacyBigZ(BingoCard card, Set<Integer> calledNumbers) {
+        return matchesAnyShape(card, calledNumbers, LEGACY_BIG_Z);
     }
 
     private int horizontalLines(BingoCard card, Set<Integer> calledNumbers) {

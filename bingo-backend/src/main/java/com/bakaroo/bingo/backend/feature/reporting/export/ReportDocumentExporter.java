@@ -38,17 +38,19 @@ public class ReportDocumentExporter {
                 entry(zip,"xl/_rels/workbook.xml.rels","<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
                 StringBuilder sheet=new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
                 int row=1;
-                for(String[] meta:metadata(d,r,q)) { sheet.append("<row r=\"").append(row).append("\">"); cell(sheet,1,meta[0],false);cell(sheet,2,meta[1],false);sheet.append("</row>");row++; }
+                for(String[] meta:metadata(d,r,q)) { sheet.append("<row r=\"").append(row).append("\">"); cell(sheet,1,row,meta[0],false);cell(sheet,2,row,meta[1],false);sheet.append("</row>");row++; }
                 sheet.append("<row r=\"").append(row).append("\">");
-                for(int i=0;i<d.columns().size();i++)cell(sheet,i+1,d.columns().get(i).label(),false);
+                for(int i=0;i<d.columns().size();i++)cell(sheet,i+1,row,d.columns().get(i).label(),false);
                 sheet.append("</row>");row++;
                 for(Map<String,Object> values:r.rows()) {
                     sheet.append("<row r=\"").append(row).append("\">");
                     for(int i=0;i<d.columns().size();i++) {
                         ReportColumnDefinition col=d.columns().get(i);
                         Object value=col.sensitive()?"[REDACTED]":values.get(col.key());
-                        boolean numeric=value instanceof Number && (col.dataType()==ReportDataType.INTEGER || col.dataType()==ReportDataType.DECIMAL || col.dataType()==ReportDataType.CURRENCY);
-                        cell(sheet,i+1,value==null?"":String.valueOf(value),numeric);
+                        String text=value==null?"":String.valueOf(value);
+                        boolean numeric=value instanceof Number && (col.dataType()==ReportDataType.INTEGER || col.dataType()==ReportDataType.DECIMAL || col.dataType()==ReportDataType.CURRENCY)
+                                && !exceedsExcelPrecision(text);
+                        cell(sheet,i+1,row,text,numeric);
                     }
                     sheet.append("</row>");row++;
                 }
@@ -59,11 +61,19 @@ public class ReportDocumentExporter {
         } catch(Exception e) { throw new IllegalStateException("Unable to generate XLSX report",e); }
     }
 
-    private void cell(StringBuilder out,int column,String value,boolean numeric) {
-        String ref=columnName(column);
+    private void cell(StringBuilder out,int column,int row,String value,boolean numeric) {
+        String ref=columnName(column)+row;
         String clean=value.length()>32767?value.substring(0,32767):value;
         if(numeric) out.append("<c r=\"").append(ref).append("\" t=\"n\"><v>").append(xml(clean)).append("</v></c>");
         else out.append("<c r=\"").append(ref).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(xml(clean)).append("</t></is></c>");
+    }
+
+    private boolean exceedsExcelPrecision(String value) {
+        String digits=value.replaceAll("[^0-9]", "");
+        int firstSignificant=0;
+        while(firstSignificant<digits.length() && digits.charAt(firstSignificant)=='0') firstSignificant++;
+        digits=digits.substring(firstSignificant);
+        return digits.length()>15;
     }
 
     private byte[] pdf(ReportDefinition d,ReportExecutionResponse r,ReportExecutionRequest q) {

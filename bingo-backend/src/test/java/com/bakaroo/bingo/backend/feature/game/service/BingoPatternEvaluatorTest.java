@@ -109,6 +109,14 @@ class BingoPatternEvaluatorTest {
     }
 
     @Test
+    void closedSessionCanEvaluateThePreviouslyPublishedBigZShape() {
+        assertTrue(evaluator.matches(card, Set.of(1, 2, 3, 4, 5, 10, 13, 17, 20, 21, 22, 23, 24),
+                BingoPatternType.BIG_Z, true));
+        assertFalse(evaluator.matches(card, Set.of(1, 2, 3, 4, 5, 10, 13, 17, 20, 21, 22, 23, 24),
+                BingoPatternType.BIG_Z));
+    }
+
+    @Test
     void outerFrameRequiresTheEntireBorder() {
         Set<Integer> border = Set.of(1, 2, 3, 4, 5, 6, 10, 11, 14, 15, 19, 20, 21, 22, 23, 24);
         assertTrue(evaluator.matches(card, border, BingoPatternType.OUTER_FRAME));

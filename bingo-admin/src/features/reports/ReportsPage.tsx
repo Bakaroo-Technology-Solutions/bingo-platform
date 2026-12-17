@@ -33,6 +33,7 @@ function safeTimezone(value: string | null, fallback: string) {
 
 function dateInZone(value: string, timezone: string, end = false) {
   const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return "";
   const target = Date.UTC(year, month - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0);
   let instant = target;
   for (let i = 0; i < 3; i += 1) {
@@ -41,7 +42,7 @@ function dateInZone(value: string, timezone: string, end = false) {
     const represented = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"), end ? 999 : 0);
     instant += target - represented;
   }
-  return new Date(instant).toISOString();
+  return Number.isFinite(instant) ? new Date(instant).toISOString() : "";
 }
 
 function initialFavorites() {
@@ -130,10 +131,15 @@ export function ReportsPage() {
 
   const request = useMemo<ReportExecutionRequest | null>(() => {
     if (!selected) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      || Number.isNaN(Date.parse(`${from}T00:00:00Z`)) || Number.isNaN(Date.parse(`${to}T00:00:00Z`))) return null;
     const applicable: Record<string, string> = {};
     selected.filters.forEach(({ key }) => { if (filters[key]?.trim()) applicable[key] = filters[key].trim(); });
+    const zonedFrom=dateInZone(from,timezone);
+    const zonedTo=dateInZone(to,timezone,true);
+    if(!zonedFrom||!zonedTo)return null;
     return {
-      from: dateInZone(from, timezone), to: new Date(new Date(dateInZone(to, timezone, true)).getTime() + 1).toISOString(),
+      from: zonedFrom, to: new Date(new Date(zonedTo).getTime() + 1).toISOString(),
       dateField: selected.supportedDateFields.includes(dateField) ? dateField : selected.supportedDateFields[0], timezone, filters: applicable,
       page, pageSize: Math.min(pageSize, selected.maximumPageSize),
       sortBy: selected.sortableColumns.includes(sortBy) ? sortBy : undefined, sortDirection,
@@ -151,7 +157,7 @@ export function ReportsPage() {
     const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${selectedId}.${activeExportFormat.toLowerCase() === "print" ? "html" : activeExportFormat.toLowerCase()}`; link.click(); URL.revokeObjectURL(url);
   } });
   const result: ReportExecutionResponse | undefined = searchParams.get("run") === "1" ? reportQuery.data : undefined;
-  const invalidRange = Boolean(request && (new Date(request.from) >= new Date(request.to)
+  const invalidRange = !request || Boolean(request && (new Date(request.from) >= new Date(request.to)
     || new Date(request.to).getTime() - new Date(request.from).getTime() > (selected?.maximumPeriodDays ?? 366) * 86400000));
   const visibleColumns = selected?.columns.filter((column) => !hiddenColumns.includes(column.key)) ?? [];
   const managementView = location.pathname === "/reports/saved" ? "saved"
