@@ -743,7 +743,7 @@ class _MyGamesList extends ConsumerWidget {
               child: TextButton.icon(
                 onPressed: () => ref.invalidate(myWinClaimsProvider),
                 icon: const Icon(Icons.refresh),
-                label: Text(localizations.gameHistoryLoadError),
+                label: Text(localizations.winClaimsLoadError),
               ),
             ),
           if (completedGames.isEmpty)

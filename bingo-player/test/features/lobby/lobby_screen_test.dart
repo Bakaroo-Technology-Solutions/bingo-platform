@@ -174,6 +174,29 @@ void main() {
     },
   );
 
+  testWidgets('win-claims failures do not misreport loaded game history', (
+    tester,
+  ) async {
+    final history = _PlayerContentApi([
+      [_historyEntry(81, sessionState: 'SETTLED')],
+    ]);
+    await tester.pumpWidget(
+      _app(
+        _LobbyRepository(sessions: []),
+        history: history,
+        gameRepository: _FakeGameRepository(
+          ownedTicketCount: 0,
+          failClaims: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('completed-game-81')), findsOneWidget);
+    expect(find.text('Unable to load prize claims.'), findsOneWidget);
+    expect(find.text('Unable to load game history.'), findsNothing);
+  });
+
   testWidgets(
     'My Games lists active games above only the last seven days of completed games',
     (tester) async {
@@ -1175,6 +1198,7 @@ class _FakeGameRepository extends GameRepository {
   _FakeGameRepository({
     required this.ownedTicketCount,
     this.claims = const [],
+    this.failClaims = false,
     this.purchaseSession,
   }) : super(GameApi(Dio()));
 
@@ -1185,20 +1209,24 @@ class _FakeGameRepository extends GameRepository {
 
   final int ownedTicketCount;
   final List<WinClaimRecord> claims;
+  final bool failClaims;
 
   @override
   Future<PageResult<WinClaimRecord>> getMyWinClaims({
     required int page,
     required int size,
-  }) async => PageResult(
-    content: page == 0 ? claims : const [],
-    page: page,
-    size: size,
-    totalElements: claims.length,
-    totalPages: claims.isEmpty ? 0 : 1,
-    first: page == 0,
-    last: true,
-  );
+  }) async {
+    if (failClaims) throw Exception('offline');
+    return PageResult(
+      content: page == 0 ? claims : const [],
+      page: page,
+      size: size,
+      totalElements: claims.length,
+      totalPages: claims.isEmpty ? 0 : 1,
+      first: page == 0,
+      last: true,
+    );
+  }
 
   @override
   Future<PageResult<TicketResponse>> getMyTickets(

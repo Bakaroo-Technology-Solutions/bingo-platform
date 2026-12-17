@@ -830,6 +830,7 @@
   "messagesEmpty": "ገና መልእኽቲ የብልካን።",
   "gameHistoryTitle": "ቲኬታተይ",
   "gameHistoryLoadError": "ታሪኽ ጸወታ ክጽዕን ኣይከኣለን።",
+  "winClaimsLoadError": "ሕቶታት ዓስቢ ክጽዕኑ ኣይከኣሉን።",
   "gameHistoryEmpty": "ገና ቲኬት ኣይገዛእካን። ናይ መጻኢን ቀጥታዊን ጸወታታት ቲኬታትካ ኣብዚ ክረኣዩ እዮም።",
   "selectMultipleCards": "ብዙሓት ካርድታት ምረጽ",
   "selectMultipleCardsDescription": "ንሰሌዳኻ ብዙሓት ቲኬታት ምረጽ።",
