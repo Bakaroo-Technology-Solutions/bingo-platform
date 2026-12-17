@@ -11,7 +11,7 @@
 | Working tree | Already dirty before this review; numerous reporting, accounting, admin, docs and unrelated changes/untracked files. All were preserved. |
 | Backend | Maven artifact `com.bakaroo.bingo:bingo-backend:0.0.1-SNAPSHOT`; Spring Boot parent `4.1.1`; Java target 25. |
 | Admin | `bingo-admin` version `0.1.0`; React/Vite application. |
-| Schema | Latest checked-in migration is `V83__saved_and_scheduled_reports.sql`. Whether V83 has been applied to any running database was not verifiable. |
+| Schema | Latest checked-in migration is `V86__saved_report_visible_columns.sql`. Whether V86 has been applied to any running database was not verifiable. |
 | Test environment | Windows workspace `D:\GitHub\bingo-platform`; repository source, unit/component tests and build tools available. No verified isolated MySQL test database was configured. |
 | Test credentials | No Admin or Player credentials were supplied. `BINGO_MAVEN_MYSQL_URL`, `BINGO_MAVEN_MYSQL_USERNAME`, and `BINGO_MAVEN_MYSQL_PASSWORD` were absent. Other environment values were not printed. |
 | Services / data | No authenticated backend/database environment or synthetic financial fixture set was established for this review. No production data was accessed. |
@@ -129,7 +129,7 @@ Other access-control boundaries: report endpoints have `ADMIN`/`SUPPORT` class a
 - **Reproduction:** Queue/claim a run, update the schedule before `executeRun` reads it, then compare execution `report_id` and output to the edited schedule.
 - **Expected:** An immutable execution snapshot captured at queue/claim time, or a locked edit policy preventing changes while pending/running.
 - **Actual:** Worker loads mutable schedule fields at execution time; no snapshot columns exist on the execution row.
-- **Evidence:** `bingo-backend/src/main/java/com/bakaroo/bingo/backend/feature/reporting/service/ReportManagementService.java` (`insertRun`, `executeRun`, `saveSchedule`); migration `V83__saved_and_scheduled_reports.sql`.
+- **Evidence:** `bingo-backend/src/main/java/com/bakaroo/bingo/backend/feature/reporting/service/ReportManagementService.java` (`insertRun`, `executeRun`, `saveSchedule`); migration `V85__saved_and_scheduled_reports.sql`.
 - **Remediation:** Persist report/config/format/columns/period snapshot on the execution row in the transaction that queues it; execute only that snapshot and add an edit-vs-claim concurrency integration test.
 
 ### OPS-02 — Synchronous export buffers the full result and file in memory
@@ -175,7 +175,7 @@ No live MySQL schema/migration test, `EXPLAIN`, N+1 check against realistic data
 | Playwright reporting E2E | PASS: `npm run e2e -- tests/e2e/reporting-center.spec.ts`, **2 tests passed** (English and Amharic, Chromium). API calls were mocked; this is UI workflow/layout coverage only. |
 | Full Maven suite / MySQL integration / financial fixture tests | BLOCKED: `MySqlIntegrationTest` requires `BINGO_MAVEN_MYSQL_URL`, username and password plus verifies a restricted disposable `bingo_maven_test` schema; those variables are absent. No mock result was substituted for financial integration verification. |
 | Player app regression | NOT RUN; this review did not change Player code, but backend behavior was not exercised against the app. |
-| Migration test | BLOCKED; V83 was not applied to an isolated database. |
+| Migration test | BLOCKED; V86 was not applied to an isolated database. |
 
 Executed reporting checks had **404 passing tests** total (36 backend unit + 366 Admin Vitest + 2 mocked Playwright); this total excludes lint/build, which passed, and does not include blocked MySQL integration tests. No failures or errors occurred in the executed suites. The separate full backend integration/regression suite was not executed because its required isolated database credentials were unavailable.
 
@@ -188,7 +188,7 @@ Before reconsidering release:
 1. Fix SEC-01 and add role-based JSON response tests for both Admin and Support; extend API authorization and cross-account download/history tests.
 2. Add audit events for saved report execution and reporting configuration/schedule changes without recording filter values or report contents.
 3. Snapshot the full report definition/configuration on each scheduled execution; verify edit/claim races using isolated MySQL and multiple workers/instances.
-4. Provision the approved disposable MySQL test database, apply all migrations including V83, and run synthetic exact-decimal scenarios for journals, wallets, deposits, withdrawals, tickets/refunds, prizes, rewards, reversals, failures, pending states and game cancellations.
+4. Provision the approved disposable MySQL test database, apply all migrations including V86, and run synthetic exact-decimal scenarios for journals, wallets, deposits, withdrawals, tickets/refunds, prizes, rewards, reversals, failures, pending states and game cancellations.
 5. Reconcile trial balance and wallet liabilities against authoritative ledger fixtures; prove deposits are not revenue and retention threshold is not commission; prove diagnostic reports do not mutate sources.
 6. Execute Admin and backend E2E tests with real test-role accounts, export/download tests, DST/timezone cases, and Player smoke tests.
 7. Measure query plans, heap, pool usage and game/payment latency under concurrent representative reporting/export loads; reduce limits or isolate read capacity if required.

@@ -1,6 +1,6 @@
 # Saved and scheduled reporting operations
 
-Saved report configurations and scheduled report execution run inside `bingo-backend`. Flyway migration `V83` stores owner-scoped configurations, schedules, execution history and private generated artifacts in MySQL. No external scheduler, batch framework, public file bucket or email delivery is used.
+Saved report configurations and scheduled report execution run inside `bingo-backend`. Flyway migration `V85` stores owner-scoped configurations, schedules, execution history and private generated artifacts in MySQL. No external scheduler, batch framework, public file bucket or email delivery is used.
 
 ## Access and API
 

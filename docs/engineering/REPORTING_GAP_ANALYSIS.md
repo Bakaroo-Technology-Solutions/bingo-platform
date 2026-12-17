@@ -6,7 +6,7 @@
 
 The React Admin `/reports` page exposes seven report types. Backend reporting is distributed across Admin controllers and operational screens rather than a common reporting API. Additional existing read APIs cover dashboard snapshots, ledger journals, trial balance, wallet reconciliation, and a ledger-backfill preview. This is a useful foundation for an Analytics Center, but it is not yet a unified center with saved report definitions, consistent dimensions, exports, groupings, or scheduled delivery.
 
-The source contains useful transaction-level data for deposits, withdrawals, tickets/refunds, claims/prizes, promotional grants, wallet adjustments/transfers, audit events, and sessions. Flyway V81 adds a double-entry ledger and V82 audited backfill plans. The ledger documentation calls its mapping a draft and explicitly says it is not Finance approval or production release authorization. Therefore the journal and wallet-reconciliation views are operational controls; they are not, by themselves, approved statutory statements or proof of bank settlement.
+The source contains useful transaction-level data for deposits, withdrawals, tickets/refunds, claims/prizes, promotional grants, wallet adjustments/transfers, audit events, and sessions. Flyway V81 adds a double-entry ledger and V84 audited backfill plans. The ledger documentation calls its mapping a draft and explicitly says it is not Finance approval or production release authorization. Therefore the journal and wallet-reconciliation views are operational controls; they are not, by themselves, approved statutory statements or proof of bank settlement.
 
 Classification totals in the catalog: **44 report families** — 7 EXISTING, 5 PARTIAL, 21 AVAILABLE from current data, 9 DATA GAP, and 2 NOT APPLICABLE. Several families intentionally combine candidate variants that should be filters or drilldowns, not separate reports. Priorities are planning guidance, not a product commitment.
 
@@ -50,7 +50,7 @@ The page supports date ranges and report-specific query/status filters, not a ge
 | Authentication | `authentication_attempt_buckets`, admin last-login fields, audit/security events where emitted | Bucket table is a throttle mechanism (keyed hash/counters/window/lock), not a full immutable login event stream. |
 | Scheduled operations | backend `@Scheduled` jobs and log output | There is no durable job-run history table in the reviewed job implementation. Logs are not an analytics dataset. |
 
-Key schema evidence includes migrations V1–V3, V6–V12, V19, V23, V25, V35, V40–V41, V48, V54–V60, V61–V69, V72–V82. `V59__drop_agent_module.sql` removes the legacy agent module; this catalog excludes agent reporting.
+Key schema evidence includes migrations V1–V3, V6–V12, V19, V23, V25, V35, V40–V41, V48, V54–V60, V61–V69, V72–V86. `V59__drop_agent_module.sql` removes the legacy agent module; this catalog excludes agent reporting.
 
 ## Gaps and constraints
 

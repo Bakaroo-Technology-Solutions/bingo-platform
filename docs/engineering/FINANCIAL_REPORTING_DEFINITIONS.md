@@ -2,7 +2,7 @@
 
 ## Authority and limitation
 
-The current ledger is an operational double-entry subledger. `docs/finance-ledger.md` marks its chart/mapping as an implementation draft, not Finance approval or production release authorization. Flyway V81 creates the double-entry tables; V82 adds audited backfill plans. `/api/v1/admin/finance/ledger/*` provides journal, trial-balance, wallet-reconciliation, line-less/unbalanced-journal diagnostic and backfill-preview views. Their existence does not prove complete historical coverage, bank settlement, statutory treatment, tax compliance or approved recognition policy.
+The current ledger is an operational double-entry subledger. `docs/finance-ledger.md` marks its chart/mapping as an implementation draft, not Finance approval or production release authorization. Flyway V81 creates the double-entry tables; V84 adds audited backfill plans. `/api/v1/admin/finance/ledger/*` provides journal, trial-balance, wallet-reconciliation, line-less/unbalanced-journal diagnostic and backfill-preview views. Their existence does not prove complete historical coverage, bank settlement, statutory treatment, tax compliance or approved recognition policy.
 
 The definitions below distinguish business events based on repository evidence. They do not replace Finance-approved accounting policy. Keep amounts separated by currency.
 
