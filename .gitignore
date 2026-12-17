@@ -104,6 +104,7 @@ key.properties
 *.mobileprovision
 /deployment/mobile/signing/
 /deployment/mobile/artifacts/
+/deployment/mobile/android-production-build-number
 /deployment/aws/github-actions.env
 /deployment/aws/github-actions-*.env
 /deployment-secrets-private.csv
