@@ -478,7 +478,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                           emptyBody: localizations.lobbyEmptyBody,
                           onRefresh: _refreshSessions,
                           onBuy: (session) =>
-                              _buyTickets(context, ref, session),
+                              buySessionTickets(context, ref, session),
                           purchasesEnabled: purchasesEnabled,
                         ),
                       ),
@@ -595,7 +595,7 @@ class _MyGamesTabState extends ConsumerState<_MyGamesTab> {
               unclaimedWinSessionIds: myGames.unclaimedWinSessionIds,
               onRefresh: widget.onRefresh,
               onOpenGame: _openCompletedGame,
-              onBuyMore: (session) => _buyTickets(context, ref, session),
+              onBuyMore: (session) => buySessionTickets(context, ref, session),
               purchasesEnabled: widget.purchasesEnabled,
             );
           },
@@ -704,12 +704,15 @@ class _MyGamesList extends ConsumerWidget {
                 label: Text(localizations.gameHistoryLoadError),
               ),
             ),
-          if (completedGames.isEmpty) ...[
-            AppStatusView(
-              title: localizations.noCompletedGames,
-              message: localizations.completedGamesEmptyBody,
-            ),
-          ] else
+          if (completedGames.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                localizations.noCompletedGames,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
             for (final game in completedGames)
               _CompletedGameCard(
                 sessionId: game.key,
@@ -1266,11 +1269,12 @@ class _SessionList extends StatelessWidget {
   }
 }
 
-Future<void> _buyTickets(
+Future<void> buySessionTickets(
   BuildContext context,
   WidgetRef ref,
-  GameSession session,
-) async {
+  GameSession session, {
+  bool openGameAfterPurchase = true,
+}) async {
   final localizations = AppLocalizations.of(context)!;
   final int owned;
   try {
@@ -1568,7 +1572,7 @@ Future<void> _buyTickets(
         ],
       ),
     );
-    if (result.purchasedCount > 0 && context.mounted) {
+    if (result.purchasedCount > 0 && context.mounted && openGameAfterPurchase) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => SessionDetailScreen(session: session),

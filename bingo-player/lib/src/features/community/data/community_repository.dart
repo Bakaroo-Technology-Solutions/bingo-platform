@@ -30,6 +30,37 @@ class CommunityRepository {
     );
     return PrivateGamePolicy.fromJson(response.data!);
   });
+  Future<PrivateInviteeSearchResult> searchInvitees(
+    List<String> phoneNumbers,
+  ) => _guard(() async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/private-games/invitees/search',
+      data: {'phoneNumbers': phoneNumbers},
+    );
+    return PrivateInviteeSearchResult.fromJson(response.data!);
+  });
+  Future<List<PrivateInviteGroup>> privateInviteGroups() => _guard(() async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/private-games/invite-groups',
+    );
+    return (response.data ?? [])
+        .map(
+          (item) => PrivateInviteGroup.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+  });
+  Future<PrivateInviteGroup> createPrivateInviteGroup({
+    required String name,
+    required List<int> playerIds,
+  }) => _guard(() async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/private-games/invite-groups',
+      data: {'name': name, 'playerIds': playerIds},
+    );
+    return PrivateInviteGroup.fromJson(response.data!);
+  });
   Future<Map<String, dynamic>> create({
     required String name,
     required double ticketPrice,
@@ -72,6 +103,36 @@ class CommunityRepository {
       '/api/v1/private-games/$room',
     )).data!,
   );
+  Future<PrivateGameInvitationDetails> invitationDetails(int room) =>
+      _guard(() async {
+        final response = await _dio.get<Map<String, dynamic>>(
+          '/api/v1/private-games/$room/invitation',
+        );
+        return PrivateGameInvitationDetails.fromJson(response.data!);
+      });
+  Future<PrivateGame> acceptInvitation(int room) => _guard(() async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/private-games/$room/accept',
+    );
+    return PrivateGame.fromJson(response.data!);
+  });
+  Future<void> declineInvitation(int room) => _guard(() async {
+    await _dio.post<void>('/api/v1/private-games/$room/decline');
+  });
+  Future<PrivateGameInvitees> invitees(int room) => _guard(() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/private-games/$room/invitees',
+    );
+    return PrivateGameInvitees.fromJson(response.data!);
+  });
+  Future<PrivateGameInvitees> invitePlayers(int room, List<int> playerIds) =>
+      _guard(() async {
+        final response = await _dio.post<Map<String, dynamic>>(
+          '/api/v1/private-games/$room/invitees',
+          data: {'playerIds': playerIds},
+        );
+        return PrivateGameInvitees.fromJson(response.data!);
+      });
   Future<Map<String, dynamic>> manage(int room, String action) => _guard(
     () async => (await _dio.post<Map<String, dynamic>>(
       '/api/v1/private-games/$room/$action',

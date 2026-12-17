@@ -87,7 +87,7 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
         @Query("""
                         select s from GameSession s join fetch s.room r
                         where s.state <> com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.DRAFT
-                                and (r.privateRoom = true or r.active = true)
+                                and r.privateRoom = false and r.active = true
                         order by s.scheduledStartAt desc, s.id desc
                         """)
         List<GameSession> findPlayerVisibleSessions();
