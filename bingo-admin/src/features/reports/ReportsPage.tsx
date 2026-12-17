@@ -161,7 +161,6 @@ export function ReportsPage() {
   const pageTitle = managementView === "saved" ? t("nav.savedReports")
     : managementView === "scheduled" ? t("nav.scheduledReports")
       : managementView === "history" ? t("nav.executionHistory") : t("nav.reports");
-
   function chooseReport(report: ReportDefinition) {
     setSelectedId(report.id);
     setPage(0); setSortBy(""); setFilters({}); setHiddenColumns([]); setDateField(report.supportedDateFields[0] ?? "");

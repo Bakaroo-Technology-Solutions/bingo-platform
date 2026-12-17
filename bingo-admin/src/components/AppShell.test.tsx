@@ -179,7 +179,7 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Report Catalog" })).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "Saved Reports" })[0]).toHaveAttribute("href", "/reports/saved");
     expect(screen.getAllByRole("link", { name: "Scheduled Reports" })[0]).toHaveAttribute("href", "/reports/scheduled");
-    expect(screen.getAllByRole("link", { name: "Execution History" })[0]).toHaveAttribute("href", "/reports/history");
+    expect(screen.getAllByRole("link", { name: "Schedule History" })[0]).toHaveAttribute("href", "/reports/history");
     expect(screen.queryByRole("link", { name: "Reports" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Dashboard content")[0]).toBeInTheDocument();
 

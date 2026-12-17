@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.bakaroo.bingo.backend.feature.audit.entity.AuditLogEntry;
 import com.bakaroo.bingo.backend.feature.audit.repository.AuditLogRepository;
@@ -157,22 +158,29 @@ class AdminReadServiceTest {
 
     @Test
     void dashboardMetricsAndPlayerLookupsAreProjected() {
-        when(walletRepository.findAll()).thenReturn(List.of(wallet));
-        when(userRepository.findAll()).thenReturn(List.of(player, pendingPlayer, adminUser));
-        when(supportTicketRepository.findAll()).thenReturn(List.of(supportTicket, waitingSupportTicket));
+        when(walletRepository.sumPlayerBalanceByCurrency("ETB")).thenReturn(new BigDecimal("50.00"));
+        when(userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE)).thenReturn(1L);
+        when(supportTicketRepository.countByStatusIn(List.of(
+                SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS))).thenReturn(1L);
         when(depositClaimRepository.countByStatusIn(List.of(
                 DepositClaimStatus.PENDING, DepositClaimStatus.COMPLETION_PENDING))).thenReturn(0L);
         when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING)).thenReturn(3L);
-        when(winClaimRepository.findAll()).thenReturn(List.of());
-        when(gameSessionRepository.findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
-                List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(List.of(session));
+        when(winClaimRepository.countByStatus(WinClaimStatus.PENDING_REVIEW)).thenReturn(0L);
+        when(gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
+                List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(1L);
 
-        var metrics = service.dashboardMetrics();
+        var metrics = service.dashboardMetrics(true);
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
         assertThat(metrics.supportTicketsNeedingResponse()).isEqualTo(1L);
         assertThat(metrics.pendingWithdrawals()).isEqualTo(3L);
         assertThat(metrics.playerWalletBalanceTotal()).isEqualTo(new BigDecimal("50.00"));
+        verify(userRepository, never()).findAll();
+        verify(supportTicketRepository, never()).findAll();
+        verify(winClaimRepository, never()).findAll();
+        org.mockito.Mockito.clearInvocations(walletRepository);
+        assertThat(service.dashboardMetrics(false).playerWalletBalanceTotal()).isNull();
+        verifyNoInteractions(walletRepository);
 
         Pageable playersPage = PageRequest.of(0, 20);
         when(userRepository.findAdminUsers(eq(List.of(UserRole.PLAYER)), isNull(), isNull(), eq(playersPage)))

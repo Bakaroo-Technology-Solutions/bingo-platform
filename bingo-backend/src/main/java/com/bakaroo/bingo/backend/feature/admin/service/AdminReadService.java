@@ -94,29 +94,21 @@ public class AdminReadService {
                 this.gamePolicyProperties = gamePolicyProperties;
         }
 
-        public AdminDashboardMetricsResponse dashboardMetrics() {
-                BigDecimal playerBalance = walletRepository.findAll().stream()
-                                .map(wallet -> wallet.getTotalBalance())
-                                .reduce(BigDecimal.ZERO, BigDecimal::add);
-                List<SupportTicket> supportTickets = supportTicketRepository.findAll();
-                long supportTicketsNeedingResponse = supportTickets.stream()
-                                .filter(ticket -> ticket.getStatus() == SupportTicketStatus.OPEN
-                                                || ticket.getStatus() == SupportTicketStatus.IN_PROGRESS)
-                                .count();
+        public AdminDashboardMetricsResponse dashboardMetrics(boolean includeFinancialBalance) {
+                BigDecimal playerBalance = includeFinancialBalance
+                                ? walletRepository.sumPlayerBalanceByCurrency("ETB")
+                                : null;
+                long supportTicketsNeedingResponse = supportTicketRepository.countByStatusIn(List.of(
+                                SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS));
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
-                                userRepository.findAll().stream()
-                                                .filter(user -> user.hasRole(UserRole.PLAYER) && user.isActive()).count(),
+                                userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE),
                                 depositClaimRepository.countByStatusIn(List.of(
                                                 DepositClaimStatus.PENDING,
                                                 DepositClaimStatus.COMPLETION_PENDING)),
-                                winClaimRepository.findAll().stream().filter(claim -> claim
-                                                .getStatus() == com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW)
-                                                .count(),
-                                gameSessionRepository
-                                                .findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
-                                                                List.of(GameSessionState.STARTED,
-                                                                                GameSessionState.DRAWING))
-                                                .size(),
+                                winClaimRepository.countByStatus(
+                                                com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW),
+                                gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
+                                                List.of(GameSessionState.STARTED, GameSessionState.DRAWING)),
                                 playerBalance,
                                 withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING),
                                 supportTicketsNeedingResponse);

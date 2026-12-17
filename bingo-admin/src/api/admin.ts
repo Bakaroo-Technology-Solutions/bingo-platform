@@ -245,7 +245,7 @@ export interface AdminDashboardMetricsResponse {
   openDepositReviews: number;
   openWinClaims: number;
   activeSessions: number;
-  playerWalletBalanceTotal: number | string;
+  playerWalletBalanceTotal: number | string | null;
   pendingWithdrawals: number;
   supportTicketsNeedingResponse: number;
 }
@@ -259,6 +259,108 @@ export interface AdminDashboardTrendsResponse {
   businessTimezone: string;
   playerRegistrations: DailyTrendPoint[];
   supportTicketsCreated: DailyTrendPoint[];
+}
+
+export interface DashboardAnalyticsDay {
+  date: string;
+  newRegistrations: number | null;
+  participatingPlayers: number | null;
+  sessionsCompleted: number | null;
+  ticketsSold: number | null;
+}
+
+export interface DashboardAnalyticsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  days: 7 | 30 | 90;
+  totalRegisteredPlayers: number;
+  activePlayerAccounts: number;
+  suspendedPlayerAccounts: number;
+  newRegistrationsToday: number;
+  participatingPlayersToday: number;
+  daily: DashboardAnalyticsDay[];
+}
+
+export interface DashboardFinancialTrendDay {
+  date: string;
+  verifiedDeposits: string | null;
+  completedWithdrawals: string | null;
+  ticketSales: string | null;
+  prizesPaid: string | null;
+}
+
+export interface DashboardFinancialTrendsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  days: 7 | 30 | 90;
+  daily: DashboardFinancialTrendDay[];
+}
+
+export interface DashboardGameSessionResponse {
+  id: number;
+  sessionName: string;
+  roomName: string;
+  state: string;
+  scheduledStartAt: string;
+  startedAt: string | null;
+  ticketPrice: number | string;
+  currency: string;
+  ticketCount: number;
+  sessionCapacity: number;
+  drawCount: number;
+  ticketSalesStatus: "OPEN" | "CLOSED" | "SOLD_OUT" | "NOT_OPEN";
+}
+
+export interface DashboardGameOperationsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  activeSessions: number;
+  upcomingSessions: number;
+  sessionsWithOpenTicketSales: number;
+  sessionsCompletedToday: number;
+  sessionsCancelledToday: number;
+  ticketsSoldToday: number;
+  liveSessions: DashboardGameSessionResponse[];
+  upcomingSessionList: DashboardGameSessionResponse[];
+}
+
+export interface DashboardFinancialMetric {
+  count: number;
+  amount: string;
+}
+
+export interface DashboardFinancialOverviewResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  verifiedDepositsToday: DashboardFinancialMetric;
+  completedWithdrawalsToday: DashboardFinancialMetric;
+  ticketSalesToday: DashboardFinancialMetric;
+  prizesPaidToday: DashboardFinancialMetric;
+  refundsToday: DashboardFinancialMetric;
+  pendingWithdrawals: DashboardFinancialMetric;
+  playerWalletBalance: string;
+  transferableWalletBalance: string;
+  promotionalWalletBalance: string;
+  grossGamingRevenue: string;
+  grossGamingRevenueBasis: string;
+}
+
+export type DashboardSystemHealthCategory = "HEALTHY" | "WARNING" | "CRITICAL" | "UNKNOWN";
+
+export interface DashboardSystemHealthIndicator {
+  id: string;
+  category: DashboardSystemHealthCategory;
+  state: string | null;
+  count: number | null;
+  lastObservedAt: string | null;
+  href: string | null;
+}
+
+export interface DashboardSystemHealthResponse {
+  generatedAt: string;
+  indicators: DashboardSystemHealthIndicator[];
 }
 
 export interface AdminPlayerSummaryResponse {
@@ -1241,6 +1343,31 @@ export async function dashboardMetrics() {
 
 export async function dashboardTrends(days = 14) {
   const { data } = await http.get<AdminDashboardTrendsResponse>("/api/v1/admin/dashboard/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardAnalytics(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardAnalyticsResponse>("/api/v1/admin/dashboard/analytics", { params: { days } });
+  return data;
+}
+
+export async function dashboardFinancialTrends(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardFinancialTrendsResponse>("/api/v1/admin/dashboard/finance/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardGameOperations() {
+  const { data } = await http.get<DashboardGameOperationsResponse>("/api/v1/admin/dashboard/game-operations");
+  return data;
+}
+
+export async function dashboardFinancialOverview() {
+  const { data } = await http.get<DashboardFinancialOverviewResponse>("/api/v1/admin/dashboard/finance");
+  return data;
+}
+
+export async function dashboardSystemHealth() {
+  const { data } = await http.get<DashboardSystemHealthResponse>("/api/v1/admin/dashboard/system-health");
   return data;
 }
 

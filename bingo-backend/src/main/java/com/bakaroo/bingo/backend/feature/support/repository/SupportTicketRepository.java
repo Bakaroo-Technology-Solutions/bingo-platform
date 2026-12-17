@@ -60,6 +60,8 @@ public interface SupportTicketRepository
 
     long countByLinkedEntityTypeAndLinkedEntityId(SupportLinkedEntityType linkedEntityType, Long linkedEntityId);
 
+    long countByStatusIn(List<SupportTicketStatus> statuses);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from SupportTicket t where t.id = :id")
     Optional<SupportTicket> findByIdForUpdate(@Param("id") Long id);

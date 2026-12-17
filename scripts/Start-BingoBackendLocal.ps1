@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
-    [switch]$ShowEffectiveConfig
+    [switch]$ShowEffectiveConfig,
+    [ValidateLength(1, 64)]
+    [ValidatePattern('^[A-Za-z0-9_]+$')]
+    [string]$SchemaName = 'bingo'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,11 +12,11 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
-$localDatasourceUrl = 'jdbc:mysql://localhost:3306/bingo'
+$localDatasourceUrl = "jdbc:mysql://localhost:3306/$SchemaName"
 $localDatasourceArgument = "--spring.datasource.url=$localDatasourceUrl"
 
 if ($ShowEffectiveConfig) {
-    Write-Output 'profile=dev mysqlHost=localhost mysqlPort=3306 schema=bingo'
+    Write-Output "profile=dev mysqlHost=localhost mysqlPort=3306 schema=$SchemaName"
     return
 }
 
@@ -26,7 +29,7 @@ if ($null -eq $maven) {
     throw 'Maven was not found on PATH. Install Maven 3.9+ and open a new terminal.'
 }
 
-$javaTempDirectory = Join-Path $repoRoot '.tmp\java-tmp\backend'
+$javaTempDirectory = Join-Path $env:TEMP "bingo-java-tmp\backend-$PID"
 New-Item -ItemType Directory -Force -Path $javaTempDirectory | Out-Null
 $javaOptions = @($env:JAVA_TOOL_OPTIONS, "-Djava.io.tmpdir=`"$javaTempDirectory`"") |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
@@ -42,7 +45,7 @@ $mavenArguments += @(
     'spring-boot:run'
 )
 
-Write-Host 'Starting the local Bingo backend with profile=dev, schema=bingo, port=8080.'
+Write-Host "Starting the local Bingo backend with profile=dev, schema=$SchemaName, port=8080."
 Push-Location $backendRoot
 try {
     & $maven.Source @mavenArguments
