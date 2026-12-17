@@ -116,6 +116,19 @@ const navGroups = [
     ],
   },
   {
+    title: "nav.notifications",
+    items: [
+      { to: "/notifications", label: "Overview", icon: "audit" },
+      { to: "/notifications/history", label: "Notification History", icon: "audit" },
+      { to: "/notifications/templates", label: "Templates", icon: "audit" },
+      { to: "/notifications/rules", label: "Notification Rules", icon: "audit" },
+      { to: "/notifications/reminders", label: "Game Reminders", icon: "audit" },
+      { to: "/notifications/broadcasts", label: "Broadcasts", icon: "audit" },
+      { to: "/notifications/failed", label: "Failed Deliveries", icon: "audit" },
+      { to: "/notifications/settings", label: "Settings", icon: "audit" },
+    ],
+  },
+  {
     title: "nav.administration",
     items: [
       { to: "/admin-users", label: "nav.adminUsers", icon: "adminUsers" },
@@ -128,6 +141,7 @@ const navGroups = [
 ] as const;
 
 const supportRestrictedNavPaths = new Set([
+  "/notifications",
   "/rooms",
   "/wallet/promotional-reward",
   "/wallet/transfer-policy",
@@ -225,6 +239,7 @@ function isNavItemActive(pathname: string, itemPath: string) {
 const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parentTo?: string }> = [
   { match: /^\/dashboard$/, title: "nav.dashboard" },
   { match: /^\/player-app$/, title: "nav.playerApp", parent: "nav.administration" },
+  { match: /^\/notifications(?:\/.*)?$/, title: "nav.notifications" },
   { match: /^\/sessions\/new$/, title: "Create session", parent: "nav.sessions", parentTo: "/sessions" },
   { match: /^\/sessions\/[^/]+$/, title: "Session details", parent: "nav.sessions", parentTo: "/sessions" },
   { match: /^\/session-tickets$/, title: "Session ticket lookup", parent: "nav.sessions", parentTo: "/sessions" },

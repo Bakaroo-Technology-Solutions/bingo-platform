@@ -77,6 +77,35 @@ class PlayerAnnouncement {
       );
 }
 
+class PlayerNotificationItem {
+  const PlayerNotificationItem({required this.id, required this.category,
+    required this.priority, required this.title, required this.body,
+    required this.actionLabel, required this.deepLink, required this.createdAt,
+    required this.read, this.expiresAt, this.groupKey});
+  final int id;
+  final String category;
+  final String priority;
+  final String title;
+  final String body;
+  final String? actionLabel;
+  final String? deepLink;
+  final DateTime createdAt;
+  final DateTime? expiresAt;
+  final bool read;
+  final String? groupKey;
+
+  factory PlayerNotificationItem.fromJson(Map<String, dynamic> json) => PlayerNotificationItem(
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    category: json['category']?.toString() ?? 'SYSTEM',
+    priority: json['priority']?.toString() ?? 'NORMAL',
+    title: json['title']?.toString() ?? '', body: json['body']?.toString() ?? '',
+    actionLabel: json['actionLabel']?.toString(), deepLink: json['deepLink']?.toString(),
+    createdAt: tryParseApiInstant(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+    expiresAt: tryParseApiInstant(json['expiresAt']?.toString() ?? ''),
+    read: jsonBool(json['read']), groupKey: json['groupKey']?.toString(),
+  );
+}
+
 class PlayerGameHistoryItem {
   const PlayerGameHistoryItem({
     required this.ticketId,
@@ -147,4 +176,86 @@ class PlayerPrizeEntitlement {
         currency: json['currency']?.toString() ?? '',
         settlementPath: json['settlementPath']?.toString(),
       );
+}
+
+class PlayerNotificationPreferences {
+  const PlayerNotificationPreferences({
+    required this.pushEnabled,
+    required this.timezone,
+    required this.quietHoursEnabled,
+    required this.quietStart,
+    required this.quietEnd,
+    required this.frequencyLimitHours,
+    required this.publicGamePushEnabled,
+    required this.emailSupported,
+    required this.categories,
+  });
+  final bool pushEnabled;
+  final String timezone;
+  final bool quietHoursEnabled;
+  final String? quietStart;
+  final String? quietEnd;
+  final int frequencyLimitHours;
+  final bool publicGamePushEnabled;
+  final bool emailSupported;
+  final Map<String, bool> categories;
+
+  factory PlayerNotificationPreferences.fromJson(Map<String, dynamic> json) {
+    final categoryJson = (json['categories'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((value) => Map<String, dynamic>.from(value));
+    return PlayerNotificationPreferences(
+      pushEnabled: json['pushEnabled'] == true,
+      timezone: json['timezone']?.toString() ?? 'UTC',
+      quietHoursEnabled: json['quietHoursEnabled'] == true,
+      quietStart: json['quietStart']?.toString(),
+      quietEnd: json['quietEnd']?.toString(),
+      frequencyLimitHours: (json['frequencyLimitHours'] as num?)?.toInt() ?? 0,
+      publicGamePushEnabled: json['publicGamePushEnabled'] == true,
+      emailSupported: json['emailSupported'] == true,
+      categories: {
+        for (final category in categoryJson)
+          category['key'].toString(): category['pushEnabled'] == true,
+      },
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'pushEnabled': pushEnabled,
+    'timezone': timezone,
+    'quietHoursEnabled': quietHoursEnabled,
+    'quietStart': quietStart,
+    'quietEnd': quietEnd,
+    'frequencyLimitHours': frequencyLimitHours,
+    'publicGamePushEnabled': publicGamePushEnabled,
+    'emailSupported': emailSupported,
+    'categories': [
+      for (final entry in categories.entries)
+        {
+          'key': entry.key,
+          'pushEnabled': entry.value,
+          'emailEnabled': false,
+        },
+    ],
+  };
+
+  PlayerNotificationPreferences copyWith({
+    bool? pushEnabled,
+    String? timezone,
+    bool? quietHoursEnabled,
+    String? quietStart,
+    String? quietEnd,
+    int? frequencyLimitHours,
+    Map<String, bool>? categories,
+  }) => PlayerNotificationPreferences(
+    pushEnabled: pushEnabled ?? this.pushEnabled,
+    timezone: timezone ?? this.timezone,
+    quietHoursEnabled: quietHoursEnabled ?? this.quietHoursEnabled,
+    quietStart: quietStart ?? this.quietStart,
+    quietEnd: quietEnd ?? this.quietEnd,
+    frequencyLimitHours: frequencyLimitHours ?? this.frequencyLimitHours,
+    publicGamePushEnabled: categories?['PUBLIC_GAME_ANNOUNCEMENTS'] ?? publicGamePushEnabled,
+    emailSupported: emailSupported,
+    categories: categories ?? this.categories,
+  );
 }

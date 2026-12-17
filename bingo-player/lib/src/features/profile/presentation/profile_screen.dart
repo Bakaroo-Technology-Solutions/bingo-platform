@@ -16,6 +16,7 @@ import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
+import 'package:bingo_player/src/features/profile/presentation/notification_preferences_card.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:flutter/material.dart';
@@ -521,7 +522,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     );
                   },
                 ),
-              const SizedBox(height: 16),
               SectionCard(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: ListTile(
@@ -636,6 +636,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 16),
+              NotificationPreferencesCard(
+                key: ValueKey('notification-preferences-${session.user.id}'),
               ),
               const SizedBox(height: 16),
               SectionCard(

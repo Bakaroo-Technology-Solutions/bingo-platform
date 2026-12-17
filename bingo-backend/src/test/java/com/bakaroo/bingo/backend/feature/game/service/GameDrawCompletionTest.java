@@ -27,6 +27,11 @@ class GameDrawCompletionTest {
     GameLiveDrawService service;
     @BeforeEach void setup() {
         org.springframework.test.util.ReflectionTestUtils.setField(game,"id",42L); game.setState(GameSessionState.DRAWING);
+        com.bakaroo.bingo.backend.feature.game.entity.BingoRoom room =
+                new com.bakaroo.bingo.backend.feature.game.entity.BingoRoom();
+        room.setName("Test room");
+        game.setRoom(room);
+        game.setSessionName("Test game");
         game.setStartedAt(now.minusSeconds(60));
         game.setPatternsSnapshotJson("[\"LINE\"]");
         when(sessions.findByIdForUpdate(42L)).thenReturn(Optional.of(game));
@@ -40,7 +45,8 @@ class GameDrawCompletionTest {
         when(properties.drawInterval()).thenReturn(Duration.ofSeconds(10));
         service = new GameLiveDrawService(sessions, draws, properties,
                 events, mock(AuditLogService.class), manager,
-                winners, new GameSnapshotMapper(new ObjectMapper()), mock(RoomSessionCadenceService.class));
+                winners, new GameSnapshotMapper(new ObjectMapper()), mock(RoomSessionCadenceService.class),
+                mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
     }
     @Test void lineOnlyClosesOnWinningCallAndDoesNotDrawAgain() {
         when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(

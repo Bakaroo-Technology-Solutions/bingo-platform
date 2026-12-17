@@ -11,6 +11,10 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.config.BusinessProperties;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -65,6 +69,7 @@ public class WalletTransferService {
     private final ObjectMapper objectMapper;
     private final BusinessProperties businessProperties;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public WalletTransferService(UserRepository userRepository,
             WalletRepository walletRepository,
@@ -77,7 +82,8 @@ public class WalletTransferService {
             RequestHashService requestHashService,
             ObjectMapper objectMapper,
             BusinessProperties businessProperties,
-            FinancialLedgerService financialLedgerService) {
+            FinancialLedgerService financialLedgerService,
+            NotificationEventService notificationEvents) {
         this.userRepository = userRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -90,6 +96,7 @@ public class WalletTransferService {
         this.objectMapper = objectMapper;
         this.businessProperties = businessProperties;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional(readOnly = true)
@@ -356,6 +363,17 @@ public class WalletTransferService {
                 List.of(
                         FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", sender.getId(), amount),
                         FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", recipient.getId(), amount))));
+
+        Map<String, Object> notificationVariables = Map.of("amount", amount, "currency", transfer.getCurrency(),
+                "safeTransactionReference", transfer.getId().toString());
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                "wallet-transfer:" + transfer.getId() + ":sent", "WALLET_TRANSFER_SENT", NotificationCategory.WALLET,
+                NotificationPriority.NORMAL, List.of(sender.getId()), "/wallet", null,
+                notificationVariables));
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                "wallet-transfer:" + transfer.getId() + ":received", "WALLET_TRANSFER_RECEIVED", NotificationCategory.WALLET,
+                NotificationPriority.NORMAL, List.of(recipient.getId()), "/wallet", null,
+                notificationVariables));
 
         return toTransferResponse(transfer);
     }

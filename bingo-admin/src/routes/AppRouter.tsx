@@ -128,6 +128,7 @@ const FinancialLedgerPage = lazy(() =>
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
+const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
 
 export function AppRouter() {
   const { t } = useTranslation();
@@ -186,6 +187,7 @@ export function AppRouter() {
               <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
             </Route>
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+              <Route path="notifications/*" element={<NotificationsPage />} />
               <Route path="player-app" element={<PlayerAppPage />} />
               <Route path="audit-logs" element={<AuditLogsPage />} />
               <Route path="reports/saved" element={<ReportsPage />} />

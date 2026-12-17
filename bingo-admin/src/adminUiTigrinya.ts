@@ -1341,4 +1341,12 @@ export const adminUiTigrinya = {
   "Available after session closure": "ክፍለ ግዜ ምስ ተዓጽወ ይርከብ",
   "Blocked (claim deadline unavailable)": "ተኣጊዱ (ግዜ መወዳእታ ጥርዓን የለን)",
   "Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.": "ኣብ እዋን ጻውዒት ዝርኣዩ ዓወታት ግዝያውያን እዮም። ዝተዓጽዉ ክፍለ ግዜታት ዓወታት ክሳብ ዝሕተቱ ወይ ድሕሪ ምውዳእ ግዜ ሰራሕተኛ ውሳነ ምውዳእ ክሳብ ዝምዝግብ ግዴታ ኮይኖም ይቕጽሉ።",
+  "Overview": "ሓፈሻዊ ትሕዝቶ",
+  "Notification History": "ታሪኽ ምልክታታት",
+  "Templates": "ቅጥዕታት",
+  "Notification Rules": "ሕግታት ምልክታ",
+  "Game Reminders": "መዘኻኸሪታት ጸወታ",
+  "Broadcasts": "ስርጭታት",
+  "Failed Deliveries": "ዘይተሳኽዑ ምልኣኽታት",
+  "Settings": "ቅንብራት",
 } as const;

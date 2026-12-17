@@ -10,21 +10,284 @@ import 'package:bingo_player/src/features/support/presentation/support_screen.da
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
+import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/features/player_content/data/firebase_player_push_service.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   @override
-  State<HomeShell> createState() => _HomeShellState();
+  ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell>
+    with WidgetsBindingObserver {
   int _index = 0;
   bool _activeGame = false;
+  late final PlayerNotificationTransport _notificationTransport =
+      StompLiveGameTransport();
+  late final FirebasePlayerPushService _pushService;
+  ProviderSubscription<AuthSessionState>? _authSubscription;
+  Timer? _notificationReconnect;
+  int _notificationReconnectAttempt = 0;
+  int _notificationSequence = 0;
+  int? _notificationUserId;
+  bool _appActive = true, _notificationConnecting = false;
+  final NotificationEventDeduper _notificationEventDeduper =
+      NotificationEventDeduper();
 
   final _visited = <int>{0};
   final _navigatorKeys = List.generate(4, (_) => GlobalKey<NavigatorState>());
   final _heroControllers = List.generate(4, (_) => HeroController());
+
+  @override
+  void initState() {
+    super.initState();
+    _pushService = FirebasePlayerPushService(
+      api: ref.read(playerContentApiProvider),
+      onForeground: _receiveFirebaseNotification,
+      onTap: _handleFirebaseNotificationTap,
+    );
+    WidgetsBinding.instance.addObserver(this);
+    _authSubscription = ref.listenManual(authSessionControllerProvider, (
+      previous,
+      next,
+    ) {
+      final oldId = previous?.session?.user.id;
+      final newId = next.session?.user.id;
+      final tokenChanged =
+          previous?.session?.accessToken != next.session?.accessToken;
+      unawaited(_pushService.updateSession(next.session));
+      if (oldId != newId || tokenChanged) {
+        _notificationUserId = newId;
+        _notificationEventDeduper.clear();
+        unawaited(
+          _disconnectNotificationSocket().then((_) {
+            if (next.isAuthenticated) _connectNotificationSocket();
+          }),
+        );
+        return;
+      }
+      if (next.isAuthenticated) _connectNotificationSocket();
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _connectNotificationSocket(),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    if (_appActive) {
+      unawaited(_reconcileNotifications());
+      unawaited(_pushService.refreshPermission());
+      _connectNotificationSocket();
+    } else {
+      unawaited(_disconnectNotificationSocket());
+    }
+  }
+
+  void _connectNotificationSocket() {
+    if (!mounted ||
+        !_appActive ||
+        _notificationConnecting ||
+        _notificationTransport.isConnected) {
+      return;
+    }
+    final session = ref.read(authSessionControllerProvider).session;
+    if (session == null || session.isExpired || !session.user.isPlayer) return;
+    _notificationUserId = session.user.id;
+    final uri = ref.read(appConfigProvider).liveGameWebSocketUri;
+    if (uri == null) return;
+    _notificationReconnect?.cancel();
+    _notificationReconnect = null;
+    _notificationConnecting = true;
+    unawaited(
+      _notificationTransport
+          .connectToNotifications(
+            uri: uri,
+            accessToken: session.accessToken,
+            onNotification: _receiveNotification,
+            onError: _scheduleNotificationReconnect,
+            onDisconnected: _scheduleNotificationReconnect,
+          )
+          .then((_) {
+            if (!mounted) return;
+            _notificationReconnectAttempt = 0;
+            unawaited(_reconcileNotifications());
+          })
+          .catchError((Object error) {
+            _scheduleNotificationReconnect(error);
+            unawaited(_reconcileNotifications());
+          })
+          .whenComplete(() {
+            _notificationConnecting = false;
+          }),
+    );
+  }
+
+  void _receiveNotification(Map<String, dynamic> payload) {
+    final userId = _notificationUserId;
+    if (userId == null) return;
+    final type = payload['type']?.toString();
+    if (!const {
+      'NOTIFICATION_CREATED',
+      'NOTIFICATION_READ',
+      'ALL_NOTIFICATIONS_READ',
+    }.contains(type)) {
+      return;
+    }
+    final id = (payload['notificationId'] as num?)?.toInt();
+    final unread = (payload['unreadCount'] as num?)?.toInt();
+    if (unread == null || unread < 0) return;
+    if (type == 'NOTIFICATION_CREATED' && id != null) {
+      if (!_notificationEventDeduper.accept(type!, id)) {
+        ref.invalidate(notificationUnreadCountProvider(userId));
+        return;
+      }
+    }
+    ref
+        .read(notificationRealtimeEventProvider.notifier)
+        .state = NotificationRealtimeEvent(
+      userId: userId,
+      type: type!,
+      notificationId: id,
+      unreadCount: unread,
+      sequence: ++_notificationSequence,
+    );
+    ref.invalidate(notificationUnreadCountProvider(userId));
+    if (type == 'NOTIFICATION_CREATED' &&
+        _index == 0 &&
+        !_activeGame &&
+        _appActive) {
+      final language = Localizations.localeOf(context).languageCode;
+      final message = switch (language) {
+        'am' => 'አዲስ ማሳወቂያ አለዎት',
+        'ti' => 'ሓድሽ ምልክታ ኣለካ',
+        _ => 'You have a new notification',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 3),
+          action: SnackBarAction(
+            label: AppLocalizations.of(context)!.notificationsTitle,
+            onPressed: _messages,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<bool> _receiveFirebaseNotification(RemoteMessage message) async {
+    final session = ref.read(authSessionControllerProvider).session;
+    if (!mounted ||
+        session == null ||
+        !session.user.isPlayer ||
+        session.isExpired) {
+      return false;
+    }
+    final id = int.tryParse(message.data['notificationId']?.toString() ?? '');
+    if (id != null &&
+        !_notificationEventDeduper.accept('NOTIFICATION_CREATED', id)) {
+      ref.invalidate(notificationUnreadCountProvider(session.user.id));
+      return false;
+    }
+    unawaited(_reconcileNotifications());
+    return !_activeGame;
+  }
+
+  Future<void> _handleFirebaseNotificationTap(Map<String, dynamic> data) async {
+    final session = ref.read(authSessionControllerProvider).session;
+    if (!mounted ||
+        session == null ||
+        !session.user.isPlayer ||
+        session.isExpired) {
+      return;
+    }
+    final link = data['deepLink']?.toString() ?? '/messages';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          ref.read(authSessionControllerProvider).session?.user.id !=
+              session.user.id) {
+        return;
+      }
+      if (link == '/messages') {
+        _messages();
+      } else if (link == '/wallet' || link.startsWith('/wallet/')) {
+        _select(2);
+      } else if (link == '/support' || link.startsWith('/support/')) {
+        _support();
+      } else if (link.startsWith('/games/sessions/')) {
+        _select(1);
+      } else if (link.startsWith('/games/history/') ||
+          link.startsWith('/claims/') ||
+          link.startsWith('/tickets/')) {
+        _gameHistory();
+      } else if (link.startsWith('/private-games/')) {
+        _select(1);
+      } else {
+        _messages();
+      }
+    });
+  }
+
+  Future<void> _reconcileNotifications() async {
+    final userId = ref.read(authSessionControllerProvider).session?.user.id;
+    if (userId == null) return;
+    try {
+      final api = ref.read(playerContentApiProvider);
+      final values = await Future.wait([
+        api.getUnreadNotificationCount(),
+        api.getNotifications(page: 0, size: 1),
+      ]);
+      if (!mounted ||
+          ref.read(authSessionControllerProvider).session?.user.id != userId) {
+        return;
+      }
+      ref
+          .read(notificationRealtimeEventProvider.notifier)
+          .state = NotificationRealtimeEvent(
+        userId: userId,
+        type: 'REST_RECONCILE',
+        notificationId: null,
+        unreadCount: values.first as int,
+        sequence: ++_notificationSequence,
+      );
+    } catch (_) {
+      // REST remains the recovery path; the Home badge keeps its normal retry state.
+    } finally {
+      ref.invalidate(notificationUnreadCountProvider(userId));
+    }
+  }
+
+  void _scheduleNotificationReconnect([Object? error]) {
+    if (!mounted || !_appActive || _notificationReconnect != null) return;
+    final seconds = (1 << _notificationReconnectAttempt.clamp(0, 5)).clamp(
+      1,
+      30,
+    );
+    _notificationReconnectAttempt++;
+    _notificationReconnect = Timer(Duration(seconds: seconds), () {
+      _notificationReconnect = null;
+      _connectNotificationSocket();
+    });
+  }
+
+  Future<void> _disconnectNotificationSocket() async {
+    _notificationReconnect?.cancel();
+    _notificationReconnect = null;
+    _notificationConnecting = false;
+    await _notificationTransport.disconnect();
+  }
+
   late final _observers = List.generate(
     4,
     (_) => _TabObserver(() {
@@ -54,6 +317,7 @@ class _HomeShellState extends State<HomeShell> {
       onGames: () => _select(1),
       onOpenMenu: _showNavigationMenu,
       onSupport: _support,
+      onNotifications: _messages,
     ),
     1 => const LobbyScreen(),
     2 => const WalletScreen(),
@@ -183,6 +447,15 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _authSubscription?.close();
+    unawaited(_disconnectNotificationSocket());
+    unawaited(_pushService.dispose());
+    super.dispose();
   }
 
   @override

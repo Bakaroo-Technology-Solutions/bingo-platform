@@ -14,6 +14,8 @@ import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -22,12 +24,17 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class AdminPlayerVerificationService {
 
     private final UserRepository userRepository;
     private final PlayerVerificationReviewRepository reviewRepository;
+    private PlayerNotificationWriter notifications;
+
+    @Autowired
+    void setNotifications(PlayerNotificationWriter notifications) { this.notifications = notifications; }
 
     public AdminPlayerVerificationService(
             UserRepository userRepository,
@@ -114,7 +121,32 @@ public class AdminPlayerVerificationService {
                 request.status(),
                 request.reason(),
                 reviewedAt));
+        String eventType = switch (request.status()) {
+            case IN_REVIEW -> "ACCOUNT_VERIFICATION_IN_PROGRESS";
+            case VERIFIED -> "ACCOUNT_VERIFIED";
+            case NEEDS_INFORMATION -> "ACCOUNT_VERIFICATION_NEEDS_INFORMATION";
+            case REJECTED -> "ACCOUNT_VERIFICATION_REJECTED";
+            case NOT_REVIEWED -> null;
+        };
+        if (notifications != null && eventType != null) {
+            var variables = request.status() == PlayerVerificationStatus.NEEDS_INFORMATION
+                    || request.status() == PlayerVerificationStatus.REJECTED
+                    ? java.util.Map.<String, Object>of("rejectionReason", publicReason(request.reason()))
+                    : java.util.Map.<String, Object>of();
+            notifications.send("player:" + playerId + ":verification:" + currentStatus + ":" + request.status()
+                    + ":" + reviewedAt.toEpochMilli(), eventType, NotificationCategory.ACCOUNT, playerId,
+                    "/profile/verification", variables);
+        }
         return PlayerVerificationReviewResponse.from(review);
+    }
+
+    private String publicReason(PlayerVerificationReason reason) {
+        return switch (reason) {
+            case INFORMATION_REQUIRED -> "INFORMATION_REQUIRED";
+            case IDENTITY_MISMATCH -> "IDENTITY_MISMATCH";
+            case AGE_NOT_VERIFIED -> "AGE_NOT_VERIFIED";
+            default -> "INVALID_DETAILS";
+        };
     }
 
     private User requirePlayer(Long playerId) {

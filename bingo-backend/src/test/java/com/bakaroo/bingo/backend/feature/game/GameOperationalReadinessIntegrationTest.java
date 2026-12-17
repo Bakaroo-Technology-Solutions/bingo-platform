@@ -256,6 +256,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         BigDecimal twoBalanceBeforeClaims = wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance();
 
         assertEquals(2, games.submitAutomaticWinClaimsForSweep());
+        assertEquals(1, notificationCount("AUTOMATIC_WIN_CLAIM_SUBMITTED", one.getId()));
+        assertEquals(1, notificationCount("AUTOMATIC_WIN_CLAIM_SUBMITTED", two.getId()));
 
         List<WinClaim> automaticClaims = claims.findBySessionIdOrderByCreatedAtDesc(session);
         assertEquals(2, automaticClaims.size());
@@ -346,6 +348,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(expired.id(), otherReviewerReplay.id());
         assertEquals(0, games.getAdminUnclaimedWins().size());
         assertEquals(1, claims.countBySessionIdAndStatus(session, WinClaimStatus.EXPIRED));
+        assertEquals(1, notificationCount("WIN_CLAIM_EXPIRED", one.getId()));
         assertEquals(PrizeEntitlementStatus.VOID,
                 games.getMyPrizeEntitlements(new BingoUserPrincipal(one), org.springframework.data.domain.PageRequest.of(0, 10))
                         .getContent().getFirst().status());
@@ -383,6 +386,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(UnclaimedWinResponse.ResultStatus.PROVISIONAL, playerView.getFirst().resultStatus());
 
         state(GameSessionState.CLOSED);
+        assertEquals(1, notificationCount("WINNING_TICKET_IDENTIFIED", one.getId()));
         var closed = games.getAdminUnclaimedWins();
         assertEquals(1, closed.size());
         assertEquals(GameSessionState.CLOSED, closed.getFirst().sessionState());
@@ -414,6 +418,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                         new WinClaimReviewRequest("Manually approved"), true)).getCode());
         var rejected = games.reviewWinClaim(failed.id(), new BingoUserPrincipal(admin),
                 new WinClaimReviewRequest("Reviewed evidence; server pattern validation failed"), false);
+        assertEquals(1, notificationCount("WIN_CLAIM_REJECTED", one.getId()));
         assertEquals(WinClaimStatus.REJECTED, rejected.status());
         assertEquals(admin.getId(), rejected.reviewedBy());
         assertEquals("Reviewed evidence; server pattern validation failed", rejected.reviewNote());
@@ -451,6 +456,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(1, secondPlayerRefund.size());
         assertEquals(new BigDecimal("100.00"), secondPlayerRefund.getFirst().getAmount());
         assertThrows(ConflictException.class, () -> state(GameSessionState.CANCELLED));
+        assertEquals(1, notificationCount("TICKET_REFUNDED", one.getId()));
+        assertEquals(1, notificationCount("TICKET_REFUNDED", two.getId()));
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "CANCELLED_TICKET", ticket).size());
     }
@@ -503,6 +510,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(cashBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "CANCELLED_TICKET", ticket).isEmpty());
+        assertEquals(0, notificationCount("TICKET_REFUNDED", one.getId()));
     }
 
     @Test void sessionOverridesMustMatchPatternsAndLateSalesAreRejected() {
@@ -570,6 +578,16 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("CURRENCY_MISMATCH", assertThrows(ConflictException.class, () -> buy(one)).getCode());
         assertEquals(new BigDecimal("1000.00"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertEquals(0, tickets.countBySessionId(session));
+    }
+
+    private int notificationCount(String eventType, Long playerId) {
+        Integer count = jdbc.queryForObject("""
+                select count(*) from notification_events e
+                join notifications n on n.event_id=e.id
+                join notification_recipients r on r.notification_id=n.id
+                where e.event_type=? and r.user_id=?
+                """, Integer.class, eventType, playerId);
+        return count == null ? 0 : count;
     }
 
 }

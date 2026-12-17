@@ -59,6 +59,15 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
                     || !(auth.getPrincipal() instanceof BingoUserPrincipal principal)) {
                 throw new IllegalArgumentException("Unsupported or unauthenticated subscription");
             }
+            if (!isCurrentSession(accessor.getSessionId())) {
+                throw new IllegalArgumentException("Invalid websocket token");
+            }
+            if ("/user/queue/notifications".equals(destination)) {
+                if (!principal.getUser().hasRole(UserRole.PLAYER)) {
+                    throw new IllegalArgumentException("Unsupported or unauthenticated subscription");
+                }
+                return message;
+            }
             if ("/topic/sessions".equals(destination)) {
                 return message;
             }
@@ -69,6 +78,25 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
             gameAccess.requireSessionAccess(sessionId, principal);
         }
         return message;
+    }
+
+    private boolean isCurrentSession(String sessionId) {
+        GameWebSocketTokenContext context = tokenContextForSession(sessionId);
+        if (context == null || context.expiresAt() == null || !context.expiresAt().isAfter(Instant.now())) return false;
+        try {
+            BingoUserPrincipal current = userDetailsService.loadById(context.userId());
+            var user = current.getUser();
+            return user.getId().equals(context.userId())
+                    && user.getSecurityTokenVersion() == context.tokenVersion()
+                    && current.isEnabled() && current.isAccountNonLocked()
+                    && (!user.hasRole(UserRole.PLAYER)
+                        || (context.playerSessionId() != null
+                            && context.playerSessionId().equals(user.getActivePlayerSessionId())
+                            && user.getActivePlayerSessionExpiresAt() != null
+                            && user.getActivePlayerSessionExpiresAt().isAfter(Instant.now())));
+        } catch (RuntimeException missingOrRevokedUser) {
+            return false;
+        }
     }
 
     private Authentication authenticate(List<String> authorizationHeaders) {
@@ -95,7 +123,7 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
         }
 
         UsernamePasswordAuthenticationToken authentication = UsernamePasswordAuthenticationToken.authenticated(
-                principal, null, principal.getAuthorities());
+                new WebSocketPlayerPrincipal(principal.getUser()), null, principal.getAuthorities());
         authentication.setDetails(new GameWebSocketTokenContext(
                 userId,
                 jwtService.extractTokenVersion(token),
@@ -105,6 +133,12 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
     }
 
     record GameWebSocketTokenContext(Long userId, long tokenVersion, String playerSessionId, Instant expiresAt) { }
+
+    /** Stable account ID becomes the Spring user-destination key; phone/email changes cannot reroute a socket. */
+    static final class WebSocketPlayerPrincipal extends BingoUserPrincipal {
+        WebSocketPlayerPrincipal(com.bakaroo.bingo.backend.feature.user.entity.User user) { super(user); }
+        @Override public String getUsername() { return getUser().getId().toString(); }
+    }
 
     GameWebSocketTokenContext tokenContextForSession(String sessionId) {
         return sessionId == null ? null : sessionTokenContexts.get(sessionId);

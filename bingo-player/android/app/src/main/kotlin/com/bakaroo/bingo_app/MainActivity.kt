@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
     private val toneHandler = Handler(Looper.getMainLooper())
     private var activeTone: ToneGenerator? = null
     private var toneRelease: Runnable? = null
+    private var notificationChannel: MethodChannel? = null
+    private var pendingNotificationTap: Map<String, String>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -67,6 +69,12 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bingo_player/notifications")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getTimeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
+                    "notificationPermissionGranted" -> result.success(
+                        Build.VERSION.SDK_INT < 33 ||
+                            (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+                                androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled())
+                    )
                     "playSound" -> {
                         val win = (call.arguments as? Map<*, *>)?.get("win") == true
                         playGameTone(win)
@@ -96,9 +104,71 @@ class MainActivity : FlutterActivity() {
                             result.success(showPlayerNotification(title, body, id))
                         }
                     }
+                    "showRemote" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val title = args?.get("title")?.toString().orEmpty()
+                        val body = args?.get("body")?.toString().orEmpty()
+                        val id = (args?.get("id") as? Number)?.toInt() ?: 7003
+                        val category = args?.get("category")?.toString().orEmpty()
+                        val deepLink = safeNotificationLink(args?.get("deepLink")?.toString())
+                        if (title.isBlank() || body.isBlank()) result.error("invalid_notification", "Notification title and body are required.", null)
+                        else result.success(showPlayerNotification(title, body, id, remoteChannelFor(category), deepLink, id))
+                    }
+                    "getPendingNotificationTap" -> {
+                        result.success(pendingNotificationTap)
+                        pendingNotificationTap = null
+                    }
                     else -> result.notImplemented()
                 }
             }
+        notificationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bingo_player/notifications")
+        createPlayerNotificationChannels()
+        handleNotificationTap(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationTap(intent)
+    }
+
+    private fun handleNotificationTap(intent: Intent?) {
+        val rawLink = intent?.getStringExtra("notification_deep_link") ?: return
+        val deepLink = safeNotificationLink(rawLink) ?: return
+        val data = mapOf("deepLink" to deepLink, "notificationId" to (intent?.getStringExtra("notification_id") ?: ""))
+        pendingNotificationTap = data
+        notificationChannel?.invokeMethod("notificationTap", data)
+        intent?.removeExtra("notification_deep_link")
+        intent?.removeExtra("notification_id")
+    }
+
+    private fun createPlayerNotificationChannels() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val manager = getSystemService(NotificationManager::class.java)
+        listOf(
+            "bingo_game_alerts" to "Bingo game alerts",
+            "bingo_financial_updates" to "Financial updates",
+            "bingo_claim_prizes" to "Win claims and prizes",
+            "bingo_account_security" to "Account and security",
+            "bingo_game_reminders" to "Game reminders",
+            "bingo_support" to "Support",
+            "bingo_announcements" to "Announcements",
+        ).forEach { (id, name) -> if (manager.getNotificationChannel(id) == null) manager.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT)) }
+    }
+
+    private fun remoteChannelFor(category: String): String = when (category) {
+        "DEPOSIT", "WITHDRAWAL", "WALLET" -> "bingo_financial_updates"
+        "WIN_CLAIM", "PRIZE" -> "bingo_claim_prizes"
+        "ACCOUNT", "SECURITY" -> "bingo_account_security"
+        "GAME", "PRIVATE_GAME" -> "bingo_game_reminders"
+        "SUPPORT" -> "bingo_support"
+        else -> "bingo_announcements"
+    }
+
+    private fun safeNotificationLink(value: String?): String? {
+        if (value.isNullOrBlank()) return "/messages"
+        if (!value.startsWith("/") || value.startsWith("//") || value.contains("\\") || value.contains("\r") || value.contains("\n")) return "/messages"
+        return value
     }
 
     private fun readInstallReferralCode(result: MethodChannel.Result) {
@@ -143,10 +213,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun showPlayerNotification(title: String, body: String, id: Int): Boolean {
+    private fun showPlayerNotification(title: String, body: String, id: Int, requestedChannelId: String = "bingo_game_alerts", deepLink: String? = null, notificationId: Int = id): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val manager = getSystemService(NotificationManager::class.java)
-        val channelId = "bingo_game_alerts"
+        val channelId = requestedChannelId
         if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(channelId) == null) {
             manager.createNotificationChannel(NotificationChannel(channelId, "Bingo game alerts", NotificationManager.IMPORTANCE_DEFAULT))
         }
@@ -154,8 +224,12 @@ class MainActivity : FlutterActivity() {
         val openApp = PendingIntent.getActivity(
             this,
             id,
-            Intent(this, MainActivity::class.java).apply {
+                Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    if (deepLink != null) {
+                        putExtra("notification_deep_link", deepLink)
+                        putExtra("notification_id", notificationId.toString())
+                    }
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

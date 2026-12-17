@@ -5,6 +5,10 @@ import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.wallet.entity.*;
 import com.bakaroo.bingo.backend.feature.wallet.repository.*;
 import java.math.BigDecimal;
@@ -22,17 +26,21 @@ public class GameRefundService {
     private final WalletRepository wallets;
     private final WalletTransactionRepository transactions;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public GameRefundService(TicketRepository tickets, WalletRepository wallets,
-            WalletTransactionRepository transactions, FinancialLedgerService financialLedgerService) {
+            WalletTransactionRepository transactions, FinancialLedgerService financialLedgerService,
+            NotificationEventService notificationEvents) {
         this.tickets = tickets;
         this.wallets = wallets;
         this.transactions = transactions;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void refund(GameSession session) {
+        java.util.Map<Long, BigDecimal> refundedByPlayer = new java.util.LinkedHashMap<>();
         for (Ticket ticket : tickets.findBySessionIdOrderByIdAsc(session.getId())) {
             List<WalletTransaction> purchases = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_TICKET", ticket.getId())
                     .stream().filter(tx -> tx.getTransactionType() == WalletTransactionType.TICKET_PURCHASE_DEBIT).toList();
@@ -73,6 +81,16 @@ public class GameRefundService {
             financialLedgerService.reverseSource("BINGO_TICKET", ticket.getId().toString(), "TICKET_SALE",
                     "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",
                     null, Instant.now());
+            refundedByPlayer.merge(ticket.getOwner().getId(), cash.add(promotional), BigDecimal::add);
+        }
+        for (var refund : refundedByPlayer.entrySet()) {
+            Long playerId = refund.getKey();
+            notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                    "game-cancelled:session:" + session.getId() + ":player:" + playerId,
+                    "GAME_CANCELLED", NotificationCategory.GAME, NotificationPriority.HIGH,
+                    List.of(playerId), "/games/history/" + session.getId(), null,
+                    java.util.Map.of("gameName", session.getSessionName(), "amount", refund.getValue(),
+                            "currency", session.getCurrencySnapshot())));
         }
     }
 }

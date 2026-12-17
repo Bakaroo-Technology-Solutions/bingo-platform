@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementRespons
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerBannerImageResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsRequest;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsResponse;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import java.net.URI;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -25,9 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PlayerAppContentService {
     private final JdbcTemplate jdbc;
+    private final NotificationEventService notificationEvents;
 
-    public PlayerAppContentService(JdbcTemplate jdbc) {
+    public PlayerAppContentService(JdbcTemplate jdbc, NotificationEventService notificationEvents) {
         this.jdbc = jdbc;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional(readOnly = true)
@@ -157,6 +160,7 @@ public class PlayerAppContentService {
             return statement;
         }, keyHolder);
         Long id = keyHolder.getKey().longValue();
+        if (request.published()) notificationEvents.enqueuePublishedAnnouncement(id);
         return announcement(id, false);
     }
 
@@ -164,6 +168,8 @@ public class PlayerAppContentService {
     public PlayerAnnouncementResponse updateAnnouncement(Long id, PlayerAnnouncementRequest request,
             BingoUserPrincipal principal) {
         validateUrl(request.imageUrl(), "imageUrl");
+        boolean wasPublished = jdbc.query("select published from player_announcements where id = ?",
+                rs -> rs.next() && rs.getBoolean("published"), id);
         int updated = jdbc.update("""
                 update player_announcements set title_en = ?, title_am = ?, body_en = ?, body_am = ?, image_url = ?,
                     image_data = case when ? is null then image_data else null end,
@@ -174,6 +180,7 @@ public class PlayerAppContentService {
                 request.published(), request.showInCarousel(),
                 Math.max(0, request.displayOrder()), principal.getUser().getId(), Timestamp.from(Instant.now()), id);
         if (updated == 0) throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
+        if (!wasPublished && request.published()) notificationEvents.enqueuePublishedAnnouncement(id);
         return announcement(id, false);
     }
 

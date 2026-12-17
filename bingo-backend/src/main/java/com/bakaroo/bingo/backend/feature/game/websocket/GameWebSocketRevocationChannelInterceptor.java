@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 public class GameWebSocketRevocationChannelInterceptor implements ChannelInterceptor {
 
     private static final Pattern SESSION_DRAWS = Pattern.compile("/topic/session/[0-9]+/draws");
+    private static final Pattern PRIVATE_NOTIFICATIONS = Pattern.compile("/queue/notifications-user[^/]+");
 
     private final BingoUserDetailsService userDetailsService;
     private final GameWebSocketJwtChannelInterceptor jwtChannelInterceptor;
@@ -68,6 +69,8 @@ public class GameWebSocketRevocationChannelInterceptor implements ChannelInterce
 
     private static boolean isProtectedDestination(String destination) {
         return "/topic/sessions".equals(destination)
-                || (destination != null && SESSION_DRAWS.matcher(destination).matches());
+                || (destination != null && (SESSION_DRAWS.matcher(destination).matches()
+                        || "/user/queue/notifications".equals(destination)
+                        || PRIVATE_NOTIFICATIONS.matcher(destination).matches()));
     }
 }

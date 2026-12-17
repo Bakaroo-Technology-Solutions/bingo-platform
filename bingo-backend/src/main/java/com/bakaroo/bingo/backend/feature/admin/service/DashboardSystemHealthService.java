@@ -70,6 +70,8 @@ public class DashboardSystemHealthService {
         indicators.add(api);
         indicators.add(database);
         indicators.add(gameDrawScheduler(now, gameJobsEnabled));
+        indicators.add(gameReminderScheduler(now, enabled("app.notifications.scheduled-dispatch-enabled")
+                && enabled("spring.task.scheduling.enabled")));
         if (databaseAvailable) {
             int databaseIndicatorStart = indicators.size();
             try {
@@ -245,6 +247,29 @@ public class DashboardSystemHealthService {
         }
         return new DashboardSystemHealthIndicator("GAME_DRAW_SCHEDULER",
                 DashboardSystemHealthCategory.HEALTHY, "ENABLED", null, heartbeat.completedAt(), "/sessions");
+    }
+
+    private DashboardSystemHealthIndicator gameReminderScheduler(Instant now, boolean enabled) {
+        if (!enabled) return unknown("GAME_REMINDER_SCHEDULER", "DISABLED", now, "/game-reminders");
+        ScheduledProcessHealthRegistry.Heartbeat heartbeat = processHealth.heartbeat("game-reminder-dispatch");
+        if (heartbeat.completedAt() == null) {
+            String state = heartbeat.startedAt() == null ? "WAITING_FOR_FIRST_RUN" : "RUNNING";
+            return unknown("GAME_REMINDER_SCHEDULER", state, heartbeat.startedAt(), "/game-reminders");
+        }
+        if (heartbeat.consecutiveFailures() > 0) {
+            DashboardSystemHealthCategory category = heartbeat.consecutiveFailures() >= 3
+                    ? DashboardSystemHealthCategory.CRITICAL : DashboardSystemHealthCategory.WARNING;
+            return new DashboardSystemHealthIndicator("GAME_REMINDER_SCHEDULER", category, "FAILED",
+                    (long) heartbeat.consecutiveFailures(), heartbeat.completedAt(), "/game-reminders");
+        }
+        Duration staleAfter = configuredDelay("app.notifications.game-reminder-poll-delay", 30_000L)
+                .multipliedBy(5).plusSeconds(5);
+        if (heartbeat.completedAt().plus(staleAfter).isBefore(now)) {
+            return new DashboardSystemHealthIndicator("GAME_REMINDER_SCHEDULER",
+                    DashboardSystemHealthCategory.CRITICAL, "STALE", null, heartbeat.completedAt(), "/game-reminders");
+        }
+        return new DashboardSystemHealthIndicator("GAME_REMINDER_SCHEDULER",
+                DashboardSystemHealthCategory.HEALTHY, "ENABLED", null, heartbeat.completedAt(), "/game-reminders");
     }
 
     private Observation observation(String sql, Object... args) {

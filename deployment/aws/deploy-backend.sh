@@ -66,8 +66,16 @@ if len(settings['JWT_SECRET']) < 32: raise SystemExit('JWT_SECRET must contain a
 try:
     if len(base64.b64decode(settings['BINGO_DEPOSIT_BANK_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
 except Exception: raise SystemExit('BINGO_DEPOSIT_BANK_ENCRYPTION_KEY must be Base64 encoding of 32 bytes')
+fcm_enabled=os.environ.get('APP_NOTIFICATIONS_FCM_ENABLED','false').lower() == 'true'
+if fcm_enabled:
+    try:
+        if not os.environ.get('APP_NOTIFICATIONS_FCM_PROJECT_ID'): raise ValueError()
+        if len(base64.b64decode(os.environ['APP_NOTIFICATIONS_FCM_TOKEN_ENCRYPTION_KEY'],validate=True)) != 32: raise ValueError()
+        if len(base64.b64decode(os.environ['APP_NOTIFICATIONS_FCM_TOKEN_FINGERPRINT_KEY'],validate=True)) < 32: raise ValueError()
+        if not os.environ.get('GOOGLE_APPLICATION_CREDENTIALS'): raise ValueError()
+    except Exception: raise SystemExit('Enabled FCM requires an environment-specific project ID, Base64 AES-256 token encryption key, Base64 HMAC key (32+ bytes), and protected credential file path')
 is_production=os.environ['DEPLOY_ENVIRONMENT'] == 'prod'
-defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true','APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000','APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000','ADMIN_BOOTSTRAP_EMAILS':'','APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', ''),'APP_PLAYER_APK_ENABLED':'true' if is_production else 'false','APP_PLAYER_APK_STORAGE_DIRECTORY':'/opt/bingo-apk' if is_production else '/opt/bingotest-apk','APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''}
+defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true','APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000','APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000','ADMIN_BOOTSTRAP_EMAILS':'','APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', ''),'APP_PLAYER_APK_ENABLED':'true' if is_production else 'false','APP_PLAYER_APK_STORAGE_DIRECTORY':'/opt/bingo-apk' if is_production else '/opt/bingotest-apk','APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else '', 'APP_NOTIFICATIONS_FCM_ENABLED': 'false', 'APP_NOTIFICATIONS_EXTERNAL_DELIVERY_ENABLED':'false', 'APP_NOTIFICATIONS_FCM_PROJECT_ID':'', 'APP_NOTIFICATIONS_FCM_TOKEN_ENCRYPTION_KEY':'', 'APP_NOTIFICATIONS_FCM_TOKEN_FINGERPRINT_KEY':'', 'GOOGLE_APPLICATION_CREDENTIALS':''}
 fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_DEV_SEED_ENABLED','APP_PLAYER_APK_ENABLED','APP_PLAYER_APK_STORAGE_DIRECTORY','APP_PLAYER_APK_DOWNLOAD_URL'}
 for k,v in defaults.items(): settings[k]=v if k in fixed else os.environ.get(k) or v
 for k in ['APP_PAYMENT_PROVIDER_NAME','APP_PAYMENT_BUSINESS_ACCOUNT','APP_PAYMENT_INSTRUCTIONS']:
@@ -155,6 +163,24 @@ if [[ "$deployment_environment" == test ]]; then
   python3 "$incoming/verify-test-database.py" "$incoming/backend.env"
 fi
 id bingo >/dev/null 2>&1 || useradd --system --home /opt/bingo --shell /usr/sbin/nologin bingo
+python3 - "$incoming/backend.env" <<'PYFCM'
+import grp, os, shlex, stat, sys
+from pathlib import Path
+settings = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if '=' in line and not line.lstrip().startswith('#'):
+        key, value = line.split('=', 1)
+        parsed = shlex.split(value)
+        if len(parsed) == 1: settings[key] = parsed[0]
+if settings.get('APP_NOTIFICATIONS_FCM_ENABLED', 'false').lower() == 'true':
+    credential = Path(settings.get('GOOGLE_APPLICATION_CREDENTIALS', ''))
+    if not credential.is_file(): raise SystemExit('Enabled FCM credential file is missing on the target host.')
+    metadata = credential.stat()
+    if metadata.st_uid != 0 or metadata.st_gid != grp.getgrnam('bingo').gr_gid:
+        raise SystemExit('FCM credential file must be owned by root:bingo.')
+    if stat.S_IMODE(metadata.st_mode) != 0o640:
+        raise SystemExit('FCM credential file must have mode 0640.')
+PYFCM
 install -d -o bingo -g bingo -m 755 "$app_root" "$app_root/logs" "$apk_root"
 # Keep relative config imports away from the root-only systemd environment file.
 install -d -o root -g root -m 755 "$app_root/runtime"

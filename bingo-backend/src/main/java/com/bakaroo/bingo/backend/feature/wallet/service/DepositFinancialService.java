@@ -15,6 +15,10 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
@@ -29,6 +33,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReceivingAccountRemed
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentInstructionsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositRejectionReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -80,6 +85,7 @@ public class DepositFinancialService {
     private final WalletService walletService;
     private final DepositBankAccountService depositBankAccountService;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public DepositFinancialService(JdbcTemplate jdbc,
             DepositClaimRepository claims,
@@ -97,6 +103,7 @@ public class DepositFinancialService {
             WalletService walletService,
             DepositBankAccountService depositBankAccountService,
             FinancialLedgerService financialLedgerService,
+            NotificationEventService notificationEvents,
             @Value("${app.wallet.deposit-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.claims = claims;
@@ -114,6 +121,7 @@ public class DepositFinancialService {
         this.walletService = walletService;
         this.depositBankAccountService = depositBankAccountService;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
         this.simulationEnabled = simulationEnabled;
         simulationGuard.validateConfiguration(simulationEnabled, "Player deposit");
     }
@@ -397,6 +405,11 @@ public class DepositFinancialService {
             claim.setVerifiedAt(null);
         }
         claims.save(claim);
+        if (claim.getStatus() == DepositClaimStatus.PENDING) {
+            enqueueDepositNotification(claim, "DEPOSIT_UNDER_REVIEW",
+                    "deposit:" + claim.getId() + ":under-review", NotificationPriority.NORMAL,
+                    Map.of("amount", claim.getSubmittedCashAmount(), "currency", claim.getCurrency()));
+        }
         if (adminReview) {
             auditLogService.record(verifier, "PLAYER_DEPOSIT_REJECTION_REVIEWED", "DEPOSIT_CLAIM", depositId,
                     claim.getReviewNote(), null, Map.of("verificationOutcome", outcome));
@@ -441,13 +454,20 @@ public class DepositFinancialService {
                         throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_MISMATCH",
                                 "The payment reference must match the player's submitted reference");
                     }
-                    if (claim.getStatus() == DepositClaimStatus.REJECTED) {
+                    boolean reopeningRejectedClaim = claim.getStatus() == DepositClaimStatus.REJECTED;
+                    if (reopeningRejectedClaim) {
                         auditLogService.record(maker, "PLAYER_DEPOSIT_REJECTION_REVIEWED", "DEPOSIT_CLAIM",
                                 depositId, claim.getReviewNote(), null, Map.of("resubmittedForApproval", true));
                     }
                     Instant now = Instant.now();
                     claim.submitApproval(maker, normalizedPaymentReference, request.approvalReason(), now);
                     claims.save(claim);
+                    enqueueDepositNotification(claim,
+                            reopeningRejectedClaim ? "DEPOSIT_REOPENED" : "DEPOSIT_COMPLETION_PENDING",
+                            "deposit:" + claim.getId() + (reopeningRejectedClaim
+                                    ? ":reopened:" + now : ":completion-pending"),
+                            reopeningRejectedClaim ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
+                            Map.of("amount", claim.getSubmittedCashAmount(), "currency", claim.getCurrency()));
                     auditLogService.record(maker, "PLAYER_DEPOSIT_APPROVAL_SUBMITTED", "DEPOSIT_CLAIM",
                             depositId, request.approvalReason().name(), claim.getOperationId(),
                             Map.of("approvalReason", request.approvalReason().name()));
@@ -566,6 +586,8 @@ public class DepositFinancialService {
                             claim.getApprovalReason().name(), operationId,
                             Map.of("approvalMakerUserId", maker.getId(), "approvalReason",
                                     claim.getApprovalReason().name(), "postingReference", postingReference));
+                    enqueueDepositNotification(claim, "DEPOSIT_APPROVED", "deposit:" + depositId + ":approved",
+                            NotificationPriority.HIGH, Map.of("amount", amount, "currency", claim.getCurrency()));
                     return walletService.getAdminDeposit(depositId, principal);
                 });
     }
@@ -595,6 +617,10 @@ public class DepositFinancialService {
                     auditLogService.record(reviewer, "PLAYER_DEPOSIT_REJECTED", "DEPOSIT_CLAIM", depositId,
                             request.rejectionReason().name(), claim.getOperationId(),
                             Map.of("rejectionReason", request.rejectionReason().name()));
+                    enqueueDepositNotification(claim, "DEPOSIT_REJECTED",
+                            "deposit:" + depositId + ":rejected:" + now,
+                            NotificationPriority.HIGH,
+                            Map.of("rejectionReason", publicDepositRejectionReason(request.rejectionReason())));
                     return walletService.getAdminDeposit(depositId, principal);
                 });
     }
@@ -621,6 +647,21 @@ public class DepositFinancialService {
         return new DepositVerificationResponse(row.verificationId(), row.depositClaimId(), row.statementEntryId(),
                 row.receivingBankAccountId(), row.statementRecordedByUserId(), masked, row.clearedAmount(), row.currency(), row.transactionDate(),
                 row.outcome(), row.evidenceSource(), row.synthetic(), row.verifierUserId(), row.verifiedAt());
+    }
+
+    private void enqueueDepositNotification(DepositClaim claim, String eventType, String eventKey,
+            NotificationPriority priority, Map<String, Object> variables) {
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(eventKey, eventType,
+                NotificationCategory.DEPOSIT, priority, List.of(claim.getPlayer().getId()),
+                "/wallet/deposits/" + claim.getId(), null, variables));
+    }
+
+    private static String publicDepositRejectionReason(DepositRejectionReason reason) {
+        return switch (reason) {
+            case DUPLICATE_OR_ALREADY_USED -> "DUPLICATE_REQUEST";
+            case PAYMENT_NOT_SETTLED -> "PAYMENT_NOT_SETTLED";
+            default -> "INVALID_DETAILS";
+        };
     }
 
     @Transactional(readOnly = true)

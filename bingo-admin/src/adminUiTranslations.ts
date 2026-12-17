@@ -1815,4 +1815,12 @@ export const adminUiTranslations = {
   "Available after session closure": "የጨዋታ ዙሩ ከተዘጋ በኋላ ይገኛል",
   "Blocked (claim deadline unavailable)": "ታግዷል (የጥያቄ የመጨረሻ ጊዜ አይገኝም)",
   "Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.": "ጨዋታው በሚጠራበት ጊዜ የሚታዩ ድሎች ጊዜያዊ ናቸው። የተዘጉ ጨዋታዎች ድሎች እስኪጠየቁ ወይም ጊዜው ካለፈ በኋላ ሰራተኛ የማብቂያ ውሳኔ እስኪመዘግብ ድረስ የገንዘብ ግዴታ ሆነው ይቆያሉ።",
+  "Overview": "አጠቃላይ እይታ",
+  "Notification History": "የማሳወቂያ ታሪክ",
+  "Templates": "አብነቶች",
+  "Notification Rules": "የማሳወቂያ ደንቦች",
+  "Game Reminders": "የጨዋታ አስታዋሾች",
+  "Broadcasts": "ስርጭቶች",
+  "Failed Deliveries": "ያልተሳኩ መላኪያዎች",
+  "Settings": "ቅንብሮች",
 } as const;
