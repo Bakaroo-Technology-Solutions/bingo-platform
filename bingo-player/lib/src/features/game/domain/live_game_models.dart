@@ -1,8 +1,8 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
-class SpectatorBoardResponse {
-  const SpectatorBoardResponse({
+class SpectatorWinningTicket {
+  const SpectatorWinningTicket({
     required this.grid,
     required this.winningPatterns,
   });
@@ -10,21 +10,62 @@ class SpectatorBoardResponse {
   final List<List<int>> grid;
   final List<String> winningPatterns;
 
-  factory SpectatorBoardResponse.fromJson(Map<String, dynamic> json) {
-    return SpectatorBoardResponse(
-      grid: (json['grid'] as List? ?? const [])
-          .map(
-            (row) => (row as List? ?? const [])
-                .map((cell) => (cell as num?)?.toInt() ?? 0)
-                .toList(growable: false),
-          )
-          .toList(growable: false),
-      winningPatterns: (json['winningPatterns'] as List? ?? const [])
-          .whereType<String>()
-          .toList(growable: false),
+  factory SpectatorWinningTicket.fromJson(Map<String, dynamic> json) {
+    return SpectatorWinningTicket(
+      grid: _spectatorGridFromJson(json['grid']),
+      winningPatterns: _spectatorPatternsFromJson(json['winningPatterns']),
     );
   }
 }
+
+class SpectatorBoardResponse {
+  const SpectatorBoardResponse({
+    required this.grid,
+    required this.winningPatterns,
+    this.winningTickets = const [],
+  });
+
+  final List<List<int>> grid;
+  final List<String> winningPatterns;
+  final List<SpectatorWinningTicket> winningTickets;
+
+  factory SpectatorBoardResponse.fromJson(Map<String, dynamic> json) {
+    final grid = _spectatorGridFromJson(json['grid']);
+    final winningPatterns = _spectatorPatternsFromJson(json['winningPatterns']);
+    final winningTickets = (json['winningTickets'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (ticket) => SpectatorWinningTicket.fromJson(
+            Map<String, dynamic>.from(ticket),
+          ),
+        )
+        .toList(growable: false);
+    return SpectatorBoardResponse(
+      grid: grid,
+      winningPatterns: winningPatterns,
+      winningTickets: winningTickets.isEmpty && winningPatterns.isNotEmpty
+          ? [
+              SpectatorWinningTicket(
+                grid: grid,
+                winningPatterns: winningPatterns,
+              ),
+            ]
+          : winningTickets,
+    );
+  }
+}
+
+List<List<int>> _spectatorGridFromJson(Object? value) =>
+    (value as List? ?? const [])
+        .map(
+          (row) => (row as List? ?? const [])
+              .map((cell) => (cell as num?)?.toInt() ?? 0)
+              .toList(growable: false),
+        )
+        .toList(growable: false);
+
+List<String> _spectatorPatternsFromJson(Object? value) =>
+    (value as List? ?? const []).whereType<String>().toList(growable: false);
 
 class LiveDrawEvent {
   const LiveDrawEvent({
