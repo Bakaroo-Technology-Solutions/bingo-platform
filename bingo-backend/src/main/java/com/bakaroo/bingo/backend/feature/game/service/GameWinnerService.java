@@ -14,12 +14,15 @@ public class GameWinnerService {
     private final TicketRepository tickets;
     private final DrawEventRepository draws;
     private final GameSnapshotMapper snapshots;
+    private final GameSessionRepository sessions;
     private final BingoPatternEvaluator evaluator = new BingoPatternEvaluator();
 
-    public GameWinnerService(TicketRepository tickets, DrawEventRepository draws, GameSnapshotMapper snapshots) {
+    public GameWinnerService(TicketRepository tickets, DrawEventRepository draws, GameSnapshotMapper snapshots,
+            GameSessionRepository sessions) {
         this.tickets = tickets;
         this.draws = draws;
         this.snapshots = snapshots;
+        this.sessions = sessions;
     }
 
     public Winners winners(Long sessionId, BingoPatternType pattern) {
@@ -27,6 +30,7 @@ public class GameWinnerService {
     }
 
     public Winners winners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
+        boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
         List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
         Map<Long, BingoCard> cards = new LinkedHashMap<>();
         for (Ticket ticket : sold) cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
@@ -34,7 +38,9 @@ public class GameWinnerService {
         for (DrawEvent draw : draws.findBySessionIdOrderBySequenceNoAsc(sessionId)) {
             called.add(draw.getNumberDrawn());
             List<Long> matching = cards.entrySet().stream()
-                    .filter(entry -> evaluator.matches(entry.getValue(), called, pattern))
+                    .filter(entry -> preserveLegacyBigZ
+                            ? evaluator.matchesLegacyBigZ(entry.getValue(), called)
+                            : evaluator.matches(entry.getValue(), called, pattern))
                     .map(Map.Entry::getKey).toList();
             if (!matching.isEmpty()) return new Winners(draw.getSequenceNo(),
                     allowMultipleWinners ? matching : List.of(matching.get(0)));

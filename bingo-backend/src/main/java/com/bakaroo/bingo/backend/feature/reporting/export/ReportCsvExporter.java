@@ -53,7 +53,8 @@ public class ReportCsvExporter {
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) csv.append(',');
             String value = values.get(i);
-            if (value.matches("^[\\s\\u0000-\\u001f]*[=+@-].*")) value = "'" + value;
+            String formulaCheck = value.replaceAll("^[\\s\\u0000-\\u001f]+", "");
+            if (!formulaCheck.isEmpty() && "=+-@".indexOf(formulaCheck.charAt(0)) >= 0) value = "'" + value;
             csv.append('"').append(value.replace("\"", "\"\"")).append('"');
         }
         csv.append("\r\n");

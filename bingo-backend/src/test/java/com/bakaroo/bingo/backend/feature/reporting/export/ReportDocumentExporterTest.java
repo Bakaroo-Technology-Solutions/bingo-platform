@@ -30,7 +30,9 @@ class ReportDocumentExporterTest {
             java.util.zip.ZipEntry entry;String sheet="";
             while((entry=zip.getNextEntry())!=null)if(entry.getName().equals("xl/worksheets/sheet1.xml"))sheet=new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(sheet.contains("12345678901234567890.12"));
-            assertTrue(sheet.contains("t=\"n\""));
+            assertTrue(sheet.contains("<c r=\"A8\""));
+            assertTrue(sheet.contains("<c r=\"A9\""));
+            assertTrue(sheet.contains("<c r=\"A10\" t=\"inlineStr\""));
         }catch(Exception e){throw new AssertionError(e);}
     }
 

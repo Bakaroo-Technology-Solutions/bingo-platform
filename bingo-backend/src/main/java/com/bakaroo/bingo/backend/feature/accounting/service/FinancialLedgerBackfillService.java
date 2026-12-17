@@ -307,6 +307,7 @@ public class FinancialLedgerBackfillService {
     private FinancialLedgerBackfillReport run(boolean dryRun, Instant cutoff) {
         Counters counters = new Counters();
         Set<String> plannedSources = new HashSet<>();
+        Map<String, FinancialLedgerPosting> plannedPostings = new HashMap<>();
         List<LegacyWalletTransaction> transactions = readWalletTransactions(cutoff);
         Map<Long, List<LegacyWalletTransaction>> transactionsByReference = new HashMap<>();
         for (LegacyWalletTransaction transaction : transactions) {
@@ -321,7 +322,7 @@ public class FinancialLedgerBackfillService {
 
         for (LegacyWalletTransaction transaction : transactions) {
             try {
-                processWalletTransaction(transaction, dryRun, plannedSources, counters, transactionsByReference,
+                processWalletTransaction(transaction, dryRun, plannedSources, plannedPostings, counters, transactionsByReference,
                         entitlementById);
             } catch (MappingException exception) {
                 counters.recordEvidenceGap("WALLET_TRANSACTION", transaction.id().toString(), transaction.type(),
@@ -347,14 +348,14 @@ public class FinancialLedgerBackfillService {
                     "WITHDRAWAL-" + withdrawal.id() + "-WITHDRAWAL_PAYMENT_SUBMITTED",
                     withdrawal.currency(),
                     "External withdrawal payment submitted for independent review",
-                    false,
+                    withdrawal.completionMakerUserId() == null,
                     withdrawal.completionMakerUserId(),
                     null,
                     withdrawal.completionSubmittedAt(),
                     List.of(
                             FinancialLedgerLine.debit("WITHDRAWAL_PAYABLE", null, withdrawal.amount()),
                             FinancialLedgerLine.credit("WITHDRAWAL_SUSPENSE", null, withdrawal.amount()))),
-                    dryRun, plannedSources, counters);
+                    dryRun, plannedSources, plannedPostings, counters);
             if ("COMPLETED".equals(withdrawal.status())) {
                 post(new FinancialLedgerPosting(
                         "WALLET_WITHDRAWAL",
@@ -371,12 +372,12 @@ public class FinancialLedgerBackfillService {
                         List.of(
                                 FinancialLedgerLine.debit("WITHDRAWAL_SUSPENSE", null, withdrawal.amount()),
                                 FinancialLedgerLine.credit("BANK_CASH_ASSET", null, withdrawal.amount()))),
-                        dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             }
         }
 
         for (PrizeEntitlement entitlement : entitlementRows) {
-            postPrizeEntitlement(entitlement, dryRun, plannedSources, counters, transactionsByReference);
+            postPrizeEntitlement(entitlement, dryRun, plannedSources, plannedPostings, counters, transactionsByReference);
         }
 
         for (WinClaim claim : claims.findAll().stream()
@@ -406,7 +407,7 @@ public class FinancialLedgerBackfillService {
                     List.of(
                             FinancialLedgerLine.debit("PRIZE_EXPENSE", null, amount),
                             FinancialLedgerLine.credit("PRIZE_SUSPENSE", null, amount))),
-                    dryRun, plannedSources, counters);
+                    dryRun, plannedSources, plannedPostings, counters);
         }
 
         return new FinancialLedgerBackfillReport(
@@ -427,7 +428,7 @@ public class FinancialLedgerBackfillService {
     }
 
     private void processWalletTransaction(LegacyWalletTransaction transaction, boolean dryRun,
-            Set<String> plannedSources, Counters counters,
+            Set<String> plannedSources, Map<String, FinancialLedgerPosting> plannedPostings, Counters counters,
             Map<Long, List<LegacyWalletTransaction>> transactionsByReference,
             Map<Long, PrizeEntitlement> entitlementById) {
         WalletTransactionType type;
@@ -447,7 +448,7 @@ public class FinancialLedgerBackfillService {
                                 FinancialLedgerLine.debit("BANK_CASH_ASSET", null, transaction.amount()),
                                 FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", transaction.ownerId(),
                                         transaction.amount()))),
-                        dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             }
             case WALLET_WITHDRAWAL_DEBIT -> {
                 requireReference(referenceType, "WALLET_WITHDRAWAL", referenceId);
@@ -457,7 +458,7 @@ public class FinancialLedgerBackfillService {
                                 FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", transaction.ownerId(),
                                         transaction.amount()),
                                 FinancialLedgerLine.credit("WITHDRAWAL_PAYABLE", null, transaction.amount()))),
-                        dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             }
             case WALLET_WITHDRAWAL_REFUND -> {
                 requireReference(referenceType, "WALLET_WITHDRAWAL", referenceId);
@@ -471,27 +472,31 @@ public class FinancialLedgerBackfillService {
                                         null, transaction.amount()),
                                 FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", transaction.ownerId(),
                                         transaction.amount()))),
-                        dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             }
             case TICKET_PURCHASE_DEBIT -> postTicketSale(transaction, referenceType, referenceId,
-                    dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             case TICKET_REFUND_CREDIT -> {
                 requireReference(referenceType, "CANCELLED_TICKET", referenceId);
-                validateTicketRefund(transaction, transactionsByReference.getOrDefault(referenceId, List.of()));
-                reverse("BINGO_TICKET", referenceId.toString(), "TICKET_SALE",
-                        "Cancelled session #" + ticketSessionId(referenceId) + " ticket #" + referenceId + " refund",
-                        transaction.createdAt(), dryRun, plannedSources, counters);
+                validateTicketRefund(transaction, transactionsByReference.getOrDefault(referenceId, List.of()),
+                        plannedPostings);
+                if (ledger.hasSourceEvent("BINGO_TICKET", referenceId.toString(), "TICKET_SALE")
+                        || plannedPostings.containsKey(sourceKey("BINGO_TICKET", referenceId.toString(), "TICKET_SALE"))) {
+                    reverse("BINGO_TICKET", referenceId.toString(), "TICKET_SALE",
+                            "Cancelled session #" + ticketSessionId(referenceId) + " ticket #" + referenceId + " refund",
+                            transaction.createdAt(), dryRun, plannedSources, plannedPostings, counters);
+                }
             }
             case WALLET_TRANSFER_DEBIT -> postTransfer(transaction, referenceType, referenceId,
-                    dryRun, plannedSources, counters, transactionsByReference.getOrDefault(referenceId, List.of()));
+                    dryRun, plannedSources, plannedPostings, counters, transactionsByReference.getOrDefault(referenceId, List.of()));
             case WALLET_TRANSFER_CREDIT -> {
                 requireReference(referenceType, "WALLET_TRANSFER", referenceId);
                 validateTransfer(transaction, transactionsByReference.getOrDefault(referenceId, List.of()));
             }
             case SIGNUP_REWARD_CREDIT, PROMOTIONAL_REWARD_CREDIT -> postPromotionalReward(transaction, type,
-                    referenceType, referenceId, dryRun, plannedSources, counters);
+                    referenceType, referenceId, dryRun, plannedSources, plannedPostings, counters);
             case WALLET_ADJUSTMENT -> postWalletAdjustment(transaction, referenceType, referenceId,
-                    dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
             case PRIZE_CREDIT -> {
                 requireReference(referenceType, "BINGO_PRIZE", referenceId);
                 validatePrizeCredit(transaction, entitlementById.get(referenceId),
@@ -520,7 +525,8 @@ public class FinancialLedgerBackfillService {
     }
 
     private void postTicketSale(LegacyWalletTransaction transaction, String referenceType, Long ticketId,
-            boolean dryRun, Set<String> plannedSources, Counters counters) {
+            boolean dryRun, Set<String> plannedSources, Map<String, FinancialLedgerPosting> plannedPostings,
+            Counters counters) {
         requireReference(referenceType, "BINGO_TICKET", ticketId);
         if (transaction.cashBefore() == null || transaction.cashAfter() == null
                 || transaction.promotionalBefore() == null || transaction.promotionalAfter() == null
@@ -545,11 +551,11 @@ public class FinancialLedgerBackfillService {
         post(posting("BINGO_TICKET", ticketId, "TICKET_SALE", transaction.operationId(),
                 "TICKET-SALE-" + ticketId, transaction.currency(),
                 "Ticket sale for session #" + transaction.sessionId() + " ticket #" + ticketId,
-                false, transaction.createdAt(), lines, transaction.ownerId()), dryRun, plannedSources, counters);
+                false, transaction.createdAt(), lines, transaction.ownerId()), dryRun, plannedSources, plannedPostings, counters);
     }
 
     private void postTransfer(LegacyWalletTransaction transaction, String referenceType, Long transferId,
-            boolean dryRun, Set<String> plannedSources, Counters counters,
+            boolean dryRun, Set<String> plannedSources, Map<String, FinancialLedgerPosting> plannedPostings, Counters counters,
             List<LegacyWalletTransaction> related) {
         requireReference(referenceType, "WALLET_TRANSFER", transferId);
         validateTransfer(transaction, related);
@@ -560,7 +566,7 @@ public class FinancialLedgerBackfillService {
                                 transaction.amount()),
                         FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", transaction.transferRecipientId(),
                                 transaction.amount()))),
-                dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
     }
 
     void validateTransfer(LegacyWalletTransaction transaction, List<LegacyWalletTransaction> related) {
@@ -595,6 +601,17 @@ public class FinancialLedgerBackfillService {
     }
 
     void validateTicketRefund(LegacyWalletTransaction refund, List<LegacyWalletTransaction> related) {
+        validateTicketRefund(refund, related, Map.of());
+    }
+
+    void validateTicketRefundWithPlannedSale(LegacyWalletTransaction refund,
+            List<LegacyWalletTransaction> related, FinancialLedgerPosting plannedSale) {
+        validateTicketRefund(refund, related,
+                Map.of(sourceKey(plannedSale.sourceType(), plannedSale.sourceId(), plannedSale.eventType()), plannedSale));
+    }
+
+    private void validateTicketRefund(LegacyWalletTransaction refund, List<LegacyWalletTransaction> related,
+            Map<String, FinancialLedgerPosting> plannedPostings) {
         Long ticketId = refund.referenceId();
         List<LegacyWalletTransaction> purchases = related.stream()
                 .filter(row -> "TICKET_PURCHASE_DEBIT".equals(row.type())
@@ -641,7 +658,18 @@ public class FinancialLedgerBackfillService {
                 purchase.operationId(), "TICKET-SALE-" + ticketId,
                 purchase.currency(), "Ticket sale for session #" + purchase.sessionId() + " ticket #" + ticketId,
                 false, purchase.createdAt(), saleLines, purchase.ownerId());
+        String saleKey = sourceKey("BINGO_TICKET", ticketId.toString(), "TICKET_SALE");
         JournalAssessment saleAssessment = ledger.assess(expectedSale);
+        if (saleAssessment.status() == JournalAssessment.Status.MISSING) {
+            if (plannedPostings.containsKey(saleKey)) {
+                if (!samePosting(plannedPostings.get(saleKey), expectedSale)) {
+                    throw new MappingException("ticket #" + ticketId + " has conflicting purchases for one sale journal");
+                }
+                return;
+            }
+            plannedPostings.put(saleKey, expectedSale);
+            return;
+        }
         if (saleAssessment.status() != JournalAssessment.Status.MATCHED) {
             throw new MappingException("ticket #" + ticketId + " original sale journal for wallet transaction #"
                     + purchase.id() + " is " + saleAssessment.status() + ": "
@@ -649,12 +677,24 @@ public class FinancialLedgerBackfillService {
         }
     }
 
+    private boolean samePosting(FinancialLedgerPosting left, FinancialLedgerPosting right) {
+        return left.sourceType().equals(right.sourceType()) && left.sourceId().equals(right.sourceId())
+                && left.eventType().equals(right.eventType()) && java.util.Objects.equals(left.operationId(), right.operationId())
+                && java.util.Objects.equals(left.postingReference(), right.postingReference())
+                && java.util.Objects.equals(left.currency(), right.currency())
+                && java.util.Objects.equals(left.description(), right.description()) && left.synthetic() == right.synthetic()
+                && java.util.Objects.equals(left.actorUserId(), right.actorUserId())
+                && java.util.Objects.equals(left.postedAt(), right.postedAt())
+                && java.util.Objects.equals(left.lines(), right.lines());
+    }
+
     private String ids(List<LegacyWalletTransaction> rows) {
         return rows.stream().map(row -> row.id().toString()).toList().toString();
     }
 
     private void postPromotionalReward(LegacyWalletTransaction transaction, WalletTransactionType type,
-            String referenceType, Long grantId, boolean dryRun, Set<String> plannedSources, Counters counters) {
+            String referenceType, Long grantId, boolean dryRun, Set<String> plannedSources,
+            Map<String, FinancialLedgerPosting> plannedPostings, Counters counters) {
         String expectedReferenceType = type == WalletTransactionType.SIGNUP_REWARD_CREDIT
                 ? "SIGNUP_REWARD" : "PROMOTIONAL_REWARD";
         requireReference(referenceType, expectedReferenceType, grantId);
@@ -668,11 +708,12 @@ public class FinancialLedgerBackfillService {
                         FinancialLedgerLine.debit("PROMOTIONAL_REWARD_EXPENSE", null, transaction.amount()),
                         FinancialLedgerLine.credit("PLAYER_PROMOTIONAL_WALLET_LIABILITY", transaction.ownerId(),
                                 transaction.amount()))),
-                dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
     }
 
     private void postWalletAdjustment(LegacyWalletTransaction transaction, String referenceType, Long requestId,
-            boolean dryRun, Set<String> plannedSources, Counters counters) {
+            boolean dryRun, Set<String> plannedSources, Map<String, FinancialLedgerPosting> plannedPostings,
+            Counters counters) {
         requireReference(referenceType, "WALLET_ADJUSTMENT_REQUEST", requestId);
         if (transaction.amount().signum() == 0 || transaction.note() == null || transaction.note().isBlank()) {
             throw new MappingException("adjustment #" + requestId + " lacks amount or review evidence");
@@ -686,11 +727,12 @@ public class FinancialLedgerBackfillService {
                 "Simulated wallet adjustment: " + transaction.note(), true, transaction.createdAt(), List.of(
                         FinancialLedgerLine.debit(debitAccount, credit ? null : transaction.ownerId(), magnitude),
                         FinancialLedgerLine.credit(creditAccount, credit ? transaction.ownerId() : null, magnitude))),
-                dryRun, plannedSources, counters);
+                        dryRun, plannedSources, plannedPostings, counters);
     }
 
     private void postPrizeEntitlement(PrizeEntitlement entitlement, boolean dryRun, Set<String> plannedSources,
-            Counters counters, Map<Long, List<LegacyWalletTransaction>> transactionsByReference) {
+            Map<String, FinancialLedgerPosting> plannedPostings, Counters counters,
+            Map<Long, List<LegacyWalletTransaction>> transactionsByReference) {
         Long actorUserId = entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId();
         post(posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_ENTITLEMENT_CREATED",
                 entitlement.getOperationId(), "PRIZE-ENTITLEMENT-" + entitlement.getId(),
@@ -698,7 +740,7 @@ public class FinancialLedgerBackfillService {
                 entitlement.getCreatedAt(), List.of(
                         FinancialLedgerLine.debit("PRIZE_EXPENSE", null, entitlement.getPrizeAmount()),
                         FinancialLedgerLine.credit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()))),
-                dryRun, plannedSources, counters);
+                dryRun, plannedSources, plannedPostings, counters);
         if (entitlement.getStatus() == PrizeEntitlementStatus.VOID) {
             post(posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_ENTITLEMENT_SUSPENSE",
                     entitlement.getOperationId(), "PRIZE-SUSPENSE-" + entitlement.getId(),
@@ -707,7 +749,7 @@ public class FinancialLedgerBackfillService {
                     List.of(
                             FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
                             FinancialLedgerLine.credit("PRIZE_SUSPENSE", null, entitlement.getPrizeAmount()))),
-                    dryRun, plannedSources, counters);
+                    dryRun, plannedSources, plannedPostings, counters);
         } else if (entitlement.getStatus() == PrizeEntitlementStatus.SETTLED) {
             List<LegacyWalletTransaction> credits = transactionsByReference
                     .getOrDefault(entitlement.getId(), List.of()).stream()
@@ -727,7 +769,7 @@ public class FinancialLedgerBackfillService {
                             FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
                             FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", entitlement.getClaimant().getId(),
                                     entitlement.getPrizeAmount()))),
-                    dryRun, plannedSources, counters);
+                    dryRun, plannedSources, plannedPostings, counters);
         }
     }
 
@@ -755,7 +797,7 @@ public class FinancialLedgerBackfillService {
                 from wallet_transactions wt
                 join wallets w on w.id=wt.wallet_id
                 left join bingo_tickets ticket
-                  on wt.reference_type='BINGO_TICKET' and wt.reference_id=ticket.id
+                  on wt.reference_type in ('BINGO_TICKET','CANCELLED_TICKET') and wt.reference_id=ticket.id
                 left join bingo_sessions session on ticket.session_id=session.id
                 left join wallet_transfers transfer
                   on wt.reference_type='WALLET_TRANSFER' and wt.reference_id=transfer.id
@@ -783,6 +825,7 @@ public class FinancialLedgerBackfillService {
     }
 
     private void post(FinancialLedgerPosting posting, boolean dryRun, Set<String> plannedSources,
+            Map<String, FinancialLedgerPosting> plannedPostings,
             Counters counters) {
         String key = sourceKey(posting.sourceType(), posting.sourceId(), posting.eventType());
         JournalAssessment assessment;
@@ -793,7 +836,8 @@ public class FinancialLedgerBackfillService {
                     "journal candidate " + key + " could not be validated: " + exception.getMessage());
             return;
         }
-        if (assessment.status() == JournalAssessment.Status.MISSING && plannedSources.contains(key)) {
+        if (assessment.status() == JournalAssessment.Status.MISSING && plannedSources.contains(key)
+                && !plannedPostings.containsKey(key)) {
             assessment = new JournalAssessment(JournalAssessment.Status.CONFLICTING, null,
                     List.of("multiple historical candidates map to the same source event"));
         }
@@ -810,6 +854,7 @@ public class FinancialLedgerBackfillService {
         if (assessment.status() == JournalAssessment.Status.MATCHED) {
             counters.alreadyPosted++;
             plannedSources.add(key);
+            plannedPostings.put(key, posting);
             return;
         }
         if (dryRun) counters.planned++;
@@ -818,10 +863,12 @@ public class FinancialLedgerBackfillService {
             counters.posted++;
         }
         plannedSources.add(key);
+        plannedPostings.put(key, posting);
     }
 
     private void reverse(String sourceType, String sourceId, String eventType, String reason, Instant reversedAt,
-            boolean dryRun, Set<String> plannedSources, Counters counters) {
+            boolean dryRun, Set<String> plannedSources, Map<String, FinancialLedgerPosting> plannedPostings,
+            Counters counters) {
         String key = sourceKey(sourceType, sourceId, eventType);
         boolean sourceExists = ledger.hasSourceEvent(sourceType, sourceId, eventType) || plannedSources.contains(key);
         if (!sourceExists) {

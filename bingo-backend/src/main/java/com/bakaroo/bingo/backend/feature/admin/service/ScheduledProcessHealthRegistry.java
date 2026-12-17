@@ -18,6 +18,7 @@ public class ScheduledProcessHealthRegistry {
         return heartbeats.computeIfAbsent(process, ignored -> new AtomicReference<>(EMPTY)).get();
     }
 
+    // Called from frequent scheduled jobs; this in-memory heartbeat must not be mutation-audited.
     public void started(String process, Instant at) {
         reference(process).updateAndGet(current ->
                 new Heartbeat(at, current.completedAt(), current.lastSucceededAt(), current.consecutiveFailures()));

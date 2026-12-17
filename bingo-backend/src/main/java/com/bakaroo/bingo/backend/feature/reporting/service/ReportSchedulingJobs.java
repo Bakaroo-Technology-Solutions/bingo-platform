@@ -32,9 +32,9 @@ public class ReportSchedulingJobs {
         int capacity=Math.max(0,Math.min(10,pool.getMaximumPoolSize()-pool.getActiveCount()+pool.getQueue().remainingCapacity()-pool.getQueue().size()));
         if(capacity==0)return;
         Instant now=Instant.now();
-        List<String> due=management.claimDue(now,capacity);
-        List<String> pending=management.claimPendingRuns(now,Math.max(0,capacity-due.size()));
-        for(String id:java.util.stream.Stream.concat(due.stream(),pending.stream()).toList()) {
+        management.claimDue(now,capacity);
+        List<String> claimed=management.claimPendingRuns(now,capacity);
+        for(String id:claimed) {
             try { executor.execute(()->management.executeRun(id)); }
             catch(RuntimeException rejected) {
                 log.warn("Could not dispatch report execution {}; it remains recoverable",id);

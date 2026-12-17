@@ -68,6 +68,10 @@ public class AuditLogAspect {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         Method method = signature.getMethod();
         String methodName = method.getName();
+        if (joinPoint.getTarget() instanceof com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry
+                && "started".equals(methodName)) {
+            return joinPoint.proceed();
+        }
         if (!shouldAudit(methodName)) {
             return joinPoint.proceed();
         }

@@ -35,6 +35,18 @@ class ReportCsvExporterTest {
     }
 
     @Test
+    void neutralizesFormulaAfterEmbeddedNewline() {
+        var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.GAMES,
+                List.of(new ReportColumnDefinition("value", "Value", ReportDataType.STRING, null, false, null)),
+                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of("ADMIN"),
+                Set.of(), null, null, true, 366, 100, Duration.ofSeconds(30));
+        var response = new ReportExecutionResponse("example", Instant.now(), "UTC", 0, 1, 1, 4,
+                Map.of(), List.of(Map.of("value", "safe\n=1+1")));
+        String csv = new String(new ReportCsvExporter().export(definition, response), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(csv.contains("'safe\n=1+1"));
+    }
+
+    @Test
     void redactsColumnsMarkedSensitiveInEveryCsvExport() {
         var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.PLAYERS,
                 List.of(new ReportColumnDefinition("playerId", "Player ID", ReportDataType.INTEGER, null, true, null)),
