@@ -51,11 +51,11 @@ function DetailRoute() {
   return <div data-testid="withdrawal-detail-route">{withdrawalId}</div>;
 }
 
-function renderList() {
+function renderList(initialEntry = "/wallet/withdrawals") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/wallet/withdrawals"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/wallet/withdrawals" element={<WalletWithdrawalsPage />} />
           <Route path="/wallet/withdrawals/:withdrawalId" element={<DetailRoute />} />
@@ -142,5 +142,12 @@ describe("WalletWithdrawalsPage", () => {
     await waitFor(() =>
       expect(withdrawalsMock).toHaveBeenLastCalledWith(0, 20, undefined, undefined),
     );
+  });
+
+  it("applies a completed-status dashboard link", async () => {
+    renderList("/wallet/withdrawals?status=COMPLETED");
+
+    await waitFor(() => expect(withdrawalsMock).toHaveBeenCalledWith(0, 20, undefined, "COMPLETED"));
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("Completed");
   });
 });

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'bingo_number_board.dart';
 import 'live_call_panel.dart';
+import 'ticket_quantity_dialog.dart';
 import 'winner_celebration_dialog.dart';
 
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
@@ -46,6 +47,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   bool? _lastActiveGameVisibility;
   bool _celebrationQueued = false;
   bool _hasObservedLiveGame = false;
+  bool _completedResultsQueued = false;
+  bool _completedResultsShown = false;
   late final ScreenAwakeController _screenAwakeController;
 
   Set<String> _winKeys(List<TicketResponse> tickets) => {
@@ -58,6 +61,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final status = session.state.toUpperCase();
     return status == 'CLOSED' || status == 'SETTLED';
   }
+
+  bool get _isRouteAndTabVisible =>
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      TickerMode.valuesOf(context).enabled;
 
   void _maybeCelebrate(LiveGameState state) {
     final session = state.session ?? widget.session;
@@ -90,11 +97,62 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       }
       _celebrationQueued = false;
       if (mounted) {
-        _maybeCelebrate(
-          ref.read(liveGameControllerProvider(widget.session.id)),
+        final latestState = ref.read(
+          liveGameControllerProvider(widget.session.id),
         );
+        _maybeCelebrate(latestState);
+        _maybeShowCompletedResults(latestState);
       }
     });
+  }
+
+  void _maybeShowCompletedResults(LiveGameState state) {
+    final session = state.session ?? widget.session;
+    if (_completedResultsQueued ||
+        _completedResultsShown ||
+        !_isRouteAndTabVisible ||
+        !_hasObservedLiveGame ||
+        !_isCompletedGame(session) ||
+        _celebrationQueued ||
+        _winKeys(state.winningTickets).difference(_celebratedWins).isNotEmpty) {
+      return;
+    }
+    _completedResultsQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _completedResultsQueued = false;
+      if (!mounted ||
+          _completedResultsShown ||
+          _celebrationQueued ||
+          !_isRouteAndTabVisible) {
+        return;
+      }
+      final latestState = ref.read(
+        liveGameControllerProvider(widget.session.id),
+      );
+      final latestSession = latestState.session ?? widget.session;
+      if (!_hasObservedLiveGame ||
+          !_isCompletedGame(latestSession) ||
+          _winKeys(
+            latestState.winningTickets,
+          ).difference(_celebratedWins).isNotEmpty) {
+        return;
+      }
+      _completedResultsShown = true;
+      _showCompletedGameSummary(latestState);
+    });
+  }
+
+  void _showCompletedGameSummary(LiveGameState state) {
+    final session = state.session ?? widget.session;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _CompletedGameSummaryDialog(
+        sessionId: session.id,
+        calledNumbers: state.calledNumbers.toSet(),
+        latestNumber: state.draws.isEmpty ? null : state.draws.last.numberDrawn,
+      ),
+    );
   }
 
   @override
@@ -173,6 +231,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       _hasObservedLiveGame = true;
     }
     _maybeCelebrate(state);
+    _maybeShowCompletedResults(state);
     final controller = ref.read(
       liveGameControllerProvider(widget.session.id).notifier,
     );
@@ -247,20 +306,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
               ],
             ),
           ),
-        ),
-      );
-    }
-
-    void showWinner() {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => _CompletedGameSummaryDialog(
-          sessionId: session.id,
-          calledNumbers: state.calledNumbers.toSet(),
-          latestNumber: state.draws.isEmpty
-              ? null
-              : state.draws.last.numberDrawn,
         ),
       );
     }
@@ -373,7 +418,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                 controller: controller,
                 localizations: localizations,
                 completed: isCompletedGame,
-                onShowWinner: isCompletedGame ? showWinner : null,
+                onShowWinner: isCompletedGame
+                    ? () => _showCompletedGameSummary(state)
+                    : null,
               )
             : RefreshIndicator(
                 onRefresh: controller.refresh,
@@ -423,7 +470,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                           finished: state.isTerminalSession,
                           completed: isCompletedGame,
                           isWinner: state.winningTickets.isNotEmpty,
-                          onShowWinner: isCompletedGame ? showWinner : null,
+                          onShowWinner: isCompletedGame
+                              ? () => _showCompletedGameSummary(state)
+                              : null,
                         ),
                       const SizedBox(height: 8),
                       _TicketsCard(
@@ -653,7 +702,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
             key: ValueKey('live-game-overview-${state.isTerminalSession}'),
             child: ExpansionTile(
               key: const ValueKey('live-game-overview'),
-              initiallyExpanded: widget.completed,
+              initiallyExpanded: true,
               maintainState: true,
               tilePadding: const EdgeInsets.symmetric(horizontal: 8),
               childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
@@ -1097,7 +1146,6 @@ class _GameRulesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final prizes = session.configuredPrizes.isEmpty
         ? '—'
         : session.configuredPrizes
@@ -1133,13 +1181,6 @@ class _GameRulesCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text('Prizes: $prizes', style: theme.textTheme.bodyMedium),
           const SizedBox(height: 16),
-          Text('How to play', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'Buy tickets before sales close. Matching called numbers are marked automatically. '
-            'Complete an eligible pattern to win; the system verifies every winning ticket.',
-          ),
-          const SizedBox(height: 16),
           Text('Winning patterns', style: theme.textTheme.titleMedium),
           const SizedBox(height: 6),
           Wrap(
@@ -1149,17 +1190,6 @@ class _GameRulesCard extends StatelessWidget {
               for (final pattern in session.configuredPatterns)
                 Chip(label: Text(pattern.replaceAll('_', ' '))),
             ],
-          ),
-          const SizedBox(height: 16),
-          Text('Important rules', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            'The center square is free. Tickets cannot be changed after the game starts. '
-            'If multiple tickets win on the same called number, the prize is split equally per winning ticket. '
-            'Tickets and called numbers remain recorded if you disconnect.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
           ),
         ],
       ),
@@ -1227,56 +1257,11 @@ class _SessionSummaryCard extends ConsumerWidget {
       ).showSnackBar(SnackBar(content: Text(message)));
       return;
     }
-    var quantity = 1;
-    final selectedQuantity = await showDialog<int>(
+    final selectedQuantity = await showTicketQuantityDialog(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(localizations.purchaseTicketTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButton<int>(
-                key: const ValueKey('purchase-quantity'),
-                value: quantity,
-                items: [
-                  for (var i = 1; i <= maxQuantity; i++)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text(localizations.purchaseQuantityLabel(i)),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) setDialogState(() => quantity = value);
-                },
-              ),
-              Text(
-                localizations.purchaseTotalLabel(
-                  formatCurrencyAmount(
-                    session.ticketPrice * quantity,
-                    null,
-                    localizations.localeName,
-                    minimumFractionDigits: 2,
-                  ),
-                  session.currency,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(localizations.cancel),
-            ),
-            FilledButton(
-              key: const ValueKey('confirm-ticket-purchase'),
-              onPressed: () => Navigator.of(dialogContext).pop(quantity),
-              child: Text(localizations.purchaseTicket),
-            ),
-          ],
-        ),
-      ),
+      session: session,
+      maxQuantity: maxQuantity,
+      submitLabel: localizations.purchaseTicket,
     );
     if (selectedQuantity != null && context.mounted) {
       var confirmedQuantity = selectedQuantity;
@@ -1411,7 +1396,11 @@ class _SessionSummaryCard extends ConsumerWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.confirmation_number_outlined),
-            label: Text(localizations.purchaseTicket),
+            label: Text(
+              ownedTicketCount > 0
+                  ? localizations.buyMoreTicketsButton
+                  : localizations.purchaseTicket,
+            ),
           )
         : const SizedBox.shrink();
     void openRules() {
@@ -1477,7 +1466,7 @@ class _SessionSummaryCard extends ConsumerWidget {
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
             subtitle: const Text(
-              'How to play, winning patterns, and prize rules',
+              'Ticket limits, winning patterns, and prizes',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: openRules,
@@ -2327,9 +2316,23 @@ class _CompletedWinningTicketCard extends StatelessWidget {
           onAction: onRetry,
         ),
         data: (response) {
-          if (response.winningPatterns.isEmpty ||
-              response.grid.length != 5 ||
-              response.grid.any((row) => row.length != 5)) {
+          final winningTickets =
+              response.winningTickets.isEmpty &&
+                  response.winningPatterns.isNotEmpty
+              ? [
+                  SpectatorWinningTicket(
+                    grid: response.grid,
+                    winningPatterns: response.winningPatterns,
+                  ),
+                ]
+              : response.winningTickets;
+          if (winningTickets.isEmpty ||
+              winningTickets.any(
+                (ticket) =>
+                    ticket.winningPatterns.isEmpty ||
+                    ticket.grid.length != 5 ||
+                    ticket.grid.any((row) => row.length != 5),
+              )) {
             return AppStatusView(
               title: localizations.winningTicketTitle,
               message: localizations.winningTicketNotAvailable,
@@ -2341,14 +2344,19 @@ class _CompletedWinningTicketCard extends StatelessWidget {
               _ResultsSectionHeading(
                 headingKey: const ValueKey('completed-winning-ticket-title'),
                 icon: Icons.emoji_events_rounded,
-                title: localizations.winningTicketTitle,
+                title: localizations.winningTicketsTitle,
               ),
               const SizedBox(height: 12),
-              _CompletedWinningTicketGrid(
-                grid: response.grid,
-                calledNumbers: calledNumbers,
-                localizations: localizations,
-              ),
+              for (var index = 0; index < winningTickets.length; index++) ...[
+                if (index > 0) const SizedBox(height: 12),
+                _CompletedWinningTicketGrid(
+                  ticketIndex: index,
+                  grid: winningTickets[index].grid,
+                  calledNumbers: calledNumbers,
+                  winningPatterns: winningTickets[index].winningPatterns,
+                  localizations: localizations,
+                ),
+              ],
             ],
           );
         },
@@ -2471,20 +2479,35 @@ class _ResultsSectionHeading extends StatelessWidget {
 
 class _CompletedWinningTicketGrid extends StatelessWidget {
   const _CompletedWinningTicketGrid({
+    required this.ticketIndex,
     required this.grid,
     required this.calledNumbers,
+    required this.winningPatterns,
     required this.localizations,
   });
 
+  final int ticketIndex;
   final List<List<int>> grid;
   final Set<int> calledNumbers;
+  final List<String> winningPatterns;
   final AppLocalizations localizations;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final winningPatternCells = {
+      for (final pattern in winningPatterns)
+        ...TicketRanking.completedPatternCells(grid, calledNumbers, pattern),
+    };
+    final winningPatternColor = Theme.of(context).brightness == Brightness.dark
+        ? BingoGamePalette.winningPatternDark
+        : BingoGamePalette.winningPatternLight;
     return AspectRatio(
-      key: const ValueKey('completed-winning-ticket-grid'),
+      key: ValueKey(
+        ticketIndex == 0
+            ? 'completed-winning-ticket-grid'
+            : 'completed-winning-ticket-grid-${ticketIndex + 1}',
+      ),
       aspectRatio: 1.15,
       child: Container(
         padding: const EdgeInsets.all(6),
@@ -2521,7 +2544,8 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
               final isDrawn = calledNumbers.contains(value);
               return _TicketCell(
                 key: ValueKey(
-                  'completed-winning-ticket-cell-$ticketRow-$column',
+                  'completed-winning-ticket-cell-$ticketRow-$column'
+                  '${ticketIndex == 0 ? '' : '-${ticketIndex + 1}'}',
                 ),
                 value: value,
                 columnLetter: const ['B', 'I', 'N', 'G', 'O'][column],
@@ -2531,6 +2555,10 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
                 isLatest: false,
                 localizations: localizations,
                 markColor: BingoNumberBoard.columnColors[column],
+                highlightColor:
+                    winningPatternCells.contains((ticketRow, column))
+                    ? winningPatternColor
+                    : null,
               );
             },
           ),
@@ -2691,6 +2719,7 @@ class _TicketCell extends StatelessWidget {
     required this.isLatest,
     required this.localizations,
     required this.markColor,
+    this.highlightColor,
     this.oneAwayPulse,
     this.onTap,
   });
@@ -2703,6 +2732,7 @@ class _TicketCell extends StatelessWidget {
   final bool isLatest;
   final AppLocalizations localizations;
   final Color markColor;
+  final Color? highlightColor;
   final double? oneAwayPulse;
   final VoidCallback? onTap;
 
@@ -2711,12 +2741,16 @@ class _TicketCell extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final pulse = oneAwayPulse;
     final isMarked = isCalled || isDrawn;
-    final background = isFree
-        ? colors.primary
-        : isMarked
-        ? markColor
-        : colors.surfaceContainerHighest;
-    final numberColor = isFree
+    final background =
+        highlightColor ??
+        (isFree
+            ? colors.primary
+            : isMarked
+            ? markColor
+            : colors.surfaceContainerHighest);
+    final numberColor = highlightColor != null
+        ? Colors.white
+        : isFree
         ? colors.onPrimary
         : isMarked
         ? (markColor.computeLuminance() > 0.179 ? Colors.black : Colors.white)

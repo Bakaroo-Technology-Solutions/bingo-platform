@@ -1,6 +1,24 @@
 import { http, publicHttp } from './http';
 import type { PageResponse } from './types';
 
+export type ReportCategory = 'OPERATIONS' | 'SECURITY' | 'GAMES' | 'FINANCE' | 'PLAYERS' | 'PAYMENTS' | 'PRIZES' | 'SUPPORT';
+export interface ReportDefinition {
+  id: string; name: string; description: string; category: ReportCategory;
+  columns: { key: string; label: string; dataType: string; format: string | null; sensitive: boolean; currencyField: string | null }[];
+  filters: { key: string; label: string; dataType: string; required: boolean; allowedValues: string[] }[];
+  supportedDateFields: string[]; summaryMetrics: { key: string; label: string; description: string; dataType: string }[];
+  sortableColumns: string[]; groupableColumns: string[]; exportFormats: string[];
+  drillDownTemplate: string | null; executable: boolean; maximumPeriodDays: number; maximumPageSize: number;
+}
+export interface ReportExecutionRequest {
+  from: string; to: string; dateField?: string; timezone: string; filters: Record<string, string>;
+  page: number; pageSize: number; sortBy?: string; sortDirection?: 'ASC' | 'DESC'; groupBy?: string;
+}
+export interface ReportExecutionResponse {
+  reportId: string; generatedAt: string; reportingTimezone: string; page: number; pageSize: number;
+  totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
+}
+
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;
@@ -227,7 +245,7 @@ export interface AdminDashboardMetricsResponse {
   openDepositReviews: number;
   openWinClaims: number;
   activeSessions: number;
-  playerWalletBalanceTotal: number | string;
+  playerWalletBalanceTotal: number | string | null;
   pendingWithdrawals: number;
   supportTicketsNeedingResponse: number;
 }
@@ -241,6 +259,108 @@ export interface AdminDashboardTrendsResponse {
   businessTimezone: string;
   playerRegistrations: DailyTrendPoint[];
   supportTicketsCreated: DailyTrendPoint[];
+}
+
+export interface DashboardAnalyticsDay {
+  date: string;
+  newRegistrations: number | null;
+  participatingPlayers: number | null;
+  sessionsCompleted: number | null;
+  ticketsSold: number | null;
+}
+
+export interface DashboardAnalyticsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  days: 7 | 30 | 90;
+  totalRegisteredPlayers: number;
+  activePlayerAccounts: number;
+  suspendedPlayerAccounts: number;
+  newRegistrationsToday: number;
+  participatingPlayersToday: number;
+  daily: DashboardAnalyticsDay[];
+}
+
+export interface DashboardFinancialTrendDay {
+  date: string;
+  verifiedDeposits: string | null;
+  completedWithdrawals: string | null;
+  ticketSales: string | null;
+  prizesPaid: string | null;
+}
+
+export interface DashboardFinancialTrendsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  days: 7 | 30 | 90;
+  daily: DashboardFinancialTrendDay[];
+}
+
+export interface DashboardGameSessionResponse {
+  id: number;
+  sessionName: string;
+  roomName: string;
+  state: string;
+  scheduledStartAt: string;
+  startedAt: string | null;
+  ticketPrice: number | string;
+  currency: string;
+  ticketCount: number;
+  sessionCapacity: number;
+  drawCount: number;
+  ticketSalesStatus: "OPEN" | "CLOSED" | "SOLD_OUT" | "NOT_OPEN";
+}
+
+export interface DashboardGameOperationsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  activeSessions: number;
+  upcomingSessions: number;
+  sessionsWithOpenTicketSales: number;
+  sessionsCompletedToday: number;
+  sessionsCancelledToday: number;
+  ticketsSoldToday: number;
+  liveSessions: DashboardGameSessionResponse[];
+  upcomingSessionList: DashboardGameSessionResponse[];
+}
+
+export interface DashboardFinancialMetric {
+  count: number;
+  amount: string;
+}
+
+export interface DashboardFinancialOverviewResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  verifiedDepositsToday: DashboardFinancialMetric;
+  completedWithdrawalsToday: DashboardFinancialMetric;
+  ticketSalesToday: DashboardFinancialMetric;
+  prizesPaidToday: DashboardFinancialMetric;
+  refundsToday: DashboardFinancialMetric;
+  pendingWithdrawals: DashboardFinancialMetric;
+  playerWalletBalance: string;
+  transferableWalletBalance: string;
+  promotionalWalletBalance: string;
+  grossGamingRevenue: string;
+  grossGamingRevenueBasis: string;
+}
+
+export type DashboardSystemHealthCategory = "HEALTHY" | "WARNING" | "CRITICAL" | "UNKNOWN";
+
+export interface DashboardSystemHealthIndicator {
+  id: string;
+  category: DashboardSystemHealthCategory;
+  state: string | null;
+  count: number | null;
+  lastObservedAt: string | null;
+  href: string | null;
+}
+
+export interface DashboardSystemHealthResponse {
+  generatedAt: string;
+  indicators: DashboardSystemHealthIndicator[];
 }
 
 export interface AdminPlayerSummaryResponse {
@@ -702,6 +822,31 @@ export interface PrizeEntitlementResponse {
   settlementNote: string | null;
 }
 
+export interface AdminGamePerformanceSessionResponse {
+  sessionId: number;
+  roomName: string;
+  sessionName: string;
+  state: string;
+  startedAt: string;
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
+}
+
+export interface AdminGamePerformanceCurrencyTotals {
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
+}
+
+export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerformanceSessionResponse> & {
+  currencyTotals: AdminGamePerformanceCurrencyTotals[];
+};
+
 export interface WalletBalanceResponse {
   walletId: number;
   currency: string;
@@ -827,6 +972,17 @@ export interface FinancialLedgerTrialBalanceItem {
   totalDebits: number | string;
   totalCredits: number | string;
   balance: number | string;
+}
+
+export interface FinancialLedgerTrialBalanceResponse {
+  currency: string;
+  syntheticOnly: boolean;
+  asOf: string | null;
+  timezone: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  difference: number | string;
+  accounts: FinancialLedgerTrialBalanceItem[];
 }
 
 export interface WalletLedgerReconciliationItem {
@@ -1187,6 +1343,31 @@ export async function dashboardMetrics() {
 
 export async function dashboardTrends(days = 14) {
   const { data } = await http.get<AdminDashboardTrendsResponse>("/api/v1/admin/dashboard/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardAnalytics(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardAnalyticsResponse>("/api/v1/admin/dashboard/analytics", { params: { days } });
+  return data;
+}
+
+export async function dashboardFinancialTrends(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardFinancialTrendsResponse>("/api/v1/admin/dashboard/finance/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardGameOperations() {
+  const { data } = await http.get<DashboardGameOperationsResponse>("/api/v1/admin/dashboard/game-operations");
+  return data;
+}
+
+export async function dashboardFinancialOverview() {
+  const { data } = await http.get<DashboardFinancialOverviewResponse>("/api/v1/admin/dashboard/finance");
+  return data;
+}
+
+export async function dashboardSystemHealth() {
+  const { data } = await http.get<DashboardSystemHealthResponse>("/api/v1/admin/dashboard/system-health");
   return data;
 }
 
@@ -1786,10 +1967,15 @@ export async function financialLedgerJournal(journalId: number) {
   return data;
 }
 
-export async function financialLedgerTrialBalance(currency: string) {
-  const { data } = await http.get<FinancialLedgerTrialBalanceItem[]>(
+export async function financialLedgerTrialBalance(
+  currency: string,
+  syntheticOnly = false,
+  asOf?: string,
+  timezone = "UTC",
+) {
+  const { data } = await http.get<FinancialLedgerTrialBalanceResponse>(
     "/api/v1/admin/finance/ledger/trial-balance",
-    { params: { currency } },
+    { params: { currency, syntheticOnly, asOf, timezone } },
   );
   return data;
 }
@@ -1840,6 +2026,16 @@ export async function sessionActivityReport(
   const { data } = await http.get<PageResponse<AdminSessionSummaryResponse>>(
     "/api/v1/admin/reports/sessions",
     { params: { from, to, query: query?.trim() || undefined, state, page, size } },
+  );
+  return data;
+}
+
+export async function gamePerformanceReport(
+  from: string, to: string, page = 0, size = 100, query?: string, state?: string,
+) {
+  const { data } = await http.get<AdminGamePerformanceReportResponse>(
+    "/api/v1/admin/reports/game-performance",
+    { params: { from, to, page, size, query: query?.trim() || undefined, state } },
   );
   return data;
 }
@@ -1992,3 +2188,48 @@ export async function updateSupportTicketStatus(ticketId: number, body: SupportT
   const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
+
+export async function reportingCatalog() {
+  const { data } = await http.get<ReportDefinition[]>('/api/v1/admin/reporting/reports');
+  return data;
+}
+
+export async function executeReport(reportId: string, request: ReportExecutionRequest, signal?: AbortSignal) {
+  const { data } = await http.post<ReportExecutionResponse>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/execute`, request, { signal },
+  );
+  return data;
+}
+
+export async function exportReport(reportId: string, request: ReportExecutionRequest, format = "CSV") {
+  const { data } = await http.post<Blob>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/export`, request,
+    { responseType: 'blob', params: { format } },
+  );
+  return data;
+}
+
+export type SavedReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[]; createdAt: string; updatedAt: string };
+export type SavedReportConfigurationRequest = { name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; frequency: string; localExecutionTime: string; timezone: string; dayOfWeek: number | null; dayOfMonth: number | null; relativePeriod: string; enabled: boolean; nextExecutionAt: string | null; lastExecutionAt: string | null; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfigurationRequest = Omit<ScheduledReportConfiguration, "id" | "nextExecutionAt" | "lastExecutionAt"> & { configuration: ReportExecutionRequest };
+
+export async function savedReportConfigurations() {
+  const { data } = await http.get<SavedReportConfiguration[]>("/api/v1/admin/reporting/saved-configurations"); return data;
+}
+export async function saveReportConfiguration(body: SavedReportConfigurationRequest, id?: string) {
+  const { data } = id ? await http.put<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`,body)
+    : await http.post<SavedReportConfiguration>("/api/v1/admin/reporting/saved-configurations",body); return data;
+}
+export async function deleteReportConfiguration(id: string) { await http.delete(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`); }
+export async function duplicateReportConfiguration(id: string) { const { data } = await http.post<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/duplicate`); return data; }
+export async function executeSavedReport(id: string) { const { data } = await http.post<ReportExecutionResponse>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/execute`); return data; }
+export async function scheduledReportConfigurations() { const { data } = await http.get<ScheduledReportConfiguration[]>("/api/v1/admin/reporting/schedules"); return data; }
+export async function saveScheduledReport(body: ScheduledReportConfigurationRequest,id?:string) {
+  const { data }=id?await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`,body):await http.post<ScheduledReportConfiguration>("/api/v1/admin/reporting/schedules",body); return data;
+}
+export async function deleteScheduledReport(id:string){await http.delete(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`);}
+export async function setScheduledReportEnabled(id:string,enabled:boolean){const {data}=await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/enabled`,null,{params:{enabled}});return data;}
+export async function runScheduledReport(id:string){const {data}=await http.post<{executionId:string}>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/run`);return data;}
+export async function scheduledReportHistory(id:string){const {data}=await http.get<Record<string,unknown>[]>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/executions`);return data;}
+export async function downloadScheduledReport(executionId:string){const response=await http.get<Blob>(`/api/v1/admin/reporting/executions/${encodeURIComponent(executionId)}/download`,{responseType:"blob"});const disposition=String(response.headers["content-disposition"]??"");const filename=disposition.match(/filename="?([^";]+)"?/i)?.[1]??"scheduled-report";return {blob:response.data,filename};}

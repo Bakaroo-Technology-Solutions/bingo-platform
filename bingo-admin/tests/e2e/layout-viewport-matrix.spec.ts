@@ -63,6 +63,17 @@ test("Admin routes fit the viewport matrix with mocked API data", async ({ page 
       } });
       return;
     }
+    if (pathname === "/api/v1/admin/dashboard/system-health") {
+      await route.fulfill({ json: {
+        generatedAt: new Date().toISOString(),
+        indicators: [
+          { id: "BACKEND_API", category: "HEALTHY", state: "UP", count: null, lastObservedAt: new Date().toISOString(), href: null },
+          { id: "DATABASE", category: "HEALTHY", state: "UP", count: null, lastObservedAt: new Date().toISOString(), href: null },
+          { id: "OVERDUE_SESSIONS", category: "WARNING", state: null, count: 2, lastObservedAt: new Date().toISOString(), href: "/sessions?status=OPEN" },
+        ],
+      } });
+      return;
+    }
     if (pathname === "/api/v1/admin/dashboard/trends") {
       await route.fulfill({ json: { businessTimezone: "Africa/Nairobi", playerRegistrations: [], supportTicketsCreated: [] } });
       return;

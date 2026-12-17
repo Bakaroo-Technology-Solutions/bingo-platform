@@ -5,9 +5,14 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Dialog,
   DialogContent,
   DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
   Stack,
   Tab,
   Table,
@@ -36,13 +41,21 @@ import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 type LedgerTab = "journals" | "trial-balance" | "wallet-reconciliation";
 
 function money(value: number | string, currency: string) {
-  return `${Number(value).toFixed(2)} ${currency}`;
+  const raw = String(value);
+  const negative = raw.startsWith("-");
+  const unsigned = negative ? raw.slice(1) : raw;
+  const [whole, fraction = ""] = unsigned.split(".");
+  const exact = `${whole}.${fraction.padEnd(2, "0")}`;
+  return `${negative ? "-" : ""}${exact} ${currency}`;
 }
 
 export function FinancialLedgerPage() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<LedgerTab>("journals");
   const [currency, setCurrency] = useState("ETB");
+  const [syntheticOnly, setSyntheticOnly] = useState(false);
+  const [asOf, setAsOf] = useState("");
+  const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
@@ -55,8 +68,8 @@ export function FinancialLedgerPage() {
     placeholderData: keepPreviousData,
   });
   const trialBalanceQuery = useQuery({
-    queryKey: ["financial-ledger-trial-balance", currency],
-    queryFn: () => financialLedgerTrialBalance(currency.trim()),
+    queryKey: ["financial-ledger-trial-balance", currency, syntheticOnly, asOf, timezone],
+    queryFn: () => financialLedgerTrialBalance(currency.trim(), syntheticOnly, asOf || undefined, timezone),
     enabled: tab === "trial-balance" && currency.trim().length === 3,
   });
   const reconciliationQuery = useQuery({
@@ -107,32 +120,6 @@ export function FinancialLedgerPage() {
           {t("Draft accounting view. Reconciliation differences must be investigated; this page does not authorize production cutover.")}
         </Alert>
         {backfillQuery.error ? <Alert severity="error">{t("The historical backfill preview could not be loaded.")}</Alert> : null}
-        {backfillQuery.data ? (
-          <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
-            <CardContent>
-              <Stack spacing={1}>
-                <Typography variant="h6">{t("Historical backfill preview")}</Typography>
-                <Typography variant="body2">
-                  {t("{{scanned}} wallet transactions scanned; {{planned}} journals to post; {{existing}} already posted; {{mismatches}} wallets currently out of balance.", {
-                    scanned: backfillQuery.data.walletTransactionsScanned,
-                    planned: backfillQuery.data.journalsPlanned,
-                    existing: backfillQuery.data.journalsAlreadyPosted,
-                    mismatches: backfillQuery.data.walletsOutOfBalance,
-                  })}
-                </Typography>
-                {backfillQuery.data.exceptions.length ? (
-                  <Alert severity="error">
-                    <Typography variant="subtitle2">{t("Unresolved source evidence")}</Typography>
-                    <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2.5 }}>
-                      {backfillQuery.data.exceptions.map((exception) => <li key={exception}>{exception}</li>)}
-                    </Box>
-                    {backfillQuery.data.exceptionsTruncated ? <Typography variant="caption">{t("Only the first 100 exceptions are shown.")}</Typography> : null}
-                  </Alert>
-                ) : <Alert severity="success">{t("No source mapping exceptions were found.")}</Alert>}
-              </Stack>
-            </CardContent>
-          </Card>
-        ) : null}
         {activeQuery.isLoading ? <Alert severity="info">{t("Loading financial ledger data…")}</Alert> : null}
         {activeQuery.error && !activeQuery.data ? <Alert severity="error">{t("The accounting information could not be loaded. Please try again.")}</Alert> : null}
         <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
@@ -174,10 +161,76 @@ export function FinancialLedgerPage() {
                     fullWidth
                   />
                 ) : null}
+                {tab === "trial-balance" ? (
+                  <>
+                    <FormControl sx={{ minWidth: 190 }}>
+                      <InputLabel id="ledger-balance-source-label">{t("Journal source")}</InputLabel>
+                      <Select
+                        labelId="ledger-balance-source-label"
+                        label={t("Journal source")}
+                        value={syntheticOnly ? "synthetic" : "real"}
+                        onChange={(event) => setSyntheticOnly(event.target.value === "synthetic")}
+                      >
+                        <MenuItem value="real">{t("Real journals (default)")}</MenuItem>
+                        <MenuItem value="synthetic">{t("Synthetic-only view")}</MenuItem>
+                      </Select>
+                    </FormControl>
+                    <TextField
+                      label={t("As of cutoff")}
+                      type="datetime-local"
+                      value={asOf}
+                      onChange={(event) => setAsOf(event.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      label={t("Timezone (IANA)")}
+                      value={timezone}
+                      onChange={(event) => setTimezone(event.target.value)}
+                      sx={{ minWidth: 190 }}
+                    />
+                  </>
+                ) : null}
               </Stack>
             </Stack>
           </CardContent>
         </Card>
+
+        {backfillQuery.data ? (
+          <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+            <CardContent>
+              <Stack spacing={1}>
+                <Typography variant="h6">{t("Historical backfill preview")}</Typography>
+                <Alert severity={backfillQuery.data.dryRun ? "info" : "warning"}>
+                  {backfillQuery.data.dryRun
+                    ? t("Read-only preview; no journals were written.")
+                    : t("This report indicates an applied backfill; verify the posted journal count and audit records.")}
+                </Alert>
+                <Typography variant="body2">
+                  {t("{{scanned}} wallet transactions scanned; {{planned}} journals planned; {{posted}} journals posted; {{existing}} already posted; {{mismatches}} wallets currently out of balance.", {
+                    scanned: backfillQuery.data.walletTransactionsScanned,
+                    planned: backfillQuery.data.journalsPlanned,
+                    posted: backfillQuery.data.journalsPosted,
+                    existing: backfillQuery.data.journalsAlreadyPosted,
+                    mismatches: backfillQuery.data.walletsOutOfBalance,
+                  })}
+                </Typography>
+                {backfillQuery.data.exceptions.length ? (
+                  <Alert severity="error">
+                    <details>
+                      <summary>
+                        {t("Unresolved source evidence ({{count}})", { count: backfillQuery.data.exceptions.length })}
+                      </summary>
+                      <Box component="ul" sx={{ maxHeight: 240, overflowY: "auto", mt: 1, mb: 0, pl: 2.5 }}>
+                        {backfillQuery.data.exceptions.map((exception) => <li key={exception}>{exception}</li>)}
+                      </Box>
+                      {backfillQuery.data.exceptionsTruncated ? <Typography variant="caption">{t("Only the first 100 exceptions are shown.")}</Typography> : null}
+                    </details>
+                  </Alert>
+                ) : <Alert severity="success">{t("No source mapping exceptions were found.")}</Alert>}
+              </Stack>
+            </CardContent>
+          </Card>
+        ) : null}
 
         {tab === "journals" ? (
           <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
@@ -207,6 +260,7 @@ export function FinancialLedgerPage() {
                         <TableCell>
                           <Typography variant="body2">{journal.sourceType} #{journal.sourceId}</Typography>
                           <Typography variant="caption" color="text.secondary">{journal.eventType}</Typography>
+                          {journal.synthetic ? <Chip label={t("Synthetic QA")} color="warning" size="small" sx={{ mt: 0.5 }} /> : null}
                         </TableCell>
                         <TableCell>{journal.description}</TableCell>
                         <TableCell align="right">{money(journal.totalDebits, journal.currency)}</TableCell>
@@ -236,6 +290,23 @@ export function FinancialLedgerPage() {
         {tab === "trial-balance" ? (
           <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
             <CardContent sx={{ p: 0 }}>
+              {trialBalanceQuery.data ? (
+                <Stack spacing={1} sx={{ p: 2 }}>
+                  <Typography variant="body2">
+                    {trialBalanceQuery.data.syntheticOnly ? t("Synthetic-only journals") : t("Real journals")}
+                    {trialBalanceQuery.data.asOf
+                      ? ` · ${t("As of")} ${asOf} (${trialBalanceQuery.data.timezone})`
+                      : ` · ${t("No cutoff; all posting timestamps in scope")} (${trialBalanceQuery.data.timezone})`}
+                  </Typography>
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                    <Typography>{t("Total debits")}: {money(trialBalanceQuery.data.totalDebits, trialBalanceQuery.data.currency)}</Typography>
+                    <Typography>{t("Total credits")}: {money(trialBalanceQuery.data.totalCredits, trialBalanceQuery.data.currency)}</Typography>
+                    <Typography color={String(trialBalanceQuery.data.difference) === "0.00" ? "success.main" : "error.main"}>
+                      {t("Difference (debits − credits)")}: {money(trialBalanceQuery.data.difference, trialBalanceQuery.data.currency)}
+                    </Typography>
+                  </Stack>
+                </Stack>
+              ) : null}
               <Box sx={{ overflowX: "auto" }}>
                 <Table size="small" aria-label={t("Trial balance")}>
                   <TableHead><TableRow>
@@ -244,7 +315,7 @@ export function FinancialLedgerPage() {
                     <TableCell align="right">{t("Balance")}</TableCell>
                   </TableRow></TableHead>
                   <TableBody>
-                    {(trialBalanceQuery.data ?? []).map((account) => (
+                    {(trialBalanceQuery.data?.accounts ?? []).map((account) => (
                       <TableRow key={account.accountCode}>
                         <TableCell><Typography variant="body2">{account.accountCode}</Typography><Typography variant="caption" color="text.secondary">{account.accountName}</Typography></TableCell>
                         <TableCell>{account.accountType}</TableCell>
@@ -321,6 +392,11 @@ export function FinancialLedgerPage() {
           {detailQuery.error ? <Alert severity="error">{t("Journal details could not be loaded.")}</Alert> : null}
           {detailQuery.data ? (
             <Stack spacing={2} sx={{ pt: 1 }}>
+              {detailQuery.data.journal.synthetic ? (
+                <Alert severity="warning">
+                  {t("Synthetic QA journal: not bank evidence, real funds, or settlement.")}
+                </Alert>
+              ) : null}
               <Typography variant="body2">{detailQuery.data.journal.description}</Typography>
               <Typography variant="caption" color="text.secondary">
                 {detailQuery.data.journal.sourceType} #{detailQuery.data.journal.sourceId} · {detailQuery.data.journal.eventType} · {formatEthiopianDateTime(detailQuery.data.journal.postedAt)}

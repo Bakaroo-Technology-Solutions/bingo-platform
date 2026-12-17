@@ -17,6 +17,7 @@ import {
   listAdminRooms,
   updateRoom,
 } from "../../api/admin";
+import { patternExamples } from "./bingoPatternPreview";
 import { RoomsPage } from "./RoomsPage";
 
 vi.mock("../../api/admin", () => ({
@@ -238,6 +239,31 @@ describe("RoomsPage", () => {
     expect(nameField).toHaveValue("Four corners");
   });
 
+  it("uses the create-room sections on edit and keeps room history in a sidebar", async () => {
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/7/edit") });
+
+    const roomSetup = await screen.findByRole("region", { name: "Room setup" });
+    expect(
+      within(roomSetup).getByRole("heading", { name: "Basic information" }),
+    ).toBeInTheDocument();
+    expect(
+      within(roomSetup).getByRole("heading", { name: "Prize pattern" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Prize calculation" }),
+    ).toBeInTheDocument();
+    const availability = screen.getByRole("heading", {
+      name: "Availability and rules",
+    });
+    const roomHistory = await screen.findByRole("complementary", {
+      name: "Room history",
+    });
+    expect(
+      within(roomHistory).getByText("Created by"),
+    ).toBeInTheDocument();
+    expect(availability).toBeInTheDocument();
+  });
+
   it("offers the supported suggested session cadences", async () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
@@ -294,14 +320,30 @@ describe("RoomsPage", () => {
     );
   });
 
-  it("places prize setup first and defaults the editable room name to its pattern", async () => {
+  it("previews Big Z with the complete descending diagonal", () => {
+    expect(patternExamples.BIG_Z).toEqual([
+      "#####",
+      "...#.",
+      "..#..",
+      ".#...",
+      "#####",
+    ]);
+  });
+
+  it("groups prize pattern with basic information and defaults the room name to its pattern", async () => {
     const user = userEvent.setup();
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
 
-    const prizeSetup = await screen.findByRole("heading", { name: "Prize setup" });
-    const nameField = await screen.findByRole("textbox", { name: "Room name" });
+    const roomSetup = await screen.findByRole("region", { name: "Room setup" });
+    const prizePattern = within(roomSetup).getByRole("heading", {
+      name: "Prize pattern",
+    });
     expect(
-      prizeSetup.compareDocumentPosition(nameField) &
+      within(roomSetup).getByRole("heading", { name: "Basic information" }),
+    ).toBeInTheDocument();
+    const nameField = within(roomSetup).getByRole("textbox", { name: "Room name" });
+    expect(
+      prizePattern.compareDocumentPosition(nameField) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(nameField).toHaveValue("Two lines");
@@ -321,6 +363,28 @@ describe("RoomsPage", () => {
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
     expect(await screen.findByRole("textbox", { name: "Room name" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Settlement" })).not.toBeInTheDocument();
+  });
+
+  it("groups the inputs used to calculate the prize amount", async () => {
+    render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
+
+    const calculation = await screen.findByRole("region", {
+      name: "Prize calculation",
+    });
+    expect(
+      within(calculation).getByRole("textbox", { name: "Ticket price" }),
+    ).toBeInTheDocument();
+    expect(
+      within(calculation).getByRole("spinbutton", {
+        name: "Prize percentage (%)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(calculation).getByRole("textbox", { name: "Session capacity" }),
+    ).toBeInTheDocument();
+    expect(
+      within(calculation).getByRole("spinbutton", { name: "Prize amount" }),
+    ).toHaveAttribute("readonly");
   });
 
   it("forwards search, status, and pagination to the admin rooms API", async () => {
@@ -545,5 +609,10 @@ describe("RoomsPage", () => {
     expect(await screen.findByRole("dialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(await screen.findByText("Evening Room")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard unsaved changes?" }),
+      ).not.toBeInTheDocument(),
+    );
   });
 });

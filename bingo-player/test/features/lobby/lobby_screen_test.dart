@@ -5,6 +5,7 @@ import 'package:bingo_player/src/features/lobby/data/lobby_api.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
+import 'package:bingo_player/src/features/lobby/presentation/game_rules_screen.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/core/storage/session_storage.dart';
@@ -172,6 +173,29 @@ void main() {
       );
     },
   );
+
+  testWidgets('win-claims failures do not misreport loaded game history', (
+    tester,
+  ) async {
+    final history = _PlayerContentApi([
+      [_historyEntry(81, sessionState: 'SETTLED')],
+    ]);
+    await tester.pumpWidget(
+      _app(
+        _LobbyRepository(sessions: []),
+        history: history,
+        gameRepository: _FakeGameRepository(
+          ownedTicketCount: 0,
+          failClaims: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('completed-game-81')), findsOneWidget);
+    expect(find.text('Unable to load prize claims.'), findsOneWidget);
+    expect(find.text('Unable to load game history.'), findsNothing);
+  });
 
   testWidgets(
     'My Games lists active games above only the last seven days of completed games',
@@ -401,6 +425,47 @@ void main() {
     expect(find.textContaining('Available seats: 30'), findsOneWidget);
     expect(find.text('Game patterns: LINE'), findsOneWidget);
     expect(find.text('Prize: LINE 100 ETB'), findsOneWidget);
+  });
+
+  testWidgets('upcoming game purchase labels reflect owned tickets', (
+    tester,
+  ) async {
+    final transport = _FakeLobbySessionUpdatesTransport();
+    final repository = _LobbyRepository(
+      sessions: [
+        _session(12, 'OPEN', 1, sessionName: 'QA Scheduled Session'),
+        _session(13, 'OPEN', 2, sessionName: 'No tickets yet'),
+      ],
+    );
+    await tester.pumpWidget(
+      _app(
+        repository,
+        authenticated: true,
+        enableTicketPurchases: true,
+        history: _PlayerContentApi([
+          [_historyEntry(12)],
+        ]),
+        sessionUpdatesTransport: transport,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('buy-tickets-12')),
+        matching: find.text('Buy more tickets'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('buy-tickets-13')),
+        matching: find.text('Buy tickets'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('ticket purchase input shows and enforces the remaining limit', (
@@ -698,13 +763,61 @@ void main() {
     expect(navigatorObserver.pushes.last.isCurrent, isTrue);
     expect(find.byType(GameRulesScreen, skipOffstage: false), findsOneWidget);
     expect(find.text('Game Rules'), findsOneWidget);
-    expect(find.text('General Game Rule'), findsOneWidget);
+    expect(find.text('Maximum prize pool'), findsOneWidget);
+    expect(find.text('100.00 ETB'), findsOneWidget);
+    expect(find.text('Maximum tickets per player'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.text('Game starts in'), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-starts-countdown')), findsOneWidget);
+    expect(find.text('Single Line'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('game-rule-sample-LINE-2-2')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('game-rule-sample-LINE-example-2-0-2')),
+      findsOneWidget,
+    );
+    expect(find.text('How to play'), findsNothing);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     expect(find.text('Upcoming games'), findsOneWidget);
     expect(find.text('QA Scheduled Session'), findsOneWidget);
+  });
+
+  testWidgets('game rules avoid repeating the session pattern title', (
+    tester,
+  ) async {
+    final session = _session(
+      13,
+      'OPEN',
+      1,
+      sessionName: 'X Shape',
+      configuredPatterns: const ['X_SHAPE'],
+      configuredPrizes: const [
+        BingoPrizeConfig(
+          prizeType: 'X_SHAPE',
+          amount: 40,
+          settlementPath: 'WALLET',
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      _app(_LobbyRepository(), home: GameRulesScreen(session: session)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('X Shape'), findsOneWidget);
+    expect(find.text('Winning pattern'), findsNothing);
+    expect(find.text('Prize up to 40.00 ETB'), findsNothing);
+    expect(find.text('Complete the highlighted cells to win.'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('game-rule-sample-X_SHAPE')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -721,26 +834,14 @@ void main() {
 
       expect(find.textContaining('3.25 ETB'), findsOneWidget);
       expect(find.textContaining('30 / 30'), findsOneWidget);
-      expect(find.text('How to play'), findsOneWidget);
-      expect(find.text('Winning patterns'), findsOneWidget);
+      expect(find.text('Single Line'), findsOneWidget);
+      expect(find.text('Prize up to 100.00 ETB'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('winning-pattern-horizontal-10')),
+        find.byKey(const ValueKey('game-rule-sample-LINE-2-0')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('winning-pattern-vertical-2')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('winning-pattern-diagonal-0')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('winning-pattern-fullHouse-24')),
-        findsOneWidget,
-      );
-      expect(find.text('Prize sharing when there is a tie'), findsOneWidget);
-      expect(find.text('Important rules'), findsOneWidget);
+      expect(find.text('How to play'), findsNothing);
+      expect(find.text('Prize sharing when there is a tie'), findsNothing);
       await tester.scrollUntilVisible(
         find.text('1–15'),
         240,
@@ -1052,6 +1153,7 @@ class _LobbyRepository extends LobbyRepository {
       drawCount: 0,
       createdAt: DateTime.utc(2029),
       updatedAt: DateTime.utc(2029),
+      maxTicketsPerPlayer: 5,
       configuredPatterns: const ['LINE'],
       configuredPrizes: const [
         BingoPrizeConfig(
@@ -1069,11 +1171,14 @@ GameSession _session(
   String state,
   int day, {
   int? maxTicketsPerPlayer,
+  String? sessionName,
+  List<String> configuredPatterns = const [],
+  List<BingoPrizeConfig> configuredPrizes = const [],
 }) => GameSession(
   id: id,
   roomId: 6,
   roomName: 'Room',
-  sessionName: 'Game $id',
+  sessionName: sessionName ?? 'Game $id',
   state: state,
   scheduledStartAt: DateTime.utc(2030, 1, day + 1),
   ticketSalesCutoffAt: DateTime.utc(2030, 1, day),
@@ -1085,12 +1190,15 @@ GameSession _session(
   drawCount: 0,
   createdAt: DateTime.utc(2029),
   updatedAt: DateTime.utc(2029),
+  configuredPatterns: configuredPatterns,
+  configuredPrizes: configuredPrizes,
 );
 
 class _FakeGameRepository extends GameRepository {
   _FakeGameRepository({
     required this.ownedTicketCount,
     this.claims = const [],
+    this.failClaims = false,
     this.purchaseSession,
   }) : super(GameApi(Dio()));
 
@@ -1101,20 +1209,24 @@ class _FakeGameRepository extends GameRepository {
 
   final int ownedTicketCount;
   final List<WinClaimRecord> claims;
+  final bool failClaims;
 
   @override
   Future<PageResult<WinClaimRecord>> getMyWinClaims({
     required int page,
     required int size,
-  }) async => PageResult(
-    content: page == 0 ? claims : const [],
-    page: page,
-    size: size,
-    totalElements: claims.length,
-    totalPages: claims.isEmpty ? 0 : 1,
-    first: page == 0,
-    last: true,
-  );
+  }) async {
+    if (failClaims) throw Exception('offline');
+    return PageResult(
+      content: page == 0 ? claims : const [],
+      page: page,
+      size: size,
+      totalElements: claims.length,
+      totalPages: claims.isEmpty ? 0 : 1,
+      first: page == 0,
+      last: true,
+    );
+  }
 
   @override
   Future<PageResult<TicketResponse>> getMyTickets(

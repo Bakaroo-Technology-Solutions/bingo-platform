@@ -61,11 +61,11 @@ void main() {
       expect(repository.creation!['winningPattern'], 'FULL_HOUSE');
       expect(repository.creation!['startMode'], 'MANUAL');
       expect(repository.creation!['scheduledStartAt'], isNull);
-      expect(repository.creation!['accessMode'], 'INVITE_CODE');
+      expect(repository.creation!['accessMode'], 'SELECTED_PLAYERS');
     },
   );
 
-  testWidgets('creator can preview the selected winning pattern', (
+  testWidgets('creator can preview the complete Big Z winning pattern', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -170,7 +170,13 @@ void main() {
     );
     await tester.tap(patternDropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('L shape').last);
+    final bigZOption = find.text('Big Z');
+    await tester.dragUntilVisible(
+      bigZOption,
+      find.byType(Scrollable).last,
+      const Offset(0, -200),
+    );
+    await tester.tap(bigZOption.last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('preview-winning-pattern')));
@@ -190,7 +196,7 @@ void main() {
             find.byKey(const ValueKey('private-pattern-preview-semantics')),
           )
           .label,
-      'Winning pattern preview for L shape. '
+      'Winning pattern preview for Big Z. '
       'Highlighted cells show one valid arrangement; the free center counts automatically.',
     );
     expect(repository.creation, isNull);
@@ -207,14 +213,28 @@ void main() {
       lessThanOrEqualTo(gridRect.bottom),
     );
     final colors = Theme.of(tester.element(grid)).colorScheme;
-    for (final index in [0, 5, 10, 15, 20, 21, 22, 23, 24]) {
+    for (final index in [
+      0,
+      1,
+      2,
+      3,
+      4,
+      8,
+      12,
+      16,
+      20,
+      21,
+      22,
+      23,
+      24,
+    ]) {
       final cell = tester.widget<Container>(
         find.byKey(ValueKey('private-pattern-preview-cell-$index')),
       );
       expect((cell.decoration! as BoxDecoration).color, colors.primary);
     }
     final unmarkedCell = tester.widget<Container>(
-      find.byKey(const ValueKey('private-pattern-preview-cell-1')),
+      find.byKey(const ValueKey('private-pattern-preview-cell-5')),
     );
     expect(
       (unmarkedCell.decoration! as BoxDecoration).color,

@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/features/game/presentation/ticket_availability_purchase.dart';
+import 'package:bingo_player/src/features/game/presentation/ticket_quantity_dialog.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'dart:async';
 
@@ -17,6 +18,7 @@ import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/player_content/presentation/game_history_screen.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
+import 'package:bingo_player/src/features/lobby/presentation/game_rules_screen.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
@@ -28,7 +30,6 @@ import 'package:bingo_player/src/features/player_content/domain/player_content_m
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final lobbyRoomsProvider = FutureProvider.autoDispose<List<BingoRoom>>((ref) {
@@ -456,32 +457,73 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                   purchasesEnabled: purchasesEnabled,
                 ),
                 Consumer(
-                  builder: (context, ref, child) => ref
-                      .watch(upcomingSessionsProvider)
-                      .when(
-                        skipLoadingOnRefresh: true,
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (error, stack) => AppStatusView(
-                          title: localizations.errorGeneric,
-                          message: localizations.lobbyLoadError,
-                          onAction: () => unawaited(_refreshSessions()),
-                        ),
-                        data: (upcomingSessions) => _SessionList(
-                          sessions: upcomingSessions
-                            ..sort(
+                  builder: (context, ref, child) {
+                    final ticketCountsAsync =
+                        ref.watch(authSessionControllerProvider).isAuthenticated
+                        ? ref.watch(myGameSessionTicketCountsProvider)
+                        : null;
+                    return ref
+                        .watch(upcomingSessionsProvider)
+                        .when(
+                          skipLoadingOnRefresh: true,
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (error, stack) => AppStatusView(
+                            title: localizations.errorGeneric,
+                            message: localizations.lobbyLoadError,
+                            onAction: () => unawaited(_refreshSessions()),
+                          ),
+                          data: (upcomingSessions) {
+                            upcomingSessions.sort(
                               (a, b) => a.scheduledStartAt.compareTo(
                                 b.scheduledStartAt,
                               ),
-                            ),
-                          emptyTitle: localizations.noUpcomingGames,
-                          emptyBody: localizations.lobbyEmptyBody,
-                          onRefresh: _refreshSessions,
-                          onBuy: (session) =>
-                              buySessionTickets(context, ref, session),
-                          purchasesEnabled: purchasesEnabled,
-                        ),
-                      ),
+                            );
+                            final sessions = ticketCountsAsync == null
+                                ? _SessionList(
+                                    sessions: upcomingSessions,
+                                    emptyTitle: localizations.noUpcomingGames,
+                                    emptyBody: localizations.lobbyEmptyBody,
+                                    onRefresh: _refreshSessions,
+                                    onBuy: (session) => buySessionTickets(
+                                      context,
+                                      ref,
+                                      session,
+                                    ),
+                                    purchasesEnabled: purchasesEnabled,
+                                  )
+                                : ticketCountsAsync.when(
+                                    skipLoadingOnRefresh: true,
+                                    skipLoadingOnReload: true,
+                                    loading: () => const Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                    error: (error, stack) => AppStatusView(
+                                      title: localizations.errorGeneric,
+                                      message:
+                                          localizations.gameHistoryLoadError,
+                                      onAction: () => ref.invalidate(
+                                        myGameSessionTicketCountsProvider,
+                                      ),
+                                    ),
+                                    data: (myGames) => _SessionList(
+                                      sessions: upcomingSessions,
+                                      ownedTicketCounts: myGames.ticketCounts,
+                                      emptyTitle: localizations.noUpcomingGames,
+                                      emptyBody: localizations.lobbyEmptyBody,
+                                      onRefresh: _refreshSessions,
+                                      onBuy: (session) => buySessionTickets(
+                                        context,
+                                        ref,
+                                        session,
+                                      ),
+                                      purchasesEnabled: purchasesEnabled,
+                                    ),
+                                  );
+                            return sessions;
+                          },
+                        );
+                  },
                 ),
                 Consumer(
                   builder: (context, ref, child) => ref
@@ -701,7 +743,7 @@ class _MyGamesList extends ConsumerWidget {
               child: TextButton.icon(
                 onPressed: () => ref.invalidate(myWinClaimsProvider),
                 icon: const Icon(Icons.refresh),
-                label: Text(localizations.gameHistoryLoadError),
+                label: Text(localizations.winClaimsLoadError),
               ),
             ),
           if (completedGames.isEmpty)
@@ -1192,7 +1234,8 @@ class _SessionList extends StatelessWidget {
                               key: ValueKey('session-details-${session.id}'),
                               onPressed: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => const GameRulesScreen(),
+                                  builder: (_) =>
+                                      GameRulesScreen(session: session),
                                 ),
                               ),
                               child: Text(localizations.gameRules),
@@ -1219,7 +1262,12 @@ class _SessionList extends StatelessWidget {
                                           SnackBar(content: Text(message)),
                                         );
                                       },
-                                child: Text(localizations.buyTicketsButton),
+                                child: Text(
+                                  ownedTicketCount != null &&
+                                          ownedTicketCount > 0
+                                      ? localizations.buyMoreTicketsButton
+                                      : localizations.buyTicketsButton,
+                                ),
                               ),
                             ),
                           ] else ...[
@@ -1308,99 +1356,11 @@ Future<void> buySessionTickets(
     return;
   }
   if (!context.mounted) return;
-  var quantityInput = '1';
-  final selected = await showDialog<int>(
+  final selected = await showTicketQuantityDialog(
     context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) {
-        final quantity = int.tryParse(quantityInput);
-        final isQuantityValid =
-            quantity != null && quantity >= 1 && quantity <= maxQuantity;
-        final colors = Theme.of(context).colorScheme;
-
-        return AlertDialog(
-          title: Text(localizations.purchaseTicketTitle),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(localizations.purchaseQuantityMaximum(maxQuantity)),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const ValueKey('ticket-quantity-input'),
-                  initialValue: quantityInput,
-                  autofocus: true,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    signed: false,
-                    decimal: false,
-                  ),
-                  textInputAction: TextInputAction.done,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    labelText: localizations.ticketCountLabel,
-                    prefixIcon: const Icon(Icons.confirmation_number_outlined),
-                    border: const OutlineInputBorder(),
-                    errorText: isQuantityValid
-                        ? null
-                        : localizations.purchaseQuantityInvalid(maxQuantity),
-                  ),
-                  onChanged: (value) => setState(() => quantityInput = value),
-                ),
-                if (isQuantityValid) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.account_balance_wallet_outlined,
-                          color: colors.primary,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            localizations.purchaseTotalLabel(
-                              formatCurrencyAmount(
-                                session.ticketPrice * quantity,
-                                null,
-                                localizations.localeName,
-                                minimumFractionDigits: 2,
-                              ),
-                              session.currency,
-                            ),
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(localizations.cancel),
-            ),
-            FilledButton(
-              key: const ValueKey('confirm-ticket-purchase'),
-              onPressed: isQuantityValid
-                  ? () => Navigator.pop(dialogContext, quantity)
-                  : null,
-              child: Text(localizations.buyTicketsButton),
-            ),
-          ],
-        );
-      },
-    ),
+    session: session,
+    maxQuantity: maxQuantity,
+    submitLabel: localizations.buyTicketsButton,
   );
   if (selected == null || !context.mounted) return;
   var confirmedQuantity = selected;

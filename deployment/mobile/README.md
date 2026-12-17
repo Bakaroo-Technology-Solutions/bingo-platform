@@ -57,9 +57,11 @@ that URL use the exact versioned filename. The login screen displays that same
 version and build number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
-tracked `android-production-build-number` file and uses that value as Android's
-version code; failed builds do not advance it. Commit the updated counter after
-building so future checkouts continue from the same number. The script only
+local, Git-ignored `android-production-build-number` file and uses that value as
+Android's version code; failed builds do not advance it. A fresh checkout starts
+from the build number in `bingo-player/pubspec.yaml` unless a previous build
+report is available, so update the committed build number before building from
+a fresh checkout to avoid reusing a production version code. The script only
 builds locally and does not require production SSH credentials. Upload the
 generated APK from **Admin → Player app → Android APK**. A successful upload
 backs up the previous APK under `/opt/bingo-apk/backups/` before replacing the

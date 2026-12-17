@@ -34,14 +34,14 @@ public class FinancialLedgerService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Long post(FinancialLedgerPosting posting) {
-        validate(posting);
-        ExistingJournal existing = findExisting(posting.sourceType(), posting.sourceId(), posting.eventType());
-        if (existing != null) {
-            if (!matches(existing, posting)) {
-                throw new ConflictException("LEDGER_SOURCE_EVENT_CONFLICT",
-                        "A different journal is already posted for this source event");
-            }
-            return existing.id();
+        JournalAssessment assessment = assess(posting);
+        if (assessment.status() == JournalAssessment.Status.MATCHED) {
+            return assessment.existingJournalId();
+        }
+        if (assessment.status() != JournalAssessment.Status.MISSING) {
+            throw new ConflictException("LEDGER_SOURCE_EVENT_CONFLICT",
+                    "A different journal is already posted for this source event: "
+                            + String.join(", ", assessment.mismatchReasons()));
         }
 
         assertAccountsActive(posting.lines());
@@ -94,6 +94,19 @@ public class FinancialLedgerService {
         return journalId;
     }
 
+    /** Applies the same strict replay rules used by post without writing anything. */
+    @Transactional(readOnly = true)
+    public JournalAssessment assess(FinancialLedgerPosting posting) {
+        validate(posting);
+        ExistingJournal existing = findExisting(posting.sourceType(), posting.sourceId(), posting.eventType());
+        if (existing == null) {
+            return new JournalAssessment(JournalAssessment.Status.MISSING, null, List.of());
+        }
+        List<String> mismatches = mismatchReasons(existing, posting);
+        return new JournalAssessment(mismatches.isEmpty() ? JournalAssessment.Status.MATCHED
+                : JournalAssessment.Status.CONFLICTING, existing.id(), mismatches);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Long reverse(Long journalId, String reason, Long actorUserId, Instant reversedAt) {
         ExistingJournal original = jdbc.query("""
@@ -137,7 +150,7 @@ public class FinancialLedgerService {
                 reversedAt == null ? Instant.now() : reversedAt,
                 reversedLines);
         if (existingReversal != null) {
-            if (!matches(existingReversal, reversal)) {
+            if (!mismatchReasons(existingReversal, reversal).isEmpty()) {
                 throw new ConflictException("LEDGER_REVERSAL_CONFLICT",
                         "A different reversal is already posted for this journal");
             }
@@ -205,18 +218,22 @@ public class FinancialLedgerService {
                 result.getBigDecimal("debit_amount"), result.getBigDecimal("credit_amount")), journalId);
     }
 
-    private boolean matches(ExistingJournal existing, FinancialLedgerPosting posting) {
-        if (!Objects.equals(existing.currency(), posting.currency())
-                || !Objects.equals(existing.description(), posting.description())
-                || existing.synthetic() != posting.synthetic()
-                || !Objects.equals(existing.operationId(), posting.operationId())
-                || !Objects.equals(existing.postingReference(), posting.postingReference())
-                || !Objects.equals(existing.actorUserId(), posting.actorUserId())
-                || !Objects.equals(existing.reversalOfJournalId(), posting.reversalOfJournalId())) {
-            return false;
+    private List<String> mismatchReasons(ExistingJournal existing, FinancialLedgerPosting posting) {
+        List<String> mismatches = new java.util.ArrayList<>();
+        if (!Objects.equals(existing.currency(), posting.currency())) mismatches.add("currency differs");
+        if (!Objects.equals(existing.description(), posting.description())) mismatches.add("description differs");
+        if (existing.synthetic() != posting.synthetic()) mismatches.add("synthetic flag differs");
+        if (!Objects.equals(existing.operationId(), posting.operationId())) mismatches.add("operation ID differs");
+        if (!Objects.equals(existing.postingReference(), posting.postingReference())) mismatches.add("posting reference differs");
+        if (!Objects.equals(existing.actorUserId(), posting.actorUserId())) mismatches.add("actor user ID differs");
+        if (!Objects.equals(existing.reversalOfJournalId(), posting.reversalOfJournalId())) {
+            mismatches.add("reversal journal ID differs");
         }
         List<FinancialLedgerLine> stored = readLines(existing.id());
-        if (stored.size() != posting.lines().size()) return false;
+        if (stored.size() != posting.lines().size()) {
+            mismatches.add("journal line count differs");
+            return List.copyOf(mismatches);
+        }
         Comparator<FinancialLedgerLine> order = Comparator.comparing(FinancialLedgerLine::accountCode)
                 .thenComparing(FinancialLedgerLine::walletOwnerId, Comparator.nullsFirst(Long::compareTo))
                 .thenComparing(FinancialLedgerLine::debitAmount)
@@ -230,10 +247,11 @@ public class FinancialLedgerService {
                     || !Objects.equals(left.walletOwnerId(), right.walletOwnerId())
                     || left.debitAmount().compareTo(right.debitAmount()) != 0
                     || left.creditAmount().compareTo(right.creditAmount()) != 0) {
-                return false;
+                mismatches.add("debit/credit lines differ");
+                return List.copyOf(mismatches);
             }
         }
-        return true;
+        return List.copyOf(mismatches);
     }
 
     private void assertAccountsActive(List<FinancialLedgerLine> lines) {

@@ -25,9 +25,13 @@ public class BingoUserPrincipal implements UserDetails {
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         Set<UserRole> roles = user.getRoles();
-        return roles.stream()
+        java.util.Set<GrantedAuthority> authorities = roles.stream()
                 .map(role -> new SimpleGrantedAuthority("ROLE_" + role.name()))
-                .collect(Collectors.toUnmodifiableSet());
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        if (roles.contains(UserRole.LEDGER_APPLY)) {
+            authorities.add(new SimpleGrantedAuthority("FINANCE_LEDGER_BACKFILL_APPLY"));
+        }
+        return java.util.Collections.unmodifiableSet(authorities);
     }
 
     @Override
