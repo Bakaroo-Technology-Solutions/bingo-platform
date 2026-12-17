@@ -2362,6 +2362,7 @@ class _CompletedWinningTicketCard extends StatelessWidget {
                   ticketIndex: index,
                   grid: winningTickets[index].grid,
                   calledNumbers: calledNumbers,
+                  winningPatterns: winningTickets[index].winningPatterns,
                   localizations: localizations,
                 ),
               ],
@@ -2490,17 +2491,26 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
     required this.ticketIndex,
     required this.grid,
     required this.calledNumbers,
+    required this.winningPatterns,
     required this.localizations,
   });
 
   final int ticketIndex;
   final List<List<int>> grid;
   final Set<int> calledNumbers;
+  final List<String> winningPatterns;
   final AppLocalizations localizations;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final winningPatternCells = {
+      for (final pattern in winningPatterns)
+        ...TicketRanking.completedPatternCells(grid, calledNumbers, pattern),
+    };
+    final winningPatternColor = Theme.of(context).brightness == Brightness.dark
+        ? BingoGamePalette.winningPatternDark
+        : BingoGamePalette.winningPatternLight;
     return AspectRatio(
       key: ValueKey(
         ticketIndex == 0
@@ -2554,6 +2564,10 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
                 isLatest: false,
                 localizations: localizations,
                 markColor: BingoNumberBoard.columnColors[column],
+                highlightColor:
+                    winningPatternCells.contains((ticketRow, column))
+                    ? winningPatternColor
+                    : null,
               );
             },
           ),
@@ -2714,6 +2728,7 @@ class _TicketCell extends StatelessWidget {
     required this.isLatest,
     required this.localizations,
     required this.markColor,
+    this.highlightColor,
     this.oneAwayPulse,
     this.onTap,
   });
@@ -2726,6 +2741,7 @@ class _TicketCell extends StatelessWidget {
   final bool isLatest;
   final AppLocalizations localizations;
   final Color markColor;
+  final Color? highlightColor;
   final double? oneAwayPulse;
   final VoidCallback? onTap;
 
@@ -2734,12 +2750,16 @@ class _TicketCell extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final pulse = oneAwayPulse;
     final isMarked = isCalled || isDrawn;
-    final background = isFree
-        ? colors.primary
-        : isMarked
-        ? markColor
-        : colors.surfaceContainerHighest;
-    final numberColor = isFree
+    final background =
+        highlightColor ??
+        (isFree
+            ? colors.primary
+            : isMarked
+            ? markColor
+            : colors.surfaceContainerHighest);
+    final numberColor = highlightColor != null
+        ? Colors.white
+        : isFree
         ? colors.onPrimary
         : isMarked
         ? (markColor.computeLuminance() > 0.179 ? Colors.black : Colors.white)

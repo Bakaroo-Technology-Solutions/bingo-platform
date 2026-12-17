@@ -6,6 +6,7 @@ import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/navigation/active_game_navigation_scope.dart';
 import 'package:bingo_player/src/core/theme/app_theme.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
@@ -1019,6 +1020,57 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('winning pattern cells use theme-specific high contrast colors', (
+    tester,
+  ) async {
+    final drawn = [1, 16, 31, 46, 61, 6];
+    final draws = [
+      for (var index = 0; index < drawn.length; index++)
+        LiveDrawEvent(
+          sessionId: 42,
+          sequenceNo: index + 1,
+          numberDrawn: drawn[index],
+          drawnAt: DateTime.utc(2026, 11, 11).add(Duration(seconds: index)),
+        ),
+    ];
+
+    for (final (brightness, expectedColor) in [
+      (Brightness.light, BingoGamePalette.winningPatternLight),
+      (Brightness.dark, BingoGamePalette.winningPatternDark),
+    ]) {
+      final controller = await mount(
+        tester,
+        count: 0,
+        brightness: brightness,
+        spectatorWinningTickets: [
+          SpectatorWinningTicket(
+            grid: ticket().grid,
+            winningPatterns: const ['LINE'],
+          ),
+        ],
+      );
+      controller.state = state(0, status: 'CLOSED').copyWith(draws: draws);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final cell = find.byKey(
+        const ValueKey('completed-winning-ticket-cell-0-0'),
+      );
+      final container = tester.widget<AnimatedContainer>(
+        find.descendant(of: cell, matching: find.byType(AnimatedContainer)),
+      );
+      expect((container.decoration! as BoxDecoration).color, expectedColor);
+      expect(
+        tester
+            .widget<Text>(find.descendant(of: cell, matching: find.text('1')))
+            .style
+            ?.color,
+        Colors.white,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets(

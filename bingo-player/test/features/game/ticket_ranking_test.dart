@@ -154,6 +154,40 @@ void main() {
       );
     });
 
+    test('returns only cells needed for a completed pattern', () {
+      final ticket = _ticket();
+
+      expect(
+        TicketRanking.completedPatternCells(ticket.grid, {
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+        }, 'LINE'),
+        {(0, 0), (0, 1), (0, 2), (0, 3), (0, 4)},
+      );
+      expect(
+        TicketRanking.completedPatternCells(
+          ticket.grid,
+          _numbersAt(ticket, [
+            for (var row = 0; row < 5; row++)
+              for (var column = 0; column < 5; column++) [row, column],
+          ]),
+          'FULL_HOUSE',
+        ),
+        {
+          for (var row = 0; row < 5; row++)
+            for (var column = 0; column < 5; column++) (row, column),
+        },
+      );
+      expect(
+        TicketRanking.completedPatternCells(ticket.grid, {1, 2, 3}, 'LINE'),
+        isEmpty,
+      );
+    });
+
     test('ranks eligible tickets first and resolves ties by ticket ID', () {
       final first = _ticket();
       final second = TicketResponse(

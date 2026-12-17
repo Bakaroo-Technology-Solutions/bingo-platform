@@ -149,6 +149,39 @@ class TicketRanking {
     return _minimum(grid, called, shapes);
   }
 
+  static Set<(int, int)> completedPatternCells(
+    List<List<int>> grid,
+    Set<int> called,
+    String pattern,
+  ) {
+    if (grid.length != 5 || grid.any((row) => row.length != 5)) {
+      return const {};
+    }
+    if (remainingCells(grid, called, pattern) != 0) return const {};
+    if (pattern == 'FULL_HOUSE') {
+      return {
+        for (var row = 0; row < 5; row++)
+          for (var column = 0; column < 5; column++) (row, column),
+      };
+    }
+
+    final minimumCalled = <int>{
+      for (final number in grid.expand((row) => row))
+        if (number != 0 && called.contains(number)) number,
+    };
+    for (final number in minimumCalled.toList()) {
+      final candidate = {...minimumCalled}..remove(number);
+      if (remainingCells(grid, candidate, pattern) == 0) {
+        minimumCalled.remove(number);
+      }
+    }
+    return {
+      for (var row = 0; row < 5; row++)
+        for (var column = 0; column < 5; column++)
+          if (minimumCalled.contains(grid[row][column])) (row, column),
+    };
+  }
+
   static Set<int> oneAwayNumbers(
     List<List<int>> grid,
     Set<int> called,
