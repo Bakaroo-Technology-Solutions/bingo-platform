@@ -67,12 +67,13 @@ describe("AppShell", () => {
   it("keeps restricted pages out of Support page search", () => {
     const session = useSessionMock();
     useSessionMock.mockReturnValue({ ...session, user: { ...session.user, roles: ["SUPPORT"] } });
-    render(<MemoryRouter initialEntries={["/dashboard"]}><Routes><Route element={<AppShell />}><Route path="dashboard" element={<div>Dashboard content</div>} /></Route></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/dashboard?report=game-financial-performance&from=2026-12-01"]}><Routes><Route element={<AppShell />}><Route path="dashboard" element={<div>Dashboard content</div>} /></Route></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
     const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search pages" }), { target: { value: "Rooms" } });
-    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(dialog).getByText("No pages found")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search pages" }), { target: { value: "Reports" } });
+    expect(within(dialog).getByRole("link", { name: /Report Catalog/ })).toHaveAttribute("href", "/reports?report=game-financial-performance&from=2026-12-01");
+    expect(within(dialog).queryByRole("link", { name: "Saved Reports" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: "Scheduled Reports" })).not.toBeInTheDocument();
   });
 
   it("logs out after 15 minutes of inactivity", async () => {
@@ -128,10 +129,11 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("button", { name: /admin tester/i })[0]).toBeInTheDocument();
     expect(screen.getAllByText("Operations")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Reviews & Support")[0]).toBeInTheDocument();
-    expect(screen.getAllByText("Player management")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Player Management")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Finance")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Reports & Analytics")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Administration")[0]).toBeInTheDocument();
-    for (const group of ["Operations", "Reviews & Support", "Player management", "Finance", "Administration"]) {
+    for (const group of ["Operations", "Reviews & Support", "Player Management", "Finance", "Reports & Analytics", "Administration"]) {
       const toggle = screen.getAllByRole("button", { name: new RegExp(group) })[0];
       if (toggle.getAttribute("aria-expanded") !== "true") {
         fireEvent.click(toggle);
@@ -174,6 +176,11 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Transfer history" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Audit logs" })[0]).toHaveAttribute("href", "/audit-logs");
+    expect(screen.getAllByRole("link", { name: "Report Catalog" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Saved Reports" })[0]).toHaveAttribute("href", "/reports/saved");
+    expect(screen.getAllByRole("link", { name: "Scheduled Reports" })[0]).toHaveAttribute("href", "/reports/scheduled");
+    expect(screen.getAllByRole("link", { name: "Schedule History" })[0]).toHaveAttribute("href", "/reports/history");
+    expect(screen.queryByRole("link", { name: "Reports" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Dashboard content")[0]).toBeInTheDocument();
 
     const reviewsToggle = screen.getAllByRole("button", { name: /Reviews & Support/ })[0];
@@ -241,7 +248,7 @@ describe("AppShell", () => {
       </QueryClientProvider>,
     );
 
-    for (const group of ["Operations", "Reviews & Support", "Player management", "Finance", "Administration"]) {
+    for (const group of ["Operations", "Reviews & Support", "Player Management", "Finance", "Reports & Analytics"]) {
       const toggle = screen.getAllByRole("button", { name: new RegExp(group) })[0];
       if (toggle.getAttribute("aria-expanded") !== "true") {
         fireEvent.click(toggle);
@@ -452,8 +459,26 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Rooms" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Finance/ }));
     expect(screen.getByRole("link", { name: "Transfer history" })).toHaveAttribute("href", "/wallet/transfers");
-    fireEvent.click(screen.getByRole("button", { name: /Player management/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Player Management/ }));
     expect(screen.getByRole("link", { name: "Player verification" })).toHaveAttribute("href", "/player-verifications");
     expect(screen.getByText("Support content")).toBeInTheDocument();
+  });
+
+  it("highlights report subroutes and preserves report filters in catalog breadcrumbs", () => {
+    render(
+      <MemoryRouter initialEntries={["/reports/saved?report=support-ticket-activity&from=2026-11-01"]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="reports/saved" element={<div>Saved reports view</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Saved Reports" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /Reports & Analytics/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Saved reports view")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumbs" })).getByRole("link", { name: "Report Catalog" }))
+      .toHaveAttribute("href", "/reports?report=support-ticket-activity&from=2026-11-01");
   });
 });

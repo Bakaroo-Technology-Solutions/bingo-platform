@@ -71,6 +71,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("roles") Collection<UserRole> roles,
             @Param("excludeUserId") Long excludeUserId);
 
+    @Query("select count(distinct u) from User u join u.roles role "
+            + "where role = :role and u.status = :status")
+    long countPlayersByRoleAndStatus(@Param("role") UserRole role, @Param("status") AccountStatus status);
+
     java.util.List<User> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(Instant from, Instant to);
 
     Optional<User> findByEmail(String email);

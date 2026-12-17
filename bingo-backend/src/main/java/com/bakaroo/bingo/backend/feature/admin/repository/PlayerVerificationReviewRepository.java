@@ -29,7 +29,6 @@ public interface PlayerVerificationReviewRepository extends JpaRepository<Player
                     or lower(str(r.reason)) like concat('%', :query, '%')
                     or (:numericQuery is not null and (r.id = :numericQuery
                         or r.player.id = :numericQuery or r.reviewer.id = :numericQuery)))
-            order by r.reviewedAt desc, r.id desc
             """)
     Page<PlayerVerificationReview> searchReport(
             @Param("from") Instant from,

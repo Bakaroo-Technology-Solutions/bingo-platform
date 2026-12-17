@@ -59,6 +59,7 @@ const navGroupAccents: Record<string, { color: string; background: string }> = {
   "nav.reviews": { color: "#ffc276", background: "rgba(241, 161, 67, 0.17)" },
   "nav.accounts": { color: "#c4a4ff", background: "rgba(159, 111, 240, 0.18)" },
   "nav.finance": { color: "#74d6ff", background: "rgba(71, 185, 232, 0.17)" },
+  "nav.reports": { color: "#ffbd74", background: "rgba(241, 161, 67, 0.17)" },
   "nav.administration": { color: "#ff9eae", background: "rgba(234, 104, 132, 0.17)" },
 };
 
@@ -106,6 +107,15 @@ const navGroups = [
     ],
   },
   {
+    title: "nav.reports",
+    items: [
+      { to: "/reports", label: "nav.reportCatalog", icon: "analytics" },
+      { to: "/reports/saved", label: "nav.savedReports", icon: "audit", adminOnly: true },
+      { to: "/reports/scheduled", label: "nav.scheduledReports", icon: "sessions", adminOnly: true },
+      { to: "/reports/history", label: "nav.executionHistory", icon: "audit", adminOnly: true },
+    ],
+  },
+  {
     title: "nav.administration",
     items: [
       { to: "/admin-users", label: "nav.adminUsers", icon: "adminUsers" },
@@ -113,7 +123,6 @@ const navGroups = [
       { to: "/game-policy/scheduled-start", label: "nav.scheduledStartPolicy", icon: "sessions" },
       { to: "/game-policy/private-games", label: "Private game policy", icon: "sessions" },
       { to: "/audit-logs", label: "nav.audit", icon: "audit" },
-      { to: "/reports", label: "nav.reports", icon: "audit" },
     ],
   },
 ] as const;
@@ -143,6 +152,7 @@ type NavIconName =
   | "verification"
   | "wallet"
   | "transfers"
+  | "analytics"
   | "adminUsers"
   | "audit"
   | "collapse"
@@ -152,7 +162,7 @@ type NavIconName =
 type NavigationGroup = {
   title: string;
   standalone?: boolean;
-  items: readonly { to: string; label: string; icon: NavIconName }[];
+  items: readonly { to: string; label: string; icon: NavIconName; adminOnly?: boolean }[];
 };
 
 const navIconPaths: Record<NavIconName, string[]> = {
@@ -167,6 +177,7 @@ const navIconPaths: Record<NavIconName, string[]> = {
   verification: ["M12 3 4 6v5c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6z", "m9 12 2 2 4-4"],
   wallet: ["M4 6h16v14H4z", "M4 6V4h13", "M16 12h4", "M16 12a2 2 0 1 0 0 4h4v-4z"],
   transfers: ["M7 7h14", "m17 3 4 4-4 4", "M17 17H3", "m7 13-4 4 4 4"],
+  analytics: ["M3 3v18h18", "M7 14l4-4 4 3 5-7", "M7 18h.01", "M11 18h.01", "M15 18h.01", "M19 18h.01"],
   adminUsers: ["M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M19 8v6", "M16 11h6"],
   audit: ["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"],
   collapse: ["m15 18-6-6 6-6"],
@@ -194,6 +205,7 @@ function NavIcon({ name, size = 20 }: { name: NavIconName; size?: number }) {
 }
 
 function isNavItemActive(pathname: string, itemPath: string) {
+  if (itemPath === "/reports") return pathname === itemPath;
   if (itemPath === "/sessions" && pathname === "/session-tickets") {
     return true;
   }
@@ -249,6 +261,9 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/admin-users\/new$/, title: "Create admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/admin-users\/[^/]+\/edit$/, title: "Edit admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
   { match: /^\/audit-logs$/, title: "nav.audit" },
+  { match: /^\/reports\/saved$/, title: "nav.savedReports", parent: "nav.reportCatalog", parentTo: "/reports" },
+  { match: /^\/reports\/scheduled$/, title: "nav.scheduledReports", parent: "nav.reportCatalog", parentTo: "/reports" },
+  { match: /^\/reports\/history$/, title: "nav.executionHistory", parent: "nav.reportCatalog", parentTo: "/reports" },
   { match: /^\/reports$/, title: "nav.reports" },
 ];
 
@@ -292,7 +307,7 @@ export function AppShell() {
           .map((group) => ({
             ...group,
             items: group.items
-              .filter((item) => !supportRestrictedNavPaths.has(item.to))
+              .filter((item) => !supportRestrictedNavPaths.has(item.to) && !item.adminOnly)
               .map((item) =>
                 item.to === "/wallet/transfers"
                   ? { ...item, label: "nav.transfers" }
@@ -419,7 +434,7 @@ export function AppShell() {
         <DialogContent>
           <TextField autoFocus fullWidth label={t("Search pages")} value={pageSearch} onChange={(event) => setPageSearch(event.target.value)} sx={{ mt: 1 }} />
           <List aria-label={t("navigation.primary")} sx={{ maxHeight: "50vh", overflowY: "auto", mt: 1 }}>
-            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={item.to} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
+            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
               <ListItemIcon sx={{ minWidth: 36 }}><NavIcon name={item.icon} size={18} /></ListItemIcon>
               <ListItemText primary={t(item.label)} secondary={t(item.group)} />
             </ListItemButton>)}
@@ -603,7 +618,7 @@ export function AppShell() {
                   <Tooltip key={group.title} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                     <ListItemButton
                       component={RouterLink}
-                      to={item.to}
+                      to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`}
                       onClick={() => setMobileNavOpen(false)}
                       selected={active}
                       aria-current={active ? "page" : undefined}
@@ -726,7 +741,7 @@ export function AppShell() {
                           <Tooltip key={item.to} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                             <ListItemButton
                               component={RouterLink}
-                              to={item.to}
+                              to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`}
                               onClick={() => setMobileNavOpen(false)}
                               selected={active}
                               aria-current={active ? "page" : undefined}

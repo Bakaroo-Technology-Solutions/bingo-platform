@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.game.dto.PlayerGameHistoryResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -118,6 +119,11 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     long countBySessionIdAndOwnerId(Long sessionId, Long ownerId);
 
     long countByOwnerId(Long ownerId);
+
+    long countByPurchasedAtGreaterThanEqualAndPurchasedAtLessThan(Instant from, Instant to);
+
+    @Query("select t.session.id, count(t) from Ticket t where t.session.id in :sessionIds group by t.session.id")
+    List<Object[]> countBySessionIds(@Param("sessionIds") Collection<Long> sessionIds);
 
     @Query("select t.owner.id, count(t) from Ticket t where t.owner.id in :ownerIds group by t.owner.id")
     List<Object[]> countByOwnerIds(@Param("ownerIds") Collection<Long> ownerIds);

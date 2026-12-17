@@ -4,6 +4,10 @@ spring:
     username: ${BINGO_MAVEN_MYSQL_USERNAME:}
     password: ${BINGO_MAVEN_MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # Bound cached Spring test contexts while preserving headroom for concurrent integration tests.
+      maximum-pool-size: 10
+      minimum-idle: 1
   jpa:
     hibernate:
       ddl-auto: validate
@@ -25,6 +29,8 @@ management:
 app:
   jobs:
     enabled: false
+  reporting:
+    schedules-enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}

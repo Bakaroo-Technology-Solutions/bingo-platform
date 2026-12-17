@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
+import com.bakaroo.bingo.backend.common.reporting.StableReportPageable;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyDraftRequest;
 import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyItemResponse;
@@ -295,7 +296,8 @@ public class AdminGameController {
             @PageableDefault(size = 100) Pageable pageable) {
         ReportRangeValidator.validate(from, to);
         return PageResponse.from(prizeEntitlementRepository
-                .searchReport(from, to, normalizeQuery(query), parseNumericQuery(query), status, pageable)
+                .searchReport(from, to, normalizeQuery(query), parseNumericQuery(query), status,
+                        StableReportPageable.withDefault(pageable, "createdAt"))
                 .map(this::toPrizeEntitlementResponse));
     }
 

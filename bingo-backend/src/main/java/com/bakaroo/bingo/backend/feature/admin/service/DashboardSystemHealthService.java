@@ -1,0 +1,292 @@
+package com.bakaroo.bingo.backend.feature.admin.service;
+
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerQueryService;
+import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthCategory;
+import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthIndicator;
+import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthResponse;
+import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
+import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.convert.DurationStyle;
+import org.springframework.boot.health.actuate.endpoint.HealthDescriptor;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
+import org.springframework.core.env.Environment;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.stereotype.Service;
+
+@Service
+public class DashboardSystemHealthService {
+    private static final Logger log = LoggerFactory.getLogger(DashboardSystemHealthService.class);
+    private static final Duration DRAW_PACE_GRACE_MULTIPLIER = Duration.ofSeconds(3);
+    private static final Duration CLAIM_SWEEP_STALE_MULTIPLIER = Duration.ofSeconds(3);
+    private static final Duration FAILED_OPERATION_WINDOW = Duration.ofHours(24);
+    private static final Duration RECENT_NOTIFICATION_WINDOW = Duration.ofHours(24);
+
+    private final HealthEndpoint healthEndpoint;
+    private final JdbcTemplate jdbc;
+    private final FinancialLedgerQueryService ledger;
+    private final ScheduledSessionStartPolicyService startPolicy;
+    private final GameProperties gameProperties;
+    private final ScheduledProcessHealthRegistry processHealth;
+    private final Environment environment;
+
+    public DashboardSystemHealthService(HealthEndpoint healthEndpoint, JdbcTemplate jdbc,
+            FinancialLedgerQueryService ledger, ScheduledSessionStartPolicyService startPolicy,
+            GameProperties gameProperties, ScheduledProcessHealthRegistry processHealth, Environment environment) {
+        this.healthEndpoint = healthEndpoint;
+        this.jdbc = jdbc;
+        this.ledger = ledger;
+        this.startPolicy = startPolicy;
+        this.gameProperties = gameProperties;
+        this.processHealth = processHealth;
+        this.environment = environment;
+    }
+
+    public DashboardSystemHealthResponse get() {
+        Instant now = Instant.now();
+        HealthDescriptor apiHealth = healthEndpoint.health();
+        HealthDescriptor databaseHealth = healthEndpoint.healthForPath("db");
+        DashboardSystemHealthIndicator api = serviceIndicator(
+                "BACKEND_API", apiHealth, now, null);
+        DashboardSystemHealthIndicator database = serviceIndicator(
+                "DATABASE", databaseHealth, now, null);
+        boolean databaseAvailable = database.category() == DashboardSystemHealthCategory.HEALTHY;
+        boolean gameJobsEnabled = enabled("app.jobs.enabled") && enabled("spring.task.scheduling.enabled");
+        boolean reportSchedulesEnabled = enabled("app.reporting.schedules-enabled")
+                && enabled("spring.task.scheduling.enabled");
+
+        List<DashboardSystemHealthIndicator> indicators = new ArrayList<>();
+        indicators.add(api);
+        indicators.add(database);
+        indicators.add(gameDrawScheduler(now, gameJobsEnabled));
+        if (databaseAvailable) {
+            int databaseIndicatorStart = indicators.size();
+            try {
+                addDatabaseIndicators(indicators, now, gameJobsEnabled, reportSchedulesEnabled);
+            } catch (DataAccessException failure) {
+                log.warn("Dashboard health aggregation query failed; marking database metrics unknown.", failure);
+                indicators.subList(databaseIndicatorStart, indicators.size()).clear();
+                indicators.set(1, unknown("DATABASE", "AGGREGATION_QUERY_FAILED", now, null));
+                addDatabaseUnknownIndicators(indicators, now, gameJobsEnabled, reportSchedulesEnabled);
+            }
+        } else {
+            addDatabaseUnknownIndicators(indicators, now, gameJobsEnabled, reportSchedulesEnabled);
+        }
+        return new DashboardSystemHealthResponse(now, List.copyOf(indicators));
+    }
+
+    private void addDatabaseIndicators(List<DashboardSystemHealthIndicator> indicators, Instant now,
+            boolean gameJobsEnabled, boolean reportSchedulesEnabled) {
+        if (gameJobsEnabled) {
+            try {
+                int graceMinutes = startPolicy.gracePeriodMinutes();
+                Observation overdueSessions = observation("""
+                        select count(*) as item_count, min(scheduled_start_at) as observed_at
+                        from bingo_sessions
+                        where state='OPEN' and scheduled_start_at < ?
+                        """, Timestamp.from(now.minus(Duration.ofMinutes(graceMinutes))));
+                indicators.add(countIndicator("OVERDUE_SESSIONS", overdueSessions, now,
+                        DashboardSystemHealthCategory.WARNING, "/sessions?status=OPEN"));
+                Duration maxDrawInterval = gameProperties.drawInterval().compareTo(Duration.ofSeconds(20)) >= 0
+                        ? gameProperties.drawInterval() : Duration.ofSeconds(20);
+                Observation stalledSessions = observation("""
+                        select count(*) as item_count,
+                               min(coalesce(last_draw.drawn_at, s.started_at)) as observed_at
+                        from bingo_sessions s
+                        left join bingo_draw_events last_draw on last_draw.session_id=s.id
+                            and last_draw.sequence_no=(
+                                select max(d.sequence_no) from bingo_draw_events d where d.session_id=s.id
+                            )
+                        where s.state in ('STARTED','DRAWING') and s.ended_at is null
+                          and coalesce(last_draw.drawn_at, s.started_at) < ?
+                        """, Timestamp.from(now.minus(maxDrawInterval.multipliedBy(3))));
+                indicators.add(countIndicator("STALLED_LIVE_SESSIONS", stalledSessions, now,
+                        DashboardSystemHealthCategory.CRITICAL, "/sessions"));
+            } catch (NotFoundException missingPolicy) {
+                indicators.add(unknown("OVERDUE_SESSIONS", "POLICY_NOT_INITIALIZED", now, "/sessions?status=OPEN"));
+                indicators.add(unknown("STALLED_LIVE_SESSIONS", "POLICY_NOT_INITIALIZED", now, "/sessions"));
+            }
+        } else {
+            indicators.add(unknown("OVERDUE_SESSIONS", "DISABLED", now, "/sessions?status=OPEN"));
+            indicators.add(unknown("STALLED_LIVE_SESSIONS", "DISABLED", now, "/sessions"));
+        }
+
+        if (reportSchedulesEnabled) {
+            Observation failedOperations = observation("""
+                    select count(*) as item_count, max(completed_at) as observed_at
+                    from scheduled_report_executions
+                    where execution_source='SCHEDULED' and status='FAILED' and completed_at>=?
+                    """, Timestamp.from(now.minus(FAILED_OPERATION_WINDOW)));
+            indicators.add(countIndicator("FAILED_SCHEDULED_OPERATIONS", failedOperations, now,
+                    DashboardSystemHealthCategory.WARNING, "/reports/scheduled"));
+        } else {
+            indicators.add(unknown("FAILED_SCHEDULED_OPERATIONS", "DISABLED", now, "/reports/scheduled"));
+        }
+
+        addOverdueWinIndicator(indicators, now, gameJobsEnabled);
+        Observation pendingSettlements = observation("""
+                select count(*) as item_count, min(created_at) as observed_at
+                from bingo_prize_entitlements where status='PENDING'
+                """);
+        indicators.add(countIndicator("DELAYED_PRIZE_SETTLEMENTS", pendingSettlements, now,
+                DashboardSystemHealthCategory.WARNING, "/reports?report=prize-credit-activity"));
+        long integrityExceptions = ledger.unbalancedJournals(null, PageRequest.of(0, 1)).getTotalElements();
+        indicators.add(countIndicator("FINANCIAL_RECONCILIATION", new Observation(integrityExceptions, now),
+                now, DashboardSystemHealthCategory.CRITICAL, "/reports?report=financial-journal-integrity"));
+        addNotificationIndicator(indicators, now);
+    }
+
+    private void addDatabaseUnknownIndicators(List<DashboardSystemHealthIndicator> indicators, Instant now,
+            boolean gameJobsEnabled, boolean reportSchedulesEnabled) {
+        indicators.add(unknown("OVERDUE_SESSIONS", gameJobsEnabled ? "DATABASE_UNAVAILABLE" : "DISABLED",
+                now, "/sessions?status=OPEN"));
+        indicators.add(unknown("STALLED_LIVE_SESSIONS", gameJobsEnabled ? "DATABASE_UNAVAILABLE" : "DISABLED",
+                now, "/sessions"));
+        indicators.add(unknown("FAILED_SCHEDULED_OPERATIONS",
+                reportSchedulesEnabled ? "DATABASE_UNAVAILABLE" : "DISABLED", now, "/reports/scheduled"));
+        addOverdueWinIndicator(indicators, now, gameJobsEnabled);
+        indicators.add(unknown("DELAYED_PRIZE_SETTLEMENTS", "DATABASE_UNAVAILABLE", now,
+                "/reports?report=prize-credit-activity"));
+        indicators.add(unknown("FINANCIAL_RECONCILIATION", "DATABASE_UNAVAILABLE", now,
+                "/reports?report=financial-journal-integrity"));
+        indicators.add(unknown("NOTIFICATION_DELIVERY", "DATABASE_UNAVAILABLE", now, "/admin-users"));
+    }
+
+    private void addOverdueWinIndicator(List<DashboardSystemHealthIndicator> indicators, Instant now,
+            boolean gameJobsEnabled) {
+        if (!gameJobsEnabled) {
+            indicators.add(unknown("OVERDUE_WIN_CLAIMS", "DISABLED", now, "/claims"));
+            return;
+        }
+        ScheduledProcessHealthRegistry.OverdueWinSnapshot snapshot = processHealth.overdueWins();
+        if (snapshot == null) {
+            indicators.add(unknown("OVERDUE_WIN_CLAIMS", "WAITING_FOR_FIRST_RUN", null, "/claims"));
+            return;
+        }
+        Duration staleAfter = configuredDelay("app.jobs.unclaimed-win-report-delay", 300_000L)
+                .multipliedBy(CLAIM_SWEEP_STALE_MULTIPLIER.toSeconds());
+        if (snapshot.observedAt().plus(staleAfter).isBefore(now)) {
+            indicators.add(unknown("OVERDUE_WIN_CLAIMS", "STALE", snapshot.observedAt(), "/claims"));
+            return;
+        }
+        indicators.add(new DashboardSystemHealthIndicator("OVERDUE_WIN_CLAIMS",
+                snapshot.overdueWins() > 0 ? DashboardSystemHealthCategory.WARNING
+                        : DashboardSystemHealthCategory.HEALTHY,
+                null, (long) snapshot.overdueWins(), snapshot.observedAt(), "/claims"));
+    }
+
+    private void addNotificationIndicator(List<DashboardSystemHealthIndicator> indicators, Instant now) {
+        NotificationObservation notification = jdbc.query("""
+                select coalesce(sum(case when status='FAILED' then 1 else 0 end), 0) as failures,
+                       coalesce(sum(case when status='SENT' then 1 else 0 end), 0) as successes,
+                       max(status_updated_at) as observed_at
+                from (
+                    select u.activation_email_status as status, u.activation_email_status_updated_at as status_updated_at
+                    from users u join user_roles r on r.user_id=u.id and r.role='ADMIN'
+                    union all
+                    select u.password_reset_email_status as status, u.password_reset_email_status_updated_at as status_updated_at
+                    from users u join user_roles r on r.user_id=u.id and r.role='ADMIN'
+                ) attempts
+                where status in ('FAILED','SENT')
+                """, (ResultSetExtractor<NotificationObservation>) rs -> {
+                    if (!rs.next()) return new NotificationObservation(0, 0, null);
+                    Timestamp timestamp = rs.getTimestamp("observed_at");
+                    return new NotificationObservation(rs.getLong("failures"), rs.getLong("successes"),
+                            timestamp == null ? null : timestamp.toInstant());
+                });
+        if (notification.failures() > 0) {
+            indicators.add(new DashboardSystemHealthIndicator("NOTIFICATION_DELIVERY",
+                    DashboardSystemHealthCategory.WARNING, "FAILED", notification.failures(),
+                    notification.observedAt(), "/admin-users"));
+        } else if (notification.successes() > 0 && notification.observedAt() != null
+                && !notification.observedAt().plus(RECENT_NOTIFICATION_WINDOW).isBefore(now)) {
+            indicators.add(new DashboardSystemHealthIndicator("NOTIFICATION_DELIVERY",
+                    DashboardSystemHealthCategory.HEALTHY, "SENT", 0L, notification.observedAt(), "/admin-users"));
+        } else {
+            indicators.add(unknown("NOTIFICATION_DELIVERY", "NO_RECENT_DELIVERY_EVIDENCE",
+                    notification.observedAt(), "/admin-users"));
+        }
+    }
+
+    private DashboardSystemHealthIndicator gameDrawScheduler(Instant now, boolean enabled) {
+        if (!enabled) return unknown("GAME_DRAW_SCHEDULER", "DISABLED", now, "/sessions");
+        ScheduledProcessHealthRegistry.Heartbeat heartbeat =
+                processHealth.heartbeat(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP);
+        if (heartbeat.completedAt() == null) {
+            String state = heartbeat.startedAt() == null ? "WAITING_FOR_FIRST_RUN" : "RUNNING";
+            return unknown("GAME_DRAW_SCHEDULER", state, heartbeat.startedAt(), "/sessions");
+        }
+        if (heartbeat.consecutiveFailures() > 0) {
+            DashboardSystemHealthCategory category = heartbeat.consecutiveFailures() >= 3
+                    ? DashboardSystemHealthCategory.CRITICAL : DashboardSystemHealthCategory.WARNING;
+            return new DashboardSystemHealthIndicator("GAME_DRAW_SCHEDULER", category, "FAILED",
+                    (long) heartbeat.consecutiveFailures(), heartbeat.completedAt(), "/sessions");
+        }
+        Duration staleAfter = configuredDelay("app.jobs.live-draw-sweep-delay", 1_000L)
+                .multipliedBy(5).plusSeconds(5);
+        if (heartbeat.completedAt().plus(staleAfter).isBefore(now)) {
+            return new DashboardSystemHealthIndicator("GAME_DRAW_SCHEDULER",
+                    DashboardSystemHealthCategory.CRITICAL, "STALE", null, heartbeat.completedAt(), "/sessions");
+        }
+        if (heartbeat.startedAt() != null && heartbeat.startedAt().isAfter(heartbeat.completedAt())) {
+            return new DashboardSystemHealthIndicator("GAME_DRAW_SCHEDULER",
+                    DashboardSystemHealthCategory.WARNING, "RUNNING", null, heartbeat.startedAt(), "/sessions");
+        }
+        return new DashboardSystemHealthIndicator("GAME_DRAW_SCHEDULER",
+                DashboardSystemHealthCategory.HEALTHY, "ENABLED", null, heartbeat.completedAt(), "/sessions");
+    }
+
+    private Observation observation(String sql, Object... args) {
+        return jdbc.query(sql, (ResultSetExtractor<Observation>) rs -> {
+            if (!rs.next()) return new Observation(0, null);
+            Timestamp timestamp = rs.getTimestamp("observed_at");
+            return new Observation(rs.getLong("item_count"), timestamp == null ? null : timestamp.toInstant());
+        }, args);
+    }
+
+    private DashboardSystemHealthIndicator countIndicator(String id, Observation observation, Instant now,
+            DashboardSystemHealthCategory alertCategory, String href) {
+        return new DashboardSystemHealthIndicator(id,
+                observation.count() > 0 ? alertCategory : DashboardSystemHealthCategory.HEALTHY,
+                null, observation.count(), observation.observedAt() == null ? now : observation.observedAt(), href);
+    }
+
+    private DashboardSystemHealthIndicator serviceIndicator(String id, HealthDescriptor health, Instant now,
+            String href) {
+        String state = health == null || health.getStatus() == null ? "UNKNOWN" : health.getStatus().getCode();
+        DashboardSystemHealthCategory category = switch (state) {
+            case "UP" -> DashboardSystemHealthCategory.HEALTHY;
+            case "DOWN", "OUT_OF_SERVICE" -> DashboardSystemHealthCategory.CRITICAL;
+            default -> DashboardSystemHealthCategory.UNKNOWN;
+        };
+        return new DashboardSystemHealthIndicator(id, category, state, null, now, href);
+    }
+
+    private DashboardSystemHealthIndicator unknown(String id, String state, Instant observedAt, String href) {
+        return new DashboardSystemHealthIndicator(id, DashboardSystemHealthCategory.UNKNOWN, state, null,
+                observedAt, href);
+    }
+
+    private boolean enabled(String property) {
+        return environment.getProperty(property, Boolean.class, true);
+    }
+
+    private Duration configuredDelay(String property, long defaultMillis) {
+        String configured = environment.getProperty(property, Long.toString(defaultMillis));
+        return DurationStyle.detectAndParse(configured, ChronoUnit.MILLIS);
+    }
+
+    private record Observation(long count, Instant observedAt) { }
+    private record NotificationObservation(long failures, long successes, Instant observedAt) { }
+}

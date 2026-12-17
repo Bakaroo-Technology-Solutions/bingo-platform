@@ -39,7 +39,6 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
                         or p.session.id = :numericQuery
                         or p.ticket.id = :numericQuery
                         or p.claimant.id = :numericQuery)))
-            order by p.createdAt desc, p.id desc
             """)
     Page<PrizeEntitlement> searchReport(
             @Param("from") Instant from,
