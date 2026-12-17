@@ -9,6 +9,7 @@ import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
+import 'package:bingo_player/src/features/lobby/presentation/general_game_rules_screen.dart';
 import 'package:bingo_player/src/features/profile/presentation/profile_screen.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
@@ -66,6 +67,79 @@ void main() {
       expect(find.text('Referral code copied.'), findsOneWidget);
     },
   );
+
+  testWidgets('profile opens the general game rules page', (tester) async {
+    final container = await _mount(tester, _ProfileApi(), _ProfileContentApi());
+    addTearDown(container.dispose);
+    final rules = find.byKey(const ValueKey('profile-general-game-rules'));
+
+    await tester.ensureVisible(rules);
+    await tester.tap(rules);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GeneralGameRulesScreen), findsOneWidget);
+    expect(find.text('General game rules'), findsOneWidget);
+    expect(find.text('1. Eligibility'), findsOneWidget);
+    expect(find.text('2. How to Play'), findsOneWidget);
+    expect(find.text('Winning patterns'), findsNothing);
+    expect(find.text('3. Game-Specific Rules'), findsOneWidget);
+    expect(find.text('4. Winning and Prizes'), findsOneWidget);
+    expect(find.text('5. Connection Interruptions'), findsOneWidget);
+    expect(find.text('6. Delays and Cancellations'), findsOneWidget);
+    expect(find.text('7. Support'), findsOneWidget);
+    expect(
+      find.text(
+        'Eligible ticket purchases are refunded when a game is cancelled.',
+      ),
+      findsOneWidget,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final language in ['am', 'ti']) {
+    testWidgets('general game rules are localized in $language', (
+      tester,
+    ) async {
+      final container = await _mount(
+        tester,
+        _ProfileApi(),
+        _ProfileContentApi(),
+        locale: Locale(language),
+      );
+      addTearDown(container.dispose);
+      final rules = find.byKey(const ValueKey('profile-general-game-rules'));
+
+      await tester.ensureVisible(rules);
+      await tester.tap(rules);
+      await tester.pumpAndSettle();
+
+      final localizations = AppLocalizations.of(
+        tester.element(find.byType(GeneralGameRulesScreen)),
+      )!;
+      expect(
+        find.text(localizations.generalGameRulesEligibilityHeading),
+        findsOneWidget,
+      );
+      expect(
+        find.text(localizations.generalGameRulesTicketGrid),
+        findsOneWidget,
+      );
+      expect(
+        find.text(localizations.generalGameRulesSupportText),
+        findsOneWidget,
+      );
+      expect(find.text('1. Eligibility'), findsNothing);
+      expect(
+        find.text(
+          'Each ticket contains a 5 × 5 grid with 24 numbers and a FREE center square.',
+        ),
+        findsNothing,
+      );
+    });
+  }
 
   for (final language in ['en', 'am', 'ti']) {
     testWidgets('profile fits a narrow screen with large $language text', (
