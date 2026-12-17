@@ -149,6 +149,63 @@ class TicketRanking {
     return _minimum(grid, called, shapes);
   }
 
+  static List<Set<(int, int)>> samplePatternExamples(String pattern) {
+    final rows = [
+      for (var row = 0; row < 5; row++)
+        {for (var column = 0; column < 5; column++) (row, column)},
+    ];
+    final columns = [
+      for (var column = 0; column < 5; column++)
+        {for (var row = 0; row < 5; row++) (row, column)},
+    ];
+    final diagonals = [
+      {for (var index = 0; index < 5; index++) (index, index)},
+      {for (var index = 0; index < 5; index++) (index, 4 - index)},
+    ];
+    final allCells = {
+      for (var row = 0; row < 5; row++)
+        for (var column = 0; column < 5; column++) (row, column),
+    };
+
+    final alternatives = switch (pattern) {
+      'LINE' || 'LINE_ANYWHERE' => [rows[2], columns[2], ...diagonals],
+      'HORIZONTAL_LINE' => [rows[0], rows[4]],
+      'VERTICAL_LINE' => [columns[0], columns[4]],
+      'LINE_TOUCHING_FREE' => [rows[2], columns[2], ...diagonals],
+      'LINE_NOT_TOUCHING_FREE' => [rows[0], rows[4], columns[0], columns[4]],
+      'TWO_LINES' => [
+        {...rows[0], ...rows[4]},
+        {...columns[0], ...columns[4]},
+      ],
+      'NON_CROSSING_LINES' => [
+        {...rows[0], ...rows[4]},
+        {...columns[0], ...columns[4]},
+      ],
+      'DIAGONAL_LINES' => [
+        {...diagonals[0], ...diagonals[1]},
+      ],
+      'FULL_HOUSE' => [allCells],
+      'SQUARE' => _rectangles(squareOnly: true),
+      'RECTANGLE' => _rectangles(squareOnly: false),
+      'BIG_T' => _shapes['T_SHAPE']!,
+      'BIG_L' => _shapes['L_SHAPE']!,
+      'BIG_O' => _shapes['OUTER_FRAME']!,
+      'CORNER_BALLS' => _shapes['FOUR_CORNERS']!,
+      'SMALL_X' => _smallX,
+      'SMALL_T' => _smallT,
+      'SMALL_CROSS' => _smallCross,
+      'BIG_Z' => _bigZ,
+      'BIG_H' => _bigH,
+      'BIG_U' => _bigU,
+      'HALF_HOUSE' => _halfHouse,
+      _ => _shapes[pattern] ?? const <Set<(int, int)>>[],
+    };
+    return alternatives
+        .where((cells) => cells.isNotEmpty)
+        .take(2)
+        .toList(growable: false);
+  }
+
   static Set<(int, int)> completedPatternCells(
     List<List<int>> grid,
     Set<int> called,
@@ -345,7 +402,7 @@ class TicketRanking {
   static final List<Set<(int, int)>> _bigZ = [
     {
       for (var column = 0; column < 5; column++) (0, column),
-      for (var row = 1; row < 4; row++) (row, 5 - row),
+      for (var row = 1; row < 4; row++) (row, 4 - row),
       for (var column = 0; column < 5; column++) (4, column),
     },
   ];

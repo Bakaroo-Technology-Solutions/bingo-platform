@@ -1146,7 +1146,6 @@ class _GameRulesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final prizes = session.configuredPrizes.isEmpty
         ? '—'
         : session.configuredPrizes
@@ -1182,13 +1181,6 @@ class _GameRulesCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text('Prizes: $prizes', style: theme.textTheme.bodyMedium),
           const SizedBox(height: 16),
-          Text('How to play', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'Buy tickets before sales close. Matching called numbers are marked automatically. '
-            'Complete an eligible pattern to win; the system verifies every winning ticket.',
-          ),
-          const SizedBox(height: 16),
           Text('Winning patterns', style: theme.textTheme.titleMedium),
           const SizedBox(height: 6),
           Wrap(
@@ -1198,17 +1190,6 @@ class _GameRulesCard extends StatelessWidget {
               for (final pattern in session.configuredPatterns)
                 Chip(label: Text(pattern.replaceAll('_', ' '))),
             ],
-          ),
-          const SizedBox(height: 16),
-          Text('Important rules', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            'The center square is free. Tickets cannot be changed after the game starts. '
-            'If multiple tickets win on the same called number, the prize is split equally per winning ticket. '
-            'Tickets and called numbers remain recorded if you disconnect.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
           ),
         ],
       ),
@@ -1485,7 +1466,7 @@ class _SessionSummaryCard extends ConsumerWidget {
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
             subtitle: const Text(
-              'How to play, winning patterns, and prize rules',
+              'Ticket limits, winning patterns, and prizes',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: openRules,

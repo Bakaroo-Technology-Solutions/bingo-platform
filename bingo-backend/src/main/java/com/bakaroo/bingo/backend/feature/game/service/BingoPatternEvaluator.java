@@ -38,7 +38,7 @@ public class BingoPatternEvaluator {
     private static final List<List<String>> SMALL_CROSS = List.of(
             shape(".....", "..#..", ".###.", "..#..", "....."));
     private static final List<List<String>> BIG_Z = List.of(
-            shape("#####", "....#", "...#.", "..#..", "#####"));
+            shape("#####", "...#.", "..#..", ".#...", "#####"));
     private static final List<List<String>> BIG_H = List.of(
             shape("#...#", "#...#", "#####", "#...#", "#...#"));
     private static final List<List<String>> BIG_U = List.of(

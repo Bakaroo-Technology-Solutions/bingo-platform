@@ -17,6 +17,7 @@ import {
   listAdminRooms,
   updateRoom,
 } from "../../api/admin";
+import { patternExamples } from "./bingoPatternPreview";
 import { RoomsPage } from "./RoomsPage";
 
 vi.mock("../../api/admin", () => ({
@@ -292,6 +293,16 @@ describe("RoomsPage", () => {
     expect(options.map((option) => option.textContent?.trim())).toEqual(
       expectedPatterns,
     );
+  });
+
+  it("previews Big Z with the complete descending diagonal", () => {
+    expect(patternExamples.BIG_Z).toEqual([
+      "#####",
+      "...#.",
+      "..#..",
+      ".#...",
+      "#####",
+    ]);
   });
 
   it("places prize setup first and defaults the editable room name to its pattern", async () => {

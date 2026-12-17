@@ -97,15 +97,14 @@ void main() {
           3,
           4,
           5,
-          10,
-          18,
+          9,
           21,
           22,
           23,
           24,
           25,
         }, 'BIG_Z'),
-        {14},
+        {17},
       );
     });
 
@@ -186,6 +185,68 @@ void main() {
         TicketRanking.completedPatternCells(ticket.grid, {1, 2, 3}, 'LINE'),
         isEmpty,
       );
+    });
+
+    test('provides valid sample alternatives for each supported pattern', () {
+      final ticket = _ticket();
+      const multipleAlternatives = {
+        'LINE',
+        'LINE_ANYWHERE',
+        'TWO_LINES',
+        'POSTAGE_STAMP',
+        'T_SHAPE',
+        'L_SHAPE',
+        'HORIZONTAL_LINE',
+        'VERTICAL_LINE',
+        'LINE_TOUCHING_FREE',
+        'LINE_NOT_TOUCHING_FREE',
+        'NON_CROSSING_LINES',
+        'SQUARE',
+        'RECTANGLE',
+        'SMALL_T',
+        'BIG_T',
+        'BIG_L',
+        'HALF_HOUSE',
+      };
+
+      for (final pattern in [
+        ...TicketRanking.supportedPatterns,
+        'LINE_ANYWHERE',
+      ]) {
+        final examples = TicketRanking.samplePatternExamples(pattern);
+        expect(examples, isNotEmpty, reason: '$pattern needs a sample');
+        expect(
+          examples,
+          hasLength(multipleAlternatives.contains(pattern) ? 2 : 1),
+          reason: '$pattern should show its available alternatives',
+        );
+        for (final cells in examples) {
+          expect(
+            TicketRanking.remainingCells(
+              ticket.grid,
+              _numbersAt(
+                ticket,
+                cells.map((cell) => [cell.$1, cell.$2]).toList(),
+              ),
+              pattern,
+            ),
+            0,
+            reason: '$pattern sample must satisfy its pattern',
+          );
+        }
+      }
+    });
+
+    test('Big Z sample follows the complete top-right to bottom-left diagonal', () {
+      expect(TicketRanking.samplePatternExamples('BIG_Z'), [
+        {
+          for (var column = 0; column < 5; column++) (0, column),
+          (1, 3),
+          (2, 2),
+          (3, 1),
+          for (var column = 0; column < 5; column++) (4, column),
+        },
+      ]);
     });
 
     test('ranks eligible tickets first and resolves ties by ticket ID', () {
