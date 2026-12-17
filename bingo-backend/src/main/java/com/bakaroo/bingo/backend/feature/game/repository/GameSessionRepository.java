@@ -55,7 +55,6 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
                                         or lower(s.sessionName) like concat('%', :query, '%')
                                         or lower(s.room.name) like concat('%', :query, '%')
                                         or (:numericQuery is not null and s.id = :numericQuery))
-                        order by s.scheduledStartAt desc, s.id desc
                         """,
                         countQuery = """
                         select count(s) from GameSession s
@@ -121,6 +120,39 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 
     List<GameSession> findByStateInOrderByScheduledStartAtAscIdAsc(List<GameSessionState> states);
+
+    long countByStateIn(List<GameSessionState> states);
+
+    long countByStateInAndScheduledStartAtGreaterThan(List<GameSessionState> states, Instant now);
+
+    long countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(List<GameSessionState> states);
+
+    long countByStateInAndEndedAtGreaterThanEqualAndEndedAtLessThan(
+            List<GameSessionState> states, Instant from, Instant to);
+
+    @Query("""
+            select count(s) from GameSession s
+            where s.state = com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.OPEN
+              and s.startedAt is null and s.room.active = true
+              and (s.ticketSalesCloseOnSessionStart = false or s.scheduledStartAt > :now)
+              and (select count(t) from Ticket t where t.session.id = s.id) < s.sessionCapacitySnapshot
+            """)
+    long countSessionsWithOpenTicketSales(@Param("now") Instant now);
+
+    @Query("""
+            select s from GameSession s join fetch s.room
+            where s.state in :states
+            order by s.scheduledStartAt asc, s.id asc
+            """)
+    List<GameSession> findDashboardLiveSessions(@Param("states") List<GameSessionState> states, Pageable limit);
+
+    @Query("""
+            select s from GameSession s join fetch s.room
+            where s.state in :states and s.scheduledStartAt > :now
+            order by s.scheduledStartAt asc, s.id asc
+            """)
+    List<GameSession> findDashboardUpcomingSessions(@Param("states") List<GameSessionState> states,
+            @Param("now") Instant now, Pageable limit);
 
         List<GameSession> findByStateInAndStartedAtIsNotNullAndEndedAtIsNullOrderByScheduledStartAtAsc(
                         List<GameSessionState> states);

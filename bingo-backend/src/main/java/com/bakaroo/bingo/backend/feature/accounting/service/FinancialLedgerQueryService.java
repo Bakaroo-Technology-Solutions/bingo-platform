@@ -6,9 +6,23 @@ import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalDe
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalLineResponse;
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerJournalSummary;
 import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceItem;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerTrialBalanceResponse;
 import com.bakaroo.bingo.backend.feature.accounting.dto.WalletLedgerReconciliationItem;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerIntegrityItem;
+import com.bakaroo.bingo.backend.feature.accounting.dto.DashboardFinancialMetric;
+import com.bakaroo.bingo.backend.feature.accounting.dto.DashboardFinancialOverviewResponse;
+import com.bakaroo.bingo.backend.feature.accounting.dto.DashboardFinancialTrendDay;
+import com.bakaroo.bingo.backend.feature.accounting.dto.DashboardFinancialTrendsResponse;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -21,12 +35,152 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class FinancialLedgerQueryService {
     private static final int MAX_PAGE_SIZE = 100;
+    private static final ZoneId DASHBOARD_BUSINESS_ZONE = ZoneId.of("Africa/Addis_Ababa");
+
+    // Shared with the daily series so financial charts and KPI totals use identical posting rules.
+    private static final String FLOW_COLUMNS = """
+                  count(distinct case when j.source_type='DEPOSIT_CLAIM' and j.event_type='DEPOSIT_CREDIT'
+                    and j.synthetic=false and reversal.id is null then j.id end) as deposit_count,
+                  coalesce(sum(case when j.source_type='DEPOSIT_CLAIM' and j.event_type='DEPOSIT_CREDIT'
+                    and j.synthetic=false and reversal.id is null and l.account_code='PLAYER_WALLET_LIABILITY'
+                    then l.credit_amount else 0 end), 0.00) as deposit_amount,
+                  count(distinct case when j.source_type='WALLET_WITHDRAWAL'
+                    and j.event_type='WITHDRAWAL_PAYMENT_COMPLETED' and reversal.id is null then j.id end)
+                    as withdrawal_count,
+                  coalesce(sum(case when j.source_type='WALLET_WITHDRAWAL'
+                    and j.event_type='WITHDRAWAL_PAYMENT_COMPLETED' and reversal.id is null
+                    and l.account_code='BANK_CASH_ASSET' then l.credit_amount else 0 end), 0.00)
+                    as withdrawal_amount,
+                  count(distinct case when j.source_type='BINGO_TICKET' and j.event_type='TICKET_SALE'
+                    then j.id end) as sale_count,
+                  coalesce(sum(case when j.source_type='BINGO_TICKET' and j.event_type='TICKET_SALE'
+                    and l.account_code='TICKET_SALES_REVENUE' then l.credit_amount else 0 end), 0.00)
+                    as sale_amount,
+                  count(distinct case when j.source_type='PRIZE_ENTITLEMENT'
+                    and j.event_type='PRIZE_WALLET_CREDIT' and reversal.id is null then j.id end)
+                    as prize_count,
+                  coalesce(sum(case when j.source_type='PRIZE_ENTITLEMENT'
+                    and j.event_type='PRIZE_WALLET_CREDIT' and reversal.id is null
+                    and l.account_code='PLAYER_WALLET_LIABILITY' then l.credit_amount else 0 end), 0.00)
+                    as prize_amount,
+                  count(distinct case when j.source_type='LEDGER_REVERSAL' and j.event_type='FULL_REVERSAL'
+                    and original.source_type='BINGO_TICKET' and original.event_type='TICKET_SALE'
+                    then j.id end) as refund_count,
+                  coalesce(sum(case when j.source_type='LEDGER_REVERSAL' and j.event_type='FULL_REVERSAL'
+                    and original.source_type='BINGO_TICKET' and original.event_type='TICKET_SALE'
+                    and l.account_code='TICKET_SALES_REVENUE' then l.debit_amount else 0 end), 0.00)
+                    as refund_amount,
+                  coalesce(sum(case when l.account_code in ('TICKET_SALES_REVENUE', 'PRIZE_EXPENSE')
+                    then l.credit_amount-l.debit_amount else 0 end), 0.00) as gross_gaming_revenue
+                """;
 
     private final NamedParameterJdbcTemplate jdbc;
 
     public FinancialLedgerQueryService(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
+
+    @Transactional(readOnly = true)
+    public DashboardFinancialOverviewResponse dashboardOverview() {
+        return dashboardOverviewAt(Instant.now());
+    }
+
+    /** Daily flows use journal posting time; balances and pending requests are current snapshots. */
+    DashboardFinancialOverviewResponse dashboardOverviewAt(Instant now) {
+        LocalDate businessDate = now.atZone(DASHBOARD_BUSINESS_ZONE).toLocalDate();
+        Instant from = businessDate.atStartOfDay(DASHBOARD_BUSINESS_ZONE).toInstant();
+        Instant to = businessDate.plusDays(1).atStartOfDay(DASHBOARD_BUSINESS_ZONE).toInstant();
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("from", Timestamp.from(from))
+                .addValue("to", Timestamp.from(to))
+                .addValue("currency", "ETB");
+        var flows = jdbc.queryForObject("""
+                select
+                """ + FLOW_COLUMNS + """
+                from financial_ledger_journals j
+                join financial_ledger_journal_lines l on l.journal_id=j.id
+                left join financial_ledger_journals original on original.id=j.reversal_of_journal_id
+                left join financial_ledger_journals reversal on reversal.reversal_of_journal_id=j.id
+                where j.posted_at>=:from and j.posted_at<:to and j.currency=:currency
+                  and j.synthetic=false
+                """, parameters, (result, row) -> new FinancialFlows(
+                new DashboardFinancialMetric(result.getLong("deposit_count"), money(result.getBigDecimal("deposit_amount"))),
+                new DashboardFinancialMetric(result.getLong("withdrawal_count"), money(result.getBigDecimal("withdrawal_amount"))),
+                new DashboardFinancialMetric(result.getLong("sale_count"), money(result.getBigDecimal("sale_amount"))),
+                new DashboardFinancialMetric(result.getLong("prize_count"), money(result.getBigDecimal("prize_amount"))),
+                new DashboardFinancialMetric(result.getLong("refund_count"), money(result.getBigDecimal("refund_amount"))),
+                money(result.getBigDecimal("gross_gaming_revenue"))));
+        var pending = jdbc.queryForObject("""
+                select count(*) as pending_count, coalesce(sum(amount), 0.00) as pending_amount
+                from wallet_withdrawal_requests
+                where currency=:currency and status in ('PENDING', 'COMPLETION_PENDING')
+                """, parameters, (result, row) -> new DashboardFinancialMetric(
+                result.getLong("pending_count"), money(result.getBigDecimal("pending_amount"))));
+        var wallets = jdbc.queryForObject("""
+                select coalesce(sum(available_balance), 0.00) as transferable,
+                       coalesce(sum(promotional_balance), 0.00) as promotional
+                from wallets where currency=:currency
+                """, parameters, (result, row) -> new WalletBalances(
+                result.getBigDecimal("transferable"), result.getBigDecimal("promotional")));
+        if (flows == null || pending == null || wallets == null) {
+            throw new IllegalStateException("Financial dashboard aggregates are unavailable");
+        }
+        return new DashboardFinancialOverviewResponse(now, DASHBOARD_BUSINESS_ZONE.getId(), "ETB",
+                flows.deposits(), flows.withdrawals(), flows.sales(), flows.prizes(), flows.refunds(), pending,
+                money(wallets.transferable().add(wallets.promotional())), money(wallets.transferable()),
+                money(wallets.promotional()), flows.grossGamingRevenue(),
+                "NET_TICKET_SALES_LESS_ACCRUED_PRIZE_EXPENSE");
+    }
+
+    /** Daily journal flows, grouped by the Addis Ababa business date of posting. */
+    @Transactional(readOnly = true)
+    public DashboardFinancialTrendsResponse dashboardTrends(int days) {
+        return dashboardTrendsAt(days, Instant.now());
+    }
+
+    DashboardFinancialTrendsResponse dashboardTrendsAt(int days, Instant now) {
+        if (days != 7 && days != 30 && days != 90) {
+            throw new BadRequestException("INVALID_TREND_RANGE", "Dashboard range must be 7, 30 or 90 days");
+        }
+        LocalDate today = now.atZone(DASHBOARD_BUSINESS_ZONE).toLocalDate();
+        LocalDate first = today.minusDays(days - 1L);
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("from", Timestamp.from(first.atStartOfDay(DASHBOARD_BUSINESS_ZONE).toInstant()))
+                .addValue("to", Timestamp.from(today.plusDays(1).atStartOfDay(DASHBOARD_BUSINESS_ZONE).toInstant()))
+                .addValue("currency", "ETB");
+        // All configured JDBC connections use UTC; Africa/Addis_Ababa is UTC+03 without DST.
+        String sql = "select date(date_add(j.posted_at, interval 3 hour)) as business_date,\n"
+                + FLOW_COLUMNS + """
+                from financial_ledger_journals j
+                join financial_ledger_journal_lines l on l.journal_id=j.id
+                left join financial_ledger_journals original on original.id=j.reversal_of_journal_id
+                left join financial_ledger_journals reversal on reversal.reversal_of_journal_id=j.id
+                where j.posted_at>=:from and j.posted_at<:to and j.currency=:currency
+                  and j.synthetic=false
+                group by business_date
+                """;
+        Map<LocalDate, DashboardFinancialTrendDay> byDate = new HashMap<>();
+        jdbc.query(sql, parameters, rs -> {
+            LocalDate date = rs.getDate("business_date").toLocalDate();
+            byDate.put(date, new DashboardFinancialTrendDay(date,
+                    money(rs.getBigDecimal("deposit_amount")), money(rs.getBigDecimal("withdrawal_amount")),
+                    money(rs.getBigDecimal("sale_amount")), money(rs.getBigDecimal("prize_amount"))));
+        });
+        List<DashboardFinancialTrendDay> daily = new ArrayList<>(days);
+        for (LocalDate day = first; !day.isAfter(today); day = day.plusDays(1)) {
+            daily.add(byDate.getOrDefault(day, new DashboardFinancialTrendDay(day, "0.00", "0.00", "0.00", "0.00")));
+        }
+        return new DashboardFinancialTrendsResponse(now, DASHBOARD_BUSINESS_ZONE.getId(), "ETB", days, daily);
+    }
+
+    private static String money(BigDecimal amount) {
+        return amount.setScale(2).toPlainString();
+    }
+
+    private record FinancialFlows(DashboardFinancialMetric deposits, DashboardFinancialMetric withdrawals,
+            DashboardFinancialMetric sales, DashboardFinancialMetric prizes, DashboardFinancialMetric refunds,
+            String grossGamingRevenue) { }
+    private record WalletBalances(BigDecimal transferable, BigDecimal promotional) { }
 
     @Transactional(readOnly = true)
     public Page<FinancialLedgerJournalSummary> searchJournals(String query, String currency, String accountCode,
@@ -118,21 +272,40 @@ public class FinancialLedgerQueryService {
     }
 
     @Transactional(readOnly = true)
-    public List<FinancialLedgerTrialBalanceItem> trialBalance(String currency) {
+    public FinancialLedgerTrialBalanceResponse trialBalance(String currency) {
+        return trialBalance(currency, false, null, "UTC");
+    }
+
+    @Transactional(readOnly = true)
+    public FinancialLedgerTrialBalanceResponse trialBalance(String currency, boolean syntheticOnly,
+            String asOf, String timezone) {
         String normalizedCurrency = normalizeCurrency(currency, false);
-        return jdbc.query("""
+        ZoneId zone;
+        LocalDateTime localCutoff = null;
+        try {
+            zone = ZoneId.of(timezone == null || timezone.isBlank() ? "UTC" : timezone.trim());
+            if (asOf != null && !asOf.isBlank()) localCutoff = LocalDateTime.parse(asOf.trim());
+        } catch (java.time.DateTimeException exception) {
+            throw new BadRequestException("LEDGER_CUTOFF_INVALID",
+                    "As-of cutoff must be a local timestamp and timezone must be a valid IANA zone");
+        }
+        Timestamp cutoff = localCutoff == null ? null : Timestamp.from(localCutoff.atZone(zone).toInstant());
+        List<FinancialLedgerTrialBalanceItem> accounts = jdbc.query("""
                 select a.account_code, a.account_name, a.account_type, a.normal_balance,
                        :currency as currency,
-                       coalesce(sum(l.debit_amount), 0.00) as total_debits,
-                       coalesce(sum(l.credit_amount), 0.00) as total_credits
+                       coalesce(sum(case when j.id is not null then l.debit_amount else 0 end), 0.00) as total_debits,
+                       coalesce(sum(case when j.id is not null then l.credit_amount else 0 end), 0.00) as total_credits
                 from financial_ledger_accounts a
-                left join financial_ledger_journal_lines l
-                  on l.account_code=a.account_code and l.currency=:currency
-                where a.active=true
+                left join financial_ledger_journal_lines l on l.account_code=a.account_code and l.currency=:currency
+                left join financial_ledger_journals j on j.id=l.journal_id
+                  and j.synthetic=:syntheticOnly and (:asOf is null or j.posted_at<=:asOf)
+                where a.active=true or j.id is not null
                 group by a.account_code, a.account_name, a.account_type, a.normal_balance
                 order by a.account_code
                 """,
-                new MapSqlParameterSource("currency", normalizedCurrency), (result, rowNumber) -> {
+                new MapSqlParameterSource().addValue("currency", normalizedCurrency)
+                        .addValue("syntheticOnly", syntheticOnly).addValue("asOf", cutoff),
+                (result, rowNumber) -> {
                     BigDecimal debits = result.getBigDecimal("total_debits");
                     BigDecimal credits = result.getBigDecimal("total_credits");
                     BigDecimal balance = "DEBIT".equals(result.getString("normal_balance"))
@@ -142,6 +315,13 @@ public class FinancialLedgerQueryService {
                             result.getString("account_type"), result.getString("normal_balance"),
                             result.getString("currency"), debits, credits, balance);
                 });
+        BigDecimal totalDebits = accounts.stream().map(FinancialLedgerTrialBalanceItem::totalDebits)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalCredits = accounts.stream().map(FinancialLedgerTrialBalanceItem::totalCredits)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new FinancialLedgerTrialBalanceResponse(normalizedCurrency, syntheticOnly,
+                cutoff == null ? null : cutoff.toInstant(), zone.getId(), totalDebits, totalCredits,
+                totalDebits.subtract(totalCredits), accounts);
     }
 
     @Transactional(readOnly = true)
@@ -182,6 +362,46 @@ public class FinancialLedgerQueryService {
                             walletTransferable, ledgerTransferable, walletTransferable.subtract(ledgerTransferable),
                             walletPromotional, ledgerPromotional, walletPromotional.subtract(ledgerPromotional));
                 });
+        return new PageImpl<>(rows, page, total == null ? 0 : total);
+    }
+
+    /** Reports posted journal headers that have no lines or whose debit and credit totals differ. */
+    @Transactional(readOnly = true)
+    public Page<FinancialLedgerIntegrityItem> unbalancedJournals(String currency, Pageable pageable) {
+        PageRequest page = boundedPage(pageable);
+        String normalizedCurrency = normalizeCurrency(currency, true);
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("currency", normalizedCurrency)
+                .addValue("limit", page.getPageSize())
+                .addValue("offset", page.getOffset());
+        String exceptions = """
+                from financial_ledger_journals j
+                left join financial_ledger_journal_lines l on l.journal_id=j.id
+                where (:currency is null or j.currency=:currency)
+                group by j.id, j.source_type, j.source_id, j.event_type, j.operation_id,
+                         j.posting_reference, j.currency, j.description, j.synthetic, j.posted_at
+                having count(l.id)=0 or coalesce(sum(l.debit_amount),0)<>coalesce(sum(l.credit_amount),0)
+                """;
+        Long total = jdbc.queryForObject("select count(*) from (select j.id " + exceptions + ") exceptions",
+                parameters, Long.class);
+        List<FinancialLedgerIntegrityItem> rows = jdbc.query("""
+                select j.id, j.source_type, j.source_id, j.event_type, j.operation_id,
+                       j.currency, j.synthetic, j.posted_at,
+                       count(l.id) as line_count,
+                       coalesce(sum(l.debit_amount),0.00) as total_debits,
+                       coalesce(sum(l.credit_amount),0.00) as total_credits,
+                       case when count(l.id)=0 then 'MISSING_LINES' else 'DEBITS_DO_NOT_EQUAL_CREDITS' end as exception_reason
+                """ + exceptions + """
+                order by j.posted_at desc, j.id desc
+                limit :limit offset :offset
+                """, parameters, (result, rowNumber) -> new FinancialLedgerIntegrityItem(
+                result.getLong("id"), result.getString("source_type"), result.getString("source_id"),
+                result.getString("event_type"), result.getString("operation_id"),
+                result.getString("currency"), result.getBoolean("synthetic"),
+                result.getTimestamp("posted_at").toInstant(), result.getInt("line_count"),
+                result.getBigDecimal("total_debits"), result.getBigDecimal("total_credits"),
+                result.getBigDecimal("total_debits").subtract(result.getBigDecimal("total_credits")),
+                result.getString("exception_reason")));
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }
 

@@ -188,6 +188,9 @@ export function AppRouter() {
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
               <Route path="player-app" element={<PlayerAppPage />} />
               <Route path="audit-logs" element={<AuditLogsPage />} />
+              <Route path="reports/saved" element={<ReportsPage />} />
+              <Route path="reports/scheduled" element={<ReportsPage />} />
+              <Route path="reports/history" element={<ReportsPage />} />
               <Route path="admin-users" element={<AdminUsersPage />} />
               <Route path="admin-users/new" element={<AdminUsersPage />} />
               <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />

@@ -60,6 +60,8 @@ public interface SupportTicketRepository
 
     long countByLinkedEntityTypeAndLinkedEntityId(SupportLinkedEntityType linkedEntityType, Long linkedEntityId);
 
+    long countByStatusIn(List<SupportTicketStatus> statuses);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from SupportTicket t where t.id = :id")
     Optional<SupportTicket> findByIdForUpdate(@Param("id") Long id);
@@ -84,7 +86,6 @@ public interface SupportTicketRepository
                         or t.requester.id = :numericQuery
                         or t.linkedEntityId = :numericQuery
                         or assigned.id = :numericQuery)))
-            order by t.createdAt desc, t.id desc
             """)
     Page<SupportTicket> searchReport(
             @Param("from") Instant from,

@@ -109,16 +109,32 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     const nameInput = screen.getByRole("textbox", { name: "Session name" });
     expect(nameInput).toHaveValue("Evening Room");
-    const prizesHeading = await screen.findByRole("heading", {
-      name: "Session prizes",
-    });
-    const ticketPriceField = screen.getByRole("spinbutton", {
-      name: "Ticket price (ETB)",
+    const prizeCalculation = await screen.findByRole("region", {
+      name: "Prize calculation",
     });
     expect(
-      prizesHeading.compareDocumentPosition(ticketPriceField) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      within(prizeCalculation).getByRole("heading", { name: "Session prizes" }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Session capacity override",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Prize percentage (%)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Prize amount (ETB)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(prizeCalculation).getByRole("spinbutton", {
+        name: "Ticket price (ETB)",
+      }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: "Pattern" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Add prize" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
@@ -189,6 +205,25 @@ describe("SessionCreatePage", () => {
     await user.click(screen.getByRole("button", { name: "Create session" }));
     await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(2));
     expect(createSessionMock.mock.calls[1][2]).toBe(firstKey);
+  });
+
+  it("updates the session name when the prize pattern changes", async () => {
+    const user = userEvent.setup();
+    render(<SessionCreatePage />, { wrapper: createWrapper });
+
+    await user.click(await screen.findByRole("combobox", { name: "Room" }));
+    await user.click(await screen.findByRole("option", { name: "Evening Room" }));
+
+    const nameInput = screen.getByRole("textbox", { name: "Session name" });
+    expect(nameInput).toHaveValue("Evening Room");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Two lines" }));
+    expect(nameInput).toHaveValue("Two lines");
+
+    await user.click(screen.getByRole("combobox", { name: "Pattern" }));
+    await user.click(await screen.findByRole("option", { name: "Four corners" }));
+    expect(nameInput).toHaveValue("Four corners");
   });
 
   it("does not offer settlement choices and credits approved prizes to the player wallet", async () => {

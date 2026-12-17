@@ -42,7 +42,6 @@ public interface AuditLogRepository
               and (:operationId is null or lower(entry.operationId) like concat('%', :operationId, '%'))
               and (:createdAfter is null or entry.createdAt >= :createdAfter)
               and (:createdBefore is null or entry.createdAt <= :createdBefore)
-            order by entry.createdAt desc, entry.id desc
             """, countQuery = """
             select count(entry)
             from AuditLogEntry entry

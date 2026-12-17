@@ -8,9 +8,12 @@ import com.bakaroo.bingo.backend.feature.admin.service.AdminReadService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.audit.dto.AuditLogDetailResponse;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,8 +35,8 @@ public class AdminReadController {
     }
 
     @GetMapping("/dashboard/metrics")
-    public AdminDashboardMetricsResponse metrics() {
-        return adminReadService.dashboardMetrics();
+    public AdminDashboardMetricsResponse metrics(@AuthenticationPrincipal BingoUserPrincipal principal) {
+        return adminReadService.dashboardMetrics(principal != null && principal.getUser().hasRole(UserRole.ADMIN));
     }
 
     @GetMapping("/dashboard/trends")

@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.accounting.dto;
 
 import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonFormat;
 
 public record FinancialLedgerTrialBalanceItem(
         String accountCode,
@@ -8,7 +9,7 @@ public record FinancialLedgerTrialBalanceItem(
         String accountType,
         String normalBalance,
         String currency,
-        BigDecimal totalDebits,
-        BigDecimal totalCredits,
-        BigDecimal balance) {
+        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalDebits,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalCredits,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal balance) {
 }

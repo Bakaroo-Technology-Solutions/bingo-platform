@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Box, Button, Chip, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { withdrawals } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
@@ -19,7 +19,12 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
-  const [status, setStatus] = useState("PENDING");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [status, setStatus] = useState(() => {
+    const requested = searchParams.get("status");
+    return requested && [ALL_STATUSES, "PENDING", "COMPLETION_PENDING", "COMPLETED", "REJECTED"].includes(requested)
+      ? requested : "PENDING";
+  });
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
@@ -65,6 +70,10 @@ export function WalletWithdrawalsPage({ tabs }: { tabs?: ReactNode }) {
             value={status}
             onChange={(event) => {
               setStatus(event.target.value);
+              const next = new URLSearchParams(searchParams);
+              if (event.target.value === "PENDING") next.delete("status");
+              else next.set("status", event.target.value);
+              setSearchParams(next);
               setPage(0);
             }}
             sx={{ minWidth: 220 }}

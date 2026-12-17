@@ -9,6 +9,8 @@ Start with the root [README](../README.md) for prerequisites and local quick sta
 - [Business-domain inventory and historical coverage](qa/master-business-domain-inventory.md)
 - [Community features and rules](community-features.md)
 - [Backend API, OpenAPI, and live-draw contract](../bingo-backend/README.md)
+- [Reporting architecture](engineering/REPORTING_ARCHITECTURE.md)
+- [Reporting and analytics assessment](engineering/REPORTING_GAP_ANALYSIS.md), [report catalog](engineering/REPORT_CATALOG.md), [data dictionary](engineering/REPORT_DATA_DICTIONARY.md), [financial definitions](engineering/FINANCIAL_REPORTING_DEFINITIONS.md), and [implementation roadmap](engineering/REPORT_IMPLEMENTATION_ROADMAP.md)
 
 ## Development and client guides
 

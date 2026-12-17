@@ -54,7 +54,7 @@ describe("FinancialLedgerPage", () => {
         postingReference: "TICKET-SALE-91",
         currency: "ETB",
         description: "Ticket sale for session #3 ticket #91",
-        synthetic: false,
+        synthetic: true,
         actorUserId: 7,
         reversalOfJournalId: null,
         postedAt: "2026-10-20T15:07:22Z",
@@ -68,16 +68,25 @@ describe("FinancialLedgerPage", () => {
       first: true,
       last: true,
     });
-    trialBalanceMock.mockReset().mockResolvedValue([{
-      accountCode: "TICKET_SALES_REVENUE",
-      accountName: "Gross bingo ticket sales",
-      accountType: "REVENUE",
-      normalBalance: "CREDIT",
+    trialBalanceMock.mockReset().mockResolvedValue({
       currency: "ETB",
-      totalDebits: "0.00",
+      syntheticOnly: false,
+      asOf: null,
+      timezone: "UTC",
+      totalDebits: "10.00",
       totalCredits: "10.00",
-      balance: "10.00",
-    }]);
+      difference: "0.00",
+      accounts: [{
+        accountCode: "TICKET_SALES_REVENUE",
+        accountName: "Gross bingo ticket sales",
+        accountType: "REVENUE",
+        normalBalance: "CREDIT",
+        currency: "ETB",
+        totalDebits: "0.00",
+        totalCredits: "10.00",
+        balance: "10.00",
+      }],
+    });
     reconciliationMock.mockReset().mockResolvedValue({
       content: [{
         playerId: 7,
@@ -110,7 +119,7 @@ describe("FinancialLedgerPage", () => {
         postingReference: "TICKET-SALE-91",
         currency: "ETB",
         description: "Ticket sale for session #3 ticket #91",
-        synthetic: false,
+        synthetic: true,
         actorUserId: 7,
         reversalOfJournalId: null,
         postedAt: "2026-10-20T15:07:22Z",
@@ -124,10 +133,12 @@ describe("FinancialLedgerPage", () => {
     });
     render(<FinancialLedgerPage />, { wrapper: createWrapper });
 
+    expect(await screen.findByText("Synthetic QA")).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId("financial-ledger-journal-8"));
 
     expect(await screen.findByText("PLAYER_WALLET_LIABILITY")).toBeInTheDocument();
     expect(screen.getByText("Ticket sales")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic QA journal: not bank evidence, real funds, or settlement.")).toBeInTheDocument();
   });
 
   it("passes the journal search and paging filters to the API", async () => {
@@ -157,9 +168,18 @@ describe("FinancialLedgerPage", () => {
     render(<FinancialLedgerPage />, { wrapper: createWrapper });
 
     expect(backfillMock).not.toHaveBeenCalled();
+    const journalsTab = screen.getByRole("tab", { name: "Journals" });
     await userEvent.click(screen.getByRole("button", { name: "Preview historical backfill" }));
 
     expect(await screen.findByText(/12 wallet transactions scanned/)).toBeInTheDocument();
+    expect(screen.getByText("Read-only preview; no journals were written.")).toBeInTheDocument();
+    expect(screen.getByText(/0 journals posted/)).toBeInTheDocument();
+    const previewHeading = screen.getByRole("heading", { name: "Historical backfill preview" });
+    expect(journalsTab.compareDocumentPosition(previewHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const exceptionSummary = screen.getByText("Unresolved source evidence (1)");
+    expect(exceptionSummary.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(exceptionSummary);
+    expect(exceptionSummary.closest("details")).toHaveAttribute("open");
     expect(screen.getByText("wallet transaction #5: missing transfer evidence")).toBeInTheDocument();
   });
 
@@ -168,7 +188,46 @@ describe("FinancialLedgerPage", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
 
     expect(await screen.findByText("TICKET_SALES_REVENUE")).toBeInTheDocument();
-    expect(trialBalanceMock).toHaveBeenCalledWith("ETB");
+    expect(trialBalanceMock).toHaveBeenCalledWith(
+      "ETB", false, undefined, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    );
+    expect(await screen.findByText("Total debits: 10.00 ETB")).toBeInTheDocument();
+    expect(screen.getByText("Difference (debits − credits): 0.00 ETB")).toBeInTheDocument();
+  });
+
+  it("shows the clearly labeled synthetic-only view and its imbalance", async () => {
+    trialBalanceMock.mockResolvedValue({
+      currency: "ETB", syntheticOnly: true, asOf: null, timezone: "UTC",
+      totalDebits: "10.10", totalCredits: "10.00", difference: "0.10",
+      accounts: [{
+        accountCode: "INACTIVE_ACTIVITY", accountName: "Inactive account with activity",
+        accountType: "EXPENSE", normalBalance: "DEBIT", currency: "ETB",
+        totalDebits: "10.10", totalCredits: "10.00", balance: "0.10",
+      }],
+    });
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await userEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Journal source" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Synthetic-only view" }));
+
+    expect(await screen.findByText("INACTIVE_ACTIVITY")).toBeInTheDocument();
+    expect(screen.getByText(/Synthetic-only journals/)).toBeInTheDocument();
+    expect(screen.getByText("Difference (debits − credits): 0.10 ETB")).toBeInTheDocument();
+    await waitFor(() => expect(trialBalanceMock).toHaveBeenLastCalledWith(
+      "ETB", true, undefined, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    ));
+  });
+
+  it("passes the explicit as-of timestamp and timezone", async () => {
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await userEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
+    await userEvent.type(screen.getByLabelText("As of cutoff"), "2026-10-20T12:00");
+    await userEvent.clear(screen.getByLabelText("Timezone (IANA)"));
+    await userEvent.type(screen.getByLabelText("Timezone (IANA)"), "America/New_York");
+
+    await waitFor(() => expect(trialBalanceMock).toHaveBeenLastCalledWith(
+      "ETB", false, "2026-10-20T12:00", "America/New_York",
+    ));
   });
 
   it("highlights wallet balances that do not match ledger liabilities", async () => {

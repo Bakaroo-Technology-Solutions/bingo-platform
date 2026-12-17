@@ -185,6 +185,9 @@ export function SessionCreatePage() {
 
   function updatePrize(index: number, next: Partial<PrizeDraft>) {
     updateDraft({
+      ...(next.prizeType
+        ? { sessionName: translateAdminValue(next.prizeType, t) }
+        : {}),
       configuredPrizes: draft.configuredPrizes.map((prize, prizeIndex) =>
         prizeIndex === index ? { ...prize, ...next } : prize,
       ),
@@ -305,101 +308,7 @@ export function SessionCreatePage() {
                   ))}
                 </TextField>
               </Grid>
-              {selectedRoom ? (
-                <Grid item xs={12} md={8}>
-                  <Stack spacing={1}>
-                    <Box>
-                      <Typography variant="h6">{t("Session prizes")}</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {t(
-                          "Prizes are copied from the room and can be edited for this session.",
-                        )}
-                      </Typography>
-                    </Box>
-                    {draft.configuredPrizes.map((prize, index) => (
-                      <Paper
-                        key={`${prize.prizeType}-${index}`}
-                        variant="outlined"
-                        sx={{ p: 1 }}
-                      >
-                        <Grid container spacing={1} alignItems="center">
-                          <Grid item xs={12} sm={6}>
-                            <Stack spacing={0.75}>
-                              <TextField
-                                select
-                                label={t("Pattern")}
-                                value={prize.prizeType}
-                                onChange={(event) =>
-                                  updatePrize(index, {
-                                    prizeType: event.target.value as PrizePattern,
-                                  })
-                                }
-                                fullWidth
-                              >
-                                {prizePatterns.map((pattern) => (
-                                  <MenuItem
-                                    key={pattern}
-                                    value={pattern}
-                                    disabled={draft.configuredPrizes.some(
-                                      (other, otherIndex) =>
-                                        otherIndex !== index &&
-                                        other.prizeType === pattern,
-                                    )}
-                                  >
-                                    {translateAdminValue(pattern, t)}
-                                  </MenuItem>
-                                ))}
-                              </TextField>
-                              <Button
-                                size="small"
-                                sx={{ alignSelf: "flex-start" }}
-                                onClick={() => setPatternPreview(prize.prizeType)}
-                              >
-                                {t("Preview pattern")}
-                              </Button>
-                            </Stack>
-                          </Grid>
-                          <Grid item xs={12} sm={6}>
-                            <TextField
-                              label={`${t("Prize amount")} (${selectedRoom.currency})`}
-                              type="number"
-                              value={prize.amount}
-                              onChange={(event) =>
-                                updatePrize(index, { amount: event.target.value })
-                              }
-                              inputProps={{
-                                min: selectedRoom.sessionCapacity / 100,
-                                step: 0.01,
-                              }}
-                              error={
-                                !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
-                                Number(prize.amount) <
-                                  selectedRoom.sessionCapacity / 100
-                              }
-                              helperText={t("Minimum {{amount}} {{currency}}", {
-                                amount: (selectedRoom.sessionCapacity / 100).toFixed(
-                                  2,
-                                ),
-                                currency: selectedRoom.currency,
-                              })}
-                              fullWidth
-                            />
-                          </Grid>
-                        </Grid>
-                      </Paper>
-                    ))}
-                  </Stack>
-                </Grid>
-              ) : null}
-              {selectedRoom ? <>
-                <Grid item xs={12} md={4}><TextField label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`} type="number" value={draft.ticketPrice} onChange={(event) => updateDraft({ ticketPrice: event.target.value })} inputProps={{ min: 0.01, step: 0.01 }} fullWidth helperText={t("Inherited from the room and editable for this session.")} /></Grid>
-                <Grid item xs={12} md={4}><TextField label={t("Currency override")} value={draft.currency} placeholder={selectedRoom.currency} onChange={(event) => updateDraft({ currency: event.target.value.toUpperCase() })} inputProps={{ maxLength: 3 }} fullWidth helperText={t("Leave blank to use the room currency.")} /></Grid>
-                <Grid item xs={12} md={4}><TextField label={t("Session capacity override")} type="number" value={draft.sessionCapacity} placeholder={String(selectedRoom.sessionCapacity)} onChange={(event) => updateDraft({ sessionCapacity: event.target.value })} inputProps={{ min: 1, max: selectedRoom.sessionCapacity, step: 1 }} fullWidth helperText={t("Cannot exceed the room capacity: {{value}}", { value: selectedRoom.sessionCapacity })} /></Grid>
-                <Grid item xs={12} md={4}><TextField label={t("Maximum tickets per player override")} type="number" value={draft.maxTicketsPerPlayer} placeholder={String(selectedRoom.maxTicketsPerPlayer)} onChange={(event) => updateDraft({ maxTicketsPerPlayer: event.target.value })} inputProps={{ min: 1, step: 1 }} fullWidth /></Grid>
-                <Grid item xs={12} md={4}><TextField label={t("Prize percentage (%)")} type="number" value={draft.prizePercentage} onChange={(event) => updateDraft({ prizePercentage: event.target.value })} inputProps={{ min: 0, max: 100, step: 0.01 }} fullWidth helperText={t("Inherited from the room and editable for this session.")} /></Grid>
-                <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={draft.allowMultipleWinnersPerPrize} onChange={(event) => updateDraft({ allowMultipleWinnersPerPrize: event.target.checked })} />} label={t("Allow multiple winners per prize")} /></Grid>
-              </> : null}
-              <Grid item xs={12} md={4}>
+              <Grid item xs={12} md={selectedRoom ? 4 : 12}>
                 <TextField
                   label={t("Session name")}
                   value={draft.sessionName}
@@ -408,9 +317,228 @@ export function SessionCreatePage() {
                   required
                   inputProps={{ maxLength: 120 }}
                   error={draft.sessionName.trim().length > 120}
-                  helperText={draft.sessionName.trim().length > 120 ? t("Session name must be 120 characters or fewer.") : undefined}
+                  helperText={
+                    draft.sessionName.trim().length > 120
+                      ? t("Session name must be 120 characters or fewer.")
+                      : undefined
+                  }
                 />
               </Grid>
+              {selectedRoom ? (
+                <>
+                  <Grid item xs={12}>
+                    <Paper
+                      component="section"
+                      aria-labelledby="session-prize-calculation-heading"
+                      variant="outlined"
+                      sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}
+                    >
+                      <Stack spacing={1.5}>
+                      <Box>
+                        <Typography
+                          id="session-prize-calculation-heading"
+                          variant="h6"
+                        >
+                          {t("Prize calculation")}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {t(
+                            "The prize amount is based on the ticket price, session capacity, and prize percentage.",
+                          )}
+                        </Typography>
+                      </Box>
+                      <Grid container spacing={1.5}>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`}
+                            type="number"
+                            value={draft.ticketPrice}
+                            onChange={(event) =>
+                              updateDraft({ ticketPrice: event.target.value })
+                            }
+                            inputProps={{ min: 0.01, step: 0.01 }}
+                            fullWidth
+                            helperText={t(
+                              "Inherited from the room and editable for this session.",
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Session capacity override")}
+                            type="number"
+                            value={draft.sessionCapacity}
+                            placeholder={String(selectedRoom.sessionCapacity)}
+                            onChange={(event) =>
+                              updateDraft({ sessionCapacity: event.target.value })
+                            }
+                            inputProps={{
+                              min: 1,
+                              max: selectedRoom.sessionCapacity,
+                              step: 1,
+                            }}
+                            fullWidth
+                            helperText={t(
+                              "Cannot exceed the room capacity: {{value}}",
+                              { value: selectedRoom.sessionCapacity },
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Prize percentage (%)")}
+                            type="number"
+                            value={draft.prizePercentage}
+                            onChange={(event) =>
+                              updateDraft({ prizePercentage: event.target.value })
+                            }
+                            inputProps={{ min: 0, max: 100, step: 0.01 }}
+                            fullWidth
+                            helperText={t(
+                              "Inherited from the room and editable for this session.",
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Currency override")}
+                            value={draft.currency}
+                            placeholder={selectedRoom.currency}
+                            onChange={(event) =>
+                              updateDraft({
+                                currency: event.target.value.toUpperCase(),
+                              })
+                            }
+                            inputProps={{ maxLength: 3 }}
+                            fullWidth
+                            helperText={t("Leave blank to use the room currency.")}
+                          />
+                        </Grid>
+                      </Grid>
+                      <Stack spacing={1}>
+                        <Box>
+                          <Typography variant="subtitle1">
+                            {t("Session prizes")}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {t(
+                              "Prizes are copied from the room and can be edited for this session.",
+                            )}
+                          </Typography>
+                        </Box>
+                        {draft.configuredPrizes.map((prize, index) => (
+                          <Paper
+                            key={`${prize.prizeType}-${index}`}
+                            variant="outlined"
+                            sx={{ p: 1 }}
+                          >
+                            <Grid container spacing={1} alignItems="center">
+                              <Grid item xs={12} sm={6}>
+                                <Stack spacing={0.75}>
+                                  <TextField
+                                    select
+                                    label={t("Pattern")}
+                                    value={prize.prizeType}
+                                    onChange={(event) =>
+                                      updatePrize(index, {
+                                        prizeType: event.target
+                                          .value as PrizePattern,
+                                      })
+                                    }
+                                    fullWidth
+                                  >
+                                    {prizePatterns.map((pattern) => (
+                                      <MenuItem
+                                        key={pattern}
+                                        value={pattern}
+                                        disabled={draft.configuredPrizes.some(
+                                          (other, otherIndex) =>
+                                            otherIndex !== index &&
+                                            other.prizeType === pattern,
+                                        )}
+                                      >
+                                        {translateAdminValue(pattern, t)}
+                                      </MenuItem>
+                                    ))}
+                                  </TextField>
+                                  <Button
+                                    size="small"
+                                    sx={{ alignSelf: "flex-start" }}
+                                    onClick={() =>
+                                      setPatternPreview(prize.prizeType)
+                                    }
+                                  >
+                                    {t("Preview pattern")}
+                                  </Button>
+                                </Stack>
+                              </Grid>
+                              <Grid item xs={12} sm={6}>
+                                <TextField
+                                  label={`${t("Prize amount")} (${selectedRoom.currency})`}
+                                  type="number"
+                                  value={prize.amount}
+                                  onChange={(event) =>
+                                    updatePrize(index, {
+                                      amount: event.target.value,
+                                    })
+                                  }
+                                  inputProps={{
+                                    min: selectedRoom.sessionCapacity / 100,
+                                    step: 0.01,
+                                  }}
+                                  error={
+                                    !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
+                                    Number(prize.amount) <
+                                      selectedRoom.sessionCapacity / 100
+                                  }
+                                  helperText={t("Minimum {{amount}} {{currency}}", {
+                                    amount: (
+                                      selectedRoom.sessionCapacity / 100
+                                    ).toFixed(2),
+                                    currency: selectedRoom.currency,
+                                  })}
+                                  fullWidth
+                                />
+                              </Grid>
+                            </Grid>
+                          </Paper>
+                        ))}
+                      </Stack>
+                      </Stack>
+                    </Paper>
+                  </Grid>
+                  <Grid item xs={12} md={4}>
+                    <TextField
+                      label={t("Maximum tickets per player override")}
+                      type="number"
+                      value={draft.maxTicketsPerPlayer}
+                      placeholder={String(selectedRoom.maxTicketsPerPlayer)}
+                      onChange={(event) =>
+                        updateDraft({
+                          maxTicketsPerPlayer: event.target.value,
+                        })
+                      }
+                      inputProps={{ min: 1, step: 1 }}
+                      fullWidth
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={draft.allowMultipleWinnersPerPrize}
+                          onChange={(event) =>
+                            updateDraft({
+                              allowMultipleWinnersPerPrize: event.target.checked,
+                            })
+                          }
+                        />
+                      }
+                      label={t("Allow multiple winners per prize")}
+                    />
+                  </Grid>
+                </>
+              ) : null}
               <Grid item xs={12} md={4}>
                 {calendarPreference === "ETHIOPIAN" ? (
                   <EthiopianDatePicker
