@@ -17,13 +17,13 @@ spring:
           timeout: ${DEV_SMTP_READ_TIMEOUT:5000}
           writetimeout: ${DEV_SMTP_WRITE_TIMEOUT:5000}
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    url: jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:root}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
   jpa:
     hibernate:
-      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
   devtools:
     livereload:
       enabled: true
@@ -33,8 +33,14 @@ spring:
 app:
   email:
     from: ${APP_EMAIL_FROM:no-reply@bingo.local}
+  wallet:
+    bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   dev:
     seed-enabled: ${APP_DEV_SEED_ENABLED:false}
+  player-apk:
+    enabled: ${APP_PLAYER_APK_ENABLED:true}
+    storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:./target/player-apk}
+    download-url: ${APP_PLAYER_APK_DOWNLOAD_URL:http://localhost:8080/download-apk}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5180,http://127.0.0.1:5180,http://localhost:5181,http://127.0.0.1:5181}
   websocket:

@@ -38,6 +38,9 @@ void main() {
       final transport = StompLiveGameTransport(
         heartbeatOutgoing: const Duration(milliseconds: 40),
         heartbeatIncoming: const Duration(milliseconds: 40),
+        // Keep this healthy-heartbeat test tolerant of CI scheduler pauses;
+        // the next test separately verifies missed-heartbeat detection.
+        heartbeatTimeoutMultiplier: 10,
         connectTimeout: const Duration(seconds: 2),
       );
       final errors = <Object>[];
@@ -106,6 +109,45 @@ void main() {
   });
 
   test(
+    'fails the pending connection when a subscription cannot be sent',
+    () async {
+      final server = await _startServer((socket) {
+        socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+      });
+      final transport = StompLiveGameTransport(
+        heartbeatOutgoing: Duration.zero,
+        heartbeatIncoming: Duration.zero,
+        connectTimeout: const Duration(seconds: 2),
+        frameSender: (frame) {
+          if (frame.startsWith('SUBSCRIBE\n')) {
+            throw StateError('Subscription send failed');
+          }
+        },
+      );
+      final errors = <Object>[];
+      addTearDown(() async {
+        await transport.disconnect();
+        await server.close();
+      });
+
+      await expectLater(
+        transport.connect(
+          uri: server.uri,
+          accessToken: 'test-token',
+          sessionId: 42,
+          onDraw: (_) {},
+          onError: errors.add,
+          onDisconnected: () {},
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(transport.isConnected, isFalse);
+      expect(errors, isEmpty);
+    },
+  );
+
+  test(
     'reports an idle remote disconnect so the controller can reconnect',
     () async {
       final peerReady = Completer<WebSocket>();
@@ -139,6 +181,92 @@ void main() {
       await (await peerReady.future).close();
 
       await disconnected.future.timeout(const Duration(seconds: 2));
+      expect(transport.isConnected, isFalse);
+    },
+  );
+
+  test('subscribes to session updates and reports status messages', () async {
+    final subscriptionObserved = Completer<void>();
+    final sessionChanged = Completer<void>();
+    late WebSocket peer;
+    final server = await _startServer((socket) {
+      peer = socket;
+      socket.listen((dynamic message) {
+        final text = message.toString();
+        if (text.startsWith('CONNECT\n')) {
+          socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+        } else if (text.contains('destination:/topic/sessions')) {
+          subscriptionObserved.complete();
+        }
+      });
+    });
+    final transport = StompLiveGameTransport(
+      heartbeatOutgoing: Duration.zero,
+      heartbeatIncoming: Duration.zero,
+      connectTimeout: const Duration(seconds: 2),
+    );
+    addTearDown(() async {
+      await transport.disconnect();
+      await server.close();
+    });
+
+    await transport.connectToSessionUpdates(
+      uri: server.uri,
+      accessToken: 'test-token',
+      onSessionChanged: sessionChanged.complete,
+      onError: (error) => fail('Unexpected transport error: $error'),
+      onDisconnected: () {},
+    );
+    await subscriptionObserved.future.timeout(const Duration(seconds: 2));
+    peer.add(
+      'MESSAGE\ndestination:/topic/sessions\ncontent-type:application/json\n\n'
+      '{"sessionId":42,"state":"STARTED"}\u0000',
+    );
+
+    await sessionChanged.future.timeout(const Duration(seconds: 2));
+    expect(transport.isConnected, isTrue);
+  });
+
+  test(
+    'reports malformed draw messages through the transport error callback',
+    () async {
+      late WebSocket peer;
+      final server = await _startServer((socket) {
+        peer = socket;
+        socket.listen((dynamic message) {
+          if (message.toString().startsWith('CONNECT\n')) {
+            socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+          }
+        });
+      });
+      final transport = StompLiveGameTransport(
+        heartbeatOutgoing: Duration.zero,
+        heartbeatIncoming: Duration.zero,
+        connectTimeout: const Duration(seconds: 2),
+      );
+      final failed = Completer<Object>();
+      addTearDown(() async {
+        await transport.disconnect();
+        await server.close();
+      });
+
+      await transport.connect(
+        uri: server.uri,
+        accessToken: 'test-token',
+        sessionId: 42,
+        onDraw: (_) {},
+        onError: failed.complete,
+        onDisconnected: () {},
+      );
+      peer.add(
+        'MESSAGE\ndestination:/topic/session/42/draws\n'
+        'content-type:application/json\n\nnot-json\u0000',
+      );
+
+      expect(
+        await failed.future.timeout(const Duration(seconds: 2)),
+        isA<FormatException>(),
+      );
       expect(transport.isConnected, isFalse);
     },
   );

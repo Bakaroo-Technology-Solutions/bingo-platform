@@ -29,15 +29,18 @@ import {
   promotionalRewardGrants,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { AdminTablePage } from "../../components/AdminTablePage";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { useListSessionState } from "../../components/useListSessionState";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { StatusState } from "../../components/StatusState";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export function SignupRewardGrantsPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const [campaignId, setCampaignId] = useState("");
   const [playerId, setPlayerId] = useState("");
@@ -99,19 +102,7 @@ export function SignupRewardGrantsPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Promotional reward grants")}
-          description={t(
-            "Review wallet bonus awards and issue manual campaign grants to players.",
-          )}
-          refresh={{
-            isFetching: grantsQuery.isFetching || campaignsQuery.isFetching,
-            failed: grantsQuery.isRefetchError || campaignsQuery.isRefetchError,
-            error: grantsQuery.error ?? campaignsQuery.error,
-            onRefresh: () =>
-              Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()]),
-          }}
-        />
+        <AdminPageHeader title={t("Promotional reward grants")} />
         <Card
           elevation={0}
           sx={{ border: "1px solid", borderColor: "divider" }}
@@ -135,8 +126,7 @@ export function SignupRewardGrantsPage() {
                   )
                   .map((campaign) => (
                     <MenuItem key={campaign.id} value={String(campaign.id)}>
-                      {campaign.name} · {campaign.rewardAmount}{" "}
-                      {campaign.currency}
+                      {campaign.name} · {formatCurrency(campaign.rewardAmount, campaign.currency)}
                     </MenuItem>
                   ))}
               </TextField>
@@ -184,15 +174,28 @@ export function SignupRewardGrantsPage() {
             ) : null}
           </CardContent>
         </Card>
-        <TextField
-          label={t("Search player, phone, campaign, reward, or currency")}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setPage(0);
-          }}
-          fullWidth
-        />
+        <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
+          <TextField
+            label={t("Search player, phone, campaign, reward, or currency")}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(0);
+            }}
+            sx={{ flex: 1, minWidth: { xl: 320 } }}
+          />
+          <ListRefreshButton
+            refreshing={grantsQuery.isFetching || campaignsQuery.isFetching}
+            onRefresh={() => Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])}
+          />
+        </Stack>
+        {grantsQuery.isRefetchError || campaignsQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={grantsQuery.isFetching || campaignsQuery.isFetching}
+            error={grantsQuery.error ?? campaignsQuery.error}
+            onRetry={() => Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])}
+          />
+        ) : null}
         {grantsQuery.isFetching && !grantsQuery.isLoading ? (
           <Alert severity="info">
             {t("Updating promotional reward grants...")}
@@ -221,7 +224,7 @@ export function SignupRewardGrantsPage() {
                       <TableCell>{grant.playerDisplayName}</TableCell>
                       <TableCell>{grant.campaignName}</TableCell>
                       <TableCell>{grant.playerPhoneNumber}</TableCell>
-                      <TableCell align="right">{grant.rewardAmount}</TableCell>
+                      <TableCell align="right">{formatCurrency(grant.rewardAmount, grant.currency)}</TableCell>
                       <TableCell>{grant.currency}</TableCell>
                       <TableCell>
                         {formatEthiopianDateTime(grant.awardedAt)}

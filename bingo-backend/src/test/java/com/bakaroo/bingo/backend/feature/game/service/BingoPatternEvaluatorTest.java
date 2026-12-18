@@ -44,6 +44,20 @@ class BingoPatternEvaluatorTest {
     }
 
     @Test
+    void fullHouseRejectsAnUndrawnNumberEvenWhenEveryOtherSquareIsCalled() {
+        BingoCard cardWithTwentyFive = new BingoCard(List.of(
+                List.of(1, 2, 3, 4, 5),
+                List.of(6, 7, 8, 9, 10),
+                List.of(11, 12, 0, 13, 14),
+                List.of(15, 16, 17, 18, 19),
+                List.of(20, 21, 22, 23, 25)));
+        Set<Integer> called = new HashSet<>(evaluator.allTicketNumbers(cardWithTwentyFive));
+        called.remove(25);
+
+        assertFalse(evaluator.matches(cardWithTwentyFive, called, BingoPatternType.FULL_HOUSE));
+    }
+
+    @Test
     void fourCornersRequiresEveryCorner() {
         assertTrue(evaluator.matches(card, Set.of(1, 5, 20, 24), BingoPatternType.FOUR_CORNERS));
         assertFalse(evaluator.matches(card, Set.of(1, 5, 20), BingoPatternType.FOUR_CORNERS));
@@ -80,6 +94,26 @@ class BingoPatternEvaluatorTest {
         assertTrue(evaluator.matches(card, Set.of(1, 2, 3, 4, 5, 10, 14, 19, 24), BingoPatternType.L_SHAPE));
         assertTrue(evaluator.matches(card, Set.of(5, 10, 14, 19, 20, 21, 22, 23, 24), BingoPatternType.L_SHAPE));
         assertFalse(evaluator.matches(card, Set.of(1, 6, 11, 15, 20, 21, 22, 23), BingoPatternType.L_SHAPE));
+    }
+
+    @Test
+    void bigZUsesTheCompleteTopRightToBottomLeftDiagonal() {
+        assertTrue(evaluator.matches(
+        card,
+        Set.of(1, 2, 3, 4, 5, 9, 16, 20, 21, 22, 23, 24),
+        BingoPatternType.BIG_Z));
+        assertFalse(evaluator.matches(
+        card,
+        Set.of(1, 2, 3, 4, 5, 10, 13, 17, 20, 21, 22, 23, 24),
+        BingoPatternType.BIG_Z));
+    }
+
+    @Test
+    void closedSessionCanEvaluateThePreviouslyPublishedBigZShape() {
+        assertTrue(evaluator.matches(card, Set.of(1, 2, 3, 4, 5, 10, 13, 17, 20, 21, 22, 23, 24),
+                BingoPatternType.BIG_Z, true));
+        assertFalse(evaluator.matches(card, Set.of(1, 2, 3, 4, 5, 10, 13, 17, 20, 21, 22, 23, 24),
+                BingoPatternType.BIG_Z));
     }
 
     @Test

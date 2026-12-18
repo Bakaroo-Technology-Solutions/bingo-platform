@@ -4,7 +4,6 @@ public enum SupportTicketCategory {
     ACCOUNT,
     WALLET,
     GAME,
-    AGENT,
     TECHNICAL,
     BILLING,
     OTHER

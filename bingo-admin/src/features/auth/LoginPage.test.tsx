@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -16,6 +16,12 @@ const locationMock: { state: unknown } = { state: undefined };
 
 vi.mock("../../api/admin", () => ({
   login: (...args: unknown[]) => loginMock(...args),
+}));
+
+vi.mock("../../api/http", () => ({
+  apiBaseUrl: "https://api.test.bingo.bakaroo.com",
+  isTestApiBaseUrl: (baseUrl: string) =>
+    new URL(baseUrl).hostname.toLowerCase() === "api.test.bingo.bakaroo.com",
 }));
 
 vi.mock("../../api/session", () => ({
@@ -93,7 +99,9 @@ describe("LoginPage", () => {
 
     render(<LoginPage />, { wrapper: createWrapper() });
 
-    expect(screen.getByRole("heading", { name: "Sunset Bingo Admin" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Sunset Bingo Admin" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "TESTING Environment" })).toHaveTextContent("TESTING Environment");
+    expect(screen.getByText("Bingo operations in one place")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     expect(screen.getByText("Secure access for authorized admin and support accounts")).toBeInTheDocument();
@@ -127,8 +135,8 @@ describe("LoginPage", () => {
     const user = userEvent.setup();
     render(<LoginPage />, { wrapper: createWrapper() });
 
-    expect(screen.getByRole("heading", { name: "Sunset Bingo Admin" })).toBeInTheDocument();
-    expect(screen.getByText(/Welcome to Sunset Bingo's operations hub/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Sunset Bingo Admin" })).toBeInTheDocument();
+    expect(screen.getByText("Bingo operations in one place")).toBeInTheDocument();
     expect(await screen.findByLabelText(/email address/i)).toHaveValue("saved@bingo.local");
 
     await user.clear(screen.getByLabelText(/email address/i));
@@ -150,6 +158,58 @@ describe("LoginPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We couldn’t reach the server right now. Check your connection or try again in a moment.",
     );
+  });
+
+  it("shows a clear error for rejected credentials", async () => {
+    loginMock.mockRejectedValueOnce({ status: 401 });
+
+    const user = userEvent.setup();
+    render(<LoginPage />, { wrapper: createWrapper() });
+
+    await user.type(await screen.findByLabelText(/email address/i), "admin@bingo.local");
+    await user.type(screen.getByLabelText(/^password/i), "incorrect-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The email or password is incorrect.");
+  });
+
+  it("writes the session and redirects to the requested page after sign-in", async () => {
+    locationMock.state = { from: "/sessions?status=LIVE" };
+
+    const user = userEvent.setup();
+    render(<LoginPage />, { wrapper: createWrapper() });
+
+    await user.type(await screen.findByLabelText(/email address/i), "admin@bingo.local");
+    await user.type(screen.getByLabelText(/^password/i), "correct-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(writeSessionMock).toHaveBeenCalledWith({
+        accessToken: "token",
+        tokenType: "Bearer",
+        user: expect.objectContaining({ id: 1 }),
+      });
+      expect(navigateMock).toHaveBeenCalledWith("/sessions?status=LIVE", { replace: true });
+    });
+  });
+
+  it("ignores another form submission while sign-in is pending", async () => {
+    loginMock.mockImplementation(() => new Promise(() => {}));
+
+    const user = userEvent.setup();
+    render(<LoginPage />, { wrapper: createWrapper() });
+
+    await user.type(await screen.findByLabelText(/email address/i), "admin@bingo.local");
+    await user.type(screen.getByLabelText(/^password/i), "correct-password");
+    const submitButton = screen.getByRole("button", { name: "Sign in" });
+    await user.click(submitButton);
+
+    await waitFor(() => expect(loginMock).toHaveBeenCalledTimes(1));
+    expect(submitButton).toBeDisabled();
+    expect(submitButton).toHaveTextContent("Signing in...");
+    expect(screen.getByTestId("login-form")).toHaveAttribute("aria-busy", "true");
+    fireEvent.submit(screen.getByTestId("login-form"));
+    expect(loginMock).toHaveBeenCalledTimes(1);
   });
 
   it("preserves the expired-session notice when StrictMode replays effects", async () => {

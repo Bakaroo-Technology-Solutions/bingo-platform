@@ -11,6 +11,6 @@ class SupportShortcut extends StatelessWidget {
     onPressed: () => Navigator.of(
       context,
     ).push<void>(MaterialPageRoute(builder: (_) => const SupportScreen())),
-    icon: const Icon(Icons.support_agent_rounded),
+    icon: const Icon(Icons.help_outline_rounded),
   );
 }

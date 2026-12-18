@@ -9,14 +9,8 @@ class DeploymentAdminBootstrapRunnerTest {
     private final DeploymentAdminBootstrapService service = mock(DeploymentAdminBootstrapService.class);
 
     @Test
-    void disabledDoesNothing() {
-        new DeploymentAdminBootstrapRunner(service, false, "").run(null);
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    void createsBothConfiguredAccountsAndDeduplicatesEmails() {
-        new DeploymentAdminBootstrapRunner(service, true,
+    void checksEveryConfiguredAccountAndDeduplicatesEmails() {
+        new DeploymentAdminBootstrapRunner(service,
                 "apps@bakaroo.com,equarhishe@gmail.com, APPS@bakaroo.com ").run(null);
         verify(service).bootstrap("apps@bakaroo.com");
         verify(service).bootstrap("equarhishe@gmail.com");
@@ -26,13 +20,14 @@ class DeploymentAdminBootstrapRunnerTest {
     @Test
     void validatesEntireListBeforeWriting() {
         assertThrows(IllegalArgumentException.class,
-                () -> new DeploymentAdminBootstrapRunner(service, true, "apps@bakaroo.com,broken").run(null));
+                () -> new DeploymentAdminBootstrapRunner(service, "apps@bakaroo.com,broken").run(null));
         verifyNoInteractions(service);
     }
 
     @Test
-    void enabledRequiresEmails() {
+    void requiresEmails() {
         assertThrows(IllegalStateException.class,
-                () -> new DeploymentAdminBootstrapRunner(service, true, "").run(null));
+                () -> new DeploymentAdminBootstrapRunner(service, "").run(null));
+        verifyNoInteractions(service);
     }
 }

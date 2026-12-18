@@ -7,6 +7,10 @@ if [[ -z "$API_BASE_URL_VALUE" ]]; then
   echo 'ERROR: API base URL is required.' >&2
   exit 1
 fi
+if [[ "$#" -gt 1 ]]; then
+  echo "Usage: $0 <api-base-url>" >&2
+  exit 64
+fi
 
 python3 - "$API_BASE_URL_VALUE" <<'PY'
 import ipaddress
@@ -16,13 +20,21 @@ from urllib.parse import urlparse
 value = sys.argv[1].strip()
 parsed = urlparse(value)
 
-if parsed.scheme != 'https':
-    raise SystemExit('ERROR: API base URL must use https.')
-
 if not parsed.hostname:
     raise SystemExit('ERROR: API base URL must include a host.')
 
 hostname = parsed.hostname.lower()
+if parsed.username is not None or parsed.password is not None:
+    raise SystemExit('ERROR: API base URL must not contain credentials.')
+if parsed.path not in ('', '/') or parsed.query or parsed.fragment:
+    raise SystemExit('ERROR: API base URL must be an origin without a path, query, or fragment.')
+try:
+    port = parsed.port
+except ValueError:
+    raise SystemExit('ERROR: API base URL contains an invalid port.')
+if parsed.scheme != 'https':
+    raise SystemExit('ERROR: API base URL must use HTTPS.')
+
 blocked_hosts = {
     'localhost',
     'host.docker.internal',

@@ -17,6 +17,8 @@ class GameWinnerServiceTest {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());
+        var sessions = mock(GameSessionRepository.class);
+        when(sessions.isClosedOrSettled(42L)).thenReturn(false);
         var first = mock(Ticket.class);
         var later = mock(Ticket.class);
         var tied = mock(Ticket.class);
@@ -34,20 +36,48 @@ class GameWinnerServiceTest {
             d.setSequenceNo(n); d.setNumberDrawn(n); calls.add(d);
         }
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
-        var service = new GameWinnerService(tickets,draws,mapper);
+        var service = new GameWinnerService(tickets,draws,mapper,sessions);
         var result = service.winners(42L,BingoPatternType.LINE);
         assertEquals(5,result.sequence());
         assertEquals(List.of(10L,12L),result.ticketIds());
         var session = new GameSession();
         ReflectionTestUtils.setField(session,"id",42L);
-        session.setRulesVersion("EARLIEST_SPLIT_V1");
-        session.setPrizesSnapshotJson("[{\"prizeType\":\"LINE\",\"amount\":10.00,\"settlementPath\":\"PLAYER_WALLET\",\"maxWinners\":1}]");
+        session.setAllowMultipleWinnersPerPrize(true);
+        session.setPrizesSnapshotJson("[{\"prizeType\":\"LINE\",\"amount\":10.00,\"settlementPath\":\"PLAYER_WALLET\"}]");
         var claim = new WinClaim();
         claim.setSession(session); claim.setClaimedPattern(BingoPatternType.LINE);
         claim.setDrawSequenceSnapshot(75); claim.setTicket(later);
         assertThrows(ConflictException.class, () -> service.share(claim));
         claim.setTicket(first); assertEquals(new BigDecimal("5.00"),service.share(claim));
         claim.setTicket(tied); assertEquals(new BigDecimal("5.00"),service.share(claim));
+    }
+
+    @Test void disabledMultipleWinnersSelectsLowestTicketIdFromEarliestTie() {
+        var tickets = mock(TicketRepository.class);
+        var draws = mock(DrawEventRepository.class);
+        var mapper = new GameSnapshotMapper(new ObjectMapper());
+        var sessions = mock(GameSessionRepository.class);
+        when(sessions.isClosedOrSettled(42L)).thenReturn(false);
+        Ticket first = mock(Ticket.class);
+        Ticket second = mock(Ticket.class);
+        when(first.getId()).thenReturn(10L);
+        when(second.getId()).thenReturn(11L);
+        String grid = "[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,34,50,65]]";
+        when(first.getGridJson()).thenReturn(grid);
+        when(second.getGridJson()).thenReturn(grid);
+        when(tickets.findBySessionIdOrderByIdAsc(42L)).thenReturn(List.of(first, second));
+        List<DrawEvent> calls = new ArrayList<>();
+        for (int number = 1; number <= 5; number++) {
+            DrawEvent draw = new DrawEvent();
+            draw.setSequenceNo(number);
+            draw.setNumberDrawn(number);
+            calls.add(draw);
+        }
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
+
+        var result = new GameWinnerService(tickets, draws, mapper, sessions)
+                .winners(42L, BingoPatternType.LINE, false);
+        assertEquals(List.of(10L), result.ticketIds());
     }
 
     @Test void centAllocationAlwaysConservesPoolEvenForLargeTies() {

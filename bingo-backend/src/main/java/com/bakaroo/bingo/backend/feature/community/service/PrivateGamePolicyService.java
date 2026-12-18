@@ -1,0 +1,393 @@
+package com.bakaroo.bingo.backend.feature.community.service;
+
+import static com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.*;
+
+import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
+import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PrivateGamePolicyService {
+  private static final long POLICY_ID = 1L;
+  private static final String POLICY_PATH = "/api/v1/admin/game-policy/private-games/policies";
+
+  private final JdbcTemplate jdbc;
+  private final IdempotencyService idempotency;
+  private final RequestHashService hashes;
+  private final AuditLogService audit;
+
+  public PrivateGamePolicyService(
+      JdbcTemplate jdbc, IdempotencyService idempotency, RequestHashService hashes, AuditLogService audit) {
+    this.jdbc = jdbc;
+    this.idempotency = idempotency;
+    this.hashes = hashes;
+    this.audit = audit;
+  }
+
+  @Transactional(readOnly = true)
+  public PrivateGamePolicyResponse current() {
+    return toResponse(readPolicy(false));
+  }
+
+  @Transactional(readOnly = true)
+  public Page<PrivateGamePolicyItemResponse> history(Pageable pageable) {
+    var items =
+        jdbc.query(
+            """
+            select id, winner_payout_percentage, minimum_platform_fee, status, version, reason,
+                   created_at, activated_at
+            from private_game_policy_items
+            order by case when status='ACTIVE' then 0 else 1 end, created_at desc, id desc
+            limit ? offset ?
+            """,
+            (resultSet, rowNumber) -> toItem(resultSet),
+            pageable.getPageSize(),
+            pageable.getOffset());
+    Long total = jdbc.queryForObject("select count(*) from private_game_policy_items", Long.class);
+    return new PageImpl<>(items, pageable, total == null ? 0 : total);
+  }
+
+  @Transactional
+  public IdempotentResult<PrivateGamePolicyItemResponse> createDraft(
+      BingoUserPrincipal principal, PrivateGamePolicyDraftRequest request, String idempotencyKey) {
+    User actor = requireAdmin(principal);
+    String operationId = UUID.randomUUID().toString();
+    return idempotency.execute(
+        actor.getId(),
+        idempotencyKey,
+        hashes.hash("POST", POLICY_PATH, request),
+        operationId,
+        HttpStatus.CREATED.value(),
+        PrivateGamePolicyItemResponse.class,
+        () -> {
+          Instant now = Instant.now();
+          String reason = request.reason().trim();
+          jdbc.update(
+              """
+              insert into private_game_policy_items (
+                  winner_payout_percentage, minimum_platform_fee, status, version, reason,
+                  created_by_user_id, created_at, status_changed_by_user_id, status_changed_at
+              ) values (?, ?, 'DRAFT', 0, ?, ?, ?, ?, ?)
+              """,
+              request.winnerPayoutPercentage(),
+              request.minimumPlatformFee(),
+              reason,
+              actor.getId(),
+              Timestamp.from(now),
+              actor.getId(),
+              Timestamp.from(now));
+          Long id = jdbc.queryForObject("select last_insert_id()", Long.class);
+          if (id == null) {
+            throw new IllegalStateException("Unable to read the new private game policy ID");
+          }
+          audit.record(
+              actor,
+              "CREATE_PRIVATE_GAME_POLICY_DRAFT",
+              "PRIVATE_GAME_POLICY",
+              id,
+              reason,
+              operationId,
+              Map.of(
+                  "winnerPayoutPercentage", request.winnerPayoutPercentage(),
+                  "minimumPlatformFee", request.minimumPlatformFee(),
+                  "status", "DRAFT",
+                  "version", 0));
+          return readItem(id, false);
+        });
+  }
+
+  @Transactional
+  public IdempotentResult<PrivateGamePolicyItemResponse> activate(
+      BingoUserPrincipal principal,
+      long policyId,
+      PrivateGamePolicyTransitionRequest request,
+      String idempotencyKey) {
+    User actor = requireAdmin(principal);
+    String path = POLICY_PATH + "/" + policyId + "/activate";
+    String operationId = UUID.randomUUID().toString();
+    return idempotency.execute(
+        actor.getId(),
+        idempotencyKey,
+        hashes.hash("POST", path, request),
+        operationId,
+        HttpStatus.OK.value(),
+        PrivateGamePolicyItemResponse.class,
+        () -> activateDraft(actor, policyId, request, operationId));
+  }
+
+  private PrivateGamePolicyItemResponse activateDraft(
+      User actor, long policyId, PrivateGamePolicyTransitionRequest request, String operationId) {
+    lockCurrentPolicy();
+    PolicyItemState draft = readItemState(policyId, true);
+    if (!"DRAFT".equals(draft.status())) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_NOT_DRAFT",
+          "Only draft private game policies can be activated; inactive policies cannot be reactivated");
+    }
+    if (request.version() != draft.version()) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_VERSION_CONFLICT",
+          "The private game policy changed; reload it before activating");
+    }
+
+    PolicyItemState previousActive = readActiveItemForUpdate();
+    Instant now = Instant.now();
+    if (previousActive != null) {
+      int deactivated =
+          jdbc.update(
+              """
+              update private_game_policy_items
+              set status='INACTIVE', version=version+1, status_changed_by_user_id=?, status_changed_at=?
+              where id=? and status='ACTIVE'
+              """,
+              actor.getId(),
+              Timestamp.from(now),
+              previousActive.id());
+      if (deactivated != 1) {
+        throw new ConflictException(
+            "PRIVATE_GAME_POLICY_STATUS_CONFLICT",
+            "The active private game policy changed; reload the policy list");
+      }
+    }
+
+    int activated =
+        jdbc.update(
+            """
+            update private_game_policy_items
+            set status='ACTIVE', version=version+1, status_changed_by_user_id=?,
+                status_changed_at=?, activated_at=?
+            where id=? and status='DRAFT' and version=?
+            """,
+            actor.getId(),
+            Timestamp.from(now),
+            Timestamp.from(now),
+            draft.id(),
+            draft.version());
+    if (activated != 1) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_VERSION_CONFLICT",
+          "The private game policy changed; reload it before activating");
+    }
+
+    int updated =
+        jdbc.update(
+            """
+            update private_game_policy
+            set winner_payout_percentage=?, minimum_platform_fee=?, version=version+1,
+                reason=?, changed_by_user_id=?, changed_at=?
+            where id=?
+            """,
+            draft.winnerPayoutPercentage(),
+            draft.minimumPlatformFee(),
+            draft.reason(),
+            actor.getId(),
+            Timestamp.from(now),
+            POLICY_ID);
+    if (updated != 1) {
+      throw new NotFoundException(
+          "PRIVATE_GAME_POLICY_MISSING", "Private game policy is not initialized");
+    }
+
+    Map<String, Object> metadata =
+        new java.util.HashMap<>(
+            Map.of(
+                "previousStatus", "DRAFT",
+                "newStatus", "ACTIVE",
+                "previousVersion", draft.version(),
+                "newVersion", draft.version() + 1,
+                "winnerPayoutPercentage", draft.winnerPayoutPercentage(),
+                "minimumPlatformFee", draft.minimumPlatformFee()));
+    if (previousActive != null) {
+      metadata.put("previousActivePolicyId", previousActive.id());
+      metadata.put("previousActiveVersion", previousActive.version());
+      metadata.put("previousActiveStatus", "INACTIVE");
+    }
+    audit.record(
+        actor,
+        "ACTIVATE_PRIVATE_GAME_POLICY",
+        "PRIVATE_GAME_POLICY",
+        draft.id(),
+        draft.reason(),
+        operationId,
+        metadata);
+    return readItem(draft.id(), false);
+  }
+
+  private void lockCurrentPolicy() {
+    Long found =
+        jdbc.query(
+            "select id from private_game_policy where id=? for update",
+            resultSet -> resultSet.next() ? resultSet.getLong(1) : null,
+            POLICY_ID);
+    if (found == null) {
+      throw new NotFoundException(
+          "PRIVATE_GAME_POLICY_MISSING", "Private game policy is not initialized");
+    }
+  }
+
+  private PolicyItemState readActiveItemForUpdate() {
+    return jdbc.query(
+        """
+        select id, winner_payout_percentage, minimum_platform_fee, status, version, reason
+        from private_game_policy_items
+        where status='ACTIVE'
+        for update
+        """,
+        resultSet -> resultSet.next() ? toItemState(resultSet) : null);
+  }
+
+  private PrivateGamePolicyItemResponse readItem(long id, boolean forUpdate) {
+    String sql =
+        """
+        select id, winner_payout_percentage, minimum_platform_fee, status, version, reason,
+               created_at, activated_at
+        from private_game_policy_items
+        where id=?
+        """
+            + (forUpdate ? " for update" : "");
+    return jdbc.query(
+        sql,
+        resultSet -> {
+          if (!resultSet.next()) {
+            throw new NotFoundException(
+                "PRIVATE_GAME_POLICY_NOT_FOUND", "Private game policy was not found");
+          }
+          return toItem(resultSet);
+        },
+        id);
+  }
+
+  private PolicyItemState readItemState(long id, boolean forUpdate) {
+    String sql =
+        """
+        select id, winner_payout_percentage, minimum_platform_fee, status, version, reason
+        from private_game_policy_items
+        where id=?
+        """
+            + (forUpdate ? " for update" : "");
+    return jdbc.query(
+        sql,
+        resultSet -> {
+          if (!resultSet.next()) {
+            throw new NotFoundException(
+                "PRIVATE_GAME_POLICY_NOT_FOUND", "Private game policy was not found");
+          }
+          return toItemState(resultSet);
+        },
+        id);
+  }
+
+  private PolicyState readPolicy(boolean forUpdate) {
+    String sql =
+        """
+        select winner_payout_percentage, minimum_platform_fee, version, reason,
+               changed_by_user_id, changed_at
+        from private_game_policy where id=?
+        """
+            + (forUpdate ? " for update" : "");
+    return jdbc.query(
+        sql,
+        resultSet -> {
+          if (!resultSet.next()) {
+            throw new NotFoundException(
+                "PRIVATE_GAME_POLICY_MISSING", "Private game policy is not initialized");
+          }
+          long actorId = resultSet.getLong("changed_by_user_id");
+          Long changedByUserId = resultSet.wasNull() ? null : actorId;
+          Timestamp changedAt = resultSet.getTimestamp("changed_at");
+          if (changedAt == null) {
+            throw new IllegalStateException("Private game policy has no change timestamp");
+          }
+          return new PolicyState(
+              resultSet.getBigDecimal("winner_payout_percentage"),
+              resultSet.getBigDecimal("minimum_platform_fee"),
+              resultSet.getLong("version"),
+              resultSet.getString("reason"),
+              changedByUserId,
+              changedAt.toInstant());
+        },
+        POLICY_ID);
+  }
+
+  private PrivateGamePolicyResponse toResponse(PolicyState state) {
+    return new PrivateGamePolicyResponse(
+        state.winnerPayoutPercentage(),
+        state.minimumPlatformFee(),
+        state.version(),
+        state.reason(),
+        state.changedByUserId(),
+        state.changedAt());
+  }
+
+  private PrivateGamePolicyItemResponse toItem(java.sql.ResultSet resultSet)
+      throws java.sql.SQLException {
+    Timestamp createdAt = resultSet.getTimestamp("created_at");
+    Timestamp activatedAt = resultSet.getTimestamp("activated_at");
+    if (createdAt == null) {
+      throw new IllegalStateException("Private game policy item has no creation timestamp");
+    }
+    return new PrivateGamePolicyItemResponse(
+        resultSet.getLong("id"),
+        resultSet.getBigDecimal("winner_payout_percentage"),
+        resultSet.getBigDecimal("minimum_platform_fee"),
+        resultSet.getString("status"),
+        resultSet.getLong("version"),
+        resultSet.getString("reason"),
+        createdAt.toInstant(),
+        activatedAt == null ? null : activatedAt.toInstant());
+  }
+
+  private PolicyItemState toItemState(java.sql.ResultSet resultSet)
+      throws java.sql.SQLException {
+    return new PolicyItemState(
+        resultSet.getLong("id"),
+        resultSet.getBigDecimal("winner_payout_percentage"),
+        resultSet.getBigDecimal("minimum_platform_fee"),
+        resultSet.getString("status"),
+        resultSet.getLong("version"),
+        resultSet.getString("reason"));
+  }
+
+  private User requireAdmin(BingoUserPrincipal principal) {
+    User actor = principal == null ? null : principal.getUser();
+    if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+      throw new org.springframework.security.access.AccessDeniedException(
+          "Active admin account required");
+    }
+    return actor;
+  }
+
+  private record PolicyState(
+      BigDecimal winnerPayoutPercentage,
+      BigDecimal minimumPlatformFee,
+      long version,
+      String reason,
+      Long changedByUserId,
+      Instant changedAt) {}
+
+  private record PolicyItemState(
+      long id,
+      BigDecimal winnerPayoutPercentage,
+      BigDecimal minimumPlatformFee,
+      String status,
+      long version,
+      String reason) {}
+}

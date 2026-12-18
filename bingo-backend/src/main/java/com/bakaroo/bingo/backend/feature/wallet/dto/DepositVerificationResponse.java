@@ -9,6 +9,7 @@ public record DepositVerificationResponse(
         Long depositClaimId,
         Long statementEntryId,
         Long receivingBankAccountId,
+        Long statementRecordedByUserId,
         String transactionReference,
         BigDecimal clearedAmount,
         String currency,

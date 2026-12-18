@@ -1,3 +1,5 @@
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
 class PageResult<T> {
   const PageResult({
     required this.content,
@@ -27,8 +29,8 @@ class PageResult<T> {
       size: (json['size'] as num?)?.toInt() ?? 0,
       totalElements: (json['totalElements'] as num?)?.toInt() ?? 0,
       totalPages: (json['totalPages'] as num?)?.toInt() ?? 0,
-      first: json['first'] == true,
-      last: json['last'] == true,
+      first: jsonBool(json['first']),
+      last: jsonBool(json['last']),
     );
   }
 }

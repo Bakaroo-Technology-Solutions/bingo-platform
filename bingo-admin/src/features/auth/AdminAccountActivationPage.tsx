@@ -2,16 +2,27 @@ import { Alert, Button, Container, Paper, Stack, TextField, Typography } from "@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { activateAdminAccount, resetAdminAccountPassword } from "../../api/admin";
+import {
+  activateAdminAccount,
+  validateAdminAccountActivationToken,
+  resetAdminAccountPassword,
+  validateAdminPasswordResetToken,
+} from "../../api/admin";
 import { getFieldError, parseApiError } from "../../api/types";
 import i18n from "../../i18n";
+
+type TokenStatus = "checking" | "valid" | "invalid" | "error";
 
 export function AdminAccountActivationPage({ resetPassword = false }: { resetPassword?: boolean }) {
   // Unauthenticated account activation always renders in English.
   const t = i18n.getFixedT("en");
   const navigate = useNavigate();
   const location = useLocation();
-  const [token] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "");
+  const [token, setToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "");
+  const [tokenStatus, setTokenStatus] = useState<TokenStatus>(() =>
+    token ? "checking" : "invalid",
+  );
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const newPasswordInput = useRef<HTMLInputElement>(null);
   const confirmPasswordInput = useRef<HTMLInputElement>(null);
   const [newPasswordTouched, setNewPasswordTouched] = useState(false);
@@ -21,7 +32,6 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
   const [passwordsMatch, setPasswordsMatch] = useState(false);
   const [newPasswordChangedAfterFailure, setNewPasswordChangedAfterFailure] = useState(false);
   const [confirmPasswordChangedAfterFailure, setConfirmPasswordChangedAfterFailure] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const activationMutation = useMutation({
@@ -31,11 +41,12 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
     }),
     onSuccess: () => {
       setErrorMessage(null);
+      setToken("");
+      setTokenStatus("invalid");
       if (newPasswordInput.current) newPasswordInput.current.value = "";
       if (confirmPasswordInput.current) confirmPasswordInput.current.value = "";
       if (resetPassword) {
-        setSuccessMessage("Password reset. You can now sign in with your new password.");
-        navigate("/reset-password", { replace: true });
+        navigate("/login", { replace: true, state: { passwordReset: true } });
         return;
       }
       navigate("/login", { replace: true, state: { accountActivated: true } });
@@ -47,15 +58,56 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
       } else if (parsed.status === 0) {
         setErrorMessage("login.noConnection");
       } else if (parsed.status === 401 || parsed.status === 403 || parsed.status === 404) {
-        setErrorMessage("activation.invalidCredentials");
+        setTokenStatus("invalid");
+        setErrorMessage(null);
       } else {
         setErrorMessage("activation.unexpected");
       }
       setNewPasswordChangedAfterFailure(false);
       setConfirmPasswordChangedAfterFailure(false);
-      setSuccessMessage(null);
     },
   });
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    void (resetPassword ? validateAdminPasswordResetToken : validateAdminAccountActivationToken)(token)
+      .then(() => {
+        if (active) setTokenStatus("valid");
+      })
+      .catch(error => {
+        if (!active) return;
+        const status = parseApiError(error).status;
+        setTokenStatus(
+          status === 400 || status === 401 || status === 403 || status === 404
+            ? "invalid"
+            : "error",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [resetPassword, token, validationAttempt]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const nextToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+      setToken(nextToken);
+      setTokenStatus(nextToken ? "checking" : "invalid");
+      setValidationAttempt(attempt => attempt + 1);
+      setErrorMessage(null);
+      setNewPasswordTouched(false);
+      setConfirmPasswordTouched(false);
+      setNewPasswordValid(false);
+      setConfirmPasswordHasValue(false);
+      setPasswordsMatch(false);
+      if (newPasswordInput.current) newPasswordInput.current.value = "";
+      if (confirmPasswordInput.current) confirmPasswordInput.current.value = "";
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [resetPassword]);
+
   const newPasswordError = (newPasswordTouched && !newPasswordValid) ||
     (!newPasswordChangedAfterFailure &&
       getFieldError(activationMutation.error, "newPassword"))
@@ -72,8 +124,13 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
           : undefined
       : undefined;
   const canActivate =
-    Boolean(token) && newPasswordValid && passwordsMatch &&
-    !activationMutation.isPending && !successMessage;
+    Boolean(token) && tokenStatus === "valid" &&
+    newPasswordValid && passwordsMatch &&
+    !activationMutation.isPending;
+  const retryTokenValidation = () => {
+    setTokenStatus("checking");
+    setValidationAttempt(attempt => attempt + 1);
+  };
 
   const updatePasswordValidity = (field: "newPassword" | "confirmPassword") => {
     const newPassword = newPasswordInput.current?.value ?? "";
@@ -100,6 +157,7 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
 
   const submitActivation = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!token || tokenStatus !== "valid" || activationMutation.isPending) return;
     updatePasswordValidity("newPassword");
     updatePasswordValidity("confirmPassword");
     const newPassword = newPasswordInput.current?.value ?? "";
@@ -134,57 +192,63 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
                 : t("activation.description")}
             </Typography>
           </div>
-          {!token && !successMessage ? (
-            <Alert severity="error">{t("activation.invalidLink")}</Alert>
+          {tokenStatus === "checking" ? (
+            <Alert severity="info">{resetPassword ? t("auth.checkingResetLink") : t("Checking activation link...")}</Alert>
           ) : null}
-          <TextField
-            label={t("activation.newPassword")}
-            type="password"
-            inputRef={newPasswordInput}
-            autoComplete="new-password"
-            error={Boolean(newPasswordError)}
-            helperText={newPasswordError ?? t("activation.passwordHint")}
-            required
-            fullWidth
-            inputProps={{ maxLength: 72 }}
-            onChange={() => updatePasswordValidity("newPassword")}
-            disabled={!token || activationMutation.isPending || Boolean(successMessage)}
-          />
-          <TextField
-            label={t("activation.confirmPassword")}
-            type="password"
-            inputRef={confirmPasswordInput}
-            autoComplete="new-password"
-            error={Boolean(confirmationError)}
-            required
-            fullWidth
-            helperText={confirmationError ?? t("activation.confirmPasswordHint")}
-            onChange={() => updatePasswordValidity("confirmPassword")}
-            disabled={!token || activationMutation.isPending || Boolean(successMessage)}
-          />
-          {errorMessage && !newPasswordError && !confirmationError ? (
-            <Alert severity="error">{t(errorMessage)}</Alert>
+          {tokenStatus === "invalid" ? (
+            <Alert severity="error">{resetPassword ? t("auth.resetPasswordInvalidLink") : t("This activation link is invalid, expired or already used. Sign in or request a new invitation.")}</Alert>
           ) : null}
-          {successMessage ? <Alert severity="success">{t(successMessage)}</Alert> : null}
-          {successMessage ? (
-            <Button type="button" variant="contained" onClick={() => navigate("/login")}>
-              {t("activation.signIn")}
-            </Button>
-          ) : (
-            <Button
-              variant="contained"
-              type="submit"
-              disabled={!canActivate}
-            >
-              {activationMutation.isPending
-                ? (resetPassword ? "Resetting password..." : t("activation.activating"))
-                : (resetPassword ? "Reset password" : t("activation.activate"))}
-            </Button>
-          )}
-          {!successMessage && token && !canActivate && !activationMutation.isPending ? (
-            <Typography variant="body2" color="text.secondary">
-              {t("Complete all required fields and make sure the passwords match.")}
-            </Typography>
+          {tokenStatus === "error" ? (
+            <Alert severity="error">
+              {resetPassword ? t("auth.resetPasswordVerifyError") : t("Unable to verify this activation link. Please try again.")}
+              <Button type="button" size="small" onClick={retryTokenValidation}>{t("Retry")}</Button>
+            </Alert>
+          ) : null}
+          {tokenStatus === "valid" ? (
+            <>
+              <TextField
+                label={t("activation.newPassword")}
+                type="password"
+                inputRef={newPasswordInput}
+                autoComplete="new-password"
+                error={Boolean(newPasswordError)}
+                helperText={newPasswordError ?? t("activation.passwordHint")}
+                required
+                fullWidth
+                inputProps={{ maxLength: 72 }}
+                onChange={() => updatePasswordValidity("newPassword")}
+                disabled={!token || activationMutation.isPending}
+              />
+              <TextField
+                label={t("activation.confirmPassword")}
+                type="password"
+                inputRef={confirmPasswordInput}
+                autoComplete="new-password"
+                error={Boolean(confirmationError)}
+                required
+                fullWidth
+                helperText={confirmationError ?? t("activation.confirmPasswordHint")}
+                onChange={() => updatePasswordValidity("confirmPassword")}
+                disabled={!token || activationMutation.isPending}
+              />
+              {errorMessage && !newPasswordError && !confirmationError ? (
+                <Alert severity="error">{t(errorMessage)}</Alert>
+              ) : null}
+              <Button
+                variant="contained"
+                type="submit"
+                disabled={!canActivate}
+              >
+                {activationMutation.isPending
+                  ? (resetPassword ? "Resetting password..." : t("activation.activating"))
+                  : (resetPassword ? "Reset password" : t("activation.activate"))}
+              </Button>
+              {token && !canActivate && !activationMutation.isPending ? (
+                <Typography variant="body2" color="text.secondary">
+                  {t("Complete all required fields and make sure the passwords match.")}
+                </Typography>
+              ) : null}
+            </>
           ) : null}
         </Stack>
       </Paper>

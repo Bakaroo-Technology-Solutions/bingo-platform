@@ -1,0 +1,52 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { siteConfig } from "../config/site";
+
+const path = "/account-deletion/";
+const supportEmail = siteConfig.support.email;
+const deletionEmailHref = supportEmail
+  ? `mailto:${supportEmail}?subject=${encodeURIComponent("Sunset Bingo account deletion request")}&body=${encodeURIComponent("Please request deletion of my Sunset Bingo account and associated data. The phone number registered to my account is: ")}`
+  : null;
+---
+
+<BaseLayout
+  title="Request Sunset Bingo account deletion"
+  description="How to request deletion of your Sunset Bingo account and associated data."
+  path={path}
+>
+  <section class="page-intro-shell">
+    <p class="release-label">Account and data</p>
+    <h1 class="page-title">Request account deletion</h1>
+    <p class="page-intro">
+      Sunset Bingo players can request deletion of their account and associated data by contacting our support team.
+    </p>
+  </section>
+
+  <section class="copy-panel surface">
+    <h2>How to submit a request</h2>
+    <ol>
+      <li>
+        Email support from an address where we can reach you. Include the phone number registered to your Sunset Bingo account so we can identify it.
+      </li>
+      <li>
+        Our team will verify that you own the account, review the request, and contact you about its processing.
+      </li>
+    </ol>
+    {deletionEmailHref ? (
+      <p>
+        <a class="button" href={deletionEmailHref}>Email an account deletion request</a>
+      </p>
+    ) : (
+      <p>
+        <a class="text-button" href="/help/">Contact Sunset Bingo support</a>
+      </p>
+    )}
+    {supportEmail ? <p>Support email: <a href={`mailto:${supportEmail}`}>{supportEmail}</a></p> : null}
+    <p>
+      We delete account and associated personal data after the request is verified and processed, except for records we must retain for legal, financial, dispute-resolution, or security purposes. We will explain if any records need to be retained.
+    </p>
+    <p class="muted">
+      Do not email your password, PIN, or one-time verification code. Only include the phone number linked to your account.
+    </p>
+  </section>
+</BaseLayout>

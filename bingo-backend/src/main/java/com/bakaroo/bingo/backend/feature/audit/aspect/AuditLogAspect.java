@@ -45,9 +45,9 @@ public class AuditLogAspect {
             "create", "update", "delete", "approve", "reject", "settle", "review", "assign", "submit",
             "record", "purchase", "transfer", "save", "close", "open", "disable", "enable", "reply", "add",
             "topUp", "withdraw", "deposit", "send", "upsert", "verify", "suspend", "activate", "cancel",
-            "adminSuspend", "adminApprove", "register", "setAgentPin", "issue", "advance", "adjust", "changePassword",
+            "adminSuspend", "adminApprove", "register", "issue", "advance", "adjust", "changePassword",
             "reset", "revoke", "login", "logout", "configure", "start", "stop", "post", "deactivate", "sell",
-            "grant");
+            "grant", "restart");
     private static final List<String> SENSITIVE_KEY_PARTS = List.of(
             "password", "pin", "secret", "token", "credential", "authorization", "otp", "phone", "email",
             "document", "account", "bank", "card", "cvv", "code", "apikey", "accesskey", "message", "comment",
@@ -68,6 +68,10 @@ public class AuditLogAspect {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         Method method = signature.getMethod();
         String methodName = method.getName();
+        if (joinPoint.getTarget() instanceof com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry
+                && "started".equals(methodName)) {
+            return joinPoint.proceed();
+        }
         if (!shouldAudit(methodName)) {
             return joinPoint.proceed();
         }
@@ -339,7 +343,7 @@ public class AuditLogAspect {
                 }
             }
         }
-        for (String accessor : List.of("id", "getId", "agentId", "getAgentId")) {
+        for (String accessor : List.of("id", "getId")) {
             try {
                 Method method = value.getClass().getMethod(accessor);
                 Object id = method.invoke(value);

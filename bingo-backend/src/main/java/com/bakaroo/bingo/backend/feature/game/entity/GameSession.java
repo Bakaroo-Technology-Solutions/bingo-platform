@@ -41,6 +41,9 @@ public class GameSession {
     @Column(name = "scheduled_start_at", nullable = false)
     private Instant scheduledStartAt;
 
+    @Column(name = "auto_scheduled", nullable = false)
+    private boolean autoScheduled;
+
     @Column(name = "started_at")
     private Instant startedAt;
 
@@ -49,6 +52,9 @@ public class GameSession {
 
     @Column(name = "ticket_price_snapshot", nullable = false, precision = 19, scale = 2)
     private BigDecimal ticketPriceSnapshot;
+
+    @Column(name = "prize_percentage_snapshot", nullable = false, precision = 5, scale = 2)
+    private BigDecimal prizePercentageSnapshot = BigDecimal.ZERO;
 
     @Column(name = "currency_snapshot", nullable = false, length = 3)
     private String currencySnapshot;
@@ -77,24 +83,29 @@ public class GameSession {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @Column(name = "rules_version", nullable = false, length = 30)
-    private String rulesVersion = "LEGACY";
-
     @Column(name = "minimum_house_margin_bps")
     private Integer minimumHouseMarginBps;
 
     @Column(name = "session_cost_reserve", precision = 19, scale = 2)
     private BigDecimal sessionCostReserve;
 
+    @Column(name = "minimum_platform_fee_snapshot", precision = 19, scale = 2)
+    private BigDecimal minimumPlatformFeeSnapshot;
+
+    @Column(name = "host_manual_start", nullable = false)
+    private boolean hostManualStart;
+
     @Column(name = "claim_window_seconds")
     private Long claimWindowSeconds;
 
-    public String getRulesVersion() { return rulesVersion; }
-    public void setRulesVersion(String value) { rulesVersion = value; }
     public Integer getMinimumHouseMarginBps() { return minimumHouseMarginBps; }
     public void setMinimumHouseMarginBps(Integer value) { minimumHouseMarginBps = value; }
     public BigDecimal getSessionCostReserve() { return sessionCostReserve; }
     public void setSessionCostReserve(BigDecimal value) { sessionCostReserve = value; }
+    public BigDecimal getMinimumPlatformFeeSnapshot() { return minimumPlatformFeeSnapshot; }
+    public void setMinimumPlatformFeeSnapshot(BigDecimal value) { minimumPlatformFeeSnapshot = value; }
+    public boolean isHostManualStart() { return hostManualStart; }
+    public void setHostManualStart(boolean value) { hostManualStart = value; }
     public Long getClaimWindowSeconds() { return claimWindowSeconds; }
     public void setClaimWindowSeconds(Long value) { claimWindowSeconds = value; }
 
@@ -155,6 +166,14 @@ public class GameSession {
         this.scheduledStartAt = scheduledStartAt;
     }
 
+    public boolean isAutoScheduled() {
+        return autoScheduled;
+    }
+
+    public void setAutoScheduled(boolean autoScheduled) {
+        this.autoScheduled = autoScheduled;
+    }
+
     public Instant getStartedAt() {
         return startedAt;
     }
@@ -177,6 +196,14 @@ public class GameSession {
 
     public void setTicketPriceSnapshot(BigDecimal ticketPriceSnapshot) {
         this.ticketPriceSnapshot = ticketPriceSnapshot;
+    }
+
+    public BigDecimal getPrizePercentageSnapshot() {
+        return prizePercentageSnapshot;
+    }
+
+    public void setPrizePercentageSnapshot(BigDecimal prizePercentageSnapshot) {
+        this.prizePercentageSnapshot = prizePercentageSnapshot;
     }
 
     public String getCurrencySnapshot() {

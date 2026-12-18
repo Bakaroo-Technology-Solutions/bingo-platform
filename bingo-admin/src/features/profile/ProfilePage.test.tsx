@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "../../i18n";
 import { ProfilePage } from "./ProfilePage";
 
 const useSessionMock = vi.fn();
@@ -34,6 +35,7 @@ const session = {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-02T00:00:00.000Z",
     preferredLanguage: "en",
+    preferredCalendar: "AUTO",
   },
 };
 
@@ -59,8 +61,9 @@ function createWrapper() {
 }
 
 describe("ProfilePage", () => {
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await i18n.changeLanguage("en");
   });
 
   beforeEach(() => {
@@ -95,7 +98,12 @@ describe("ProfilePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: /Language/ }));
     await user.click(screen.getByRole("option", { name: "አማርኛ" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(i18n.language).toBe("am"));
+    await user.click(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("am")("Save"),
+      }),
+    );
 
     await waitFor(() => {
       expect(updateMyPreferencesMock).toHaveBeenCalledWith({ preferredLanguage: "am" });
@@ -104,7 +112,41 @@ describe("ProfilePage", () => {
         user: { ...session.user, preferredLanguage: "am" },
       });
     });
-    expect(await screen.findByText("Your language preference has been saved.")).toBeInTheDocument();
+    expect(await screen.findByText(i18n.getFixedT("am")("language.saved"))).toBeInTheDocument();
+  });
+
+  it("applies Tigrinya immediately and saves it without overwriting the calendar", async () => {
+    updateMyPreferencesMock.mockResolvedValue({
+      ...session.user,
+      preferredLanguage: "ti",
+    });
+
+    const user = userEvent.setup();
+    render(<ProfilePage />, { wrapper: createWrapper() });
+
+    await user.click(await screen.findByRole("combobox", { name: /Language/ }));
+    await user.click(screen.getByRole("option", { name: "ትግርኛ" }));
+
+    await waitFor(() => expect(i18n.language).toBe("ti"));
+    await user.click(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("ti")("Save"),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(updateMyPreferencesMock).toHaveBeenCalledWith({
+        preferredLanguage: "ti",
+      });
+      expect(writeSessionMock).toHaveBeenCalledWith({
+        ...session,
+        user: {
+          ...session.user,
+          preferredLanguage: "ti",
+          preferredCalendar: "AUTO",
+        },
+      });
+    });
   });
 
   it("keeps the previous preference and shows a retryable error when saving fails", async () => {
@@ -116,19 +158,38 @@ describe("ProfilePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: /Language/ }));
     await user.click(screen.getByRole("option", { name: "አማርኛ" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(i18n.language).toBe("am"));
+    await user.click(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("am")("Save"),
+      }),
+    );
 
-    expect(await screen.findByText("Your language preference could not be saved.")).toBeInTheDocument();
+    expect(await screen.findByText(i18n.getFixedT("am")("language.saveFailed"))).toBeInTheDocument();
     expect(writeSessionMock).not.toHaveBeenCalled();
 
     // Retry succeeds without reselecting the language.
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("am")("Save"),
+      }),
+    );
     await waitFor(() => {
       expect(writeSessionMock).toHaveBeenCalledWith({
         ...session,
         user: { ...session.user, preferredLanguage: "am" },
       });
     });
+  });
+
+  it("saves a calendar-only update without overwriting the language preference", async () => {
+    updateMyPreferencesMock.mockResolvedValue({ ...session.user, preferredCalendar: "GREGORIAN" });
+    const user = userEvent.setup();
+    render(<ProfilePage />, { wrapper: createWrapper() });
+    await user.click(await screen.findByRole("combobox", { name: "Calendar" }));
+    await user.click(screen.getByRole("option", { name: "Gregorian" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateMyPreferencesMock).toHaveBeenCalledWith({ preferredCalendar: "GREGORIAN" }));
   });
 
   it("ignores a late save response from a previous session", async () => {
@@ -143,7 +204,12 @@ describe("ProfilePage", () => {
 
     await user.click(await screen.findByRole("combobox", { name: /Language/ }));
     await user.click(screen.getByRole("option", { name: "አማርኛ" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(i18n.language).toBe("am"));
+    await user.click(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("am")("Save"),
+      }),
+    );
 
     await waitFor(() => {
       expect(updateMyPreferencesMock).toHaveBeenCalled();
@@ -162,9 +228,20 @@ describe("ProfilePage", () => {
     await user.keyboard("{Enter}");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(combobox).toHaveTextContent("አማርኛ");
+    await waitFor(() => expect(i18n.language).toBe("am"));
 
     await user.tab();
-    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+    expect(
+      screen.getByRole("combobox", {
+        name: i18n.getFixedT("am")("calendar.label"),
+      }),
+    ).toHaveFocus();
+    await user.tab();
+    expect(
+      screen.getByRole("button", {
+        name: i18n.getFixedT("am")("Save"),
+      }),
+    ).toHaveFocus();
     await user.keyboard("{Enter}");
 
     await waitFor(() => {

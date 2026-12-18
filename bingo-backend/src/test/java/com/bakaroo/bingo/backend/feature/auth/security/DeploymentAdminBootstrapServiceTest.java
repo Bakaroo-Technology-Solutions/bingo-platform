@@ -4,45 +4,60 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountActivationTokenGenerator;
+import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountNotificationService;
+import com.bakaroo.bingo.backend.feature.auth.service.AdminPasswordGenerator;
+import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class DeploymentAdminBootstrapServiceTest {
     private final UserRepository users = mock(UserRepository.class);
-    private final JavaMailSender mail = mock(JavaMailSender.class);
+    private final AdminPasswordGenerator passwordGenerator = mock(AdminPasswordGenerator.class);
+    private final AdminAccountActivationTokenGenerator tokenGenerator = mock(AdminAccountActivationTokenGenerator.class);
+    private final AdminAccountNotificationService notifications = mock(AdminAccountNotificationService.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
     private final DeploymentAdminBootstrapService service = new DeploymentAdminBootstrapService(
-            users, encoder, mail, "sender@example.com", "https://admin.bingo.bakaroo.com/activate-account");
+            users, encoder, passwordGenerator, tokenGenerator, notifications,
+            "https://admin.bingo.bakaroo.com/activate-account");
 
     @Test
-    void createsAdminWithHashedReadablePasswordAndEmailsTheSamePassword() {
-        when(users.findByEmailIgnoreCase("apps@bakaroo.com")).thenReturn(Optional.empty());
-        assertTrue(service.bootstrap(" Apps@bakaroo.com "));
+    void createsPendingAdminAndSendsPasswordSetupLink() {
+        String email = "bakarooapptesting@gmail.com";
+        when(users.findByEmailIgnoreCase(email)).thenReturn(Optional.empty());
+        when(passwordGenerator.generate()).thenReturn("Unshared12!");
+        when(tokenGenerator.generateToken()).thenReturn("one-time-activation-token");
+        when(tokenGenerator.hashToken("one-time-activation-token")).thenReturn("hashed-activation-token");
+
+        assertTrue(service.bootstrap(" BAKAROOAPPTESTING@gmail.com "));
+
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
         verify(users).saveAndFlush(saved.capture());
         User user = saved.getValue();
-        assertEquals("apps@bakaroo.com", user.getEmail());
+        assertEquals(email, user.getEmail());
         assertTrue(user.hasRole(UserRole.ADMIN));
+        assertEquals(AccountStatus.PENDING, user.getStatus());
         assertNull(user.getNormalizedPhone());
         assertTrue(user.isMustChangePassword());
-        assertNotNull(user.getTemporaryPasswordExpiresAt());
-        ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mail).send(sent.capture());
-        assertArrayEquals(new String[]{"apps@bakaroo.com"}, sent.getValue().getTo());
-        String body = sent.getValue().getText();
-        String password = body.lines().filter(line -> line.startsWith("Temporary password: "))
-                .findFirst().orElseThrow().substring("Temporary password: ".length());
-        assertTrue(encoder.matches(password, user.getPasswordHash()));
-        assertTrue(password.matches("(?:[A-Z][a-z]{3}-){6}[2-9]{4}"));
-        assertTrue(body.contains("https://admin.bingo.bakaroo.com"));
+        assertNull(user.getTemporaryPasswordExpiresAt());
+        assertEquals("hashed-activation-token", user.getAccountActivationTokenHash());
+        assertEquals(ActivationEmailStatus.SENT, user.getActivationEmailStatus());
+        assertNotNull(user.getActivationEmailSentAt());
+        assertTrue(encoder.matches("Unshared12!", user.getPasswordHash()));
+        assertEquals("bakarooapptesting", user.getDisplayName());
+        assertTrue(user.getAccountActivationExpiresAt().isAfter(Instant.now().plus(Duration.ofHours(23))));
+        assertTrue(user.getAccountActivationExpiresAt().isBefore(Instant.now().plus(Duration.ofHours(24)).plusSeconds(1)));
+        verify(notifications).sendActivationLinkSynchronously(user,
+                "https://admin.bingo.bakaroo.com/activate-account#token=one-time-activation-token");
     }
 
     @Test
@@ -50,15 +65,19 @@ class DeploymentAdminBootstrapServiceTest {
         when(users.findByEmailIgnoreCase("equarhishe@gmail.com")).thenReturn(Optional.of(mock(User.class)));
         assertFalse(service.bootstrap("equarhishe@gmail.com"));
         verify(users, never()).saveAndFlush(any());
-        verifyNoInteractions(mail);
+        verifyNoInteractions(passwordGenerator, tokenGenerator, notifications);
     }
 
     @Test
     void mailFailurePropagatesWithoutLeakingCredentials() {
         when(users.findByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
-        doThrow(new MailSendException("sensitive message body")).when(mail).send(any(SimpleMailMessage.class));
+        when(passwordGenerator.generate()).thenReturn("Unshared12!");
+        when(tokenGenerator.generateToken()).thenReturn("one-time-activation-token");
+        when(tokenGenerator.hashToken(anyString())).thenReturn("hashed-activation-token");
+        doThrow(new MailSendException("sensitive message body"))
+                .when(notifications).sendActivationLinkSynchronously(any(User.class), anyString());
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> service.bootstrap("apps@bakaroo.com"));
+                () -> service.bootstrap("bootstrap@example.com"));
         assertNull(error.getCause());
         assertFalse(error.getMessage().contains("sensitive"));
     }
@@ -66,11 +85,6 @@ class DeploymentAdminBootstrapServiceTest {
     @Test
     void invalidEmailDoesNotWriteOrSend() {
         assertThrows(IllegalArgumentException.class, () -> service.bootstrap("bad\n@example.com"));
-        verifyNoInteractions(users, mail);
-    }
-
-    @Test
-    void passwordsAreIndependent() {
-        assertNotEquals(service.generatePassword(), service.generatePassword());
+        verifyNoInteractions(users, passwordGenerator, tokenGenerator, notifications);
     }
 }

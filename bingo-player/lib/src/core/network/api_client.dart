@@ -6,10 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final dioProvider = Provider<Dio>((ref) {
   final appConfig = ref.watch(appConfigProvider);
+  final apiBaseUri = appConfig.apiBaseUri;
+  if (apiBaseUri == null) {
+    throw StateError(
+      'Cannot create the API client: ${appConfig.apiBaseUrlLabel} is invalid.',
+    );
+  }
   final dio = Dio(
     BaseOptions(
-      baseUrl: appConfig.apiBaseUrl,
+      baseUrl: apiBaseUri.toString(),
       connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 20),
       headers: const {'Content-Type': 'application/json'},
     ),
@@ -44,7 +51,8 @@ final dioProvider = Provider<Dio>((ref) {
             .read(authSessionControllerProvider)
             .session
             ?.accessToken;
-        final suspended = mapDioApiError(error).code == 'ACCOUNT_SUSPENDED';
+        final apiError = mapDioApiError(error);
+        final suspended = apiError.code == 'ACCOUNT_SUSPENDED';
         if ((error.response?.statusCode == 401 || suspended) &&
             sentToken != null &&
             sentToken == currentToken &&
@@ -54,7 +62,11 @@ final dioProvider = Provider<Dio>((ref) {
             await ref
                 .read(authSessionControllerProvider.notifier)
                 .clearSession(
-                  reason: suspended ? 'ACCOUNT_SUSPENDED' : 'SESSION_EXPIRED',
+                  reason: suspended
+                      ? 'ACCOUNT_SUSPENDED'
+                      : apiError.code == 'PLAYER_SESSION_REPLACED'
+                      ? 'PLAYER_SESSION_REPLACED'
+                      : 'SESSION_EXPIRED',
                 );
           } finally {
             if (expiringToken == sentToken) expiringToken = null;

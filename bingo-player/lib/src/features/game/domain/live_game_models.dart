@@ -1,3 +1,72 @@
+import 'package:bingo_player/src/core/date_time/api_instant.dart';
+import 'package:bingo_player/src/core/parsing/json_bool.dart';
+
+class SpectatorWinningTicket {
+  const SpectatorWinningTicket({
+    required this.grid,
+    required this.winningPatterns,
+  });
+
+  final List<List<int>> grid;
+  final List<String> winningPatterns;
+
+  factory SpectatorWinningTicket.fromJson(Map<String, dynamic> json) {
+    return SpectatorWinningTicket(
+      grid: _spectatorGridFromJson(json['grid']),
+      winningPatterns: _spectatorPatternsFromJson(json['winningPatterns']),
+    );
+  }
+}
+
+class SpectatorBoardResponse {
+  const SpectatorBoardResponse({
+    required this.grid,
+    required this.winningPatterns,
+    this.winningTickets = const [],
+  });
+
+  final List<List<int>> grid;
+  final List<String> winningPatterns;
+  final List<SpectatorWinningTicket> winningTickets;
+
+  factory SpectatorBoardResponse.fromJson(Map<String, dynamic> json) {
+    final grid = _spectatorGridFromJson(json['grid']);
+    final winningPatterns = _spectatorPatternsFromJson(json['winningPatterns']);
+    final winningTickets = (json['winningTickets'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (ticket) => SpectatorWinningTicket.fromJson(
+            Map<String, dynamic>.from(ticket),
+          ),
+        )
+        .toList(growable: false);
+    return SpectatorBoardResponse(
+      grid: grid,
+      winningPatterns: winningPatterns,
+      winningTickets: winningTickets.isEmpty && winningPatterns.isNotEmpty
+          ? [
+              SpectatorWinningTicket(
+                grid: grid,
+                winningPatterns: winningPatterns,
+              ),
+            ]
+          : winningTickets,
+    );
+  }
+}
+
+List<List<int>> _spectatorGridFromJson(Object? value) =>
+    (value as List? ?? const [])
+        .map(
+          (row) => (row as List? ?? const [])
+              .map((cell) => (cell as num?)?.toInt() ?? 0)
+              .toList(growable: false),
+        )
+        .toList(growable: false);
+
+List<String> _spectatorPatternsFromJson(Object? value) =>
+    (value as List? ?? const []).whereType<String>().toList(growable: false);
+
 class LiveDrawEvent {
   const LiveDrawEvent({
     required this.sessionId,
@@ -22,7 +91,9 @@ class LiveDrawEvent {
       sequenceNo: (json['sequenceNo'] as num?)?.toInt() ?? 0,
       numberDrawn: (json['numberDrawn'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString(),
-      drawnAt: DateTime.tryParse(json['drawnAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      drawnAt:
+          tryParseApiInstant(json['drawnAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }
@@ -43,6 +114,7 @@ class WinClaimRecord {
     required this.updatedAt,
     this.serverValidationCode,
     this.serverValidationMessage,
+    this.publicTicketCode,
     this.evidenceJson,
     this.reviewNote,
     this.reviewedBy,
@@ -51,7 +123,10 @@ class WinClaimRecord {
     this.prizeAmount,
     this.prizeCurrency,
     this.prizeStatus,
-    this.payoutCode,
+    this.settlementPath,
+    this.claimDeadline,
+    this.nextAction,
+    this.settlementEnabled = true,
   });
 
   final int id;
@@ -63,6 +138,7 @@ class WinClaimRecord {
   final bool serverValidationPassed;
   final String? serverValidationCode;
   final String? serverValidationMessage;
+  final String? publicTicketCode;
   final int drawSequenceSnapshot;
   final List<int> calledNumbersSnapshot;
   final String? evidenceJson;
@@ -74,7 +150,10 @@ class WinClaimRecord {
   final num? prizeAmount;
   final String? prizeCurrency;
   final String? prizeStatus;
-  final String? payoutCode;
+  final String? settlementPath;
+  final DateTime? claimDeadline;
+  final String? nextAction;
+  final bool settlementEnabled;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -86,29 +165,46 @@ class WinClaimRecord {
       claimantId: (json['claimantId'] as num?)?.toInt() ?? 0,
       claimedPattern: json['claimedPattern']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
-      serverValidationPassed: json['serverValidationPassed'] == true,
+      serverValidationPassed: jsonBool(json['serverValidationPassed']),
       serverValidationCode: json['serverValidationCode']?.toString(),
       serverValidationMessage: json['serverValidationMessage']?.toString(),
-      drawSequenceSnapshot: (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
-      calledNumbersSnapshot: (json['calledNumbersSnapshot'] as List? ?? const [])
-          .map((item) => (item as num?)?.toInt() ?? 0)
-          .toList(),
+      publicTicketCode: json['publicTicketCode']?.toString(),
+      drawSequenceSnapshot:
+          (json['drawSequenceSnapshot'] as num?)?.toInt() ?? 0,
+      calledNumbersSnapshot:
+          (json['calledNumbersSnapshot'] as List? ?? const [])
+              .map((item) => (item as num?)?.toInt() ?? 0)
+              .toList(),
       evidenceJson: json['evidenceJson']?.toString(),
       operationId: json['operationId']?.toString() ?? '',
       reviewNote: json['reviewNote']?.toString(),
       reviewedBy: (json['reviewedBy'] as num?)?.toInt(),
-      reviewedAt: DateTime.tryParse(json['reviewedAt']?.toString() ?? ''),
+      reviewedAt: tryParseApiInstant(json['reviewedAt']?.toString() ?? ''),
       entitlementId: (json['entitlementId'] as num?)?.toInt(),
       prizeAmount: json['prizeAmount'] as num?,
       prizeCurrency: json['prizeCurrency']?.toString(),
       prizeStatus: json['prizeStatus']?.toString(),
-      payoutCode: json['payoutCode']?.toString(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      settlementPath: json['settlementPath']?.toString(),
+      claimDeadline: tryParseApiInstant(
+        json['claimDeadline']?.toString() ?? '',
+      ),
+      nextAction: json['nextAction']?.toString(),
+      settlementEnabled: jsonBool(json['settlementEnabled']),
+      createdAt:
+          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
-  bool get isFinalStatus => status == 'APPROVED' || status == 'REJECTED' || status == 'FAILED_SERVER_VALIDATION';
+  bool get isFinalStatus =>
+      status == 'APPROVED' ||
+      status == 'REJECTED' ||
+      status == 'FAILED_SERVER_VALIDATION' ||
+      status == 'EXPIRED' ||
+      status == 'VOID';
 
   bool get hasSettlementRecord => entitlementId != null;
 }

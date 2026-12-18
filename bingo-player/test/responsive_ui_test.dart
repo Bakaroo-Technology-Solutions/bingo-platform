@@ -1,5 +1,10 @@
+import 'package:bingo_player/src/core/storage/session_storage.dart';
+import 'features/auth/auth_screen_test.dart' show MemoryStorage;
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
+import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -7,25 +12,40 @@ import 'dart:ui' as ui;
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
+import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/home/presentation/home_shell.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
-import 'package:bingo_player/src/features/wallet/presentation/deposit_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dio/dio.dart';
 
 const previewDirectory = String.fromEnvironment('UI_PREVIEW_DIR');
 
 Widget harness({
   Widget? home,
+  WalletRepository? walletRepository,
+  bool authenticated = false,
   double scale = 1,
   Locale locale = const Locale('en'),
   double keyboard = 0,
 }) => ProviderScope(
   overrides: [
+    sessionStorageProvider.overrideWithValue(MemoryStorage()),
+    if (walletRepository != null)
+      walletRepositoryProvider.overrideWithValue(walletRepository),
+    if (authenticated) ...[
+      authSessionControllerProvider.overrideWith(
+        (ref) => _ReadySessionController(),
+      ),
+      pendingWalletMutationStorageProvider.overrideWithValue(
+        _MemoryPendingWalletMutationStorage(),
+      ),
+    ],
     lobbyRoomsProvider.overrideWith((ref) async => []),
     walletBalanceProvider.overrideWith(
       (ref) async => WalletBalance.fromJson({
@@ -174,6 +194,42 @@ void main() {
     }
   }
 
+  testWidgets('home uses light status icons over its navy header', (
+    tester,
+  ) async {
+    viewport(tester, const Size(390, 568));
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+
+    final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+      find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+    );
+    expect(region.value.statusBarIconBrightness, Brightness.light);
+    expect(region.value.statusBarColor, const Color(0xFF081D46));
+    expect(
+      find.byKey(const ValueKey('home-status-bar-backdrop')),
+      findsOneWidget,
+    );
+    await tester.drag(
+      find.byKey(const ValueKey('home-scroll')),
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey('home-header-background')))
+          .dy,
+      lessThan(0),
+    );
+    expect(
+      find.byKey(const ValueKey('home-status-bar-backdrop')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Amharic home fits a narrow phone at large text', (tester) async {
     viewport(tester, const Size(320, 568));
     await tester.pumpWidget(harness(scale: 2, locale: const Locale('am')));
@@ -185,7 +241,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tablet rail still opens the games screen', (tester) async {
+  testWidgets('tablet rail opens the games destination', (tester) async {
     viewport(tester, const Size(1024, 768));
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
@@ -250,12 +306,62 @@ void main() {
       await tester.ensureVisible(transferTab);
       await tester.tap(transferTab);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text(l.lookupRecipient));
+      expect(find.text(l.transferHistoryTitle), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('deposit form remains usable above a keyboard on a small phone', (
+  testWidgets('transfer requires confirmation before submitting', (
+    tester,
+  ) async {
+    viewport(tester, const Size(400, 800));
+    final repository = _TransferConfirmationRepository();
+    await tester.pumpWidget(
+      harness(
+        home: const WalletScreen(),
+        walletRepository: repository,
+        authenticated: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(WalletScreen));
+    final l = AppLocalizations.of(context)!;
+    await tester.ensureVisible(find.text(l.walletTransfersTab));
+    await tester.tap(find.text(l.walletTransfersTab));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Your transfers'), findsOneWidget);
+    expect(find.textContaining('251992030395'), findsOneWidget);
+    expect(find.text('25 ETB'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-open-transfer-form-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('wallet-transfer-submission-screen')),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField).at(0), '0992030395');
+    await tester.enterText(find.byType(TextField).at(1), '50');
+    await tester.tap(find.text(l.lookupRecipient));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.sendTransfer));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Mulugeta Recipient'), findsNWidgets(2));
+    expect(find.text('251992030395'), findsNWidgets(2));
+    expect(find.text('50 ETB'), findsOneWidget);
+    expect(repository.transferCalls, 0);
+    await tester.tap(find.text(l.confirm));
+    await tester.pumpAndSettle();
+    expect(repository.transferCalls, 1);
+    expect(
+      find.byKey(const ValueKey('wallet-transfer-submission-screen')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('wallet deposit form remains usable on a small phone', (
     tester,
   ) async {
     viewport(tester, const Size(320, 568));
@@ -263,12 +369,21 @@ void main() {
       harness(
         scale: 1.5,
         keyboard: 220,
-        home: const Scaffold(body: DepositDialog(currency: 'ETB')),
+        home: const WalletScreen(initialTab: 1),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await tester.tap(
+      find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('deposit-reference-field')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+        matching: find.byType(Scrollable),
+      ),
     );
     await tester.enterText(
       find.byKey(const ValueKey('deposit-reference-field')),
@@ -276,4 +391,120 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+}
+
+class _TransferConfirmationRepository extends WalletRepository {
+  _TransferConfirmationRepository() : super(WalletApi(Dio()));
+
+  var transferCalls = 0;
+
+  @override
+  Future<PageResult<WalletOwnTransfer>> getOwnTransfers({
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: [
+      WalletOwnTransfer(
+        id: 3,
+        operationId: 'wallet-transfer-3',
+        recipientPhoneNumber: '251992030395',
+        amount: 25,
+        currency: 'ETB',
+        status: 'COMPLETED',
+        createdAt: DateTime.utc(2026, 11, 17, 11),
+      ),
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    first: true,
+    last: true,
+  );
+
+  @override
+  Future<WalletRecipientLookup> lookupRecipient(String phoneNumber) async =>
+      const WalletRecipientLookup(
+        userId: 7,
+        displayName: 'Mulugeta Recipient',
+        normalizedPhone: '251992030395',
+      );
+
+  @override
+  Future<WalletTransferResponse> submitTransfer(
+    WalletTransferRequest request,
+    String idempotencyKey,
+  ) async {
+    transferCalls++;
+    return WalletTransferResponse(
+      id: 1,
+      operationId: 'transfer-1',
+      senderId: 1,
+      senderPhoneNumber: '251911000001',
+      recipientId: 7,
+      recipientPhoneNumber: request.recipientPhoneNumber,
+      amount: request.amount,
+      currency: request.currency,
+      status: 'COMPLETED',
+      senderBalanceBefore: 100,
+      senderBalanceAfter: 50,
+      recipientBalanceBefore: 0,
+      recipientBalanceAfter: 50,
+      createdAt: DateTime.utc(2026),
+    );
+  }
+}
+
+class _ReadySessionController extends AuthSessionController {
+  _ReadySessionController()
+    : super(const SessionStorage(), restoreOnInit: false) {
+    state = AuthSessionState(
+      isLoading: false,
+      session: AuthSession(
+        accessToken: 'test-token',
+        expiresAt: DateTime.utc(2030),
+        user: UserProfile(
+          id: 7,
+          displayName: 'Player',
+          phoneNumber: '251911000007',
+          roles: const ['PLAYER'],
+          status: 'ACTIVE',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemoryPendingWalletMutationStorage
+    implements PendingWalletMutationStorage {
+  PendingDeposit? _deposit;
+  PendingWalletTransfer? _transfer;
+
+  @override
+  Future<PendingDeposit?> readDeposit(int userId) async => _deposit;
+
+  @override
+  Future<void> writeDeposit(int userId, PendingDeposit pending) async {
+    _deposit = pending;
+  }
+
+  @override
+  Future<void> clearDeposit(int userId) async {
+    _deposit = null;
+  }
+
+  @override
+  Future<PendingWalletTransfer?> readTransfer(int userId) async => _transfer;
+
+  @override
+  Future<void> writeTransfer(int userId, PendingWalletTransfer pending) async {
+    _transfer = pending;
+  }
+
+  @override
+  Future<void> clearTransfer(int userId) async {
+    _transfer = null;
+  }
 }

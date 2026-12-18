@@ -2,8 +2,7 @@ BINGO ANDROID BUILD GUIDE
 ========================
 
 Run these commands from the repository root. These steps build the Player app
-in bingo-player. The Agent app is in bingo-agent and is not the Play Store app
-configured by the current Android publishing workflows.
+in `bingo-player`, the only maintained Flutter client.
 
 Prerequisites
 -------------
@@ -23,10 +22,9 @@ Start MySQL if it is stopped:
 
     docker start docker-mysql
 
-In a backend terminal, start the local development backend:
+In a backend terminal from the repository root, start the local development backend:
 
-    cd bingo-backend
-    mvn spring-boot:run -Dspring-boot.run.profiles=dev
+    .\scripts\Start-BingoBackendLocal.ps1
 
 Wait until this succeeds in another terminal:
 
@@ -58,8 +56,10 @@ deployed and healthy before building:
 
 Before each release, set BINGO_BUILD_NUMBER to an integer greater than the
 latest versionCode in Google Play Console. Example below uses 6; increase it
-for every new Play upload. The Android package ID in the current source is
-com.bakaroo.bingo_app and must exactly match the Play Console app's package ID.
+for every new Play upload. This manual release script builds the production
+app with package ID com.bakaroo.bingo_app, which must exactly match the
+production Play Console listing. Branch-specific test builds use the separate
+test package ID through the CI publishing workflow.
 
 For release signing, bingo-player/android/key.properties must refer to the
 upload keystore registered with Play App Signing. The repository's local APK

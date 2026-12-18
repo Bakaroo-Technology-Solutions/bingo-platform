@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.common.exception.AccountSuspendedException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.ChangePlayerPinRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.MeResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
@@ -12,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.UpdateMyPreferencesRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UpdateMyProfileRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserProfileResponse;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
+import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardDeviceRegistrationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -19,6 +21,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
+import java.util.Locale;
 import java.sql.SQLException;
 import java.util.Set;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -40,6 +43,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final WalletService walletService;
     private final SignupRewardService signupRewardService;
+    private final SignupRewardDeviceRegistrationService signupRewardDeviceRegistrationService;
     private final AuthenticationAttemptThrottleService throttleService;
 
     public AuthService(UserRepository userRepository,
@@ -49,6 +53,7 @@ public class AuthService {
             JwtService jwtService,
             WalletService walletService,
             SignupRewardService signupRewardService,
+            SignupRewardDeviceRegistrationService signupRewardDeviceRegistrationService,
             AuthenticationAttemptThrottleService throttleService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -57,6 +62,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.walletService = walletService;
         this.signupRewardService = signupRewardService;
+        this.signupRewardDeviceRegistrationService = signupRewardDeviceRegistrationService;
         this.throttleService = throttleService;
     }
 
@@ -74,6 +80,18 @@ public class AuthService {
                 AccountStatus.ACTIVE,
                 Set.of(UserRole.PLAYER),
                 Instant.now());
+        String requestedReferralCode = request.referralCode() == null ? null
+                : request.referralCode().trim().toUpperCase(Locale.ROOT);
+        User referrer = null;
+        if (requestedReferralCode != null && !requestedReferralCode.isBlank()) {
+            referrer = userRepository.findByReferralCodeIgnoreCase(requestedReferralCode)
+                    .orElseThrow(() -> new BadRequestException("INVALID_REFERRAL_CODE", "Referral code was not found"));
+            if (!referrer.hasRole(UserRole.PLAYER) || !referrer.isActive()
+                    || normalizedPhone.equals(referrer.getNormalizedPhone())) {
+                throw new BadRequestException("INVALID_REFERRAL_CODE", "Referral code must belong to another active player");
+            }
+        }
+        user.setReferralDetails(User.newReferralCode(), referrer);
 
         User saved;
         try {
@@ -84,13 +102,29 @@ public class AuthService {
             }
             throw exception;
         }
+        boolean signupRewardEligible = signupRewardDeviceRegistrationService
+                .registerDevice(saved, request.installationId());
         walletService.createWalletIfMissing(saved);
-        signupRewardService.grantForNewPlayer(saved);
-        String token = jwtService.generateToken(saved);
+        signupRewardService.grantForNewPlayer(saved, signupRewardEligible);
+        if (referrer != null) signupRewardService.grantReferralReward(referrer, saved);
+        String sessionId = jwtService.newPlayerSessionId();
+        saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        userRepository.save(saved);
+        String token = jwtService.generateToken(saved, sessionId);
         return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(saved));
     }
 
+    @Transactional
     public AuthResponse login(LoginRequest request) {
+        return login(request, false);
+    }
+
+    @Transactional
+    public AuthResponse replacePlayerSession(LoginRequest request) {
+        return login(request, true);
+    }
+
+    private AuthResponse login(LoginRequest request, boolean replaceActiveSession) {
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
         throttleService.requireAccountAllowed("player", normalizedPhone);
         var player = userRepository.findByNormalizedPhoneAndRole(normalizedPhone, UserRole.PLAYER);
@@ -117,11 +151,35 @@ public class AuthService {
         }
 
         BingoUserPrincipal principal = (BingoUserPrincipal) authentication.getPrincipal();
-        User user = principal.getUser();
+        User user = userRepository.findByIdForUpdate(principal.getUser().getId())
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        Instant now = Instant.now();
+        if (!replaceActiveSession
+                && user.getActivePlayerSessionId() != null
+                && user.getActivePlayerSessionExpiresAt() != null
+                && user.getActivePlayerSessionExpiresAt().isAfter(now)) {
+            throw new ConflictException("PLAYER_ALREADY_LOGGED_IN",
+                    "This player account is already logged in on another device. Log out there first, then try again.");
+        }
+        String sessionId = jwtService.newPlayerSessionId();
+        user.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        userRepository.save(user);
         throttleService.clearAccountAttempts("player", normalizedPhone);
-        String token = jwtService.generateToken(user);
+        String token = jwtService.generateToken(user, sessionId);
         return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(user));
     }
+
+    @Transactional
+    public void logout(BingoUserPrincipal principal, String sessionId) {
+        User user = userRepository.findByIdForUpdate(principal.getUser().getId())
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        user.revokeSecurityTokens();
+        if (sessionId != null && sessionId.equals(user.getActivePlayerSessionId())) {
+            user.clearPlayerSession();
+        }
+    }
+
+    public String sessionId(String token) { return jwtService.extractPlayerSessionId(token); }
 
     public MeResponse me(Long userId) {
         User user = userRepository.findById(userId)
@@ -130,14 +188,39 @@ public class AuthService {
     }
 
     @Transactional
+    public void changeMyPin(Long userId, ChangePlayerPinRequest request) {
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        if (!user.hasRole(UserRole.PLAYER)) {
+            throw new BadRequestException("PLAYER_ACCOUNT_REQUIRED", "A player account is required to change this PIN");
+        }
+        throttleService.requireAccountAllowed("player", user.getNormalizedPhone());
+        if (!passwordEncoder.matches(request.currentPin(), user.getPasswordHash())) {
+            throttleService.recordAccountFailure("player", user.getNormalizedPhone());
+            throw new BadRequestException("INVALID_CURRENT_PIN", "Current PIN is incorrect");
+        }
+        if (passwordEncoder.matches(request.newPin(), user.getPasswordHash())) {
+            throw new ConflictException("PIN_REUSE_NOT_ALLOWED", "Choose a PIN different from the current PIN");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPin()));
+        user.revokeSecurityTokens();
+        userRepository.save(user);
+        throttleService.clearAccountAttempts("player", user.getNormalizedPhone());
+    }
+
+    @Transactional
     public MeResponse updateMyPreferences(Long userId, UpdateMyPreferencesRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
-        if (!UserLanguages.isSupported(request.preferredLanguage())) {
+        if (request.preferredLanguage() != null && !UserLanguages.isSupported(request.preferredLanguage())) {
             throw new BadRequestException("UNSUPPORTED_LANGUAGE",
                     "preferredLanguage must be one of: " + String.join(", ", UserLanguages.SUPPORTED_LANGUAGES));
         }
-        user.setPreferredLanguage(request.preferredLanguage());
+        if (request.preferredLanguage() != null) user.setPreferredLanguage(request.preferredLanguage());
+        if (request.preferredCalendar() != null) user.setPreferredCalendar(request.preferredCalendar());
+        if (request.autoMarkCalledNumbers() != null) {
+            user.setAutoMarkCalledNumbers(request.autoMarkCalledNumbers());
+        }
         return new MeResponse(toProfile(userRepository.save(user)));
     }
 
@@ -157,6 +240,9 @@ public class AuthService {
         }
         user.setDisplayName(displayName);
         user.setNormalizedPhone(normalizedPhone);
+        if (user.getActivePlayerSessionId() != null) {
+            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt());
+        }
         User saved;
         try {
             saved = userRepository.saveAndFlush(user);
@@ -166,7 +252,7 @@ public class AuthService {
             }
             throw exception;
         }
-        return new AuthResponse(jwtService.generateToken(saved), "Bearer", jwtService.getExpirationSeconds(),
+        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId()), "Bearer", jwtService.getExpirationSeconds(),
                 toProfile(saved));
     }
 
@@ -181,7 +267,10 @@ public class AuthService {
                 user.getCreatedAt(),
                 user.getUpdatedAt(),
                 user.isMustChangePassword(),
-                UserLanguages.resolve(user.getPreferredLanguage()));
+                UserLanguages.resolve(user.getPreferredLanguage()),
+                user.getReferralCode(),
+                user.getPreferredCalendar() == null ? "AUTO" : user.getPreferredCalendar(),
+                user.isAutoMarkCalledNumbers());
     }
 
     private boolean isDuplicatePhoneConstraint(Throwable failure) {

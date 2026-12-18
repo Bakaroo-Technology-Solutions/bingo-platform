@@ -1,33 +1,90 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Box, Button, Card, CardContent, Divider, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { Alert, Box, Button, Chip, Divider, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
-import { approveDeposit, deposit, rejectDeposit, verifyDeposit } from "../../api/admin";
-import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
+import { useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../api/session";
+import { approveDeposit, confirmDeposit, deposit, rejectDeposit } from "../../api/admin";
+import type { DepositApprovalReason, DepositRejectionReason } from "../../api/admin";
+import { getFieldError, getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { StatusState } from "../../components/StatusState";
 import { translateAdminStatus } from "../../i18n";
+import { formatDualCalendarDateTime } from "../../utils/ethiopianDateTime";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
-const rejectionReasons = ["PAYMENT_REFERENCE_NOT_FOUND", "PAYMENT_REFERENCE_MISMATCH", "SENDER_PHONE_MISMATCH", "AMOUNT_MISMATCH", "PAYMENT_NOT_SETTLED", "DUPLICATE_OR_ALREADY_USED", "OTHER"];
+type Decision = "APPROVE" | "REJECT";
+
+const approvalReasons: Array<{ value: DepositApprovalReason; label: string }> = [
+  { value: "PAYMENT_REFERENCE_CONFIRMED", label: "Payment reference confirmed" },
+  { value: "PAYMENT_RECEIVED", label: "Payment received" },
+  { value: "BANK_TRANSFER_CONFIRMED", label: "Bank transfer confirmed" },
+  { value: "OTHER", label: "Other" },
+];
+
+const rejectionReasons: Array<{ value: DepositRejectionReason; label: string }> = [
+  { value: "PAYMENT_REFERENCE_NOT_FOUND", label: "Payment reference not found" },
+  { value: "PAYMENT_REFERENCE_MISMATCH", label: "Payment reference mismatch" },
+  { value: "SENDER_PHONE_MISMATCH", label: "Sender phone mismatch" },
+  { value: "AMOUNT_MISMATCH", label: "Amount mismatch" },
+  { value: "PAYMENT_NOT_SETTLED", label: "Payment not settled" },
+  { value: "DUPLICATE_OR_ALREADY_USED", label: "Duplicate or already used" },
+  { value: "OTHER", label: "Other" },
+];
+
+function DetailSection({ title, items }: { title: string; items: Array<[string, string]> }) {
+  return (
+    <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2, minWidth: 0 }}>
+      <CardContent>
+        <Typography variant="h6" sx={{ mb: 1.5 }}>{title}</Typography>
+        <Divider sx={{ mb: 2 }} />
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+          {items.map(([label, value]) => (
+            <Box key={label} sx={{ minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">{label}</Typography>
+              <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontWeight: 500 }}>{value}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function DepositDetailPage() {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
+  const navigate = useNavigate();
   const { depositId = "" } = useParams();
   const id = Number(depositId);
-  const navigate = useNavigate();
+  const validId = Number.isInteger(id) && id > 0;
   const session = useSession();
   const queryClient = useQueryClient();
-  const idempotency = useIdempotencyKey();
+  const [decision, setDecision] = useState<Decision>("APPROVE");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [approvalReason, setApprovalReason] = useState<DepositApprovalReason | "">("");
+  const [rejectionReason, setRejectionReason] = useState<DepositRejectionReason | "">("");
+  const detail = useQuery({
+    queryKey: ["deposit", id],
+    queryFn: () => deposit(id),
+    enabled: validId,
+  });
+  const status = detail.data?.status;
+  const requestApproval = status === "PENDING" || status === "REJECTED";
+  const actionType = decision === "REJECT" ? "reject" : status === "COMPLETION_PENDING" ? "confirm" : "submit";
+  const idempotency = useIdempotencyKey(validId ? `deposit-review:${id}:${actionType}` : undefined);
   const isAdmin = session?.user.roles.includes("ADMIN") ?? false;
-  const isSupport = !isAdmin && (session?.user.roles.includes("SUPPORT") ?? false);
-  const detail = useQuery({ queryKey: ["deposit", id], queryFn: () => deposit(id), enabled: Number.isInteger(id) && id > 0 });
-  const [reference, setReference] = useState("");
-  const [reason, setReason] = useState("");
-  const [outcome, setOutcome] = useState<string | null>(null);
+  const isSupport = session?.user.roles.includes("SUPPORT") ?? false;
+  const isStaff = isAdmin || isSupport;
+  const isApprovalMaker = detail.data?.approvalMakerUserId === session?.user.id;
+  const isOpen = status === "PENDING" || status === "COMPLETION_PENDING";
+  const canSubmitApproval = requestApproval && isStaff && (status !== "REJECTED" || isAdmin);
+  const canConfirmApproval = status === "COMPLETION_PENDING" && isAdmin && !isApprovalMaker;
+  const canReject = isOpen && isStaff;
+  const canAct = canSubmitApproval || canConfirmApproval || canReject;
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["deposit", id] }),
@@ -35,96 +92,253 @@ export function DepositDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
     ]);
   };
-  const verifyMutation = useMutation({
-    mutationFn: async () => {
-      const result = await verifyDeposit(id, reference.trim());
-      if (result.outcome === "MATCHED") {
-        await approveDeposit(id, { reviewNote: isAdmin ? "ADMIN_REVIEW_APPROVED" : "SUPPORT_REFERENCE_MATCHED", idempotencyKey: idempotency.getKey() });
+  const reviewMutation = useMutation({
+    mutationFn: () => {
+      if (!detail.data) throw new Error("Deposit details are unavailable.");
+      const key = idempotency.getKey();
+      if (decision === "REJECT") {
+        if (!rejectionReason) throw new Error("Choose a reason for rejecting the deposit.");
+        return rejectDeposit(id, { rejectionReason, idempotencyKey: key });
       }
-      return result;
+      if (detail.data.status === "COMPLETION_PENDING") {
+        if (!canConfirmApproval) throw new Error("An independent administrator must confirm this deposit.");
+        return confirmDeposit(id, key);
+      }
+      if (!paymentReference.trim() || !approvalReason) {
+        throw new Error("Enter the payment reference and approval reason.");
+      }
+      return approveDeposit(id, {
+        paymentReference: paymentReference.trim(),
+        approvalReason,
+        idempotencyKey: key,
+      });
     },
-    onSuccess: async (result) => { setOutcome(result.outcome); await refresh(); if (result.outcome === "MATCHED") idempotency.resetKey(); },
-    onError: (error) => { if (!parseApiError(error).outcomeUnknown) idempotency.resetKey(); },
-  });
-  const rejectMutation = useMutation({
-    mutationFn: () => rejectDeposit(id, { reviewNote: reason, idempotencyKey: idempotency.getKey() }),
-    onSuccess: async () => { idempotency.resetKey(); await refresh(); },
-    onError: (error) => { if (!parseApiError(error).outcomeUnknown) idempotency.resetKey(); },
+    onSuccess: async () => {
+      idempotency.resetKey();
+      setPaymentReference("");
+      setApprovalReason("");
+      setRejectionReason("");
+      setDecision("APPROVE");
+      await refresh();
+    },
+    onError: (error) => {
+      if (!parseApiError(error).outcomeUnknown) idempotency.resetKey();
+    },
   });
 
-  if (detail.isLoading) return <StatusState title={t("Loading deposits")} loading message={t("Fetching deposit queue")} />;
-  if (detail.error || !detail.data) return <StatusState title={t("Unable to load deposits")} message={t(getUserFacingErrorMessage(detail.error) ?? "Something went wrong. Please try again.")} actionLabel={t("Retry")} onAction={() => detail.refetch()} />;
-  const d = detail.data;
-  const open = ["PENDING", "AWAITING_VERIFICATION", "VERIFICATION_EXCEPTION"].includes(d.status);
-  const canAdminReview = isAdmin && d.status === "REJECTED";
-  const canSupportReview = isSupport && ["PENDING", "AWAITING_VERIFICATION", "VERIFIED", "VERIFICATION_EXCEPTION"].includes(d.status);
-  const anyError = verifyMutation.error ?? rejectMutation.error;
+  if (!validId) {
+    return (
+      <AdminTablePage enabled={false}>
+        <StatusState
+          title={t("Unable to load deposits")}
+          message={t("Something went wrong. Please try again.")}
+          actionLabel={t("Back to deposits")}
+          onAction={() => navigate("/deposits")}
+        />
+      </AdminTablePage>
+    );
+  }
+  if (detail.isLoading) {
+    return <AdminTablePage enabled={false}><StatusState title={t("Loading deposits")} loading /></AdminTablePage>;
+  }
+  if (detail.error || !detail.data) {
+    return (
+      <AdminTablePage enabled={false}>
+        <StatusState
+          title={t("Unable to load deposits")}
+          message={t(getUserFacingErrorMessage(detail.error) ?? "Something went wrong. Please try again.")}
+          actionLabel={t("Retry")}
+          onAction={() => detail.refetch()}
+        />
+      </AdminTablePage>
+    );
+  }
 
+  const depositClaim = detail.data;
+  const paymentReferenceError = reviewMutation.error
+    ? getFieldError(reviewMutation.error, "paymentReference")
+    : undefined;
+  const reviewErrorMessage = reviewMutation.error && !paymentReferenceError
+    ? getUserFacingErrorMessage(reviewMutation.error)
+    : undefined;
   const details: Array<[string, string]> = [
-    [t("Player"), `${d.playerDisplayName || `${t("Player")} #${d.playerId}`} (#${d.playerId})`],
-    [t("Phone number"), d.playerPhoneNumber ?? t("n/a")],
-    [t("Payment reference"), isSupport ? `${"*".repeat(Math.max(0, d.normalizedTelebirrReference.length - 4))}${d.normalizedTelebirrReference.slice(-4)}` : d.normalizedTelebirrReference],
-    [t("Submitted cash"), `${d.submittedCashAmount} ${d.currency}`],
-    [t("Credit"), `${d.calculatedCreditAmount} ${d.currency}`],
-    [t("Conversion rate"), d.conversionRateSnapshot],
-    [t("Submitted"), new Date(d.submittedAt).toLocaleString()],
-    [t("Operation ID"), d.operationId],
-    [t("Verified by user #"), d.verifiedBy == null ? t("n/a") : String(d.verifiedBy)],
-    [t("Verified at"), d.verifiedAt ? new Date(d.verifiedAt).toLocaleString() : t("n/a")],
-    [t("Reviewed by"), d.reviewedBy == null ? t("n/a") : String(d.reviewedBy)],
-    [t("Reviewed at"), d.reviewedAt ? new Date(d.reviewedAt).toLocaleString() : t("n/a")],
-    [t("Review note"), d.reviewNote ?? t("n/a")],
+    [t("Player"), `${depositClaim.playerDisplayName || `${t("Player")} #${depositClaim.playerId}`} (#${depositClaim.playerId})`],
+    [t("Phone number"), depositClaim.playerPhoneNumber ?? t("n/a")],
+    [t("Submitted payment reference"), depositClaim.normalizedTelebirrReference],
+    [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
+    [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
+    [t("Conversion rate"), depositClaim.conversionRateSnapshot],
+    [t("Submitted"), formatDualCalendarDateTime(depositClaim.submittedAt)],
+    [t("Operation ID"), depositClaim.operationId],
+    ...(depositClaim.approvalPaymentReference
+      ? [[t("Payment reference"), depositClaim.approvalPaymentReference] as [string, string]]
+      : []),
+    ...(depositClaim.approvalReason
+      ? [[t("Approval reason"), t(approvalReasons.find((reason) => reason.value === depositClaim.approvalReason)?.label ?? depositClaim.approvalReason)] as [string, string]]
+      : []),
+    ...(depositClaim.approvalMakerUserId != null
+      ? [[t("Approval submitted by"), `#${depositClaim.approvalMakerUserId}`] as [string, string]]
+      : []),
+    ...(depositClaim.approvalSubmittedAt
+      ? [[t("Approval submitted at"), formatDualCalendarDateTime(depositClaim.approvalSubmittedAt)] as [string, string]]
+      : []),
+    ...(depositClaim.reviewNote
+      ? [[t("Rejection reason"), t(depositClaim.reviewNote)] as [string, string]]
+      : []),
+    ...(depositClaim.reviewedBy != null
+      ? [[t("Reviewed by"), `#${depositClaim.reviewedBy}`] as [string, string]]
+      : []),
+    ...(depositClaim.reviewedAt
+      ? [[t("Reviewed at"), formatDualCalendarDateTime(depositClaim.reviewedAt)] as [string, string]]
+      : []),
+    ...(depositClaim.paymentInstructions?.paymentInstructions
+      ? [[t("Payment instructions"), depositClaim.paymentInstructions.paymentInstructions] as [string, string]]
+      : []),
   ];
+  const actionIncomplete = decision === "REJECT"
+    ? !rejectionReason || reviewMutation.isPending
+    : depositClaim.status === "COMPLETION_PENDING"
+      ? !canConfirmApproval || reviewMutation.isPending
+      : !canSubmitApproval || !paymentReference.trim() || !approvalReason || reviewMutation.isPending;
+  const actionLabel = decision === "REJECT"
+    ? t("Reject deposit")
+    : depositClaim.status === "COMPLETION_PENDING"
+      ? t("Confirm approval and credit wallet")
+      : t("Submit for independent confirmation");
 
-  return <AdminTablePage><Stack spacing={2}>
-    <AdminPageHeader title={`${t("Deposit details")} #${d.id}`} description={t("Review player deposit requests.")} />
-    <Button onClick={() => navigate("/deposits")} sx={{ alignSelf: "flex-start", py: 0.25 }}>← {t("Back to deposits")}</Button>
-    {anyError ? <Alert severity="error">{t(getUserFacingErrorMessage(anyError) ?? "Something went wrong. Please try again.")}</Alert> : null}
-    {outcome && outcome !== "MATCHED" ? <Alert severity="warning">{t(outcome)}</Alert> : null}
-    {verifyMutation.isSuccess && verifyMutation.data.outcome === "MATCHED" ? <Alert severity="success">{t("Deposit approved")}</Alert> : null}
-
-    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 360px" }, alignItems: "start", gap: 2 }}>
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
-          <Typography variant="h6">{t("Deposit details")}</Typography>
-          <Chip label={translateAdminStatus(d.status, t)} size="small" color={d.status === "VERIFIED" ? "success" : ["PENDING", "AWAITING_VERIFICATION", "VERIFICATION_EXCEPTION"].includes(d.status) ? "warning" : "default"} />
-        </Stack>
-        <Divider sx={{ mb: 2 }} />
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75 }}>
-          {details.map(([label, value]) => <Box key={label} sx={{ minWidth: 0 }}>
-            <Typography variant="caption" color="text.secondary">{label}</Typography>
-            <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontWeight: 500 }}>{value}</Typography>
-          </Box>)}
-          {d.paymentInstructions?.paymentInstructions ? <Box sx={{ gridColumn: { sm: "1 / -1" } }}>
-            <Typography variant="caption" color="text.secondary">{t("Payment instructions")}</Typography>
-            <Typography variant="body2">{d.paymentInstructions.paymentInstructions}</Typography>
-          </Box> : null}
+  return (
+    <AdminTablePage enabled={false}>
+      <Stack spacing={2}>
+        <AdminPageHeader
+          title={`${t("Deposit details")} #${depositClaim.id}`}
+          description={t("Review the payment reference and deposit decision before the wallet is credited.")}
+          actions={<Button onClick={() => navigate("/deposits")}>← {t("Back to deposits")}</Button>}
+          refresh={{ isFetching: detail.isFetching, failed: detail.isRefetchError, error: detail.error, onRefresh: () => detail.refetch() }}
+        />
+        {reviewErrorMessage ? (
+          <Alert severity="error">
+            {t(reviewErrorMessage)}
+          </Alert>
+        ) : null}
+        {reviewMutation.isSuccess && decision === "APPROVE" && depositClaim.status === "PENDING" ? (
+          <Alert severity="success">{t("Approval submitted. A different administrator must confirm before the player's wallet is credited.")}</Alert>
+        ) : null}
+        <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+          <CardContent>
+            <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1}>
+              <Box>
+                <Typography variant="overline" color="text.secondary">{t("Deposit credit")}</Typography>
+                <Typography variant="h4" fontWeight={700}>{formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {depositClaim.playerDisplayName} · {depositClaim.playerPhoneNumber ?? `#${depositClaim.playerId}`}
+                </Typography>
+              </Box>
+              <AdminStatusChip status={depositClaim.status} label={translateAdminStatus(depositClaim.status, t)} />
+            </Stack>
+          </CardContent>
+        </Card>
+        <Box sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) minmax(360px, 430px)" },
+          gridTemplateAreas: { xs: '"action" "details"', md: '"details action"' },
+          alignItems: "start",
+          gap: 2,
+        }}>
+          <Stack spacing={2} sx={{ gridArea: "details", minWidth: 0 }}>
+            <DetailSection title={t("Deposit details")} items={details} />
+          </Stack>
+          <Card elevation={0} sx={{ gridArea: "action", border: 1, borderColor: "divider", borderRadius: 2, position: { md: "sticky" }, top: { md: 16 } }}>
+            <CardContent>
+              <Typography variant="h6" sx={{ mb: 1.5 }}>{t("Review decision")}</Typography>
+              <Divider sx={{ mb: 2 }} />
+              {canAct ? (
+                <Stack spacing={2}>
+                  <TextField
+                    select
+                    label={t("Decision")}
+                    value={decision}
+                    onChange={(event) => {
+                      setDecision(event.target.value === "REJECT" ? "REJECT" : "APPROVE");
+                      reviewMutation.reset();
+                    }}
+                  >
+                    <MenuItem value="APPROVE" disabled={depositClaim.status === "COMPLETION_PENDING" && !canConfirmApproval}>
+                      {depositClaim.status === "COMPLETION_PENDING" ? t("Confirm approval") : t("Approve")}
+                    </MenuItem>
+                    <MenuItem value="REJECT">{t("Reject")}</MenuItem>
+                  </TextField>
+                  {decision === "APPROVE" && depositClaim.status === "COMPLETION_PENDING" ? (
+                    <Alert severity="info">
+                      {isApprovalMaker
+                        ? t("You submitted this approval. A different administrator must confirm it.")
+                        : t("Confirming will credit the player's wallet. Verify the recorded payment reference before continuing.")}
+                    </Alert>
+                  ) : null}
+                  {decision === "APPROVE" && depositClaim.status !== "COMPLETION_PENDING" ? (
+                    <>
+                      <TextField
+                        required
+                        label={t("Payment reference")}
+                        value={paymentReference}
+                        error={Boolean(paymentReferenceError)}
+                        helperText={paymentReferenceError ? t(paymentReferenceError) : undefined}
+                        onChange={(event) => {
+                          setPaymentReference(event.target.value);
+                          if (reviewMutation.error) reviewMutation.reset();
+                        }}
+                        inputProps={{ maxLength: 120, autoComplete: "off" }}
+                      />
+                      <TextField
+                        select
+                        required
+                        label={t("Approval reason")}
+                        value={approvalReason}
+                        onChange={(event) => setApprovalReason(event.target.value as DepositApprovalReason)}
+                      >
+                        <MenuItem value="" disabled>{t("Select a reason")}</MenuItem>
+                        {approvalReasons.map((reason) => (
+                          <MenuItem key={reason.value} value={reason.value}>{t(reason.label)}</MenuItem>
+                        ))}
+                      </TextField>
+                    </>
+                  ) : null}
+                  {decision === "REJECT" ? (
+                    <TextField
+                      select
+                      required
+                      label={t("Rejection reason")}
+                      value={rejectionReason}
+                      onChange={(event) => setRejectionReason(event.target.value as DepositRejectionReason)}
+                    >
+                      <MenuItem value="" disabled>{t("Select a reason")}</MenuItem>
+                      {rejectionReasons.map((reason) => (
+                        <MenuItem key={reason.value} value={reason.value}>{t(reason.label)}</MenuItem>
+                      ))}
+                    </TextField>
+                  ) : null}
+                  <Button
+                    variant="contained"
+                    color={decision === "REJECT" ? "error" : "primary"}
+                    disabled={actionIncomplete}
+                    onClick={() => reviewMutation.mutate()}
+                    fullWidth
+                  >
+                    {reviewMutation.isPending ? t("Saving…") : actionLabel}
+                  </Button>
+                </Stack>
+              ) : (
+                <Typography color="text.secondary">
+                  {depositClaim.status === "COMPLETION_PENDING"
+                    ? isApprovalMaker
+                      ? t("You submitted this approval. A different administrator must confirm it.")
+                      : t("Only an administrator can confirm this approval.")
+                    : t("No actions available")}
+                </Typography>
+              )}
+            </CardContent>
+          </Card>
         </Box>
-      </Paper>
-
-      {(canSupportReview || canAdminReview) ? <Paper variant="outlined" sx={{ p: 2.5, position: { md: "sticky" }, top: 96 }}>
-        <Stack spacing={2}>
-          <Box>
-            <Typography variant="h6">{canAdminReview ? t("Review") : t("Deposit actions")}</Typography>
-            <Typography variant="body2" color="text.secondary">{canAdminReview ? t("Review the rejection against the full payment reference. A match will credit the deposit.") : t("Verify deposit")}</Typography>
-          </Box>
-          {(canAdminReview || (canSupportReview && open)) ? <>
-            <TextField label={t("Full payment reference")} value={reference} onChange={(e) => setReference(e.target.value)} autoComplete="off" required fullWidth />
-            <Button variant="contained" disabled={!reference.trim() || verifyMutation.isPending} onClick={() => { idempotency.resetKey(); verifyMutation.mutate(); }} fullWidth>
-              {canAdminReview ? t("Review and approve") : t("Verify and deposit")}
-            </Button>
-          </> : null}
-          {canSupportReview ? <>
-            <Divider />
-            <Typography variant="subtitle2">{t("Reject deposit")}</Typography>
-            <TextField select label={t("Rejection reason")} value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth>
-              {rejectionReasons.map((item) => <MenuItem key={item} value={item}>{t(item)}</MenuItem>)}
-            </TextField>
-            <Button color="error" variant="outlined" disabled={!reason || rejectMutation.isPending} onClick={() => { idempotency.resetKey(); rejectMutation.mutate(); }} fullWidth>{t("Reject")}</Button>
-          </> : null}
-          {canSupportReview && d.status === "VERIFIED" ? <Button variant="contained" disabled={verifyMutation.isPending} onClick={async () => { idempotency.resetKey(); await approveDeposit(id, { reviewNote: "SUPPORT_REFERENCE_MATCHED", idempotencyKey: idempotency.getKey() }); await refresh(); }} fullWidth>{t("Deposit")}</Button> : null}
-        </Stack>
-      </Paper> : null}
-    </Box>
-  </Stack></AdminTablePage>;
+      </Stack>
+    </AdminTablePage>
+  );
 }

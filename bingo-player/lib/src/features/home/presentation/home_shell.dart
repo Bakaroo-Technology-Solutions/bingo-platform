@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/navigation/active_game_navigation_scope.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/home/presentation/home_screen.dart';
 import 'package:bingo_player/src/features/lobby/presentation/lobby_screen.dart';
@@ -19,6 +20,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _activeGame = false;
 
   final _visited = <int>{0};
   final _navigatorKeys = List.generate(4, (_) => GlobalKey<NavigatorState>());
@@ -42,22 +44,20 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  void _setActiveGame(bool active) {
+    if (!mounted || _activeGame == active) return;
+    setState(() => _activeGame = active);
+  }
+
   Widget _rootPage(int index) => switch (index) {
     0 => HomeScreen(
       onGames: () => _select(1),
-      onWallet: () => _select(2),
-      onProfile: () => _select(3),
+      onOpenMenu: _showNavigationMenu,
       onSupport: _support,
     ),
     1 => const LobbyScreen(),
     2 => const WalletScreen(),
-    _ => ProfileScreen(
-      onGames: () => _select(1),
-      onWallet: () => _select(2),
-      onSupport: _support,
-      onMessages: _messages,
-      onGameHistory: _gameHistory,
-    ),
+    _ => ProfileScreen(onOpenMenu: _showNavigationMenu),
   };
 
   Widget _pages() => PopScope<Object?>(
@@ -108,6 +108,83 @@ class _HomeShellState extends State<HomeShell> {
     MaterialPageRoute(builder: (_) => const GameHistoryScreen()),
   );
 
+  void _openWalletTab(int tab) =>
+      _navigatorKeys[_index].currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => WalletScreen(initialTab: tab)),
+      );
+
+  void _showNavigationMenu() {
+    final l = AppLocalizations.of(context)!;
+    final destinations = <(IconData, String, String, VoidCallback)>[
+      (
+        Icons.south_west_rounded,
+        l.walletDepositsTab,
+        'navigation-menu-deposits',
+        () => _openWalletTab(1),
+      ),
+      (
+        Icons.north_east_rounded,
+        'Withdraw',
+        'navigation-menu-withdraw',
+        () => _openWalletTab(3),
+      ),
+      (
+        Icons.receipt_long_outlined,
+        l.walletTransactionsTab,
+        'navigation-menu-transactions',
+        () => _openWalletTab(0),
+      ),
+      (
+        Icons.sports_esports_outlined,
+        l.gameHistoryTitle,
+        'navigation-menu-game-history',
+        _gameHistory,
+      ),
+      (
+        Icons.mail_outline_rounded,
+        l.messagesTitle,
+        'navigation-menu-messages',
+        _messages,
+      ),
+      (Icons.help_outline_rounded, l.homeSupport, 'support-tab', _support),
+      (
+        Icons.person_outline_rounded,
+        l.homeProfile,
+        'navigation-menu-profile',
+        () => _select(3),
+      ),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            for (final destination in destinations)
+              ListTile(
+                key: ValueKey(destination.$3),
+                leading: Icon(
+                  destination.$1,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                title: Text(destination.$2),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) destination.$4();
+                  });
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
@@ -116,63 +193,94 @@ class _HomeShellState extends State<HomeShell> {
         final wide =
             constraints.maxWidth >= 840 && constraints.maxHeight >= 480;
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        final isHomeRoot =
+            _index == 0 && !(_navigatorKeys[0].currentState?.canPop() ?? false);
         final page = _pages();
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value:
-              (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-                  .copyWith(statusBarColor: Colors.transparent),
+              (isDark || isHomeRoot
+                      ? SystemUiOverlayStyle.light
+                      : SystemUiOverlayStyle.dark)
+                  .copyWith(
+                    statusBarColor: isHomeRoot ? bingoNavy : Colors.transparent,
+                  ),
           child: Scaffold(
-            body: wide
-                ? Row(
-                    children: [
-                      SafeArea(
-                        child: NavigationRail(
-                          selectedIndex: _index,
-                          onDestinationSelected: _select,
-                          labelType: NavigationRailLabelType.all,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.surface,
-                          indicatorColor: Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: .10),
-                          destinations: [
-                            NavigationRailDestination(
-                              icon: const Icon(Icons.home_outlined),
-                              selectedIcon: const Icon(Icons.home_rounded),
-                              label: Text(l.homeTitle),
-                            ),
-                            NavigationRailDestination(
-                              icon: const Icon(Icons.grid_view_outlined),
-                              selectedIcon: const Icon(Icons.grid_view_rounded),
-                              label: Text(l.homeGames),
-                            ),
-                            NavigationRailDestination(
-                              icon: const Icon(
-                                Icons.account_balance_wallet_outlined,
+            body: ActiveGameNavigationScope(
+              onActiveGameChanged: _setActiveGame,
+              child: Stack(
+                children: [
+                  if (wide && !_activeGame)
+                    Row(
+                      children: [
+                        SafeArea(
+                          child: NavigationRail(
+                            selectedIndex: _index,
+                            onDestinationSelected: _select,
+                            labelType: NavigationRailLabelType.all,
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.surface,
+                            indicatorColor: Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: .10),
+                            destinations: [
+                              NavigationRailDestination(
+                                icon: const Icon(Icons.home_outlined),
+                                selectedIcon: const Icon(Icons.home_rounded),
+                                label: Text(l.homeTitle),
                               ),
-                              selectedIcon: const Icon(
-                                Icons.account_balance_wallet_rounded,
+                              NavigationRailDestination(
+                                icon: const Icon(Icons.grid_view_rounded),
+                                selectedIcon: const Icon(
+                                  Icons.grid_view_rounded,
+                                ),
+                                label: Text(l.homeGames),
                               ),
-                              label: Text(l.homeWallet),
-                            ),
-                            NavigationRailDestination(
-                              icon: const Icon(Icons.person_outline_rounded),
-                              selectedIcon: const Icon(Icons.person_rounded),
-                              label: Text(l.homeProfile),
-                            ),
-                          ],
+                              NavigationRailDestination(
+                                icon: const Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                ),
+                                selectedIcon: const Icon(
+                                  Icons.account_balance_wallet_rounded,
+                                ),
+                                label: Text(l.homeWallet),
+                              ),
+                              NavigationRailDestination(
+                                icon: const Icon(Icons.person_outline_rounded),
+                                selectedIcon: const Icon(Icons.person_rounded),
+                                label: Text(l.homeProfile),
+                              ),
+                            ],
+                          ),
+                        ),
+                        VerticalDivider(
+                          width: 1,
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                        Expanded(child: ResponsiveContent(child: page)),
+                      ],
+                    )
+                  else if (wide)
+                    ResponsiveContent(child: page)
+                  else
+                    page,
+                  if (isHomeRoot && MediaQuery.viewPaddingOf(context).top > 0)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: MediaQuery.viewPaddingOf(context).top,
+                      child: const IgnorePointer(
+                        child: ColoredBox(
+                          key: ValueKey('home-status-bar-backdrop'),
+                          color: bingoNavy,
                         ),
                       ),
-                      VerticalDivider(
-                        width: 1,
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                      Expanded(child: ResponsiveContent(child: page)),
-                    ],
-                  )
-                : page,
-            bottomNavigationBar: wide
+                    ),
+                ],
+              ),
+            ),
+            bottomNavigationBar: wide || _activeGame
                 ? null
                 : DecoratedBox(
                     decoration: BoxDecoration(
@@ -231,7 +339,7 @@ class _HomeShellState extends State<HomeShell> {
                             label: l.homeTitle,
                           ),
                           NavigationDestination(
-                            icon: const Icon(Icons.grid_view_outlined),
+                            icon: const Icon(Icons.grid_view_rounded),
                             selectedIcon: const Icon(Icons.grid_view_rounded),
                             label: l.homeGames,
                           ),

@@ -7,11 +7,17 @@ public final class MavenTestDatabasePolicy {
     public static final String DATABASE = "bingo_qa_maven_test";
     public static final String USERNAME = "bingo_qa_maven_runner";
     private static final int PORT = 3306;
+    private static final int ISOLATED_INSTANCE_PORT = 3307;
 
     private MavenTestDatabasePolicy() {
     }
 
     public static Target validate(String jdbcUrl, String username) {
+        return validate(jdbcUrl, username,
+                "true".equalsIgnoreCase(System.getenv("BINGO_MAVEN_ISOLATED_MYSQL_INSTANCE")));
+    }
+
+    public static Target validate(String jdbcUrl, String username, boolean isolatedInstanceApproved) {
         if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:mysql://")) {
             throw new IllegalStateException("Maven integration tests require a local MySQL URL for the disposable schema");
         }
@@ -28,10 +34,12 @@ public final class MavenTestDatabasePolicy {
 
         String path = uri.getPath();
         boolean localHost = "127.0.0.1".equals(uri.getHost()) || "localhost".equalsIgnoreCase(uri.getHost());
-        if (!localHost || uri.getPort() != PORT || !("/" + DATABASE).equals(path)
+        boolean approvedPort = uri.getPort() == PORT
+                || isolatedInstanceApproved && uri.getPort() == ISOLATED_INSTANCE_PORT;
+        if (!localHost || !approvedPort || !("/" + DATABASE).equals(path)
                 || createsDatabaseIfMissing(uri.getRawQuery())) {
             throw new IllegalStateException(
-                    "Maven integration tests are restricted to local bingo_qa_maven_test on port 3306 with database creation disabled");
+                    "Maven integration tests require local bingo_qa_maven_test on port 3306, or explicitly approved disposable MySQL on port 3307, with database creation disabled");
         }
         return new Target(uri.getHost(), uri.getPort(), DATABASE, username);
     }

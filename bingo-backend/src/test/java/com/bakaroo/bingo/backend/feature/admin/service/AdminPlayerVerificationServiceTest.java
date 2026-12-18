@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -104,7 +105,8 @@ class AdminPlayerVerificationServiceTest {
     void reportUsesTheRequestedReviewTimeRangeAndPage() {
         Instant from = Instant.parse("2026-01-01T00:00:00Z");
         Instant to = Instant.parse("2026-01-08T00:00:00Z");
-        var pageable = PageRequest.of(1, 25);
+        var pageable = PageRequest.of(
+                1, 25, Sort.by(Sort.Order.desc("reviewedAt"), Sort.Order.desc("id")));
         when(reviewRepository.searchReport(from, to, null, null, null, pageable))
                 .thenReturn(Page.empty(pageable));
 

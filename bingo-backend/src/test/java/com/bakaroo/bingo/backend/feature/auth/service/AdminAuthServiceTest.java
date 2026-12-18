@@ -1,9 +1,11 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -72,6 +74,7 @@ class AdminAuthServiceTest {
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.user().id()).isEqualTo(11L);
+        verify(userRepository).recordLastLoginAt(eq(11L), any(Instant.class));
     }
 
     @Test
@@ -81,6 +84,7 @@ class AdminAuthServiceTest {
 
         assertThat(service.login(new AdminLoginRequest("support@example.com", "Secret123!")).user().id())
                 .isEqualTo(12L);
+        verify(userRepository).recordLastLoginAt(eq(12L), any(Instant.class));
     }
 
     @Test
@@ -113,14 +117,15 @@ class AdminAuthServiceTest {
 
     @Test
     void changePasswordValidatesCurrentPasswordAndPersistsNewHash() {
-        when(userRepository.findById(11L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("OldPass123!", admin.getPasswordHash())).thenReturn(true);
         when(passwordEncoder.encode("NewPass123!")).thenReturn("new-hash");
         admin.requirePasswordChangeUntil(Instant.now().plusSeconds(3600));
 
-        service.changePassword(11L, new ChangePasswordRequest("OldPass123!", "NewPass123!"));
+        service.changePassword(new BingoUserPrincipal(admin), new ChangePasswordRequest("OldPass123!", "NewPass123!"));
 
         assertThat(admin.getPasswordHash()).isEqualTo("new-hash");
+        assertThat(admin.getSecurityTokenVersion()).isEqualTo(1L);
         assertFalse(admin.isMustChangePassword());
         assertThat(admin.getTemporaryPasswordExpiresAt()).isNull();
         verify(userRepository).save(admin);
@@ -164,6 +169,29 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void activationValidationRejectsConsumedExpiredAndActiveAccountLinks() {
+        String rawToken = "activation-validation-token";
+        String tokenHash = activationTokenGenerator.hashToken(rawToken);
+        admin.setStatus(AccountStatus.PENDING);
+        admin.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(admin));
+        when(userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(admin));
+        when(passwordEncoder.encode("FirstPassword123!")).thenReturn("first-hash");
+        assertDoesNotThrow(() -> service.validateAccountActivationToken(rawToken));
+        service.activateAccount(new AdminAccountActivationRequest(rawToken, "FirstPassword123!"));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        assertThrows(BadCredentialsException.class,
+                () -> service.activateAccount(new AdminAccountActivationRequest(rawToken, "DifferentPassword123!")));
+        assertThat(admin.getPasswordHash()).isEqualTo("first-hash");
+        admin.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        admin.setStatus(AccountStatus.PENDING);
+        admin.requireAccountActivation(tokenHash, Instant.now().minusSeconds(1));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken("unknown"));
+    }
+
+    @Test
     void activationRejectsExpiredOrUnknownTokens() {
         String expiredToken = "expired-token";
         String expiredHash = activationTokenGenerator.hashToken(expiredToken);
@@ -177,20 +205,64 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void passwordResetTokenValidationAcceptsOnlyAnActiveUnexpiredStaffResetLink() {
+        String rawToken = "reset-token";
+        String tokenHash = activationTokenGenerator.hashToken(rawToken);
+        admin.requirePasswordReset(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(admin));
+
+        assertDoesNotThrow(() -> service.validatePasswordResetToken(rawToken));
+
+        User playerReset = User.create(
+                "251911000003", "Player One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), Instant.now());
+        playerReset.requirePasswordReset(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(playerReset));
+        assertThrows(BadCredentialsException.class, () -> service.validatePasswordResetToken(rawToken));
+
+        admin.requirePasswordReset(tokenHash, Instant.now().minusSeconds(1));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(admin));
+        assertThrows(BadCredentialsException.class, () -> service.validatePasswordResetToken(rawToken));
+    }
+
+    @Test
+    void resetPasswordConsumesTokenAndSubsequentValidationRejectsIt() {
+        String rawToken = "single-use-reset-token";
+        String tokenHash = activationTokenGenerator.hashToken(rawToken);
+        admin.requirePasswordReset(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(admin));
+        when(passwordEncoder.encode("NewPass123!")).thenReturn("new-hash");
+
+        service.resetPassword(new AdminAccountActivationRequest(rawToken, "NewPass123!"));
+
+        assertThat(admin.getAccountActivationTokenHash()).isNull();
+        assertThat(admin.getAccountActivationExpiresAt()).isNull();
+        assertFalse(admin.isMustChangePassword());
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.empty());
+        assertThrows(BadCredentialsException.class, () -> service.validatePasswordResetToken(rawToken));
+    }
+
+    @Test
     void changePasswordRejectsReusingCurrentPassword() {
-        when(userRepository.findById(11L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("OldPass123!", admin.getPasswordHash())).thenReturn(true);
 
         assertThrows(ConflictException.class,
-                () -> service.changePassword(11L, new ChangePasswordRequest("OldPass123!", "OldPass123!")));
+                () -> service.changePassword(new BingoUserPrincipal(admin), new ChangePasswordRequest("OldPass123!", "OldPass123!")));
     }
 
     @Test
     void changePasswordRejectsIncorrectCurrentPassword() {
-        when(userRepository.findById(11L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("WrongPass!", admin.getPasswordHash())).thenReturn(false);
 
         assertThrows(BadCredentialsException.class,
-                () -> service.changePassword(11L, new ChangePasswordRequest("WrongPass!", "NewPass123!")));
+                () -> service.changePassword(new BingoUserPrincipal(admin), new ChangePasswordRequest("WrongPass!", "NewPass123!")));
+    }
+
+    @Test
+    void changePasswordServiceRejectsNonStaffPrincipal() {
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.changePassword(new BingoUserPrincipal(player),
+                        new ChangePasswordRequest("OldPass123!", "NewPass123!")));
     }
 }

@@ -14,7 +14,26 @@ class AuthRepository {
 
   Future<AuthResponse> login(LoginRequest request) => _api.login(request);
 
-  Future<AuthResponse> register(RegisterRequest request) => _api.register(request);
+  Future<AuthResponse> replacePlayerSession(LoginRequest request) =>
+      _api.replacePlayerSession(request);
+
+  Future<void> logout() => _api.logout();
+
+  Future<AuthResponse> register(RegisterRequest request) =>
+      _api.register(request);
 
   Future<UserProfile> me() => _api.me();
+
+  Future<void> changePin(ChangePlayerPinRequest request) =>
+      _api.changePin(request);
+
+  Future<UserProfile> updatePreferences({
+    String? preferredLanguage,
+    String? preferredCalendar,
+    bool? autoMarkCalledNumbers,
+  }) => _api.updatePreferences(
+    preferredLanguage: preferredLanguage,
+    preferredCalendar: preferredCalendar,
+    autoMarkCalledNumbers: autoMarkCalledNumbers,
+  );
 }

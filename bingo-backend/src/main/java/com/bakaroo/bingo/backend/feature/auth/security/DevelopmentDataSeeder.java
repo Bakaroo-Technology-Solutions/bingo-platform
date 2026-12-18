@@ -22,16 +22,12 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final PasswordEncoder agentPinEncoder;
     private final WalletService walletService;
     private final boolean enabled;
     private final String adminEmail;
     private final String adminPassword;
     private final String adminPhone;
     private final String adminName;
-    private final String agentPhone;
-    private final String agentPassword;
-    private final String agentPin;
     private final String playerPhone;
     private final String playerPin;
     private final String playerTwoPhone;
@@ -43,16 +39,12 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
 
     public DevelopmentDataSeeder(UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            @Qualifier("agentPinEncoder") PasswordEncoder agentPinEncoder,
             WalletService walletService,
             @Value("${app.dev.seed-enabled:false}") boolean enabled,
             @Value("${DEV_ADMIN_EMAIL:}") String adminEmail,
             @Value("${DEV_ADMIN_PASSWORD:}") String adminPassword,
             @Value("${DEV_ADMIN_PHONE:}") String adminPhone,
             @Value("${DEV_ADMIN_NAME:}") String adminName,
-            @Value("${DEV_AGENT_PHONE:}") String agentPhone,
-            @Value("${DEV_AGENT_PASSWORD:}") String agentPassword,
-            @Value("${DEV_AGENT_PIN:}") String agentPin,
             @Value("${DEV_PLAYER_PHONE:}") String playerPhone,
             @Value("${DEV_PLAYER_PIN:}") String playerPin,
             @Value("${DEV_PLAYER_TWO_PHONE:}") String playerTwoPhone,
@@ -63,16 +55,12 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
             @Value("${DEV_PLAYER_THREE_NAME:Local Player Three}") String playerThreeName) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.agentPinEncoder = agentPinEncoder;
         this.walletService = walletService;
         this.enabled = enabled;
         this.adminEmail = adminEmail;
         this.adminPassword = adminPassword;
         this.adminPhone = adminPhone;
         this.adminName = adminName;
-        this.agentPhone = agentPhone;
-        this.agentPassword = agentPassword;
-        this.agentPin = agentPin;
         this.playerPhone = playerPhone;
         this.playerPin = playerPin;
         this.playerTwoPhone = playerTwoPhone;
@@ -93,9 +81,6 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
         requireConfigured("DEV_ADMIN_PASSWORD", adminPassword);
         requireConfigured("DEV_ADMIN_PHONE", adminPhone);
         requireConfigured("DEV_ADMIN_NAME", adminName);
-        requireConfigured("DEV_AGENT_PHONE", agentPhone);
-        requireConfigured("DEV_AGENT_PASSWORD", agentPassword);
-        requireConfigured("DEV_AGENT_PIN", agentPin);
         requireConfigured("DEV_PLAYER_PHONE", playerPhone);
         requireConfigured("DEV_PLAYER_PIN", playerPin);
         validateOptionalPlayer("DEV_PLAYER_TWO", playerTwoPhone, playerTwoPin);
@@ -104,11 +89,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
 
         Instant now = Instant.now();
         User admin = upsertAdmin(now);
-        User agent = upsertAgent(now);
         User player = upsertPlayer(playerPhone, "Dev Player", playerPin, now);
-
-        agent.setAgentPinHash(agentPinEncoder.encode(agentPin));
-        userRepository.save(agent);
 
         walletService.createWalletIfMissing(player);
         seedOptionalPlayer(playerTwoPhone, playerTwoName, playerTwoPin, now);
@@ -138,24 +119,6 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
                     admin.setEmail(adminEmail);
                     return userRepository.save(admin);
                 });
-    }
-
-    private User upsertAgent(Instant now) {
-        return userRepository.findByNormalizedPhoneAndRole(agentPhone, UserRole.AGENT)
-                .map(existing -> {
-                    existing.setDisplayName("Dev Agent");
-                    existing.setPasswordHash(passwordEncoder.encode(agentPassword));
-                    existing.setStatus(AccountStatus.ACTIVE);
-                    existing.setRoles(new LinkedHashSet<>(Set.of(UserRole.AGENT)));
-                    return userRepository.save(existing);
-                })
-                .orElseGet(() -> userRepository.save(User.create(
-                        agentPhone,
-                        "Dev Agent",
-                        passwordEncoder.encode(agentPassword),
-                        AccountStatus.ACTIVE,
-                        Set.of(UserRole.AGENT),
-                        now)));
     }
 
     private User upsertPlayer(String phone, String name, String pin, Instant now) {
@@ -204,7 +167,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
 
     private void requireDistinctPlayerPhones() {
         Set<String> phones = new LinkedHashSet<>();
-        for (String phone : new String[] {adminPhone, agentPhone, playerPhone, playerTwoPhone, playerThreePhone}) {
+        for (String phone : new String[] {adminPhone, playerPhone, playerTwoPhone, playerThreePhone}) {
             if (phone != null && !phone.isBlank() && !phones.add(phone)) {
                 throw new IllegalStateException("Development account phone numbers must be unique");
             }

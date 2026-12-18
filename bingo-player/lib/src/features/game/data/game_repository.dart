@@ -10,18 +10,69 @@ final gameRepositoryProvider = Provider<GameRepository>((ref) {
   return GameRepository(ref.watch(gameApiProvider));
 });
 
+final spectatorBoardProvider =
+    FutureProvider.family<SpectatorBoardResponse, int>((ref, sessionId) {
+      return ref.watch(gameRepositoryProvider).getSpectatorBoard(sessionId);
+    });
+
+final spectatorWinningPatternsProvider =
+    FutureProvider.family<List<String>, int>((ref, sessionId) {
+      return ref
+          .watch(gameRepositoryProvider)
+          .getSpectatorWinningPatterns(sessionId);
+    });
+
 abstract class LiveGameRepository {
-  Future<TicketPurchaseResponse> purchaseTicket(int sessionId, String idempotencyKey);
+  Future<TicketPurchaseResponse> purchaseTicket(
+    int sessionId,
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  });
+  Future<TicketBulkPurchaseResponse> purchaseTickets(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  });
+
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) async => purchaseTickets(
+    sessionId,
+    count,
+    idempotencyKey,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
+  );
 
   Future<GameSession> getSession(int sessionId);
 
-  Future<PageResult<TicketResponse>> getMyTickets(int sessionId, {required int page, required int size});
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  });
 
   Future<List<LiveDrawEvent>> getDraws(int sessionId, {int? afterSequence});
 
-  Future<PageResult<WinClaimRecord>> getMyWinClaims({required int page, required int size});
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  });
 
-  Future<WinClaimRecord> submitWinClaim(int ticketId, String claimedPattern, String idempotencyKey);
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String claimedPattern,
+    String idempotencyKey,
+  );
 }
 
 class GameRepository implements LiveGameRepository {
@@ -30,15 +81,65 @@ class GameRepository implements LiveGameRepository {
   final GameApi _api;
 
   @override
-  Future<TicketPurchaseResponse> purchaseTicket(int sessionId, String idempotencyKey) {
-    return _api.purchaseTicket(sessionId, idempotencyKey);
+  Future<TicketPurchaseResponse> purchaseTicket(
+    int sessionId,
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) {
+    return _api.purchaseTicket(
+      sessionId,
+      idempotencyKey,
+      expectedTicketPrice: expectedTicketPrice,
+      expectedCurrency: expectedCurrency,
+    );
   }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTickets(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) {
+    return _api.purchaseTickets(
+      sessionId,
+      count,
+      idempotencyKey,
+      expectedTicketPrice: expectedTicketPrice,
+      expectedCurrency: expectedCurrency,
+    );
+  }
+
+  @override
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+    int sessionId,
+    int count,
+    String idempotencyKey, {
+    required Future<void> Function() onSequentialFallback,
+    String strategy = 'auto',
+    num? expectedTicketPrice,
+    String? expectedCurrency,
+  }) => _api.purchaseTickets(
+    sessionId,
+    count,
+    idempotencyKey,
+    onSequentialFallback: onSequentialFallback,
+    strategy: strategy,
+    expectedTicketPrice: expectedTicketPrice,
+    expectedCurrency: expectedCurrency,
+  );
 
   @override
   Future<GameSession> getSession(int sessionId) => _api.getSession(sessionId);
 
   @override
-  Future<PageResult<TicketResponse>> getMyTickets(int sessionId, {required int page, required int size}) {
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  }) {
     return _api.getMyTickets(sessionId, page: page, size: size);
   }
 
@@ -47,13 +148,28 @@ class GameRepository implements LiveGameRepository {
     return _api.getDraws(sessionId, afterSequence: afterSequence);
   }
 
+  Future<List<String>> getSpectatorWinningPatterns(int sessionId) {
+    return _api.getSpectatorWinningPatterns(sessionId);
+  }
+
+  Future<SpectatorBoardResponse> getSpectatorBoard(int sessionId) {
+    return _api.getSpectatorBoard(sessionId);
+  }
+
   @override
-  Future<PageResult<WinClaimRecord>> getMyWinClaims({required int page, required int size}) {
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  }) {
     return _api.getMyWinClaims(page: page, size: size);
   }
 
   @override
-  Future<WinClaimRecord> submitWinClaim(int ticketId, String claimedPattern, String idempotencyKey) {
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String claimedPattern,
+    String idempotencyKey,
+  ) {
     return _api.submitWinClaim(ticketId, claimedPattern, idempotencyKey);
   }
 }

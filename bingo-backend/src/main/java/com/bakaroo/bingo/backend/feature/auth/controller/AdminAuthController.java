@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.auth.controller;
 
 import com.bakaroo.bingo.backend.feature.auth.dto.ChangePasswordRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.AdminPasswordResetTokenRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminAuthService;
@@ -40,6 +41,13 @@ public class AdminAuthController {
         adminAuthService.activateAccount(request);
     }
 
+    @PostMapping("/activate/validate")
+    @Operation
+    @SecurityRequirements
+    public void validateAccountActivationToken(@Valid @RequestBody AdminPasswordResetTokenRequest request) {
+        adminAuthService.validateAccountActivationToken(request.token());
+    }
+
     @PostMapping("/reset-password")
     @Operation
     @SecurityRequirements
@@ -47,10 +55,17 @@ public class AdminAuthController {
         adminAuthService.resetPassword(request);
     }
 
+    @PostMapping("/reset-password/validate")
+    @Operation
+    @SecurityRequirements
+    public void validatePasswordResetToken(@Valid @RequestBody AdminPasswordResetTokenRequest request) {
+        adminAuthService.validatePasswordResetToken(request.token());
+    }
+
     @PutMapping("/me/password")
     public void changePassword(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody ChangePasswordRequest request) {
-        adminAuthService.changePassword(principal.getUser().getId(), request);
+        adminAuthService.changePassword(principal, request);
     }
 }

@@ -38,9 +38,7 @@ app:
   wallet:
     deposit-simulation-enabled: ${BINGO_DEPOSIT_SIMULATION_ENABLED:false}
     adjustment-simulation-enabled: ${BINGO_ADJUSTMENT_SIMULATION_ENABLED:false}
-  agent:
-    float-simulation-enabled: ${BINGO_FLOAT_SIMULATION_ENABLED:false}
-    bank-account-encryption-key: ${BINGO_FLOAT_BANK_ENCRYPTION_KEY:}
+    bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   qa:
     bootstrap:
       enabled: ${APP_QA_BOOTSTRAP_ENABLED:false}

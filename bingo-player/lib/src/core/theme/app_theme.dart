@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'player_design_tokens.dart';
 
 /// Shared, inexpensive Material styling; system fonts retain native text scaling.
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFFFF7900),
+    seedColor: BingoGamePalette.orange,
     brightness: brightness,
     primary: const Color(0xFFBA4900),
     onPrimary: Colors.white,
@@ -14,7 +15,11 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     onSurface: isDark ? const Color(0xFFE5EAF3) : const Color(0xFF081D46),
     outlineVariant: isDark ? const Color(0xFF38445B) : const Color(0xFFE2E7F0),
   );
-  final outline = OutlineInputBorder(borderRadius: BorderRadius.circular(14));
+  final outline = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(PlayerRadii.control),
+  );
+  final inputHighlightColor = isDark ? Colors.white : scheme.secondary;
+  final inputErrorColor = isDark ? Colors.white : scheme.secondary;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -63,15 +68,38 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       color: scheme.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: scheme.onSurface,
+        fontSize: 16,
+        height: 1.45,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(PlayerRadii.sheet),
+        ),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -106,8 +134,26 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF081D46),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      backgroundColor: isDark
+          ? const Color(0xFF2B3850)
+          : const Color(0xFF081D46),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        color: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+      actionTextColor: isDark
+          ? const Color(0xFFFFC078)
+          : const Color(0xFFFFB46A),
+      closeIconColor: isDark ? const Color(0xFFF4F6FA) : Colors.white,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
+        side: BorderSide(
+          color: isDark ? const Color(0xFF53627A) : const Color(0xFF081D46),
+        ),
+      ),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Color(0xFF081D46),
@@ -127,24 +173,36 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: PlayerSpacing.lg,
+        vertical: PlayerSpacing.lg,
+      ),
       border: outline,
       enabledBorder: outline.copyWith(
         borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: outline.copyWith(
-        borderSide: BorderSide(color: scheme.primary, width: 2),
+        borderSide: BorderSide(color: inputHighlightColor, width: 2),
       ),
+      errorBorder: outline.copyWith(
+        borderSide: BorderSide(color: inputErrorColor),
+      ),
+      focusedErrorBorder: outline.copyWith(
+        borderSide: BorderSide(color: inputErrorColor, width: 2),
+      ),
+      floatingLabelStyle: TextStyle(color: inputHighlightColor),
+      errorStyle: TextStyle(color: inputErrorColor),
       errorMaxLines: 4,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        // A deeper orange keeps the original palette and improves white-label contrast.
         backgroundColor: const Color(0xFFBA4900),
         foregroundColor: Colors.white,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PlayerRadii.control),
+        ),
         textStyle: const TextStyle(
           fontFamily: 'Roboto',
           fontSize: 16,
@@ -158,7 +216,21 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    listTileTheme: ListTileThemeData(
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: PlayerSpacing.lg,
+        vertical: 6,
+      ),
+      iconColor: isDark ? scheme.onSurfaceVariant : scheme.secondary,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
+      ),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+    ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
 }

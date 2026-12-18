@@ -1,3 +1,4 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useTranslation } from "react-i18next";
 import {
@@ -43,39 +44,58 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
+import { BingoPatternPreviewDialog } from "./BingoPatternPreviewDialog";
+import {
+  isBingoPatternValue,
+  type BingoPatternValue,
+} from "./bingoPatternPreview";
 
 const scheduleOptions = [
   { value: "HOURLY", label: "Hourly" },
   { value: "DAILY", label: "Daily" },
   { value: "WEEKLY", label: "Weekly" },
+  { value: "BIWEEKLY", label: "Biweekly" },
+  { value: "MONTHLY", label: "Monthly" },
 ] as const;
 
-const patternOptions = [
+const patternOptions: readonly { value: BingoPatternValue; label: string }[] = [
   { value: "LINE", label: "Line" },
   { value: "TWO_LINES", label: "Two lines" },
   { value: "FOUR_CORNERS", label: "Four corners" },
-  { value: "POSTAGE_STAMP", label: "Postage stamp" },
+  { value: "FULL_HOUSE", label: "Full house" },
   { value: "X_SHAPE", label: "X shape" },
   { value: "T_SHAPE", label: "T shape" },
   { value: "L_SHAPE", label: "L shape" },
   { value: "OUTER_FRAME", label: "Outer frame" },
-  { value: "FULL_HOUSE", label: "Full house" },
+  { value: "POSTAGE_STAMP", label: "Postage stamp" },
+  { value: "HORIZONTAL_LINE", label: "Horizontal line" },
+  { value: "VERTICAL_LINE", label: "Vertical line" },
+  { value: "DIAGONAL_LINES", label: "Diagonal lines" },
+  { value: "BIG_H", label: "Big H" },
+  { value: "BIG_U", label: "Big U" },
+  { value: "BIG_Z", label: "Big Z" },
+  { value: "SMALL_X", label: "Small X" },
+  { value: "SMALL_T", label: "Small T" },
+  { value: "SMALL_CROSS", label: "Small cross" },
+  { value: "SQUARE", label: "Square" },
+  { value: "RECTANGLE", label: "Rectangle" },
+  { value: "HALF_HOUSE", label: "Half house" },
+  { value: "NON_CROSSING_LINES", label: "Non-crossing lines" },
+  { value: "LINE_TOUCHING_FREE", label: "Line touching free space" },
+  { value: "LINE_NOT_TOUCHING_FREE", label: "Line not touching free space" },
+  { value: "CORNER_BALLS", label: "Corner balls" },
 ] as const;
 
-type PatternValue = (typeof patternOptions)[number]["value"];
-type SettlementPath = "PLAYER_WALLET" | "AGENT_CASH";
-
+type PatternValue = BingoPatternValue;
 interface PrizeDraft {
   prizeType: PatternValue;
   amount: string;
-  settlementPath: SettlementPath;
-  maxWinners: string;
 }
 
 interface RoomDraft {
@@ -84,6 +104,7 @@ interface RoomDraft {
   name: string;
   description: string;
   ticketPrice: string;
+  prizePercentage: string;
   currency: string;
   timezone: string;
   scheduleRule: string;
@@ -95,10 +116,54 @@ interface RoomDraft {
   configuredPrizes: PrizeDraft[];
 }
 
+function parseCents(value: string): bigint | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return null;
+
+  return (
+    BigInt(match[1]) * 100n +
+    BigInt((match[2] ?? "").padEnd(2, "0") || "0")
+  );
+}
+
+function calculatePrizeAmount(draft: RoomDraft): string {
+  const ticketPriceCents = parseCents(draft.ticketPrice);
+  const prizePercentageHundredths = parseCents(draft.prizePercentage);
+  const capacity = Number(draft.sessionCapacity);
+  if (
+    ticketPriceCents === null ||
+    prizePercentageHundredths === null ||
+    prizePercentageHundredths > 10_000n ||
+    !Number.isSafeInteger(capacity) ||
+    capacity < 1
+  ) {
+    return "";
+  }
+
+  const amountCents =
+    (ticketPriceCents *
+      BigInt(capacity) *
+      prizePercentageHundredths +
+      5_000n) /
+    10_000n;
+  return `${amountCents / 100n}.${String(amountCents % 100n).padStart(2, "0")}`;
+}
+
+function withCalculatedPrizeAmount(draft: RoomDraft): RoomDraft {
+  const amount = calculatePrizeAmount(draft);
+  return {
+    ...draft,
+    configuredPrizes: draft.configuredPrizes
+      .slice(0, 1)
+      .map((prize) => ({ ...prize, amount })),
+  };
+}
+
 const emptyDraft: RoomDraft = {
-  name: "",
+  name: "Two lines",
   description: "",
   ticketPrice: "0.01",
+  prizePercentage: "0",
   currency: "ETB",
   timezone: "Africa/Addis_Ababa",
   scheduleRule: "WEEKLY",
@@ -109,16 +174,14 @@ const emptyDraft: RoomDraft = {
   active: true,
   configuredPrizes: [
     {
-      prizeType: "LINE",
-      amount: "100",
-      settlementPath: "PLAYER_WALLET",
-      maxWinners: "1",
+      prizeType: "TWO_LINES",
+      amount: "0.00",
     },
   ],
 };
 
 function isPatternValue(value: string): value is PatternValue {
-  return patternOptions.some((option) => option.value === value);
+  return isBingoPatternValue(value);
 }
 
 function roomToDraft(room: BingoRoomResponse): RoomDraft {
@@ -127,13 +190,16 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     version: room.version,
     name: room.name,
     description: room.description ?? "",
-    ticketPrice: room.ticketPrice,
+    ticketPrice: String(room.ticketPrice),
+    prizePercentage: String(room.prizePercentage),
     currency: room.currency,
     timezone: room.timezone,
     scheduleRule: room.scheduleRule,
     sessionCapacity: String(room.sessionCapacity),
     maxTicketsPerPlayer: String(room.maxTicketsPerPlayer),
-    ticketSalesCloseOnSessionStart: room.ticketSalesCloseOnSessionStart,
+    // Existing false values remain readable in the room response, but the
+    // next saved configuration adopts the required session-start cutoff.
+    ticketSalesCloseOnSessionStart: true,
     allowMultipleWinnersPerPrize: room.allowMultipleWinnersPerPrize,
     active: room.active,
     configuredPrizes: room.configuredPrizes
@@ -141,11 +207,6 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
-        settlementPath:
-          prize.settlementPath === "AGENT_CASH"
-            ? "AGENT_CASH"
-            : "PLAYER_WALLET",
-        maxWinners: String(prize.maxWinners ?? 1),
       })),
   };
 }
@@ -155,6 +216,7 @@ function roomDraftsEqual(left: RoomDraft, right: RoomDraft) {
     left.name === right.name &&
     left.description === right.description &&
     left.ticketPrice === right.ticketPrice &&
+    left.prizePercentage === right.prizePercentage &&
     left.currency === right.currency &&
     left.timezone === right.timezone &&
     left.scheduleRule === right.scheduleRule &&
@@ -178,6 +240,22 @@ function validateRoomDraft(draft: RoomDraft): string | null {
   ) {
     return "Ticket price must be at least 0.01 and have no more than two decimal places.";
   }
+  if (
+    !/^\d+(\.\d{1,2})?$/.test(draft.prizePercentage) ||
+    !Number.isFinite(Number(draft.prizePercentage)) ||
+    Number(draft.prizePercentage) < 0 ||
+    Number(draft.prizePercentage) > 100
+  ) {
+    return "Prize percentage must be between 0 and 100.";
+  }
+  const sessionCapacity = Number(draft.sessionCapacity);
+  if (
+    !/^\d+$/.test(draft.sessionCapacity) ||
+    !Number.isSafeInteger(sessionCapacity) ||
+    sessionCapacity < 1
+  ) {
+    return "Session capacity must be a positive whole number.";
+  }
   if (draft.configuredPrizes.length === 0) {
     return "Add at least one prize pattern.";
   }
@@ -192,12 +270,10 @@ function validateRoomDraft(draft: RoomDraft): string | null {
       (prize) =>
         !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
         !Number.isFinite(Number(prize.amount)) ||
-        Number(prize.amount) < 0.01 ||
-        !/^\d+$/.test(prize.maxWinners) ||
-        Number(prize.maxWinners) < 1,
+        Number(prize.amount) < 0.01,
     )
   ) {
-    return "Each prize needs an amount of at least 0.01 and at least one winner.";
+    return "Each prize needs an amount of at least 0.01.";
   }
   return null;
 }
@@ -205,6 +281,7 @@ function validateRoomDraft(draft: RoomDraft): string | null {
 function formatDraftSummary(
   draft: RoomDraft,
   t: (key: string, options?: Record<string, unknown>) => string,
+  includeCalculatedPrizeAmount = false,
 ) {
   const prizeCount = draft.configuredPrizes.length;
 
@@ -212,6 +289,11 @@ function formatDraftSummary(
     t("Room: {{name}}", { name: draft.name || t("Untitled") }),
     t("Schedule: {{rule}}", { rule: draft.scheduleRule }),
     t("Prize patterns: {{count}} configured", { count: prizeCount }),
+    ...(includeCalculatedPrizeAmount
+      ? [
+          `${t("Prize amount")}: ${calculatePrizeAmount(draft)} ${draft.currency}`,
+        ]
+      : []),
   ].join(` ${t("·")} `);
 }
 
@@ -223,7 +305,7 @@ function EditorSurface({ children }: { children: ReactNode }) {
         borderRadius: 3,
         overflow: "hidden",
         width: "100%",
-        maxWidth: 1200,
+        maxWidth: 1360,
         mx: "auto",
         bgcolor: "background.paper",
       }}
@@ -248,11 +330,14 @@ export function RoomsPage() {
   const [draft, setDraft] = useState<RoomDraft | null>(() =>
     isCreatePage ? { ...emptyDraft } : null,
   );
+  const [hasCustomRoomName, setHasCustomRoomName] = useState(false);
   const [originalDraft, setOriginalDraft] = useState<RoomDraft | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [pendingSubmit, setPendingSubmit] = useState(false);
   const [pendingError, setPendingError] = useState<string | null>(null);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const [roomSearch, setRoomSearch] = usePrivateListSearch("rooms");
   const roomStatusValue = searchParams.get("status") ?? "all";
   const roomStatusFilter = ["all", "active", "inactive"].includes(
@@ -286,6 +371,7 @@ export function RoomsPage() {
   useEffect(() => {
     if (isCreatePage) {
       setDraft({ ...emptyDraft });
+      setHasCustomRoomName(false);
       setOriginalDraft(null);
       setPendingError(null);
     } else if (isEditPage && roomDetailQuery.data) {
@@ -320,6 +406,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -334,8 +421,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
-          maxWinners: Number(prize.maxWinners),
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -361,6 +447,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
+        prizePercentage: Number(body.prizePercentage),
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -375,8 +462,7 @@ export function RoomsPage() {
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
           amount: Number(prize.amount),
-          settlementPath: prize.settlementPath,
-          maxWinners: Number(prize.maxWinners),
+          settlementPath: "PLAYER_WALLET",
         })),
       }),
     onSuccess: async () => {
@@ -406,7 +492,7 @@ export function RoomsPage() {
       updateMutation.mutate(draft);
       return;
     }
-    createMutation.mutate(draft);
+    createMutation.mutate(withCalculatedPrizeAmount(draft));
   };
 
   const rooms = roomsQuery.data?.content ?? [];
@@ -415,45 +501,177 @@ export function RoomsPage() {
     draft !== null &&
     (draft.id === undefined ||
       (originalDraft !== null && !roomDraftsEqual(draft, originalDraft)));
-
-  const updatePrize = (index: number, changes: Partial<PrizeDraft>) => {
-    setDraft((current) =>
-      current
-        ? {
-            ...current,
-            configuredPrizes: current.configuredPrizes.map(
-              (prize, prizeIndex) =>
-                prizeIndex === index ? { ...prize, ...changes } : prize,
-            ),
-          }
-        : current,
-    );
+  const cancelEditor = () => {
+    if (hasDraftChanges) setDiscardOpen(true);
+    else navigate(`/rooms${location.search}`);
   };
 
-  const addPrize = () => {
+  const discardEditorChanges = () => {
+    setDiscardOpen(false);
+    navigate(`/rooms${location.search}`);
+  };
+
+  const updatePrize = (index: number, changes: Partial<PrizeDraft>) => {
     setDraft((current) => {
       if (!current) return current;
-      const nextPattern = patternOptions.find(
-        (option) =>
-          !current.configuredPrizes.some(
-            (prize) => prize.prizeType === option.value,
-          ),
-      );
-      if (!nextPattern) return current;
+
+      const currentPrize = current.configuredPrizes[index];
+      const nextName = changes.prizeType
+        ? patternOptions.find((option) => option.value === changes.prizeType)
+            ?.label
+        : undefined;
+      const currentName = currentPrize
+        ? patternOptions.find((option) => option.value === currentPrize.prizeType)
+            ?.label
+        : undefined;
+
       return {
         ...current,
-        configuredPrizes: [
-          ...current.configuredPrizes,
-          {
-            prizeType: nextPattern.value,
-            amount: "100",
-            settlementPath: "PLAYER_WALLET",
-            maxWinners: "1",
-          },
-        ],
+        ...(nextName &&
+        (isEditPage ||
+          (isCreatePage &&
+            !hasCustomRoomName &&
+            current.name === currentName))
+          ? { name: nextName }
+          : {}),
+        configuredPrizes: current.configuredPrizes.map((prize, prizeIndex) =>
+          prizeIndex === index ? { ...prize, ...changes } : prize,
+        ),
       };
     });
   };
+
+  const prizePatternSection = (
+    <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+      <Stack spacing={1} sx={{ maxWidth: 760 }}>
+        <Typography variant="h6">{t("Prize pattern")}</Typography>
+        <Stack spacing={1}>
+          {(draft?.configuredPrizes ?? []).map((prize, index) => (
+            <Paper
+              key={`${prize.prizeType}-${index}`}
+              variant="outlined"
+              sx={{ p: 1.5, borderRadius: 2 }}
+            >
+              <Stack spacing={1}>
+                <Grid container spacing={1.25}>
+                  <Grid item xs={12} sm={isCreatePage ? 12 : 6}>
+                    <Stack spacing={0.75}>
+                      <TextField
+                        select
+                        size="small"
+                        label={t("Pattern")}
+                        value={prize.prizeType}
+                        onChange={(event) =>
+                          updatePrize(index, {
+                            prizeType: event.target.value as PatternValue,
+                          })
+                        }
+                        fullWidth
+                      >
+                        {patternOptions.map((option) => (
+                          <MenuItem
+                            key={option.value}
+                            value={option.value}
+                            disabled={(draft?.configuredPrizes ?? []).some(
+                              (other, otherIndex) =>
+                                otherIndex !== index &&
+                                other.prizeType === option.value,
+                            )}
+                          >
+                            {t(option.label)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <Button
+                        size="small"
+                        sx={{ alignSelf: "flex-start" }}
+                        onClick={() => setPatternPreview(prize.prizeType)}
+                      >
+                        {t("Preview pattern")}
+                      </Button>
+                    </Stack>
+                  </Grid>
+                  {!isCreatePage ? (
+                    <Grid item xs={12} sm={6}>
+                      <TextField
+                        size="small"
+                        label={t("Prize amount")}
+                        type="number"
+                        value={prize.amount}
+                        onChange={(event) =>
+                          updatePrize(index, { amount: event.target.value })
+                        }
+                        inputProps={{ min: 0.01, step: 0.01 }}
+                        fullWidth
+                      />
+                    </Grid>
+                  ) : null}
+                </Grid>
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+      </Stack>
+    </Paper>
+  );
+
+  const basicInformationSection = (
+    <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+      <Stack spacing={1}>
+        <Box>
+          <Typography variant="h6">{t("Basic information")}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {t("Set the room name and the currency used for tickets and prizes.")}
+          </Typography>
+        </Box>
+        <Grid container spacing={1.5}>
+          <Grid item xs={12} sm={8}>
+            <TextField
+              size="small"
+              label={t("Room name")}
+              value={draft?.name ?? ""}
+              onChange={(event) => {
+                if (!draft) return;
+                setHasCustomRoomName(true);
+                setDraft({ ...draft, name: event.target.value });
+              }}
+              fullWidth
+              required
+            />
+          </Grid>
+          <Grid item xs={12} sm={4}>
+            <TextField
+              size="small"
+              label={t("Currency")}
+              value={draft?.currency ?? ""}
+              onChange={(event) =>
+                draft &&
+                setDraft({ ...draft, currency: event.target.value.toUpperCase() })
+              }
+              fullWidth
+              required
+            />
+          </Grid>
+        </Grid>
+      </Stack>
+    </Paper>
+  );
+
+  const roomSetupSection = (
+    <Box component="section" aria-labelledby="room-setup-heading">
+      <Typography id="room-setup-heading" variant="h6" sx={{ mb: 1 }}>
+        {t("Room setup")}
+      </Typography>
+      <Grid container spacing={1.5} alignItems="stretch">
+        <Grid item xs={12} md={6}>
+          {prizePatternSection}
+        </Grid>
+        <Grid item xs={12} md={6}>
+          {basicInformationSection}
+        </Grid>
+      </Grid>
+    </Box>
+  );
 
   if (roomsQuery.isLoading || (isEditPage && roomDetailQuery.isLoading)) {
     return (
@@ -487,29 +705,6 @@ export function RoomsPage() {
     <AdminTablePage enabled={!isEditorPage}>
       <Stack spacing={3}>
         {!isEditorPage ? (
-          <AdminPageHeader
-            title={t("Rooms")}
-            description={t(
-              "Create and edit bingo room configuration and activation.",
-            )}
-            refresh={{
-              isFetching: roomsQuery.isFetching,
-              failed: roomsQuery.isRefetchError,
-              error: roomsQuery.error,
-              onRefresh: () => roomsQuery.refetch(),
-            }}
-            actions={
-              <Button
-                variant="contained"
-                onClick={() => navigate(`/rooms/new${location.search}`)}
-              >
-                {t("Create room")}
-              </Button>
-            }
-          />
-        ) : null}
-
-        {!isEditorPage ? (
           <Paper
             variant="outlined"
             sx={{ borderRadius: 3, overflow: "hidden" }}
@@ -519,7 +714,7 @@ export function RoomsPage() {
                 display: "flex",
                 gap: 2,
                 alignItems: { xs: "stretch", md: "center" },
-                justifyContent: "space-between",
+                justifyContent: "flex-start",
                 flexWrap: "wrap",
                 p: 2,
                 borderBottom: "1px solid",
@@ -536,7 +731,7 @@ export function RoomsPage() {
                 }}
                 placeholder={t("Name, description, schedule, or pattern")}
                 size="small"
-                sx={{ minWidth: { xs: "100%", md: 360 }, flex: 1 }}
+                sx={{ minWidth: { xs: "100%", md: 260 }, flex: 2 }}
               />
               <TextField
                 select
@@ -546,13 +741,35 @@ export function RoomsPage() {
                   updateListState({ status: event.target.value, page: "" });
                 }}
                 size="small"
-                sx={{ minWidth: 180 }}
+                sx={{ minWidth: { xs: "100%", md: 160 }, flex: 1 }}
               >
                 <MenuItem value="all">{t("All rooms")}</MenuItem>
                 <MenuItem value="active">{t("Active only")}</MenuItem>
                 <MenuItem value="inactive">{t("Inactive only")}</MenuItem>
               </TextField>
+              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                <Button
+                  variant="contained"
+                  onClick={() => navigate(`/rooms/new${location.search}`)}
+                >
+                  {t("Create room")}
+                </Button>
+                <ListRefreshButton
+                  refreshing={roomsQuery.isFetching}
+                  onRefresh={() => roomsQuery.refetch()}
+                />
+              </Stack>
             </Box>
+
+            {roomsQuery.isRefetchError ? (
+              <Box sx={{ px: 2, pt: 1.5 }}>
+                <ListRefreshError
+                  retrying={roomsQuery.isFetching}
+                  error={roomsQuery.error}
+                  onRetry={() => roomsQuery.refetch()}
+                />
+              </Box>
+            ) : null}
 
             <TableContainer>
               <Table size="small" aria-label={t("rooms table")}>
@@ -561,6 +778,7 @@ export function RoomsPage() {
                     <TableCell>{t("Room")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
                     <TableCell>{t("Price")}</TableCell>
+                    <TableCell>{t("Prize (%)")}</TableCell>
                     <TableCell>{t("Capacity")}</TableCell>
                     <TableCell>{t("Suggested cadence")}</TableCell>
                     <TableCell>{t("Patterns")}</TableCell>
@@ -591,6 +809,7 @@ export function RoomsPage() {
                       <TableCell>
                         {room.ticketPrice} {room.currency}
                       </TableCell>
+                      <TableCell>{room.prizePercentage}%</TableCell>
                       <TableCell>
                         {room.sessionCapacity} {t("/")}{" "}
                         {room.maxTicketsPerPlayer}
@@ -617,21 +836,20 @@ export function RoomsPage() {
                         {formatEthiopianDateTime(room.updatedAt)}
                       </TableCell>
                       <TableCell align="right">
-                        <Button
-                          variant="outlined"
+                        <AdminActionButton action="review"
                           size="small"
                           onClick={() =>
                             navigate(`/rooms/${room.id}/edit${location.search}`)
                           }
                         >
-                          {t("Edit")}
-                        </Button>
+                          {t("Review")}
+                        </AdminActionButton>
                       </TableCell>
                     </TableRow>
                   ))}
                   {roomsQuery.data && rooms.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8}>
+                      <TableCell colSpan={9}>
                         <Alert severity="info" sx={{ my: 1 }}>
                           {t("No rooms match the current filters.")}
                         </Alert>
@@ -665,96 +883,155 @@ export function RoomsPage() {
                 sx={{
                   display: "flex",
                   alignItems: "center",
+                  justifyContent: "space-between",
                   gap: 2,
-                  px: { xs: 2, md: 3 },
-                  py: 1.5,
+                  flexWrap: "wrap",
+                  px: { xs: 2, md: 2.5 },
+                  py: 1.25,
                   borderBottom: "1px solid",
                   borderColor: "divider",
+                  bgcolor: "grey.50",
                 }}
               >
-                <Button
-                  variant="text"
-                  onClick={() => navigate(`/rooms${location.search}`)}
-                  sx={{ minWidth: 0, px: 0 }}
-                >
-                  {t("← Rooms")}
-                </Button>
-                <Typography variant="h5">
-                  {isEditPage ? t("Edit room") : t("Create room")}
-                </Typography>
+                <Typography variant="h5">{t("Room details")}</Typography>
+                {isEditorPage ? (
+                  <Button variant="outlined" onClick={cancelEditor}>
+                    {t("Back to rooms")}
+                  </Button>
+                ) : null}
               </Box>
-              <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 2.5 } }}>
-                <Grid container spacing={2.5}>
+              <Box sx={{ px: { xs: 1.5, md: 2 }, py: { xs: 1.5, md: 2 } }}>
+                <Grid container spacing={1.5}>
                   <Grid item xs={12} lg={isEditPage ? 9 : 12}>
-                    <Stack spacing={2.5}>
+                    <Stack spacing={1.5}>
                       {pendingError ? (
                         <Alert severity="error">{t(pendingError)}</Alert>
                       ) : null}
-                      <Grid container spacing={1.5}>
-                        <Grid item xs={12} md={6}>
+                      <Stack spacing={1.5}>
+                        {roomSetupSection}
+                        <Grid container spacing={1.5} alignItems="stretch">
+                          <Grid item xs={12}>
+                            <Paper
+                              component="section"
+                              aria-labelledby="room-prize-calculation-heading"
+                              variant="outlined"
+                              sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}
+                            >
+                              <Stack spacing={1}>
+                                <Box>
+                                  <Typography
+                                    id="room-prize-calculation-heading"
+                                    variant="h6"
+                                  >
+                                    {t("Prize calculation")}
+                                  </Typography>
+                                  <Typography variant="body2" color="text.secondary">
+                                    {t(
+                                      "The prize amount is based on the ticket price, session capacity, and prize percentage.",
+                                    )}
+                                  </Typography>
+                                </Box>
+                                <Grid container spacing={1.5}>
+                                  <Grid
+                                    item
+                                    xs={12}
+                                    sm={6}
+                                    md={isCreatePage ? 3 : 4}
+                                  >
+                                    <TextField
+                                      size="small"
+                                      label={t("Ticket price")}
+                                      value={draft?.ticketPrice ?? ""}
+                                      onChange={(event) =>
+                                        draft &&
+                                        setDraft({
+                                          ...draft,
+                                          ticketPrice: event.target.value,
+                                        })
+                                      }
+                                      fullWidth
+                                    />
+                                  </Grid>
+                                  <Grid
+                                    item
+                                    xs={12}
+                                    sm={6}
+                                    md={isCreatePage ? 3 : 4}
+                                  >
+                                    <TextField
+                                      size="small"
+                                      label={t("Prize percentage (%)")}
+                                      type="number"
+                                      value={draft?.prizePercentage ?? ""}
+                                      onChange={(event) =>
+                                        draft &&
+                                        setDraft({
+                                          ...draft,
+                                          prizePercentage: event.target.value,
+                                        })
+                                      }
+                                      inputProps={{ min: 0, max: 100, step: 0.01 }}
+                                      fullWidth
+                                    />
+                                  </Grid>
+                                  <Grid
+                                    item
+                                    xs={12}
+                                    sm={6}
+                                    md={isCreatePage ? 3 : 4}
+                                  >
+                                    <TextField
+                                      size="small"
+                                      label={t("Session capacity")}
+                                      value={draft?.sessionCapacity ?? ""}
+                                      onChange={(event) =>
+                                        draft &&
+                                        setDraft({
+                                          ...draft,
+                                          sessionCapacity: event.target.value,
+                                        })
+                                      }
+                                      fullWidth
+                                    />
+                                  </Grid>
+                                  {isCreatePage ? (
+                                    <Grid item xs={12} sm={6} md={3}>
+                                      <TextField
+                                        size="small"
+                                        label={t("Prize amount")}
+                                        type="number"
+                                        value={
+                                          draft ? calculatePrizeAmount(draft) : ""
+                                        }
+                                        InputProps={{ readOnly: true }}
+                                        inputProps={{ min: 0.01, step: 0.01 }}
+                                        helperText={
+                                          draft
+                                            ? `${draft.ticketPrice} × ${draft.sessionCapacity} × ${draft.prizePercentage}%`
+                                            : undefined
+                                        }
+                                        fullWidth
+                                      />
+                                    </Grid>
+                                  ) : null}
+                                </Grid>
+                              </Stack>
+                            </Paper>
+                          </Grid>
+
+                          <Grid item xs={12} md={8}>
+                        <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
+                          <Stack spacing={1}>
+                            <Box>
+                              <Typography variant="h6">{t("Session settings")}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {t("Set when sessions are suggested and how many players and tickets each session allows.")}
+                              </Typography>
+                            </Box>
+                            <Grid container spacing={1.5}>
+                        <Grid item xs={12} sm={6}>
                           <TextField
-                            label={t("Room name")}
-                            value={draft?.name ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({ ...draft, name: e.target.value })
-                            }
-                            fullWidth
-                            required
-                          />
-                        </Grid>
-                        <Grid item xs={12} md={6}>
-                          <TextField
-                            label={t("Currency")}
-                            value={draft?.currency ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                currency: e.target.value.toUpperCase(),
-                              })
-                            }
-                            fullWidth
-                            required
-                          />
-                        </Grid>
-                        <Grid item xs={12}>
-                          <TextField
-                            label={t("Description")}
-                            value={draft?.description ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                description: e.target.value,
-                              })
-                            }
-                            fullWidth
-                            multiline
-                            minRows={2}
-                          />
-                        </Grid>
-                        <Grid item xs={12}>
-                          <Typography variant="h6" sx={{ mt: 0.5 }}>
-                            {t("Ticket and session settings")}
-                          </Typography>
-                        </Grid>
-                        <Grid item xs={12} md={4}>
-                          <TextField
-                            label={t("Ticket price")}
-                            value={draft?.ticketPrice ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                ticketPrice: e.target.value,
-                              })
-                            }
-                            fullWidth
-                          />
-                        </Grid>
-                        <Grid item xs={12} md={4}>
-                          <TextField
+                            size="small"
                             label={t("Timezone")}
                             value={draft?.timezone ?? ""}
                             onChange={(e) =>
@@ -764,8 +1041,9 @@ export function RoomsPage() {
                             fullWidth
                           />
                         </Grid>
-                        <Grid item xs={12} md={4}>
+                        <Grid item xs={12} sm={6}>
                           <TextField
+                            size="small"
                             select
                             label={t("Suggested session cadence")}
                             value={draft?.scheduleRule ?? ""}
@@ -794,22 +1072,9 @@ export function RoomsPage() {
                             ))}
                           </TextField>
                         </Grid>
-                        <Grid item xs={12} md={6}>
+                        <Grid item xs={12} sm={6}>
                           <TextField
-                            label={t("Session capacity")}
-                            value={draft?.sessionCapacity ?? ""}
-                            onChange={(e) =>
-                              draft &&
-                              setDraft({
-                                ...draft,
-                                sessionCapacity: e.target.value,
-                              })
-                            }
-                            fullWidth
-                          />
-                        </Grid>
-                        <Grid item xs={12} md={6}>
-                          <TextField
+                            size="small"
                             label={t("Max tickets per player")}
                             value={draft?.maxTicketsPerPlayer ?? ""}
                             onChange={(e) =>
@@ -822,184 +1087,23 @@ export function RoomsPage() {
                             fullWidth
                           />
                         </Grid>
-                        <Grid item xs={12}>
-                          <Stack spacing={1.25}>
-                            <Box
-                              display="flex"
-                              alignItems="center"
-                              justifyContent="space-between"
-                              gap={2}
-                              sx={{ mt: 0.5 }}
-                            >
-                              <div>
-                                <Typography variant="h6">
-                                  {t("Prize setup")}
-                                </Typography>
-                              </div>
-                              <Button
-                                size="small"
-                                onClick={addPrize}
-                                disabled={
-                                  !draft ||
-                                  draft.configuredPrizes.length >=
-                                    patternOptions.length
-                                }
-                              >
-                                {t("Add prize")}
-                              </Button>
-                            </Box>
-                            <Stack spacing={1.5}>
-                              {(draft?.configuredPrizes ?? []).map(
-                                (prize, index) => (
-                                  <Paper
-                                    key={`${prize.prizeType}-${index}`}
-                                    variant="outlined"
-                                    sx={{ p: 1.5, borderRadius: 2 }}
-                                  >
-                                    <Stack spacing={1}>
-                                      <Box
-                                        display="flex"
-                                        alignItems="center"
-                                        justifyContent="space-between"
-                                      >
-                                        <Typography variant="subtitle2">
-                                          {t("Prize {{number}}", {
-                                            number: index + 1,
-                                          })}
-                                        </Typography>
-                                        <Button
-                                          size="small"
-                                          color="error"
-                                          disabled={
-                                            (draft?.configuredPrizes.length ??
-                                              0) <= 1
-                                          }
-                                          onClick={() =>
-                                            setDraft((current) =>
-                                              current
-                                                ? {
-                                                    ...current,
-                                                    configuredPrizes:
-                                                      current.configuredPrizes.filter(
-                                                        (_, prizeIndex) =>
-                                                          prizeIndex !== index,
-                                                      ),
-                                                  }
-                                                : current,
-                                            )
-                                          }
-                                        >
-                                          {t("Remove")}
-                                        </Button>
-                                      </Box>
-                                      <Grid container spacing={1.25}>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            select
-                                            size="small"
-                                            label={t("Pattern")}
-                                            value={prize.prizeType}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                prizeType: event.target
-                                                  .value as PatternValue,
-                                              })
-                                            }
-                                            fullWidth
-                                          >
-                                            {patternOptions.map((option) => (
-                                              <MenuItem
-                                                key={option.value}
-                                                value={option.value}
-                                                disabled={(
-                                                  draft?.configuredPrizes ?? []
-                                                ).some(
-                                                  (other, otherIndex) =>
-                                                    otherIndex !== index &&
-                                                    other.prizeType ===
-                                                      option.value,
-                                                )}
-                                              >
-                                                {t(option.label)}
-                                              </MenuItem>
-                                            ))}
-                                          </TextField>
-                                        </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            size="small"
-                                            label={t("Prize amount")}
-                                            type="number"
-                                            value={prize.amount}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                amount: event.target.value,
-                                              })
-                                            }
-                                            inputProps={{
-                                              min: 0.01,
-                                              step: 0.01,
-                                            }}
-                                            fullWidth
-                                          />
-                                        </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            select
-                                            size="small"
-                                            label={t("Settlement")}
-                                            value={prize.settlementPath}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                settlementPath: event.target
-                                                  .value as SettlementPath,
-                                              })
-                                            }
-                                            fullWidth
-                                          >
-                                            <MenuItem value="PLAYER_WALLET">
-                                              {t("Player wallet")}
-                                            </MenuItem>
-                                            <MenuItem value="AGENT_CASH">
-                                              {t("Agent cash")}
-                                            </MenuItem>
-                                          </TextField>
-                                        </Grid>
-                                        <Grid item xs={12} sm={6}>
-                                          <TextField
-                                            size="small"
-                                            label={t("Legacy winner cap")}
-                                            type="number"
-                                            value={prize.maxWinners}
-                                            onChange={(event) =>
-                                              updatePrize(index, {
-                                                maxWinners: event.target.value,
-                                              })
-                                            }
-                                            inputProps={{ min: 1, step: 1 }}
-                                            disabled
-                                            helperText={t(
-                                              "All earliest same-call winners share the fixed pool; this legacy cap does not limit ties.",
-                                            )}
-                                            fullWidth
-                                          />
-                                        </Grid>
-                                      </Grid>
-                                    </Stack>
-                                  </Paper>
-                                ),
-                              )}
-                            </Stack>
+                            </Grid>
                           </Stack>
-                        </Grid>
-                      </Grid>
+                        </Paper>
+                          </Grid>
+
+                          <Grid item xs={12} md={4}>
                       <Paper
                         variant="outlined"
-                        sx={{ p: 1.5, borderRadius: 2 }}
+                        sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}
                       >
-                        <Typography variant="h6" sx={{ mb: 0.5 }}>
-                          {t("Room rules")}
-                        </Typography>
+                        <Stack spacing={1}>
+                          <Box>
+                            <Typography variant="h6">{t("Availability and rules")}</Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              {t("Review the fixed room behavior and choose whether this room is available to players.")}
+                            </Typography>
+                          </Box>
                         <FormControlLabel
                           control={<Checkbox checked disabled />}
                           label={t(
@@ -1022,11 +1126,21 @@ export function RoomsPage() {
                           }
                           label={t("Room is active")}
                         />
+                        </Stack>
                       </Paper>
+                          </Grid>
+                        </Grid>
+                    </Stack>
                     </Stack>
                   </Grid>
                   {isEditPage ? (
-                    <Grid item xs={12} lg={3}>
+                    <Grid
+                      item
+                      xs={12}
+                      lg={3}
+                      component="aside"
+                      aria-label={t("Room history")}
+                    >
                       <Paper
                         variant="outlined"
                         sx={{
@@ -1039,7 +1153,7 @@ export function RoomsPage() {
                         <Typography variant="subtitle1" sx={{ mb: 1 }}>
                           {t("Room history")}
                         </Typography>
-                        <Stack spacing={2}>
+                        <Stack spacing={1.25}>
                           <Box>
                             <Typography
                               variant="caption"
@@ -1109,18 +1223,15 @@ export function RoomsPage() {
                   display: "flex",
                   justifyContent: "flex-end",
                   gap: 1,
-                  px: { xs: 2, md: 3 },
-                  py: 1.5,
+                  px: { xs: 1.5, md: 2 },
+                  py: 1,
                   borderTop: "1px solid",
                   borderColor: "divider",
                   bgcolor: "grey.50",
                 }}
               >
                 <Button
-                  onClick={() => {
-                    if (hasDraftChanges) setDiscardOpen(true);
-                    else navigate(`/rooms${location.search}`);
-                  }}
+                  onClick={cancelEditor}
                   disabled={pendingSubmit}
                 >
                   {t("Cancel")}
@@ -1129,7 +1240,10 @@ export function RoomsPage() {
                   variant="contained"
                   onClick={() => {
                     if (!draft) return;
-                    const validationError = validateRoomDraft(draft);
+                    const validationDraft = isCreatePage
+                      ? withCalculatedPrizeAmount(draft)
+                      : draft;
+                    const validationError = validateRoomDraft(validationDraft);
                     if (validationError) {
                       setPendingError(validationError);
                       return;
@@ -1146,12 +1260,22 @@ export function RoomsPage() {
           </>
         ) : null}
 
+        <BingoPatternPreviewDialog
+          pattern={patternPreview}
+          patternLabel={
+            patternPreview
+              ? translateAdminValue(patternPreview, t)
+              : ""
+          }
+          onClose={() => setPatternPreview(null)}
+          t={t}
+        />
         <ConfirmDialog
           open={confirmOpen}
           title={title}
           description={
             draft
-              ? formatDraftSummary(draft, t)
+              ? formatDraftSummary(draft, t, isCreatePage)
               : t("This will save the room configuration on the backend.")
           }
           confirmLabel={t("Confirm")}
@@ -1166,8 +1290,9 @@ export function RoomsPage() {
           description={t("Your changes have not been saved. Discard them?")}
           confirmLabel={t("Discard")}
           cancelLabel={t("Keep editing")}
+          destructive
           onCancel={() => setDiscardOpen(false)}
-          onConfirm={() => navigate(`/rooms${location.search}`)}
+          onConfirm={discardEditorChanges}
         />
       </Stack>
     </AdminTablePage>

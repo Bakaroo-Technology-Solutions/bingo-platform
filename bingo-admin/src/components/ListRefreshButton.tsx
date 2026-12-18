@@ -39,6 +39,7 @@ export function ListRefreshButton({ refreshing, onRefresh, label }: ListRefreshB
         <span>
           <IconButton
             ref={buttonRef}
+            data-testid="list-refresh-button"
             aria-label={refreshing ? t("Refreshing") : text}
             onClick={handleRefresh}
             disabled={refreshing}
@@ -53,6 +54,7 @@ export function ListRefreshButton({ refreshing, onRefresh, label }: ListRefreshB
   return (
     <Button
       ref={buttonRef}
+      data-testid="list-refresh-button"
       variant="outlined"
       onClick={handleRefresh}
       disabled={refreshing}

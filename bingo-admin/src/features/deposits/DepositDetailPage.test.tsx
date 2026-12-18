@@ -1,31 +1,32 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approveDeposit, deposit, rejectDeposit, verifyDeposit } from "../../api/admin";
+import { approveDeposit, confirmDeposit, deposit, rejectDeposit } from "../../api/admin";
 import { clearSession, writeSession } from "../../api/session";
 import i18n from "../../i18n";
 import { DepositDetailPage } from "./DepositDetailPage";
 
 vi.mock("../../api/admin", () => ({
   approveDeposit: vi.fn(),
+  confirmDeposit: vi.fn(),
   deposit: vi.fn(),
   rejectDeposit: vi.fn(),
-  verifyDeposit: vi.fn(),
 }));
 
-const approveDepositMock = vi.mocked(approveDeposit);
+const approveMock = vi.mocked(approveDeposit);
+const confirmMock = vi.mocked(confirmDeposit);
 const depositMock = vi.mocked(deposit);
-const rejectDepositMock = vi.mocked(rejectDeposit);
-const verifyDepositMock = vi.mocked(verifyDeposit);
+const rejectMock = vi.mocked(rejectDeposit);
 
-function depositResponse(status = "PENDING") {
+function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
   return {
     id: 32,
     operationId: "deposit-operation-32",
     playerId: 14,
+    receivingBankAccountId: 7,
     playerDisplayName: "Player Name",
     playerPhoneNumber: "+251911000014",
     submittedCashAmount: "100.00",
@@ -38,22 +39,24 @@ function depositResponse(status = "PENDING") {
     reviewedBy: null,
     reviewedAt: null,
     reviewNote: null,
-    verifiedBy: status === "VERIFIED" ? 4 : null,
-    verifiedAt: status === "VERIFIED" ? "2026-10-20T15:08:22Z" : null,
+    verifiedBy: null,
+    verifiedAt: null,
+    statementRecordedByUserId: null,
     paymentInstructions: null,
+    approvalPaymentReference: null,
+    approvalReason: null,
+    approvalMakerUserId: null,
+    approvalSubmittedAt: null,
+    ...overrides,
   } as Awaited<ReturnType<typeof deposit>>;
 }
 
-function verificationResponse(outcome: string) {
-  return { outcome } as Awaited<ReturnType<typeof verifyDeposit>>;
-}
-
-function writeSessionWithRoles(roles: string[]) {
+function staff(roles: string[], id = 5) {
   writeSession({
     accessToken: "test-token",
     tokenType: "Bearer",
     user: {
-      id: 5,
+      id,
       displayName: "Deposit Reviewer",
       phoneNumber: "251911000005",
       roles,
@@ -65,14 +68,14 @@ function writeSessionWithRoles(roles: string[]) {
   });
 }
 
-function createWrapper({ children }: PropsWithChildren) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrapper({ children }: PropsWithChildren) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/deposits/32"]}>
         <Routes>
           <Route path="/deposits/:depositId" element={children} />
-          <Route path="/deposits" element={<div data-testid="deposit-list" />} />
+          <Route path="/deposits" element={<div data-testid="deposit-list-route" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -88,92 +91,112 @@ describe("DepositDetailPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     clearSession();
-    writeSessionWithRoles(["SUPPORT"]);
-    depositMock.mockReset().mockResolvedValue(depositResponse());
-    verifyDepositMock.mockReset().mockResolvedValue(verificationResponse("MATCHED"));
-    approveDepositMock.mockReset().mockResolvedValue(depositResponse("APPROVED"));
-    rejectDepositMock.mockReset().mockResolvedValue(depositResponse("REJECTED"));
+    staff(["SUPPORT"]);
+    depositMock.mockReset().mockResolvedValue(claim());
+    approveMock.mockReset().mockResolvedValue(claim("COMPLETION_PENDING", {
+      approvalPaymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      approvalMakerUserId: 5,
+      approvalSubmittedAt: "2026-10-20T15:07:22Z",
+    }));
+    confirmMock.mockReset().mockResolvedValue(claim("APPROVED"));
+    rejectMock.mockReset().mockResolvedValue(claim("REJECTED"));
   });
 
-  it("verifies and deposits a matched payment for support", async () => {
+  it("records approval details without crediting the wallet", async () => {
     const user = userEvent.setup();
-    render(<DepositDetailPage />, { wrapper: createWrapper });
+    render(<DepositDetailPage />, { wrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Verify and deposit" }));
+    await screen.findByRole("heading", { name: "Deposit details #32" });
+    await user.type(screen.getByRole("textbox", { name: "Payment reference" }), "TXN-8842");
+    await user.click(screen.getByRole("combobox", { name: "Approval reason" }));
+    await user.click(screen.getByRole("option", { name: "Payment reference confirmed" }));
+    await user.click(screen.getByRole("button", { name: "Submit for independent confirmation" }));
 
-    await waitFor(() => expect(verifyDepositMock).toHaveBeenCalledWith(32, "TXN-8842"));
-    await waitFor(() =>
-      expect(approveDepositMock).toHaveBeenCalledWith(32, {
-        reviewNote: "SUPPORT_REFERENCE_MATCHED",
-        idempotencyKey: expect.any(String),
-      }),
-    );
-    expect(await screen.findByText("Deposit approved")).toBeInTheDocument();
+    await waitFor(() => expect(approveMock).toHaveBeenCalledWith(32, {
+      paymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      idempotencyKey: expect.any(String),
+    }));
+    expect(confirmMock).not.toHaveBeenCalled();
+    expect(await screen.findByText("Approval submitted. A different administrator must confirm before the player's wallet is credited.")).toBeInTheDocument();
   });
 
-  it("allows support to reject a deposit with a reason", async () => {
-    const user = userEvent.setup();
-    render(<DepositDetailPage />, { wrapper: createWrapper });
-
-    await user.click(await screen.findByRole("combobox", { name: "Rejection reason" }));
-    await user.click(await screen.findByRole("option", { name: "PAYMENT_REFERENCE_NOT_FOUND" }));
-    await user.click(screen.getByRole("button", { name: "Reject" }));
-
-    await waitFor(() =>
-      expect(rejectDepositMock).toHaveBeenCalledWith(32, {
-        reviewNote: "PAYMENT_REFERENCE_NOT_FOUND",
-        idempotencyKey: expect.any(String),
-      }),
-    );
-  });
-
-  it("prevents duplicate verification requests while the action is pending", async () => {
-    const user = userEvent.setup();
-    let resolveVerification!: (value: Awaited<ReturnType<typeof verifyDeposit>>) => void;
-    verifyDepositMock.mockReturnValue(new Promise((resolve) => { resolveVerification = resolve; }));
-    render(<DepositDetailPage />, { wrapper: createWrapper });
-
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    const verifyButton = screen.getByRole("button", { name: "Verify and deposit" });
-    await user.click(verifyButton);
-    await waitFor(() => expect(verifyButton).toBeDisabled());
-    fireEvent.click(verifyButton);
-
-    expect(verifyDepositMock).toHaveBeenCalledTimes(1);
-    await act(async () => resolveVerification(verificationResponse("NO_MATCH")));
-    expect(await screen.findByText("NO_MATCH")).toBeInTheDocument();
-  });
-
-  it("shows a safe message when verification fails", async () => {
-    const user = userEvent.setup();
-    verifyDepositMock.mockRejectedValue({
-      response: { status: 403, data: { code: "ACCESS_DENIED", message: "Internal authorization detail" } },
+  it("shows a payment reference mismatch beside the payment reference field", async () => {
+    approveMock.mockRejectedValue({
+      config: { url: "/api/v1/admin/deposits/32/approve", method: "post" },
+      response: {
+        status: 400,
+        data: {
+          status: 400,
+          code: "DEPOSIT_PAYMENT_REFERENCE_MISMATCH",
+          message: "The payment reference must match the player's submitted reference",
+        },
+      },
     });
-    render(<DepositDetailPage />, { wrapper: createWrapper });
+    const user = userEvent.setup();
+    render(<DepositDetailPage />, { wrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Verify and deposit" }));
+    await screen.findByRole("heading", { name: "Deposit details #32" });
+    const referenceInput = screen.getByRole("textbox", { name: "Payment reference" });
+    await user.type(referenceInput, "TXN-MISMATCH");
+    await user.click(screen.getByRole("combobox", { name: "Approval reason" }));
+    await user.click(screen.getByRole("option", { name: "Payment reference confirmed" }));
+    await user.click(screen.getByRole("button", { name: "Submit for independent confirmation" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "You don’t have permission to perform this action.",
-    );
+    const error = await screen.findByText("The payment reference must match the player's submitted reference.");
+    expect(referenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(error).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("lets administrators review rejected deposits after verification", async () => {
+  it("requires a different administrator to confirm before the wallet is credited", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
+      approvalPaymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      approvalMakerUserId: 8,
+      approvalSubmittedAt: "2026-10-20T15:07:22Z",
+    }));
     const user = userEvent.setup();
-    writeSessionWithRoles(["ADMIN"]);
-    depositMock.mockResolvedValue(depositResponse("REJECTED"));
-    render(<DepositDetailPage />, { wrapper: createWrapper });
+    render(<DepositDetailPage />, { wrapper });
 
-    await user.type(await screen.findByRole("textbox", { name: "Full payment reference" }), "TXN-8842");
-    await user.click(screen.getByRole("button", { name: "Review and approve" }));
+    expect(await screen.findAllByText("TXN-8842")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Confirm approval and credit wallet" }));
 
-    await waitFor(() =>
-      expect(approveDepositMock).toHaveBeenCalledWith(32, {
-        reviewNote: "ADMIN_REVIEW_APPROVED",
-        idempotencyKey: expect.any(String),
-      }),
-    );
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith(32, expect.any(String)));
+    expect(approveMock).not.toHaveBeenCalled();
+  });
+
+  it("does not allow the approval maker to confirm their own request", async () => {
+    staff(["ADMIN"], 8);
+    depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
+      approvalMakerUserId: 8,
+      approvalPaymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+    }));
+    render(<DepositDetailPage />, { wrapper });
+
+    expect(await screen.findByText("You submitted this approval. A different administrator must confirm it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm approval and credit wallet" })).toBeDisabled();
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("lets support reject a deposit with a selected reason", async () => {
+    const user = userEvent.setup();
+    render(<DepositDetailPage />, { wrapper });
+
+    await screen.findByRole("heading", { name: "Deposit details #32" });
+    await user.click(screen.getByRole("combobox", { name: "Decision" }));
+    await user.click(screen.getByRole("option", { name: "Reject" }));
+    await user.click(screen.getByRole("combobox", { name: "Rejection reason" }));
+    await user.click(screen.getByRole("option", { name: "Payment not settled" }));
+    await user.click(screen.getByRole("button", { name: "Reject deposit" }));
+
+    await waitFor(() => expect(rejectMock).toHaveBeenCalledWith(32, {
+      rejectionReason: "PAYMENT_NOT_SETTLED",
+      idempotencyKey: expect.any(String),
+    }));
+    expect(approveMock).not.toHaveBeenCalled();
   });
 });

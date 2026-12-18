@@ -1,19 +1,213 @@
+import 'package:bingo_player/src/features/game/presentation/ticket_availability_purchase.dart';
+import 'package:bingo_player/src/features/game/presentation/ticket_quantity_dialog.dart';
+import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
+import 'dart:async';
+
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
+import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/support/presentation/support_shortcut.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
+import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
+import 'package:bingo_player/src/features/player_content/presentation/game_history_screen.dart';
 import 'package:bingo_player/src/features/lobby/presentation/ticket_preview_screen.dart';
+import 'package:bingo_player/src/features/lobby/presentation/game_rules_screen.dart';
+import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
+import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
+import 'package:bingo_player/src/features/game/data/game_repository.dart';
+import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
+import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
+import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
+import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
+import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final lobbyRoomsProvider = FutureProvider.autoDispose<List<BingoRoom>>((ref) {
   return ref.read(lobbyRepositoryProvider).getRooms();
 });
+
+final activeSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
+  ref,
+) {
+  return ref.read(lobbyRepositoryProvider).getSessions();
+});
+
+final upcomingSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
+  ref,
+) async {
+  final sessions = await ref.watch(activeSessionsProvider.future);
+  final now = DateTime.now();
+  return sessions
+      .where(
+        (session) =>
+            session.state.toUpperCase() == 'OPEN' &&
+            session.scheduledStartAt.isAfter(now),
+      )
+      .toList();
+});
+
+final liveSessionsProvider = FutureProvider.autoDispose<List<GameSession>>((
+  ref,
+) async {
+  final sessions = await ref.watch(activeSessionsProvider.future);
+  return sessions
+      .where(
+        (session) =>
+            const {'STARTED', 'DRAWING'}.contains(session.state.toUpperCase()),
+      )
+      .toList();
+});
+
+const _maxLobbyHistoryPages = 100;
+
+Future<List<T>> _loadUniquePages<T>({
+  required Future<PageResult<T>> Function(int page, int size) fetch,
+  required Object Function(T) keyOf,
+}) async {
+  final values = <Object, T>{};
+  final fingerprints = <String>{};
+  var completed = false;
+  for (var page = 0; page < _maxLobbyHistoryPages; page++) {
+    final result = await fetch(page, 100);
+    if (result.totalPages > _maxLobbyHistoryPages) {
+      throw StateError('The player history exceeds the supported page limit.');
+    }
+    if (result.content.isEmpty) {
+      completed = true;
+      break;
+    }
+    final fingerprint = result.content.map(keyOf).toSet().toList()..sort();
+    if (!fingerprints.add(fingerprint.join(','))) {
+      completed = true;
+      break;
+    }
+    for (final value in result.content) {
+      values.putIfAbsent(keyOf(value), () => value);
+    }
+    if (result.last) {
+      completed = true;
+      break;
+    }
+  }
+  if (!completed) {
+    throw StateError('The player history exceeds the supported page limit.');
+  }
+  return values.values.toList(growable: false);
+}
+
+final myUnclaimedWinSessionIdsProvider = FutureProvider.autoDispose<Set<int>>((
+  ref,
+) {
+  return ref.read(gameApiProvider).getMyUnclaimedWinSessionIds();
+});
+
+final myWinClaimsProvider = FutureProvider.autoDispose<List<WinClaimRecord>>((
+  ref,
+) async {
+  final repository = ref.read(gameRepositoryProvider);
+  final claims = await _loadUniquePages(
+    fetch: (page, size) => repository.getMyWinClaims(page: page, size: size),
+    keyOf: (claim) => claim.id,
+  );
+  return claims;
+});
+
+final myGameSessionTicketCountsProvider =
+    FutureProvider.autoDispose<
+      ({
+        Map<int, int> ticketCounts,
+        Set<int> unclaimedWinSessionIds,
+        Map<int, List<PlayerGameHistoryItem>> historyEntriesBySession,
+      })
+    >((ref) async {
+      ref.watch(authSessionControllerProvider);
+      final sessionsFuture = ref.watch(activeSessionsProvider.future);
+      final api = ref.read(playerContentApiProvider);
+      final gameApi = ref.read(gameApiProvider);
+      final unclaimedWinSessionIdsFuture = ref
+          .watch(myUnclaimedWinSessionIdsProvider.future)
+          .then<Set<int>?>((ids) => ids, onError: (Object _) => null);
+      final entries = await _loadUniquePages(
+        fetch: (page, size) => api.getGameHistory(page: page, size: size),
+        keyOf: (entry) => entry.ticketId,
+      );
+      final ticketCounts = <int, int>{};
+      final historyEntriesBySession = <int, List<PlayerGameHistoryItem>>{};
+      for (final entry in entries) {
+        ticketCounts.update(
+          entry.sessionId,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+        historyEntriesBySession
+            .putIfAbsent(entry.sessionId, () => <PlayerGameHistoryItem>[])
+            .add(entry);
+      }
+      Set<int> unclaimedWinSessionIds;
+      final unclaimedIds = await unclaimedWinSessionIdsFuture;
+      if (unclaimedIds != null) {
+        unclaimedWinSessionIds = unclaimedIds;
+      } else {
+        // Older backend deployments may not expose the player-wide endpoint
+        // yet. Reconstruct the same result through the existing ticket APIs.
+        final sessions = await sessionsFuture;
+        final claims = await _loadUniquePages(
+          fetch: (page, size) => gameApi.getMyWinClaims(page: page, size: size),
+          keyOf: (claim) => claim.id,
+        );
+
+        unclaimedWinSessionIds = <int>{};
+        final now = DateTime.now();
+        for (final session in sessions.where((session) {
+          final endedAt = session.endedAt;
+          final claimWindowSeconds = session.claimWindowSeconds;
+          return session.state.toUpperCase() == 'CLOSED' &&
+              ticketCounts.containsKey(session.id) &&
+              endedAt != null &&
+              claimWindowSeconds != null &&
+              now.isBefore(endedAt.add(Duration(seconds: claimWindowSeconds)));
+        })) {
+          final tickets = await _loadUniquePages(
+            fetch: (page, size) =>
+                gameApi.getMyTickets(session.id, page: page, size: size),
+            keyOf: (ticket) => ticket.id,
+          );
+          final hasUnclaimedWin = tickets.any(
+            (ticket) => ticket.eligibleClaimPatterns.any(
+              (pattern) => !claims.any(
+                (claim) =>
+                    claim.serverValidationPassed &&
+                    claim.ticketId == ticket.id &&
+                    claim.claimedPattern == pattern,
+              ),
+            ),
+          );
+          if (hasUnclaimedWin) {
+            unclaimedWinSessionIds.add(session.id);
+          }
+        }
+      }
+      return (
+        ticketCounts: ticketCounts,
+        unclaimedWinSessionIds: unclaimedWinSessionIds,
+        historyEntriesBySession: historyEntriesBySession,
+      );
+    });
+
+final lobbySessionUpdatesTransportProvider =
+    Provider<LobbySessionUpdatesTransport>((ref) {
+      return StompLiveGameTransport();
+    });
 
 final roomDetailsProvider = FutureProvider.autoDispose.family<BingoRoom, int>((
   ref,
@@ -27,173 +221,1330 @@ final roomSessionsProvider = FutureProvider.autoDispose
       return ref.read(lobbyRepositoryProvider).getRoomSessions(roomId);
     });
 
-class LobbyScreen extends ConsumerWidget {
+class LobbyScreen extends ConsumerStatefulWidget {
   const LobbyScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final localizations = AppLocalizations.of(context)!;
-    final roomsAsync = ref.watch(lobbyRoomsProvider);
+  ConsumerState<LobbyScreen> createState() => _LobbyScreenState();
+}
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(localizations.roomsTitle),
-        actions: [
-          const SupportShortcut(),
-          IconButton(
-            key: const ValueKey('lobby-refresh-button'),
-            tooltip: localizations.refresh,
-            onPressed: () => ref.invalidate(lobbyRoomsProvider),
-            icon: const Icon(Icons.refresh),
+class _LobbyScreenState extends ConsumerState<LobbyScreen>
+    with WidgetsBindingObserver {
+  late final LobbySessionUpdatesTransport _sessionUpdatesTransport;
+  ProviderSubscription<AuthSessionState>? _authSessionSubscription;
+  Timer? _reconnectTimer;
+  bool _isLobbyVisible = false;
+  bool _isAppActive = true;
+  bool _connecting = false;
+  int _reconnectAttempts = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sessionUpdatesTransport = ref.read(lobbySessionUpdatesTransportProvider);
+    _authSessionSubscription = ref.listenManual(authSessionControllerProvider, (
+      _,
+      next,
+    ) {
+      if (next.isAuthenticated) {
+        _connectSessionUpdates();
+      } else {
+        unawaited(_disconnectSessionUpdates());
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isVisible = TickerMode.valuesOf(context).enabled;
+    if (_isLobbyVisible == isVisible) return;
+    _isLobbyVisible = isVisible;
+    if (_isLobbyVisible && _isAppActive) {
+      unawaited(_refreshSessions());
+      _connectSessionUpdates();
+    } else {
+      unawaited(_disconnectSessionUpdates());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppActive = state == AppLifecycleState.resumed;
+    if (_isAppActive && _isLobbyVisible) {
+      unawaited(_refreshSessions());
+      _connectSessionUpdates();
+    } else {
+      unawaited(_disconnectSessionUpdates());
+    }
+  }
+
+  Future<void> _refreshSessions() async {
+    if (!mounted || !_isAppActive || !_isLobbyVisible) return;
+    ref.invalidate(myGameSessionTicketCountsProvider);
+    ref.invalidate(myWinClaimsProvider);
+    try {
+      await Future.wait([
+        ref.refresh(activeSessionsProvider.future),
+        ref.refresh(upcomingSessionsProvider.future),
+        ref.refresh(liveSessionsProvider.future),
+      ]);
+    } on Object {
+      // Each tab renders its own provider error state.
+    }
+  }
+
+  void _connectSessionUpdates() {
+    if (!mounted ||
+        !_isAppActive ||
+        !_isLobbyVisible ||
+        _connecting ||
+        _sessionUpdatesTransport.isConnected) {
+      return;
+    }
+    final authSession = ref.read(authSessionControllerProvider).session;
+    if (authSession == null || authSession.isExpired) return;
+    final uri = ref.read(appConfigProvider).liveGameWebSocketUri;
+    if (uri == null) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: StateError('The live-game WebSocket URL is unavailable.'),
+          library: 'bingo_player',
+          context: ErrorDescription('connecting to lobby session updates'),
+        ),
+      );
+      return;
+    }
+
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _connecting = true;
+    unawaited(
+      _sessionUpdatesTransport
+          .connectToSessionUpdates(
+            uri: uri,
+            accessToken: authSession.accessToken,
+            onSessionChanged: () => unawaited(_refreshSessions()),
+            onError: _scheduleReconnect,
+            onDisconnected: _scheduleReconnect,
+          )
+          .then((_) {
+            if (!mounted) return;
+            _reconnectAttempts = 0;
+            unawaited(_refreshSessions());
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            _scheduleReconnect(error);
+          })
+          .whenComplete(() {
+            _connecting = false;
+          }),
+    );
+  }
+
+  void _scheduleReconnect([Object? error]) {
+    if (!mounted ||
+        !_isAppActive ||
+        !_isLobbyVisible ||
+        _reconnectTimer != null) {
+      return;
+    }
+    if (error != null) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          library: 'bingo_player',
+          context: ErrorDescription('connecting to lobby session updates'),
+        ),
+      );
+    }
+    final delaySeconds = 1 << _reconnectAttempts.clamp(0, 4).toInt();
+    _reconnectAttempts++;
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
+      _reconnectTimer = null;
+      _connectSessionUpdates();
+    });
+  }
+
+  Future<void> _disconnectSessionUpdates() async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    try {
+      await _sessionUpdatesTransport.disconnect();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'bingo_player',
+          context: ErrorDescription('disconnecting lobby session updates'),
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _authSessionSubscription?.close();
+    unawaited(_disconnectSessionUpdates());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    final sessionsAsync = ref.watch(activeSessionsProvider);
+    final purchasesEnabled = ref
+        .watch(appConfigProvider)
+        .playerTicketPurchasesEnabled;
+
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          bottom: TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: localizations.myGamesTab),
+              Tab(text: localizations.upcomingGamesTab),
+              Tab(text: localizations.liveGamesTab),
+            ],
           ),
-        ],
-      ),
-      body: ResponsiveContent(
-        child: roomsAsync.when(
-          skipLoadingOnRefresh: false,
-          loading: () => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-                Text(localizations.loading),
-              ],
+          actions: [
+            const SupportShortcut(),
+            IconButton(
+              tooltip: localizations.gameHistoryTitle,
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GameHistoryScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.sports_esports_outlined),
             ),
-          ),
-          error: (error, stack) => AppStatusView(
-            title: localizations.errorGeneric,
-            message: localizations.lobbyLoadError,
-            onAction: () => ref.invalidate(lobbyRoomsProvider),
-          ),
-          data: (rooms) => RefreshIndicator(
-            onRefresh: () async => ref.invalidate(lobbyRoomsProvider),
-            child: rooms.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 120),
-                      AppStatusView(
-                        title: localizations.lobbyEmptyTitle,
-                        message: localizations.lobbyEmptyBody,
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    key: const ValueKey('lobby-rooms-list'),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(16),
-                    itemCount: rooms.length,
-                    itemBuilder: (context, index) {
-                      final room = rooms[index];
-                      final colors = Theme.of(context).colorScheme;
-                      final isDark =
-                          Theme.of(context).brightness == Brightness.dark;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: SectionCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      room.name,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleLarge,
+            IconButton(
+              key: const ValueKey('lobby-refresh-button'),
+              tooltip: localizations.refresh,
+              onPressed: () => unawaited(_refreshSessions()),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: ResponsiveContent(
+          child: sessionsAsync.when(
+            skipLoadingOnRefresh: sessionsAsync.hasValue,
+            loading: () => Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text(localizations.loading),
+                ],
+              ),
+            ),
+            error: (error, stack) => AppStatusView(
+              title: localizations.errorGeneric,
+              message: localizations.lobbyLoadError,
+              onAction: () => unawaited(_refreshSessions()),
+            ),
+            data: (sessions) => TabBarView(
+              children: [
+                _MyGamesTab(
+                  sessions: sessions,
+                  onRefresh: _refreshSessions,
+                  purchasesEnabled: purchasesEnabled,
+                ),
+                Consumer(
+                  builder: (context, ref, child) {
+                    final ticketCountsAsync =
+                        ref.watch(authSessionControllerProvider).isAuthenticated
+                        ? ref.watch(myGameSessionTicketCountsProvider)
+                        : null;
+                    return ref
+                        .watch(upcomingSessionsProvider)
+                        .when(
+                          skipLoadingOnRefresh: true,
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (error, stack) => AppStatusView(
+                            title: localizations.errorGeneric,
+                            message: localizations.lobbyLoadError,
+                            onAction: () => unawaited(_refreshSessions()),
+                          ),
+                          data: (upcomingSessions) {
+                            upcomingSessions.sort(
+                              (a, b) => a.scheduledStartAt.compareTo(
+                                b.scheduledStartAt,
+                              ),
+                            );
+                            final sessions = ticketCountsAsync == null
+                                ? _SessionList(
+                                    sessions: upcomingSessions,
+                                    emptyTitle: localizations.noUpcomingGames,
+                                    emptyBody: localizations.lobbyEmptyBody,
+                                    onRefresh: _refreshSessions,
+                                    onBuy: (session) => buySessionTickets(
+                                      context,
+                                      ref,
+                                      session,
                                     ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
+                                    purchasesEnabled: purchasesEnabled,
+                                  )
+                                : ticketCountsAsync.when(
+                                    skipLoadingOnRefresh: true,
+                                    skipLoadingOnReload: true,
+                                    loading: () => const Center(
+                                      child: CircularProgressIndicator(),
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: room.active
-                                          ? (isDark
-                                                ? colors.secondaryContainer
-                                                : const Color(0xFFEAF8EE))
-                                          : (isDark
-                                                ? colors.surfaceContainerHigh
-                                                : const Color(0xFFF1F3F7)),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      room.active
-                                          ? localizations.roomStatusActive
-                                          : localizations.roomStatusInactive,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12,
-                                        color: room.active
-                                            ? (isDark
-                                                  ? colors.onSecondaryContainer
-                                                  : const Color(0xFF167639))
-                                            : (isDark
-                                                  ? colors.onSurfaceVariant
-                                                  : const Color(0xFF667084)),
+                                    error: (error, stack) => AppStatusView(
+                                      title: localizations.errorGeneric,
+                                      message:
+                                          localizations.gameHistoryLoadError,
+                                      onAction: () => ref.invalidate(
+                                        myGameSessionTicketCountsProvider,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              if (room.description?.isNotEmpty == true) ...[
-                                const SizedBox(height: 8),
-                                Text(room.description!),
-                              ],
-                              const SizedBox(height: 12),
-                              Text(
-                                '${room.ticketPrice} ${room.currency}',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineSmall,
-                              ),
-                              Text(
-                                localizations.roomPriceLabel,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: 16),
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 8,
-                                children: [
-                                  _InfoChip(
-                                    label: localizations.roomCapacityLabel,
-                                    value: room.sessionCapacity.toString(),
-                                  ),
-                                  _InfoChip(
-                                    label: localizations.roomScheduleLabel,
-                                    value: room.scheduleRule,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  key: ValueKey('room-details-${room.id}'),
-                                  onPressed: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          RoomDetailsScreen(roomId: room.id),
+                                    data: (myGames) => _SessionList(
+                                      sessions: upcomingSessions,
+                                      ownedTicketCounts: myGames.ticketCounts,
+                                      emptyTitle: localizations.noUpcomingGames,
+                                      emptyBody: localizations.lobbyEmptyBody,
+                                      onRefresh: _refreshSessions,
+                                      onBuy: (session) => buySessionTickets(
+                                        context,
+                                        ref,
+                                        session,
+                                      ),
+                                      purchasesEnabled: purchasesEnabled,
                                     ),
-                                  ),
-                                  icon: const Icon(Icons.arrow_forward_rounded),
-                                  label: Text(localizations.roomDetails),
-                                ),
-                              ),
-                            ],
-                          ),
+                                  );
+                            return sessions;
+                          },
+                        );
+                  },
+                ),
+                Consumer(
+                  builder: (context, ref, child) => ref
+                      .watch(liveSessionsProvider)
+                      .when(
+                        skipLoadingOnRefresh: true,
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (error, stack) => AppStatusView(
+                          title: localizations.errorGeneric,
+                          message: localizations.lobbyLoadError,
+                          onAction: () => unawaited(_refreshSessions()),
                         ),
-                      );
-                    },
-                  ),
+                        data: (liveSessions) => _SessionList(
+                          watchOnly: true,
+                          sessions: liveSessions
+                            ..sort(
+                              (a, b) => a.scheduledStartAt.compareTo(
+                                b.scheduledStartAt,
+                              ),
+                            ),
+                          emptyTitle: localizations.noLiveGames,
+                          emptyBody: localizations.lobbyEmptyBody,
+                          onRefresh: _refreshSessions,
+                          onBuy: null,
+                          purchasesEnabled: purchasesEnabled,
+                        ),
+                      ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _MyGamesTab extends ConsumerStatefulWidget {
+  const _MyGamesTab({
+    required this.sessions,
+    required this.onRefresh,
+    required this.purchasesEnabled,
+  });
+
+  final List<GameSession> sessions;
+  final Future<void> Function() onRefresh;
+  final bool purchasesEnabled;
+
+  @override
+  ConsumerState<_MyGamesTab> createState() => _MyGamesTabState();
+}
+
+class _MyGamesTabState extends ConsumerState<_MyGamesTab> {
+  Future<void> _openCompletedGame(int sessionId) async {
+    final localizations = AppLocalizations.of(context)!;
+    final GameSession session;
+    try {
+      session = await ref.read(lobbyRepositoryProvider).getSession(sessionId);
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(localizations.errorGeneric)));
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SessionDetailScreen(session: session),
+      ),
+    );
+    if (mounted) await widget.onRefresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    return ref
+        .watch(myGameSessionTicketCountsProvider)
+        .when(
+          skipLoadingOnRefresh: true,
+          skipLoadingOnReload: true,
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stack) => AppStatusView(
+            title: localizations.errorGeneric,
+            message: localizations.gameHistoryLoadError,
+            onAction: () => ref.invalidate(myGameSessionTicketCountsProvider),
+          ),
+          data: (myGames) {
+            final activeSessions =
+                widget.sessions
+                    .where(
+                      (session) =>
+                          myGames.ticketCounts.containsKey(session.id) &&
+                          const {
+                            'OPEN',
+                            'STARTED',
+                            'DRAWING',
+                          }.contains(session.state.toUpperCase()),
+                    )
+                    .toList()
+                  ..sort(
+                    (a, b) => a.scheduledStartAt.compareTo(b.scheduledStartAt),
+                  );
+            return _MyGamesList(
+              activeSessions: activeSessions,
+              historyEntriesBySession: myGames.historyEntriesBySession,
+              ticketCounts: myGames.ticketCounts,
+              sessions: widget.sessions,
+              unclaimedWinSessionIds: myGames.unclaimedWinSessionIds,
+              onRefresh: widget.onRefresh,
+              onOpenGame: _openCompletedGame,
+              onBuyMore: (session) => buySessionTickets(context, ref, session),
+              purchasesEnabled: widget.purchasesEnabled,
+            );
+          },
+        );
+  }
+}
+
+class _MyGamesList extends ConsumerWidget {
+  const _MyGamesList({
+    required this.activeSessions,
+    required this.onBuyMore,
+    required this.purchasesEnabled,
+    required this.historyEntriesBySession,
+    required this.ticketCounts,
+    required this.sessions,
+    required this.unclaimedWinSessionIds,
+    required this.onRefresh,
+    required this.onOpenGame,
+  });
+
+  final List<GameSession> activeSessions;
+  final ValueChanged<GameSession> onBuyMore;
+  final bool purchasesEnabled;
+  final Map<int, List<PlayerGameHistoryItem>> historyEntriesBySession;
+  final Map<int, int> ticketCounts;
+  final List<GameSession> sessions;
+  final Set<int> unclaimedWinSessionIds;
+  final Future<void> Function() onRefresh;
+  final ValueChanged<int> onOpenGame;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localizations = AppLocalizations.of(context)!;
+    final now = DateTime.now();
+    final cutoff = now.subtract(const Duration(days: 7));
+    final completedGames =
+        historyEntriesBySession.entries.where((entry) {
+          final endedAt = entry.value.first.endedAt;
+          return const {
+                'CLOSED',
+                'SETTLED',
+              }.contains(entry.value.first.sessionState.toUpperCase()) &&
+              endedAt != null &&
+              !endedAt.isBefore(cutoff) &&
+              !endedAt.isAfter(now);
+        }).toList()..sort(
+          (a, b) => b.value.first.endedAt!.compareTo(a.value.first.endedAt!),
+        );
+    final claimsAsync = ref.watch(myWinClaimsProvider);
+    final claims = claimsAsync.valueOrNull ?? const <WinClaimRecord>[];
+    final claimsBySession = <int, List<WinClaimRecord>>{};
+    for (final claim in claims) {
+      claimsBySession.putIfAbsent(claim.sessionId, () => []).add(claim);
+    }
+
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        children: [
+          Text(
+            localizations.activeGamesFilter,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          if (activeSessions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                localizations.noMyGames,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
+            _SessionList(
+              sessions: activeSessions,
+              ownedTicketCounts: ticketCounts,
+              onBuyMore: onBuyMore,
+              emptyTitle: localizations.noMyGames,
+              emptyBody: localizations.myGamesEmptyBody,
+              onRefresh: onRefresh,
+              onBuy: null,
+              purchasesEnabled: purchasesEnabled,
+              embedded: true,
+            ),
+          const SizedBox(height: 8),
+          Text(
+            localizations.recentCompletedGames,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+
+          SizedBox(
+            height: 4,
+            child: claimsAsync.isLoading
+                ? const LinearProgressIndicator()
+                : null,
+          ),
+          if (claimsAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TextButton.icon(
+                onPressed: () => ref.invalidate(myWinClaimsProvider),
+                icon: const Icon(Icons.refresh),
+                label: Text(localizations.winClaimsLoadError),
+              ),
+            ),
+          if (completedGames.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                localizations.noCompletedGames,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
+            for (final game in completedGames)
+              _CompletedGameCard(
+                sessionId: game.key,
+                entries: game.value,
+                ticketCount: ticketCounts[game.key] ?? game.value.length,
+                session: sessions
+                    .where((session) => session.id == game.key)
+                    .firstOrNull,
+                unclaimedWin: unclaimedWinSessionIds.contains(game.key),
+                claims: claimsBySession[game.key] ?? const [],
+                onOpenGame: onOpenGame,
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompletedGameCard extends StatelessWidget {
+  const _CompletedGameCard({
+    required this.sessionId,
+    required this.entries,
+    required this.ticketCount,
+    required this.session,
+    required this.unclaimedWin,
+    required this.claims,
+    required this.onOpenGame,
+  });
+
+  final int sessionId;
+  final List<PlayerGameHistoryItem> entries;
+  final int ticketCount;
+  final GameSession? session;
+  final bool unclaimedWin;
+  final List<WinClaimRecord> claims;
+  final ValueChanged<int> onOpenGame;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    final claimDeadline =
+        session?.endedAt != null && session?.claimWindowSeconds != null
+        ? session!.endedAt!.add(Duration(seconds: session!.claimWindowSeconds!))
+        : null;
+    final claimSummaries = claims
+        .map(
+          (claim) => (
+            label:
+                '${claim.claimedPattern.replaceAll('_', ' ')}: ${_playerWinClaimStatus(localizations, claim)}',
+            tone: _claimStatusTone(claim),
+          ),
+        )
+        .toSet()
+        .toList();
+    final theme = Theme.of(context);
+    final fallbackStatus = unclaimedWin
+        ? claimDeadline != null
+              ? '${localizations.claimAvailableUntil} · ${EthiopianDateTime.deviceDateTime(claimDeadline, languageCode: Localizations.localeOf(context).languageCode)}'
+              : localizations.claimAvailable
+        : localizations.completedGamesFilter;
+    final action = unclaimedWin
+        ? localizations.claimPrize
+        : localizations.viewGame;
+    return Card(
+      key: ValueKey('completed-game-$sessionId'),
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        key: ValueKey('completed-game-action-$sessionId'),
+        onTap: () => onOpenGame(sessionId),
+        child: Semantics(
+          button: true,
+          label: action,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entries.first.sessionName.isEmpty
+                            ? entries.first.roomName
+                            : entries.first.sessionName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 2,
+                        children: [
+                          if (entries.first.roomName !=
+                              entries.first.sessionName)
+                            Text(
+                              entries.first.roomName,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          Text(
+                            '${localizations.ticketCountLabel}: $ticketCount',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: claimSummaries.isNotEmpty
+                            ? [
+                                for (var i = 0; i < claimSummaries.length; i++)
+                                  _GameStatusBadge(
+                                    key: ValueKey(
+                                      'game-status-$sessionId-${claimSummaries[i].tone.name}-$i',
+                                    ),
+                                    label: claimSummaries[i].label,
+                                    tone: claimSummaries[i].tone,
+                                  ),
+                              ]
+                            : [
+                                _GameStatusBadge(
+                                  key: ValueKey(
+                                    'game-status-$sessionId-${unclaimedWin ? 'available' : 'completed'}',
+                                  ),
+                                  label: fallbackStatus,
+                                  tone: unclaimedWin
+                                      ? _GameStatusTone.available
+                                      : _GameStatusTone.completed,
+                                ),
+                              ],
+                      ),
+                      if (unclaimedWin)
+                        Text(
+                          localizations.claimPrize,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: action,
+                  child: Icon(
+                    unclaimedWin
+                        ? Icons.emoji_events_outlined
+                        : Icons.chevron_right,
+                    size: 22,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _GameStatusTone {
+  pending,
+  paid,
+  completed,
+  approved,
+  rejected,
+  expired,
+  available,
+}
+
+_GameStatusTone _claimStatusTone(WinClaimRecord claim) {
+  switch (claim.prizeStatus?.toUpperCase()) {
+    case 'SETTLED':
+      return _GameStatusTone.paid;
+    case 'EXPIRED':
+    case 'VOID':
+      return _GameStatusTone.expired;
+  }
+  return switch (claim.status.toUpperCase()) {
+    'REJECTED' || 'FAILED_SERVER_VALIDATION' => _GameStatusTone.rejected,
+    'EXPIRED' || 'VOID' => _GameStatusTone.expired,
+    'APPROVED' =>
+      claim.prizeStatus?.toUpperCase() == 'PENDING'
+          ? _GameStatusTone.pending
+          : _GameStatusTone.approved,
+    _ => _GameStatusTone.pending,
+  };
+}
+
+class _GameStatusBadge extends StatelessWidget {
+  const _GameStatusBadge({super.key, required this.label, required this.tone});
+  final String label;
+  final _GameStatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (background, foreground, icon) = switch (tone) {
+      _GameStatusTone.pending || _GameStatusTone.available => (
+        dark ? const Color(0xFF493814) : const Color(0xFFFFF3CD),
+        dark ? const Color(0xFFFFE199) : const Color(0xFF7A4700),
+        tone == _GameStatusTone.available
+            ? Icons.emoji_events_outlined
+            : Icons.schedule,
+      ),
+      _GameStatusTone.paid || _GameStatusTone.approved => (
+        dark ? const Color(0xFF153C2A) : const Color(0xFFE6F4EA),
+        dark ? const Color(0xFF90DFA9) : const Color(0xFF146C43),
+        Icons.check_circle_outline,
+      ),
+      _GameStatusTone.completed => (
+        dark ? const Color(0xFF142F50) : const Color(0xFFE8F0FE),
+        dark ? const Color(0xFFABCAFF) : const Color(0xFF1A4C8B),
+        Icons.task_alt,
+      ),
+      _GameStatusTone.rejected => (
+        dark ? const Color(0xFF4E2020) : const Color(0xFFFEE2E2),
+        dark ? const Color(0xFFFFB4AB) : const Color(0xFF991B1B),
+        Icons.cancel_outlined,
+      ),
+      _GameStatusTone.expired => (
+        dark ? const Color(0xFF2D3440) : const Color(0xFFE8EBEF),
+        dark ? const Color(0xFFC3C9D3) : const Color(0xFF465362),
+        Icons.event_busy_outlined,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: foreground),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _playerWinClaimStatus(
+  AppLocalizations localizations,
+  WinClaimRecord claim,
+) {
+  switch (claim.prizeStatus?.toUpperCase()) {
+    case 'SETTLED':
+      return localizations.prizePaid;
+    case 'EXPIRED':
+      return localizations.prizeExpired;
+    case 'VOID':
+      return localizations.prizeVoid;
+  }
+  return switch (claim.status.toUpperCase()) {
+    'PENDING_REVIEW' => localizations.claimPatternPending,
+    'APPROVED' =>
+      claim.prizeStatus?.toUpperCase() == 'PENDING'
+          ? localizations.statusPending
+          : localizations.claimPatternApproved,
+    'REJECTED' => localizations.claimPatternRejected,
+    'FAILED_SERVER_VALIDATION' => localizations.claimPatternFailed,
+    'EXPIRED' => localizations.prizeExpired,
+    'VOID' => localizations.prizeVoid,
+    _ => localizations.statusPending,
+  };
+}
+
+class _SessionList extends StatelessWidget {
+  const _SessionList({
+    required this.sessions,
+    required this.emptyTitle,
+    required this.emptyBody,
+    required this.onRefresh,
+    required this.onBuy,
+    required this.purchasesEnabled,
+    this.watchOnly = false,
+    this.embedded = false,
+    this.ownedTicketCounts,
+    this.onBuyMore,
+  });
+  final List<GameSession> sessions;
+  final String emptyTitle;
+  final String emptyBody;
+  final Future<void> Function() onRefresh;
+  final ValueChanged<GameSession>? onBuy;
+  final bool purchasesEnabled;
+  final bool watchOnly;
+  final bool embedded;
+  final Map<int, int>? ownedTicketCounts;
+  final ValueChanged<GameSession>? onBuyMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    final list = sessions.isEmpty
+        ? ListView(
+            shrinkWrap: embedded,
+            physics: embedded
+                ? const NeverScrollableScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(),
+            children: [
+              const SizedBox(height: 120),
+              AppStatusView(title: emptyTitle, message: emptyBody),
+            ],
+          )
+        : ListView.builder(
+            key: ValueKey(
+              'player-sessions-${onBuy == null ? 'history' : 'upcoming'}',
+            ),
+            shrinkWrap: embedded,
+            physics: embedded
+                ? const NeverScrollableScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(),
+            padding: embedded ? EdgeInsets.zero : const EdgeInsets.all(16),
+            itemCount: sessions.length,
+            itemBuilder: (context, index) {
+              final session = sessions[index];
+              final isLive = const {
+                'STARTED',
+                'DRAWING',
+              }.contains(session.state.toUpperCase());
+              final ownedTicketCount = ownedTicketCounts?[session.id];
+              final salesCutoff =
+                  session.ticketSalesCutoffAt ??
+                  (session.ticketSalesCloseOnSessionStart == true
+                      ? session.scheduledStartAt
+                      : null);
+              final canBuyMore =
+                  ownedTicketCount != null &&
+                  onBuyMore != null &&
+                  purchasesEnabled &&
+                  session.state.toUpperCase() == 'OPEN' &&
+                  session.availableSeats > 0 &&
+                  (session.maxTicketsPerPlayer == null ||
+                      ownedTicketCount < session.maxTicketsPerPlayer!) &&
+                  (salesCutoff == null || DateTime.now().isBefore(salesCutoff));
+              if (embedded) {
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        key: ValueKey('live-game-${session.id}'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
+                        title: Text(
+                          session.sessionName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${localizations.ticketCountLabel}: $ownedTicketCount',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            Text(
+                              isLive
+                                  ? localizations.liveGameTitle
+                                  : '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                        trailing: Tooltip(
+                          message: isLive
+                              ? localizations.liveGameTitle
+                              : localizations.myTicketsTitle,
+                          child: const Icon(Icons.chevron_right, size: 22),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                SessionDetailScreen(session: session),
+                          ),
+                        ),
+                      ),
+                      if (canBuyMore)
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton.icon(
+                            key: ValueKey('buy-more-tickets-${session.id}'),
+                            onPressed: () => onBuyMore!(session),
+                            icon: const Icon(
+                              Icons.add_shopping_cart_outlined,
+                              size: 18,
+                            ),
+                            label: Text(localizations.buyMoreTicketsButton),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.sessionName,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(session.scheduledStartAt, languageCode: Localizations.localeOf(context).languageCode)}',
+                      ),
+                      if (ownedTicketCount != null)
+                        Text(
+                          '${localizations.ticketCountLabel}: $ownedTicketCount',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            '${localizations.roomPriceLabel}: ${formatCurrencyAmount(session.ticketPrice, session.currency, localizations.localeName)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (onBuy != null) ...[
+                            Text(
+                              '${localizations.availableSeatsLabel}: ${session.availableSeats}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            Text(
+                              '${localizations.gamePatterns}: ${session.configuredPatterns.isEmpty ? localizations.ticketPatternsUnavailable : session.configuredPatterns.map((pattern) => pattern.replaceAll('_', ' ')).join(', ')}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            Text(
+                              '${localizations.prizeLabel}: ${session.configuredPrizes.isEmpty ? '—' : session.configuredPrizes.map((prize) => '${prize.prizeType.replaceAll('_', ' ')} ${formatCurrencyAmount(prize.amount, session.currency, localizations.localeName)}').join(' · ')}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              key: ValueKey('session-details-${session.id}'),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      GameRulesScreen(session: session),
+                                ),
+                              ),
+                              child: Text(localizations.gameRules),
+                            ),
+                          ),
+                          if (onBuy != null) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton(
+                                key: ValueKey('buy-tickets-${session.id}'),
+                                onPressed:
+                                    session.availableSeats > 0 &&
+                                        purchasesEnabled
+                                    ? () => onBuy!(session)
+                                    : () {
+                                        final message =
+                                            session.availableSeats <= 0
+                                            ? localizations.ticketsSoldOutTitle
+                                            : localizations
+                                                  .ticketPurchaseDisabledBody;
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(content: Text(message)),
+                                        );
+                                      },
+                                child: Text(
+                                  ownedTicketCount != null &&
+                                          ownedTicketCount > 0
+                                      ? localizations.buyMoreTicketsButton
+                                      : localizations.buyTicketsButton,
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton.icon(
+                                key: ValueKey('live-game-${session.id}'),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => watchOnly
+                                        ? WatchGameScreen(session: session)
+                                        : SessionDetailScreen(session: session),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.sports_esports_outlined),
+                                label: Text(
+                                  watchOnly
+                                      ? 'Watch game'
+                                      : isLive
+                                      ? localizations.liveGameTitle
+                                      : localizations.myTicketsTitle,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (canBuyMore)
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton.icon(
+                            key: ValueKey('buy-more-tickets-${session.id}'),
+                            onPressed: () => onBuyMore!(session),
+                            icon: const Icon(Icons.add_shopping_cart_outlined),
+                            label: Text(localizations.buyMoreTicketsButton),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+    return embedded
+        ? list
+        : RefreshIndicator(onRefresh: onRefresh, child: list);
+  }
+}
+
+Future<void> buySessionTickets(
+  BuildContext context,
+  WidgetRef ref,
+  GameSession session, {
+  bool openGameAfterPurchase = true,
+}) async {
+  final localizations = AppLocalizations.of(context)!;
+  final int owned;
+  try {
+    owned =
+        (await ref
+                .read(gameRepositoryProvider)
+                .getMyTickets(session.id, page: 0, size: 1))
+            .totalElements;
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(localizations.errorGeneric)));
+    }
+    return;
+  }
+  final remainingCapacity = session.availableSeats;
+  final remainingPlayerLimit = session.maxTicketsPerPlayer == null
+      ? remainingCapacity
+      : session.maxTicketsPerPlayer! - owned;
+  final maxQuantity = remainingPlayerLimit.clamp(0, remainingCapacity).toInt();
+  if (maxQuantity == 0) {
+    if (context.mounted) {
+      final message = session.availableSeats == 0
+          ? localizations.ticketsSoldOutTitle
+          : localizations.ticketLimitReachedTitle;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final selected = await showTicketQuantityDialog(
+    context: context,
+    session: session,
+    maxQuantity: maxQuantity,
+    submitLabel: localizations.buyTicketsButton,
+  );
+  if (selected == null || !context.mounted) return;
+  var confirmedQuantity = selected;
+  var confirmedSession = session;
+  var insufficientBalance = false;
+  try {
+    final result = await purchaseAvailableTickets(
+      context: context,
+      initialSession: session,
+      requestedCount: selected,
+      loadSession: () =>
+          ref.read(gameRepositoryProvider).getSession(session.id),
+      purchase: (count, quote) async {
+        confirmedQuantity = count;
+        confirmedSession = quote;
+        return runWithProgressDialog<PurchaseFlowResult?>(
+          context: context,
+          message: localizations.loading,
+          operation: () async {
+            final wallet = await ref
+                .read(walletRepositoryProvider)
+                .getBalance();
+            final total = quote.ticketPrice * count;
+            if (wallet.totalBalance < total) {
+              insufficientBalance = true;
+              return null;
+            }
+            final controllerSubscription = ref.listenManual(
+              liveGameControllerProvider(session.id),
+              (_, _) {},
+            );
+            try {
+              return await ref
+                  .read(liveGameControllerProvider(session.id).notifier)
+                  .purchaseTickets(
+                    count,
+                    expectedTicketPrice: quote.ticketPrice,
+                    expectedCurrency: quote.currency,
+                  );
+            } finally {
+              controllerSubscription.close();
+            }
+          },
+        );
+      },
+    );
+    if (!context.mounted) return;
+    if (result == null) {
+      if (!insufficientBalance) return;
+      final total = confirmedSession.ticketPrice * confirmedQuantity;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final colors = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            icon: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.account_balance_wallet_outlined,
+                color: colors.onErrorContainer,
+              ),
+            ),
+            title: Text(
+              localizations.balanceTitle,
+              textAlign: TextAlign.center,
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    localizations.insufficientTicketBalance(
+                      formatCurrencyAmount(
+                        total,
+                        null,
+                        localizations.localeName,
+                        minimumFractionDigits: 2,
+                      ),
+                      confirmedSession.currency,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.phone_android_rounded,
+                          color: colors.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            localizations.insufficientBalanceDepositPrompt,
+                            style: TextStyle(color: colors.onPrimaryContainer),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(localizations.cancel),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.add_card_rounded),
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  if (!context.mounted) return;
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DepositSubmissionScreen(),
+                    ),
+                  );
+                },
+                label: Text(localizations.depositWithTelebirrButton),
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+    ref.invalidate(walletBalanceProvider);
+    ref.invalidate(activeSessionsProvider);
+    ref.invalidate(upcomingSessionsProvider);
+    ref.invalidate(myGameSessionTicketCountsProvider);
+    final purchased = result.purchasedCount > 0;
+    final resultMessage = result.error == null
+        ? localizations.ticketsPurchasedCount(result.purchasedCount)
+        : '${purchased ? '${localizations.ticketsPurchasedCount(result.purchasedCount)}. ' : ''}${result.error!.userMessage(localizations)}';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          purchased ? Icons.check_circle_outline : Icons.error_outline,
+          color: purchased
+              ? Theme.of(dialogContext).colorScheme.primary
+              : Theme.of(dialogContext).colorScheme.error,
+        ),
+        title: Text(
+          purchased
+              ? localizations.purchaseSuccess
+              : localizations.errorGeneric,
+        ),
+        content: Text(resultMessage),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(localizations.confirm),
+          ),
+        ],
+      ),
+    );
+    if (result.purchasedCount > 0 && context.mounted && openGameAfterPurchase) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => SessionDetailScreen(session: session),
+        ),
+      );
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(localizations.errorGeneric)));
+    }
   }
 }
 
@@ -246,7 +1597,11 @@ class RoomDetailsScreen extends ConsumerWidget {
                       const SizedBox(height: 12),
                       _DetailLine(
                         localizations.roomPriceLabel,
-                        '${room.ticketPrice} ${room.currency}',
+                        formatCurrencyAmount(
+                          room.ticketPrice,
+                          room.currency,
+                          localizations.localeName,
+                        ),
                       ),
                       _DetailLine(
                         localizations.roomScheduleLabel,
@@ -324,11 +1679,20 @@ class _SessionCard extends StatelessWidget {
       'CLOSED',
       'SETTLED',
     }.contains(session.state.toUpperCase());
-    final canOpenLiveGame = const {
-      'OPEN',
-      'STARTED',
-      'DRAWING',
-    }.contains(session.state.toUpperCase());
+    final hasOpenClaimWindow =
+        session.state.toUpperCase() == 'CLOSED' &&
+        session.endedAt != null &&
+        session.claimWindowSeconds != null &&
+        DateTime.now().isBefore(
+          session.endedAt!.add(Duration(seconds: session.claimWindowSeconds!)),
+        );
+    final canOpenLiveGame =
+        hasOpenClaimWindow ||
+        const {
+          'OPEN',
+          'STARTED',
+          'DRAWING',
+        }.contains(session.state.toUpperCase());
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,14 +1711,18 @@ class _SessionCard extends StatelessWidget {
           ),
           _DetailLine(
             localizations.sessionSchedule,
-            EthiopianDateTime.dateTime(
+            EthiopianDateTime.deviceDateTime(
               session.scheduledStartAt,
               languageCode: Localizations.localeOf(context).languageCode,
             ),
           ),
           _DetailLine(
             localizations.roomPriceLabel,
-            '${session.ticketPrice} ${session.currency}',
+            formatCurrencyAmount(
+              session.ticketPrice,
+              session.currency,
+              localizations.localeName,
+            ),
           ),
           _DetailLine(
             localizations.roomCapacityLabel,
@@ -414,30 +1782,5 @@ class _DetailLine extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Text('$label: $value'),
-  );
-}
-
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height: 3),
-        Text(value, style: Theme.of(context).textTheme.titleSmall),
-      ],
-    ),
   );
 }

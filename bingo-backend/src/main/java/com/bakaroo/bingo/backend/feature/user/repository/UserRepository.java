@@ -45,11 +45,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("status") PasswordResetEmailStatus status,
             @Param("statusUpdatedAt") Instant statusUpdatedAt);
 
+    @Modifying
+    @Query("update User u set u.lastLoginAt = :lastLoginAt where u.id = :id")
+    int recordLastLoginAt(@Param("id") Long id, @Param("lastLoginAt") Instant lastLoginAt);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.normalizedPhone = :phone")
+    Optional<User> findByNormalizedPhoneForUpdate(@Param("phone") String phone);
+
     Optional<User> findByNormalizedPhone(String normalizedPhone);
+
+    Optional<User> findByReferralCodeIgnoreCase(String referralCode);
 
     @Query("select distinct u from User u join u.roles role where u.normalizedPhone = :phone and role = :role")
     Optional<User> findByNormalizedPhoneAndRole(@Param("phone") String normalizedPhone, @Param("role") UserRole role);
@@ -60,6 +70,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("phone") String normalizedPhone,
             @Param("roles") Collection<UserRole> roles,
             @Param("excludeUserId") Long excludeUserId);
+
+    @Query("select count(distinct u) from User u join u.roles role "
+            + "where role = :role and u.status = :status")
+    long countPlayersByRoleAndStatus(@Param("role") UserRole role, @Param("status") AccountStatus status);
 
     java.util.List<User> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(Instant from, Instant to);
 

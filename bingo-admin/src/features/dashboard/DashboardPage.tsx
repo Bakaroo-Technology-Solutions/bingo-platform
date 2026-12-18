@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import {
   Alert,
@@ -11,31 +12,68 @@ import {
   Chip,
   CircularProgress,
   Link,
-  List,
-  ListItem,
-  ListItemText,
   Stack,
+  SvgIcon,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import {
-  auditLogs,
+  dashboardGameOperations,
+  dashboardFinancialOverview,
+  dashboardSystemHealth,
+  dashboardAnalytics,
+  dashboardFinancialTrends,
   dashboardMetrics,
-  dashboardTrends,
-  liveSessions,
-  type DailyTrendPoint,
 } from "../../api/admin";
+import type { DashboardGameSessionResponse } from "../../api/admin";
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { ListRefreshButton } from "../../components/ListRefreshButton";
-import { translateAdminStatus, translateAdminValue } from "../../i18n";
-import {
-  formatEthiopianDate,
-  formatEthiopianDateTime,
-} from "../../utils/ethiopianDateTime";
+import { translateAdminStatus } from "../../i18n";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
+import { formatAmount, formatCurrencyAmount } from "../../utils/moneyFormatting";
+import { TrendChart } from "./TrendChart";
 
 const staleAfterMs = 5 * 60 * 1000;
+
+const systemHealthLabels: Record<string, string> = {
+  BACKEND_API: "Backend API",
+  DATABASE: "Database",
+  GAME_DRAW_SCHEDULER: "Game draw scheduler",
+  OVERDUE_SESSIONS: "Overdue scheduled sessions",
+  STALLED_LIVE_SESSIONS: "Stalled live sessions",
+  FAILED_SCHEDULED_OPERATIONS: "Failed scheduled operations",
+  OVERDUE_WIN_CLAIMS: "Overdue win claims",
+  DELAYED_PRIZE_SETTLEMENTS: "Delayed prize settlements",
+  FINANCIAL_RECONCILIATION: "Financial reconciliation discrepancies",
+  NOTIFICATION_DELIVERY: "Admin account email delivery",
+};
+
+const systemHealthCategoryLabels: Record<string, string> = {
+  HEALTHY: "Healthy",
+  WARNING: "Warning",
+  CRITICAL: "Critical",
+  UNKNOWN: "Unknown",
+};
+
+const systemHealthStateLabels: Record<string, string> = {
+  UP: "Available",
+  DOWN: "Unavailable",
+  OUT_OF_SERVICE: "Out of service",
+  ENABLED: "Enabled",
+  DISABLED: "Intentionally disabled",
+  FAILED: "Failed",
+  STALE: "No recent execution",
+  RUNNING: "Running",
+  WAITING_FOR_FIRST_RUN: "Waiting for first execution",
+  NO_RECENT_DELIVERY_EVIDENCE: "No recent delivery evidence",
+  NO_DELIVERY_EVIDENCE: "No delivery evidence",
+  DATABASE_UNAVAILABLE: "Database unavailable",
+  POLICY_NOT_INITIALIZED: "Policy not initialized",
+};
 
 const attentionItems = [
   {
@@ -51,31 +89,18 @@ const attentionItems = [
       metrics.openWinClaims,
   },
   {
-    label: "Open support tickets",
-    to: "/support/tickets",
+    label: "Support tickets needing response",
+    to: "/support/tickets?status=OPEN",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
-      metrics.openSupportTickets,
+      metrics.supportTicketsNeedingResponse,
+  },
+  {
+    label: "Pending withdrawals",
+    to: "/wallet/withdrawals?status=PENDING",
+    value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
+      metrics.pendingWithdrawals,
   },
 ] as const;
-
-function formatAmount(
-  amount: string | null | undefined,
-  locale: string,
-  unavailable: string,
-) {
-  if (
-    amount == null ||
-    String(amount).trim() === "" ||
-    !Number.isFinite(Number(amount))
-  ) {
-    return unavailable;
-  }
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(amount));
-  return `ETB ${formatted}`;
-}
 
 function formatCount(
   value: number | null | undefined,
@@ -91,19 +116,26 @@ function formatTimestamp(
   value: string | number | null | undefined,
   unavailable: string,
 ) {
-  return value == null
-    ? unavailable
-    : formatEthiopianDateTime(value, unavailable);
+  if (value == null) return unavailable;
+  return formatDeviceDateTime(value, unavailable);
 }
+
+const metricIcons: Record<string, string> = {
+  sessions: "M7 4h10a4 4 0 0 1 4 3l2 10a3 3 0 0 1-5 3l-3-3H9l-3 3a3 3 0 0 1-5-3L3 7a4 4 0 0 1 4-3m0 4v2H5v2h2v2h2v-2h2v-2H9V8zm9 2v2h2v-2z",
+  wallet: "M3 3h16v4h2v14H3zm2 2v2h12V5zm0 4v10h14v-3h-6v-5h6V9zm10 4v1h4v-1z",
+  players: "M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8m0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4M6 14a4 4 0 0 0-4 4v3h2v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3h2v-3a4 4 0 0 0-4-4zm11-9h5v2h-5zm0 5h5v2h-5z",
+};
 
 function MetricCard({
   label,
   value,
   to,
+  icon,
 }: {
   label: string;
   value: string | number;
   to: string;
+  icon: "sessions" | "players" | "wallet";
 }) {
   return (
     <Card
@@ -113,31 +145,24 @@ function MetricCard({
         minWidth: 0,
         border: "1px solid",
         borderColor: "divider",
-        borderRadius: "12px",
+        borderRadius: 2,
       }}
     >
       <CardActionArea
         component={RouterLink}
         to={to}
-        sx={{ height: "100%", minWidth: 0 }}
+        sx={{ height: "100%", minWidth: 0, "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -3 } }}
       >
-        <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{ overflowWrap: "anywhere" }}
-            >
-              {label}
-            </Typography>
-            <Typography
-              variant="h6"
-              fontWeight={700}
-              lineHeight={1.15}
-              sx={{ overflowWrap: "anywhere" }}
-            >
-              {value}
-            </Typography>
+        <CardContent sx={{ p: { xs: 1.5, sm: 2 }, "&:last-child": { pb: { xs: 1.5, sm: 2 } } }}>
+          <Stack direction="row" spacing={1.5} alignItems="flex-start" sx={{ minWidth: 0 }}>
+            <Box aria-hidden="true" sx={{ width: 36, height: 36, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: 1, bgcolor: "primary.light", color: "primary.dark" }}>
+              <SvgIcon fontSize="small"><path d={metricIcons[icon]} /></SvgIcon>
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{label}</Typography>
+              <Typography variant="h4" fontWeight={700} lineHeight={1.15}
+                sx={{ mt: 0.5, overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>{value}</Typography>
+            </Box>
           </Stack>
         </CardContent>
       </CardActionArea>
@@ -145,130 +170,32 @@ function MetricCard({
   );
 }
 
-function TrendCard({
-  title,
-  points,
-  locale,
-  t,
-}: {
-  title: string;
-  points: DailyTrendPoint[];
+function FinancialMetricCard({ label, amount, count, note, to, locale, unavailable, t }: {
+  label: string;
+  amount: string;
+  count?: number;
+  note: string;
+  to: string;
   locale: string;
+  unavailable: string;
   t: TFunction;
 }) {
-  const width = 640;
-  const height = 190;
-  const padX = 24;
-  const padY = 18;
-  const max = Math.max(1, ...points.map((point) => point.count));
-  const plotted = points.map((point, index) => ({
-    ...point,
-    x:
-      padX +
-      (points.length < 2
-        ? 0
-        : (index * (width - padX * 2)) / (points.length - 1)),
-    y: height - padY - (point.count / max) * (height - padY * 2),
-  }));
-  const line = plotted.map((point) => `${point.x},${point.y}`).join(" ");
-  const area = plotted.length
-    ? `${padX},${height - padY} ${line} ${plotted[plotted.length - 1].x},${height - padY}`
-    : "";
-  const labelIndexes = [
-    ...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]),
-  ];
-
   return (
-    <Card
-      elevation={0}
-      sx={{
-        minWidth: 0,
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: "12px",
-      }}
-    >
-      <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-        <Stack spacing={1}>
-          <Typography variant="subtitle1" fontWeight={700}>
-            {title}
+    <Card elevation={0} sx={{ height: "100%", minWidth: 0, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+      <CardActionArea component={RouterLink} to={to} sx={{ height: "100%", minWidth: 0,
+        "&:hover": { bgcolor: "action.hover" },
+        "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -3 } }}>
+        <CardContent sx={{ p: { xs: 1.5, sm: 2 }, "&:last-child": { pb: { xs: 1.5, sm: 2 } } }}>
+          <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{label}</Typography>
+          <Typography variant="h5" fontWeight={700} sx={{ mt: 0.5, overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>
+            {formatAmount(amount, locale, unavailable)}
           </Typography>
-          {points.length ? (
-            <Box sx={{ minWidth: 0 }}>
-              <Box
-                component="svg"
-                viewBox={`0 0 ${width} ${height}`}
-                role="img"
-                aria-label={title}
-                sx={{
-                  width: "100%",
-                  height: 180,
-                  overflow: "visible",
-                  color: "primary.main",
-                }}
-              >
-                <title>{title}</title>
-                {[0, 1, 2].map((lineIndex) => {
-                  const y = padY + lineIndex * ((height - padY * 2) / 2);
-                  return (
-                    <line
-                      key={lineIndex}
-                      x1={padX}
-                      x2={width - padX}
-                      y1={y}
-                      y2={y}
-                      stroke="currentColor"
-                      opacity="0.12"
-                    />
-                  );
-                })}
-                <polygon points={area} fill="currentColor" opacity="0.08" />
-                <polyline
-                  points={line}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-                {plotted.map((point) => (
-                  <circle
-                    key={point.date}
-                    cx={point.x}
-                    cy={point.y}
-                    r="3.5"
-                    fill="currentColor"
-                  >
-                    <title>{`${point.date}: ${point.count}`}</title>
-                  </circle>
-                ))}
-              </Box>
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                color="text.secondary"
-              >
-                {labelIndexes.map((index) => (
-                  <Typography key={index} variant="caption">
-                    {formatEthiopianDate(`${points[index].date}T12:00:00Z`)}
-                  </Typography>
-                ))}
-              </Stack>
-            </Box>
-          ) : (
-            <Typography color="text.secondary" variant="body2">
-              {t("No activity in this period.")}
-            </Typography>
-          )}
-          <Typography variant="caption" color="text.secondary">
-            {t("{{count}} total over the last 14 days", {
-              count: points
-                .reduce((total, point) => total + point.count, 0)
-                .toLocaleString(locale),
-            })}
-          </Typography>
-        </Stack>
-      </CardContent>
+          {count !== undefined ? <Typography variant="body2" sx={{ mt: 0.5 }}>
+            {t("Transactions: {{count}}", { count: formatCount(count, locale, unavailable) })}
+          </Typography> : null}
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, overflowWrap: "anywhere" }}>{note}</Typography>
+        </CardContent>
+      </CardActionArea>
     </Card>
   );
 }
@@ -301,11 +228,87 @@ function QueryError({
   );
 }
 
+function SessionPreview({ item, upcoming, locale, unavailable, now, t }: {
+  item: DashboardGameSessionResponse;
+  upcoming: boolean;
+  locale: string;
+  unavailable: string;
+  now: number;
+  t: TFunction;
+}) {
+  const start = new Date(item.scheduledStartAt).getTime();
+  const minutesRemaining = Number.isFinite(start) ? Math.max(0, Math.ceil((start - now) / 60_000)) : null;
+  const roundedHoursRemaining = minutesRemaining == null ? 0 : Math.ceil(minutesRemaining / 60);
+  const salesStatus = item.ticketSalesStatus === "SOLD_OUT" ? "Sold out"
+    : item.ticketSalesStatus === "NOT_OPEN" ? "Not open"
+      : item.ticketSalesStatus === "OPEN" ? "Open" : "Closed";
+  return (
+    <Box sx={{ py: 1.25, borderTop: "1px solid", borderColor: "divider", minWidth: 0 }}>
+      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1}>
+        <Box sx={{ minWidth: 0 }}>
+          <Link component={RouterLink} to={`/sessions/${item.id}`} underline="hover" color="text.primary"
+            fontWeight={650} sx={{ overflowWrap: "anywhere" }}>{item.sessionName || unavailable}</Link>
+          <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{item.roomName || unavailable}</Typography>
+        </Box>
+        <Chip label={item.state ? translateAdminStatus(item.state, t) : unavailable} size="small" sx={{ flexShrink: 0 }} />
+      </Stack>
+      <Stack direction="row" flexWrap="wrap" gap={{ xs: 0.5, sm: 1.5 }} sx={{ mt: 0.75 }}>
+        <Typography variant="caption" color="text.secondary">
+          {t("Scheduled start: {{time}}", { time: formatTimestamp(item.scheduledStartAt, unavailable) })}
+        </Typography>
+        {!upcoming && item.startedAt ? (
+          <Typography variant="caption" color="text.secondary">
+            {t("Actual start: {{time}}", { time: formatTimestamp(item.startedAt, unavailable) })}
+          </Typography>
+        ) : null}
+        {upcoming ? (
+          <Typography variant="caption" color="text.secondary">
+            {t("Ticket sales: {{status}}", { status: t(salesStatus) })}
+          </Typography>
+        ) : null}
+        <Typography variant="caption" color="text.secondary">
+          {t("Ticket price: {{amount}}", { amount: formatCurrencyAmount(item.ticketPrice, item.currency, locale, unavailable) })}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          {t("Tickets sold: {{count}}", { count: formatCount(item.ticketCount, locale, unavailable) })}
+        </Typography>
+        {item.sessionCapacity > 0 ? (
+          <Typography variant="caption" color="text.secondary">
+            {t("Capacity: {{count}}", { count: formatCount(item.sessionCapacity, locale, unavailable) })}
+          </Typography>
+        ) : null}
+        {upcoming ? (
+          <Typography variant="caption" color="text.secondary">
+            {minutesRemaining == null ? unavailable : minutesRemaining === 0 ? t("Starting now")
+              : minutesRemaining >= 48 * 60
+                ? t("{{days}}d {{hours}}h remaining", {
+                  days: Math.floor(roundedHoursRemaining / 24), hours: roundedHoursRemaining % 24,
+                })
+                : t("{{hours}}h {{minutes}}m remaining", {
+                  hours: Math.floor(minutesRemaining / 60), minutes: minutesRemaining % 60,
+                })}
+          </Typography>
+        ) : (
+          <Typography variant="caption" color="text.secondary">
+            {t("Numbers drawn: {{count}}", { count: formatCount(item.drawCount, locale, unavailable) })}
+          </Typography>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const session = useSession();
   const isAdmin = session?.user.roles.includes("ADMIN") ?? false;
   const locale = i18n.resolvedLanguage === "am" ? "am-ET" : "en-ET";
+  const [now, setNow] = useState(() => Date.now());
+  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const metricsQuery = useQuery({
     queryKey: ["dashboard", "metrics"],
     queryFn: dashboardMetrics,
@@ -313,28 +316,42 @@ export function DashboardPage() {
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
-  const sessionsQuery = useQuery({
-    queryKey: ["dashboard", "live-sessions"],
-    queryFn: liveSessions,
+  const operationsQuery = useQuery({
+    queryKey: ["dashboard", "game-operations"],
+    queryFn: dashboardGameOperations,
     retry: false,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
-  const trendsQuery = useQuery({
-    queryKey: ["dashboard", "trends", 14],
-    queryFn: () => dashboardTrends(14),
-    retry: false,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-  });
-  const logsQuery = useQuery({
-    queryKey: ["dashboard", "audit-logs"],
-    queryFn: () => auditLogs(0, 3),
-    retry: false,
-    staleTime: 30_000,
+  const financialQuery = useQuery({
+    queryKey: ["dashboard", "finance"],
+    queryFn: dashboardFinancialOverview,
     enabled: isAdmin,
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: isAdmin ? 60_000 : false,
   });
-
+  const systemHealthQuery = useQuery({
+    queryKey: ["dashboard", "system-health"],
+    queryFn: dashboardSystemHealth,
+    enabled: isAdmin,
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: isAdmin ? 60_000 : false,
+  });
+  const analyticsQuery = useQuery({
+    queryKey: ["dashboard", "analytics", rangeDays],
+    queryFn: () => dashboardAnalytics(rangeDays),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const financialTrendsQuery = useQuery({
+    queryKey: ["dashboard", "financial-trends", rangeDays],
+    queryFn: () => dashboardFinancialTrends(rangeDays),
+    enabled: isAdmin,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
   if (metricsQuery.isPending && !metricsQuery.data) {
     return (
       <StatusState
@@ -375,11 +392,18 @@ export function DashboardPage() {
     !Number.isFinite(generatedAt) || Date.now() - generatedAt > staleAfterMs;
   const refreshing =
     metricsQuery.isFetching ||
-    sessionsQuery.isFetching ||
-    trendsQuery.isFetching ||
-    logsQuery.isFetching;
-  const visibleSessions = sessionsQuery.data?.slice(0, 3) ?? [];
-  const visibleActivity = logsQuery.data?.content.slice(0, 3) ?? [];
+    operationsQuery.isFetching ||
+    analyticsQuery.isFetching ||
+    (isAdmin && (financialQuery.isFetching || financialTrendsQuery.isFetching || systemHealthQuery.isFetching));
+  const gameOperations = operationsQuery.data;
+  const operationsGeneratedAt = gameOperations ? new Date(gameOperations.generatedAt).getTime() : Number.NaN;
+  const operationsStale = gameOperations && (!Number.isFinite(operationsGeneratedAt) || Date.now() - operationsGeneratedAt > staleAfterMs);
+  const financial = financialQuery.data;
+  const financialGeneratedAt = financial ? new Date(financial.generatedAt).getTime() : Number.NaN;
+  const financialStale = financial && (!Number.isFinite(financialGeneratedAt) || Date.now() - financialGeneratedAt > staleAfterMs);
+  const walletTotal = isAdmin && financial
+    ? formatCurrencyAmount(financial.playerWalletBalance, financial.currency, locale, unavailable)
+    : formatAmount(metrics.playerWalletBalanceTotal, locale, unavailable);
   const visibleAttentionItems = isAdmin
     ? attentionItems
     : attentionItems.filter(
@@ -392,43 +416,43 @@ export function DashboardPage() {
       spacing={{ xs: 1.5, md: 2 }}
       sx={{ width: "100%", minWidth: 0 }}
     >
-      <Box component="header">
+      <Box component="header" sx={{ minWidth: 0, py: { xs: 0.5, sm: 1 } }}>
         <Stack
-          direction={{ xs: "column", sm: "row" }}
+          direction={{ xs: "column", md: "row" }}
           justifyContent="space-between"
-          alignItems={{ xs: "flex-start", sm: "center" }}
-          gap={1}
+          alignItems={{ xs: "stretch", md: "center" }}
+          gap={1.5}
         >
-          <Stack spacing={0.25}>
-            <Typography variant="h4" fontWeight={700} lineHeight={1.15}>
-              {t("Dashboard")}
-            </Typography>
-            <Typography color="text.secondary">
-              {t("A clear view of today’s operations.")}
-            </Typography>
-          </Stack>
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={1}
-            alignItems={{ xs: "flex-start", sm: "center" }}
-          >
-            <Typography variant="caption" color="text.secondary">
-              {t("Data as of {{time}}", {
-                time: formatTimestamp(metrics.generatedAt, unavailable),
-              })}
-            </Typography>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h4" component="h1" fontWeight={700} lineHeight={1.15}>{t("Dashboard")}</Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.25, sm: 1.5 }}
+              alignItems={{ xs: "flex-start", sm: "center" }} sx={{ mt: 0.5 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("Last successful refresh: {{time}}", {
+                  time: formatTimestamp(metrics.generatedAt, unavailable),
+                })}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {t("Business timezone: {{timezone}}", { timezone: metrics.businessTimezone || unavailable })}
+              </Typography>
+            </Stack>
+          </Box>
+          <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" sx={{ flexShrink: 0 }}>
             <ListRefreshButton
               refreshing={refreshing}
               label="Refresh dashboard"
               onRefresh={() =>
                 Promise.all([
                   metricsQuery.refetch(),
-                  sessionsQuery.refetch(),
-                  trendsQuery.refetch(),
-                  ...(isAdmin ? [logsQuery.refetch()] : []),
+                  operationsQuery.refetch(),
+                  analyticsQuery.refetch(),
+                  ...(isAdmin ? [financialQuery.refetch()] : []),
+                  ...(isAdmin ? [financialTrendsQuery.refetch()] : []),
+                  ...(isAdmin ? [systemHealthQuery.refetch()] : []),
                 ])
               }
             />
+            {isAdmin ? <Button component={RouterLink} to="/sessions/new" variant="contained">{t("Create session")}</Button> : null}
           </Stack>
         </Stack>
       </Box>
@@ -446,426 +470,326 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      <Box component="section" aria-labelledby="needs-attention-title">
-        <Stack spacing={1}>
-          <Typography id="needs-attention-title" variant="h6" fontWeight={700}>
-            {t("Needs attention")}
-          </Typography>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "minmax(0, 1fr)",
-                sm: "repeat(2, minmax(0, 1fr))",
-                md: "repeat(3, minmax(0, 1fr))",
-              },
-              gap: 1.5,
-              minWidth: 0,
-            }}
-          >
-            {visibleAttentionItems.map((item) => (
-              <Box key={item.to} sx={{ minWidth: 0 }}>
-                <MetricCard
-                  label={t(item.label)}
-                  value={formatCount(item.value(metrics), locale, unavailable)}
-                  to={item.to}
-                />
+      <Box component="section" aria-labelledby="operations-overview-title" sx={{ order: 1 }}>
+        <Stack spacing={1.25}>
+          <Typography id="operations-overview-title" variant="h6" fontWeight={700}>{t("Operations overview")}</Typography>
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
+            <MetricCard label={t("Active sessions")} value={formatCount(gameOperations?.activeSessions, locale, unavailable)} to="/sessions" icon="sessions" />
+            <MetricCard label={t("Active players")} value={formatCount(metrics.activePlayers, locale, unavailable)} to="/players?status=ACTIVE" icon="players" />
+            <MetricCard label={t("Player wallet total")} value={walletTotal} to={isAdmin ? "/finance/ledger" : "/players"} icon="wallet" />
+          </Box>
+        </Stack>
+      </Box>
+
+      <Box component="section" aria-labelledby="player-overview-title" sx={{ order: 5 }}>
+        <Stack spacing={1.25}>
+          <Typography id="player-overview-title" variant="h6" fontWeight={700}>{t("Player overview")}</Typography>
+          {analyticsQuery.isPending && !analyticsQuery.data ? (
+            <Stack direction="row" spacing={1} alignItems="center" role="status"><CircularProgress size={18} />
+              <Typography variant="body2">{t("Loading player analytics")}</Typography></Stack>
+          ) : null}
+          {analyticsQuery.isError && !analyticsQuery.data ? <QueryError title="Unable to load player analytics"
+            error={analyticsQuery.error} retry={() => analyticsQuery.refetch()} t={t} /> : null}
+          {analyticsQuery.data ? (
+            <>
+              {analyticsQuery.isError ? <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
+                : Date.now() - new Date(analyticsQuery.data.generatedAt).getTime() > staleAfterMs
+                  ? <Alert severity="warning">{t("Dashboard data may be out of date.")}</Alert> : null}
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(5, minmax(0, 1fr))" }, gap: 1.5 }}>
+                <MetricCard label={t("Total registered players")} value={formatCount(analyticsQuery.data.totalRegisteredPlayers, locale, unavailable)} to="/players" icon="players" />
+                <MetricCard label={t("Active player accounts")} value={formatCount(analyticsQuery.data.activePlayerAccounts, locale, unavailable)} to="/players?status=ACTIVE" icon="players" />
+                <MetricCard label={t("New registrations today")} value={formatCount(analyticsQuery.data.newRegistrationsToday, locale, unavailable)} to="/players" icon="players" />
+                <MetricCard label={t("Participating players today")} value={formatCount(analyticsQuery.data.participatingPlayersToday, locale, unavailable)} to="/reports?report=game-session-activity" icon="players" />
+                <MetricCard label={t("Suspended player accounts")} value={formatCount(analyticsQuery.data.suspendedPlayerAccounts, locale, unavailable)} to="/players?status=SUSPENDED" icon="players" />
               </Box>
-            ))}
-          </Box>
+              <Typography variant="caption" color="text.secondary">{t("Participating players held tickets in sessions that started on the business day; account status is separate.")}</Typography>
+            </>
+          ) : null}
         </Stack>
       </Box>
 
-      <Box component="section" aria-labelledby="operations-title">
-        <Stack spacing={1}>
-          <Typography id="operations-title" variant="h6" fontWeight={700}>
-            {t("Operations")}
-          </Typography>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "minmax(0, 1fr)",
-                sm: "repeat(2, minmax(0, 1fr))",
-                md: "repeat(3, minmax(0, 1fr))",
-                lg: "repeat(6, minmax(0, 1fr))",
-              },
-              gap: 1.5,
-              minWidth: 0,
-            }}
-          >
-            <MetricCard
-              label={t("Active players")}
-              value={formatCount(metrics.activePlayers, locale, unavailable)}
-              to="/players"
-            />
-            <MetricCard
-              label={t("Active agents")}
-              value={formatCount(metrics.activeAgents, locale, unavailable)}
-              to="/agents"
-            />
-            <MetricCard
-              label={t("Active sessions")}
-              value={formatCount(metrics.activeSessions, locale, unavailable)}
-              to="/sessions"
-            />
-            <MetricCard
-              label={t("Player wallet total")}
-              value={formatAmount(
-                metrics.playerWalletBalanceTotal,
-                locale,
-                unavailable,
-              )}
-              to="/players"
-            />
-            <MetricCard
-              label={t("Agent float available")}
-              value={formatAmount(
-                metrics.agentFloatAvailableTotal,
-                locale,
-                unavailable,
-              )}
-              to="/agents"
-            />
-            <MetricCard
-              label={t("Agent float clearing")}
-              value={formatAmount(
-                metrics.agentFloatClearingTotal,
-                locale,
-                unavailable,
-              )}
-              to="/agents"
-            />
-          </Box>
+      <Box component="section" aria-labelledby="dashboard-trends-title" sx={{ order: 6 }}>
+        <Stack spacing={1.25}>
+          <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} gap={1}>
+            <Box>
+              <Typography id="dashboard-trends-title" variant="h6" fontWeight={700}>{t("Daily trends")}</Typography>
+              <Typography variant="caption" color="text.secondary">{t("Africa/Addis_Ababa business days")}</Typography>
+            </Box>
+            <ToggleButtonGroup exclusive size="small" value={rangeDays} aria-label={t("Date range")}
+              onChange={(_, value: 7 | 30 | 90 | null) => { if (value) setRangeDays(value); }}>
+              {([7, 30, 90] as const).map((days) => <ToggleButton key={days} value={days} aria-label={t("Last {{count}} days", { count: days })}>
+                {t("{{count}} days", { count: days })}</ToggleButton>)}
+            </ToggleButtonGroup>
+          </Stack>
+          {analyticsQuery.data ? (
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", xl: "repeat(2, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
+              <Box className="admin-workspace-panel" sx={{ minWidth: 0 }}>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{t("Game performance")}</Typography>
+                <TrendChart title={t("Session and ticket activity")} dates={analyticsQuery.data.daily.map((day) => day.date)}
+                  series={[
+                    { label: t("Sessions completed"), color: "#9a3e0e", values: analyticsQuery.data.daily.map((day) => day.sessionsCompleted) },
+                    { label: t("Tickets sold"), color: "#176775", values: analyticsQuery.data.daily.map((day) => day.ticketsSold) },
+                  ]} />
+                {isAdmin ? <Box sx={{ mt: 1.5 }}>
+                  {financialTrendsQuery.data ? <TrendChart title={t("Daily ticket sales")} money dates={analyticsQuery.data.daily.map((day) => day.date)}
+                    series={[{ label: t("Ticket sales"), color: "#9a3e0e", values: analyticsQuery.data.daily.map((day) =>
+                      financialTrendsQuery.data?.daily.find((financeDay) => financeDay.date === day.date)?.ticketSales ?? null) }]} />
+                    : <Typography variant="body2" role="status" color="text.secondary">{t("Daily ticket sales")}: {financialTrendsQuery.isPending ? t("Loading") : unavailable}</Typography>}
+                </Box> : null}
+              </Box>
+              <Box className="admin-workspace-panel" sx={{ minWidth: 0 }}>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{t("Player growth")}</Typography>
+                <TrendChart title={t("Daily players")} dates={analyticsQuery.data.daily.map((day) => day.date)}
+                  series={[
+                    { label: t("New registrations"), color: "#9a3e0e", values: analyticsQuery.data.daily.map((day) => day.newRegistrations) },
+                    { label: t("Participating players"), color: "#176775", values: analyticsQuery.data.daily.map((day) => day.participatingPlayers) },
+                  ]} />
+              </Box>
+              {isAdmin ? <Box className="admin-workspace-panel" sx={{ minWidth: 0, gridColumn: { xl: "1 / -1" } }}>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{t("Financial activity")}</Typography>
+                {financialTrendsQuery.isPending && !financialTrendsQuery.data ? <Typography role="status" variant="body2">{t("Loading financial trends")}</Typography> : null}
+                {financialTrendsQuery.isError && !financialTrendsQuery.data ? <QueryError title="Unable to load financial trends" error={financialTrendsQuery.error} retry={() => financialTrendsQuery.refetch()} t={t} /> : null}
+                {financialTrendsQuery.data ? <>
+                  {financialTrendsQuery.isError ? <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
+                    : Date.now() - new Date(financialTrendsQuery.data.generatedAt).getTime() > staleAfterMs
+                      ? <Alert severity="warning">{t("Financial data may be out of date.")}</Alert> : null}
+                  <TrendChart title={t("Posted amounts in ETB")} money dates={analyticsQuery.data.daily.map((day) => day.date)}
+                    series={([
+                      ["Verified deposits", "verifiedDeposits", "#176775"],
+                      ["Completed withdrawals", "completedWithdrawals", "#9a3e0e"],
+                      ["Ticket sales", "ticketSales", "#6257a8"],
+                      ["Prizes paid", "prizesPaid", "#477235"],
+                    ] as const).map(([label, key, color]) => ({ label: t(label), color,
+                      values: analyticsQuery.data.daily.map((day) => financialTrendsQuery.data?.daily.find((entry) => entry.date === day.date)?.[key] ?? null),
+                    }))} />
+                  <Typography variant="caption" color="text.secondary">{t("Ticket sales are gross posted amounts; refunds are reported separately.")}</Typography>
+                </> : null}
+              </Box> : null}
+            </Box>
+          ) : null}
+          {analyticsQuery.isError && !analyticsQuery.data ? (
+            <Alert severity="warning" role="status">{t("Daily trends are unavailable.")}</Alert>
+          ) : null}
+          <Link component={RouterLink} to="/reports" underline="hover" variant="body2">{t("Explore Reports & Analytics")}</Link>
         </Stack>
       </Box>
 
-      {trendsQuery.data ? (
-        <Box
-          component="section"
-          aria-label={t("Recent trends")}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "minmax(0, 1fr)",
-              lg: "repeat(2, minmax(0, 1fr))",
-            },
-            gap: 1.5,
-          }}
-        >
-          <TrendCard
-            title={t("New player registrations")}
-            points={trendsQuery.data.playerRegistrations}
-            locale={locale}
-            t={t}
-          />
-          <TrendCard
-            title={t("Support tickets created")}
-            points={trendsQuery.data.supportTicketsCreated}
-            locale={locale}
-            t={t}
-          />
+      {isAdmin ? (
+        <Box component="section" aria-labelledby="financial-overview-title" sx={{ order: 7 }}>
+          <Stack spacing={1.25}>
+            <Typography id="financial-overview-title" variant="h6" fontWeight={700}>{t("Financial overview")}</Typography>
+            {financialQuery.isPending && !financial ? (
+              <Stack direction="row" spacing={1} alignItems="center" role="status" aria-live="polite">
+                <CircularProgress size={18} /><Typography variant="body2">{t("Loading financial overview")}</Typography>
+              </Stack>
+            ) : null}
+            {financialQuery.isError && !financial ? (
+              <QueryError title="Unable to load financial overview" error={financialQuery.error}
+                retry={() => financialQuery.refetch()} t={t} />
+            ) : null}
+            {financial ? (
+              <>
+                {financialQuery.isError ? <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
+                  : financialStale ? <Alert severity="warning">{t("Financial data may be out of date.")}</Alert> : null}
+                <Typography variant="caption" color="text.secondary">
+                  {t("Financial data as of {{time}} · {{timezone}} business day", {
+                    time: formatTimestamp(financial.generatedAt, unavailable), timezone: financial.businessTimezone,
+                  })}
+                </Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
+                  <FinancialMetricCard label={t("Verified deposits today")} amount={financial.verifiedDepositsToday.amount} count={financial.verifiedDepositsToday.count} note={t("Verified cash credits; not revenue")} to="/deposits?status=APPROVED" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Completed withdrawals today")} amount={financial.completedWithdrawalsToday.amount} count={financial.completedWithdrawalsToday.count} note={t("Confirmed external payments")} to="/wallet/withdrawals?status=COMPLETED" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Ticket sales today")} amount={financial.ticketSalesToday.amount} count={financial.ticketSalesToday.count} note={t("Gross posted ticket sales; refunds shown separately")} to="/reports?report=game-financial-performance" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Prizes paid today")} amount={financial.prizesPaidToday.amount} count={financial.prizesPaidToday.count} note={t("Settled wallet credits; excludes unpaid prizes")} to="/reports?report=prize-credit-activity" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Refunds today")} amount={financial.refundsToday.amount} count={financial.refundsToday.count} note={t("Reversed ticket sales credited back to wallets")} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Pending withdrawal amount")} amount={financial.pendingWithdrawals.amount} count={financial.pendingWithdrawals.count} note={t("Requested or awaiting payment confirmation")} to="/wallet/withdrawals?status=ALL" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Total player wallet balance")} amount={financial.playerWalletBalance} note={t("Player liability, including {{amount}} promotional balance", { amount: formatAmount(financial.promotionalWalletBalance, locale, unavailable) })} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Gross gaming revenue today")} amount={financial.grossGamingRevenue} note={t("Net ticket revenue less accrued prize expense; includes promotional-funded wagers")} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
+                </Box>
+              </>
+            ) : null}
+          </Stack>
         </Box>
-      ) : trendsQuery.isError ? (
-        <Alert
-          severity="warning"
-          action={
-            <Button
-              size="small"
-              color="inherit"
-              onClick={() => trendsQuery.refetch()}
-            >
-              {t("Retry")}
-            </Button>
-          }
-        >
-          {t("Dashboard trends are unavailable right now.")}
-        </Alert>
+      ) : null}
+
+      {isAdmin ? (
+        <Box component="section" aria-labelledby="system-health-title" sx={{ order: 8 }}>
+          <Stack spacing={1.25}>
+            <Typography id="system-health-title" variant="h6" fontWeight={700}>
+              {t("System health and operational alerts")}
+            </Typography>
+            {systemHealthQuery.isPending && !systemHealthQuery.data ? (
+              <Stack direction="row" spacing={1} alignItems="center" role="status" aria-live="polite">
+                <CircularProgress size={18} />
+                <Typography variant="body2">{t("Loading system health")}</Typography>
+              </Stack>
+            ) : null}
+            {systemHealthQuery.isError && !systemHealthQuery.data ? (
+              <QueryError title="Unable to load system health" error={systemHealthQuery.error}
+                retry={() => systemHealthQuery.refetch()} t={t} />
+            ) : null}
+            {systemHealthQuery.data ? (
+              <>
+                {systemHealthQuery.isError ? (
+                  <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
+                ) : Date.now() - new Date(systemHealthQuery.data.generatedAt).getTime() > staleAfterMs ? (
+                  <Alert severity="warning">{t("System health data may be out of date.")}</Alert>
+                ) : null}
+                <Box className="admin-workspace-panel" sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", xl: "repeat(3, minmax(0, 1fr))" },
+                  gap: 1.25,
+                  minWidth: 0,
+                }}>
+                  {systemHealthQuery.data.indicators.map((indicator) => {
+                    const categoryColor = indicator.category === "CRITICAL" ? "error"
+                      : indicator.category === "WARNING" ? "warning"
+                        : indicator.category === "HEALTHY" ? "success" : "default";
+                    const label = t(systemHealthLabels[indicator.id] ?? indicator.id);
+                    const categoryLabel = t(systemHealthCategoryLabels[indicator.category]);
+                    const content = (
+                      <Stack spacing={0.75} sx={{ minWidth: 0, height: "100%" }}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                          <Typography variant="body2" fontWeight={650} sx={{ overflowWrap: "anywhere", minWidth: 0 }}>
+                            {label}
+                          </Typography>
+                          <Chip size="small" variant="outlined" color={categoryColor}
+                            label={categoryLabel} sx={{ flexShrink: 0 }} />
+                        </Stack>
+                        <Typography variant="body1" fontWeight={650} color="text.primary">
+                          {indicator.count == null ? t(systemHealthStateLabels[indicator.state ?? "UNKNOWN"] ?? "Not observed yet")
+                            : formatCount(indicator.count, locale, unavailable)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("Last observed: {{time}}", {
+                            time: indicator.lastObservedAt ? formatTimestamp(indicator.lastObservedAt, unavailable) : t("Not observed yet"),
+                          })}
+                        </Typography>
+                      </Stack>
+                    );
+                    return indicator.href ? (
+                      <Box key={indicator.id} component={RouterLink} to={indicator.href}
+                        aria-label={`${label}: ${categoryLabel}`}
+                        sx={{
+                          minWidth: 0, p: 1.25, borderRadius: 1, color: "text.primary", textDecoration: "none",
+                          "&:hover": { bgcolor: "action.hover" },
+                          "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -2 },
+                        }}>
+                        {content}
+                      </Box>
+                    ) : (
+                      <Box key={indicator.id} sx={{ minWidth: 0, p: 1.25 }}>
+                        {content}
+                      </Box>
+                    );
+                  })}
+                </Box>
+              </>
+            ) : null}
+          </Stack>
+        </Box>
       ) : null}
 
       <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "minmax(0, 1fr)",
-            lg: "repeat(2, minmax(0, 1fr))",
-          },
-          gap: 1.5,
-          minWidth: 0,
-          alignItems: "start",
-        }}
+        sx={{ order: 2 }}
       >
-        <Card
-          component="section"
-          aria-labelledby="live-sessions-title"
-          elevation={0}
+        <Box
           sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1.1fr)" },
+            gap: 1.5,
             minWidth: 0,
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: "12px",
+            alignItems: "start",
           }}
         >
-          <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-            <Stack spacing={1}>
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                alignItems="flex-start"
-                gap={1}
-              >
-                <Box>
-                  <Typography
-                    id="live-sessions-title"
-                    variant="h6"
-                    fontWeight={700}
-                  >
-                    {t("Live sessions")}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Current games")}
-                  </Typography>
-                </Box>
-                <Link
-                  component={RouterLink}
-                  to="/sessions"
-                  underline="hover"
-                  variant="body2"
-                >
-                  {t("View sessions")}
-                </Link>
-              </Stack>
-              {sessionsQuery.isError && !sessionsQuery.data ? (
-                <QueryError
-                  title="Unable to load live sessions"
-                  error={sessionsQuery.error}
-                  retry={() => sessionsQuery.refetch()}
-                  t={t}
-                />
-              ) : null}
-              {sessionsQuery.isPending ? (
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  alignItems="center"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <CircularProgress size={18} />
-                  <Typography variant="body2">
-                    {t("Loading live sessions")}
-                  </Typography>
-                </Stack>
-              ) : null}
-              {sessionsQuery.data && sessionsQuery.data.length === 0 ? (
-                <Alert
-                  severity="info"
-                  sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                >
-                  {t("No active sessions right now.")}
-                </Alert>
-              ) : null}
-              {sessionsQuery.data && sessionsQuery.data.length > 0 ? (
-                <>
-                  {sessionsQuery.data.length > visibleSessions.length ? (
-                    <Typography variant="caption" color="text.secondary">
-                      {t("Showing {{shown}} of {{total}} listed sessions", {
-                        shown: visibleSessions.length,
-                        total: sessionsQuery.data.length,
-                      })}
-                    </Typography>
-                  ) : null}
-                  <List dense disablePadding>
-                    {visibleSessions.map((session) => (
-                      <ListItem
-                        key={session.id}
-                        divider
-                        disableGutters
-                        secondaryAction={
-                          <Chip
-                            label={
-                              session.state
-                                ? translateAdminStatus(session.state, t)
-                                : unavailable
-                            }
-                            size="small"
-                          />
-                        }
-                        sx={{ pr: 11, minWidth: 0 }}
-                      >
-                        <ListItemText
-                          primary={
-                            <Link
-                              component={RouterLink}
-                              to={`/sessions/${session.id}`}
-                              underline="hover"
-                            >
-                              {session.sessionName || unavailable}
-                            </Link>
-                          }
-                          secondary={t(
-                            "{{room}} · {{tickets}} tickets · {{draws}} draws",
-                            {
-                              room: session.roomName || unavailable,
-                              tickets: session.ticketCount ?? unavailable,
-                              draws: session.drawCount ?? unavailable,
-                            },
-                          )}
-                          slotProps={{
-                            primary: {
-                              component: "div",
-                              variant: "body2",
-                              fontWeight: 600,
-                              sx: { overflowWrap: "anywhere" },
-                            },
-                            secondary: { component: "div", variant: "caption" },
-                          }}
-                        />
-                      </ListItem>
-                    ))}
-                  </List>
-                </>
-              ) : null}
-              {sessionsQuery.isError && sessionsQuery.data ? (
-                <Alert
-                  severity="warning"
-                  sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                >
-                  {t("Showing the last available data. Could not refresh.")}
-                </Alert>
-              ) : null}
-            </Stack>
-          </CardContent>
-        </Card>
-        {isAdmin ? (
-          <Card
-            component="section"
-            aria-labelledby="recent-activity-title"
-            elevation={0}
-            sx={{
-              minWidth: 0,
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: "12px",
-            }}
-          >
-            <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
-              <Stack spacing={1}>
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="flex-start"
-                  gap={1}
-                >
-                  <Box>
-                    <Typography
-                      id="recent-activity-title"
-                      variant="h6"
-                      fontWeight={700}
-                    >
-                      {t("Recent activity")}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {t("Latest audit entries")}
+          <Box className="admin-workspace-panel" component="section" aria-labelledby="needs-attention-title">
+            <Typography id="needs-attention-title" variant="h6" fontWeight={700} sx={{ mb: 1 }}>{t("Needs attention")}</Typography>
+            <Stack divider={<Box sx={{ borderBottom: "1px solid", borderColor: "divider" }} />}>
+              {visibleAttentionItems.map((item) => {
+                const count = item.value(metrics);
+                const pending = typeof count === "number" && Number.isFinite(count) && count > 0;
+                return (
+                  <Box key={item.to} component={RouterLink} to={item.to}
+                    sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1.5, minWidth: 0, py: 1.25, px: 0.5, borderRadius: 1, color: "text.primary", textDecoration: "none", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -2 } }}>
+                    <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 0 }}>
+                      <Box aria-hidden="true" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: pending ? "warning.main" : "divider", flexShrink: 0 }} />
+                      <Typography variant="body2" fontWeight={pending ? 650 : 500} sx={{ overflowWrap: "anywhere" }}>{t(item.label)}</Typography>
+                    </Stack>
+                    <Typography variant="subtitle1" color={pending ? "warning.main" : "text.secondary"} sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                      {formatCount(count, locale, unavailable)}
                     </Typography>
                   </Box>
-                  <Link
-                    component={RouterLink}
-                    to="/audit-logs"
-                    underline="hover"
-                    variant="body2"
-                  >
-                    {t("View audit logs")}
-                  </Link>
-                </Stack>
-                {logsQuery.isError && !logsQuery.data ? (
-                  <QueryError
-                    title="Unable to load recent activity"
-                    error={logsQuery.error}
-                    retry={() => logsQuery.refetch()}
-                    t={t}
-                  />
-                ) : null}
-                {logsQuery.isPending ? (
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <CircularProgress size={18} />
-                    <Typography variant="body2">
-                      {t("Loading recent activity")}
-                    </Typography>
-                  </Stack>
-                ) : null}
-                {logsQuery.data && logsQuery.data.content.length === 0 ? (
-                  <Alert
-                    severity="info"
-                    sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                  >
-                    {t("No audit history.")}
-                  </Alert>
-                ) : null}
-                {logsQuery.data && logsQuery.data.content.length > 0 ? (
-                  <>
-                    {logsQuery.data.totalElements > visibleActivity.length ? (
-                      <Typography variant="caption" color="text.secondary">
-                        {t("Showing {{shown}} of {{total}} entries", {
-                          shown: visibleActivity.length,
-                          total: logsQuery.data.totalElements,
-                        })}
-                      </Typography>
-                    ) : null}
-                    <List dense disablePadding>
-                      {visibleActivity.map((entry) => (
-                        <ListItem
-                          key={entry.id}
-                          divider
-                          disableGutters
-                          alignItems="flex-start"
-                        >
-                          <ListItemText
-                            primary={
-                              entry.action
-                                ? translateAdminValue(entry.action, t)
-                                : unavailable
-                            }
-                            secondary={formatTimestamp(
-                              entry.createdAt,
-                              unavailable,
-                            )}
-                            slotProps={{
-                              primary: {
-                                component: "div",
-                                variant: "body2",
-                                fontWeight: 600,
-                              },
-                              secondary: {
-                                component: "div",
-                                variant: "caption",
-                              },
-                            }}
-                          />
-                        </ListItem>
-                      ))}
-                    </List>
-                  </>
-                ) : null}
-                {logsQuery.isError && logsQuery.data ? (
-                  <Alert
-                    severity="warning"
-                    sx={{ py: 0.25, "& .MuiAlert-message": { py: 0.25 } }}
-                  >
-                    {t("Showing the last available data. Could not refresh.")}
-                  </Alert>
-                ) : null}
+                );
+              })}
+            </Stack>
+          </Box>
+          <Box className="admin-workspace-panel" component="section" aria-labelledby="live-sessions-title">
+            <Stack spacing={1}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                <Typography id="live-sessions-title" variant="h6" fontWeight={700}>{t("Live sessions")}</Typography>
+                <Link component={RouterLink} to="/sessions" underline="hover" variant="body2" sx={{ flexShrink: 0 }}>{t("View sessions")}</Link>
               </Stack>
-            </CardContent>
-          </Card>
-        ) : null}
+              {operationsQuery.isPending && !gameOperations ? (
+                <Stack direction="row" spacing={1} alignItems="center" role="status" aria-live="polite">
+                  <CircularProgress size={18} /><Typography variant="body2">{t("Loading game operations")}</Typography>
+                </Stack>
+              ) : null}
+              {operationsQuery.isError && !gameOperations ? (
+                <QueryError title="Unable to load game operations" error={operationsQuery.error} retry={() => operationsQuery.refetch()} t={t} />
+              ) : null}
+              {gameOperations && operationsQuery.isError ? (
+                <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
+              ) : gameOperations && operationsStale ? (
+                <Alert severity="warning">{t("Dashboard data may be out of date.")}</Alert>
+              ) : null}
+              {gameOperations && gameOperations.liveSessions.length === 0 ? (
+                <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>{t("No active sessions right now.")}</Typography>
+              ) : gameOperations ? gameOperations.liveSessions.map((item) => (
+                <SessionPreview key={item.id} item={item} upcoming={false} locale={locale} unavailable={unavailable} now={now} t={t} />
+              )) : null}
+            </Stack>
+          </Box>
+        </Box>
       </Box>
+
+      <Box
+        component="section"
+        aria-labelledby="game-activity-title"
+        sx={{ order: 4 }}
+      >
+        <Stack spacing={1.25}>
+          <Typography id="game-activity-title" variant="h6" fontWeight={700}>{t("Game activity")}</Typography>
+          {gameOperations ? (
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
+              <MetricCard label={t("Upcoming sessions")} value={formatCount(gameOperations.upcomingSessions, locale, unavailable)} to="/sessions?start=UPCOMING" icon="sessions" />
+              <MetricCard label={t("Sessions with open ticket sales")} value={formatCount(gameOperations.sessionsWithOpenTicketSales, locale, unavailable)} to="/sessions?status=OPEN" icon="sessions" />
+              <MetricCard label={t("Sessions completed today")} value={formatCount(gameOperations.sessionsCompletedToday, locale, unavailable)} to="/sessions" icon="sessions" />
+              <MetricCard label={t("Sessions cancelled today")} value={formatCount(gameOperations.sessionsCancelledToday, locale, unavailable)} to="/sessions?status=CANCELLED" icon="sessions" />
+              <MetricCard label={t("Tickets sold today")} value={formatCount(gameOperations.ticketsSoldToday, locale, unavailable)} to="/sessions" icon="sessions" />
+            </Box>
+          ) : null}
+        </Stack>
+      </Box>
+
+      {gameOperations ? (
+        <Box className="admin-workspace-panel" component="section" aria-labelledby="upcoming-sessions-title" sx={{ order: 3 }}>
+          <Stack spacing={1}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+              <Typography id="upcoming-sessions-title" variant="h6" fontWeight={700}>{t("Upcoming sessions")}</Typography>
+              <Link component={RouterLink} to="/sessions?start=UPCOMING" underline="hover" variant="body2">{t("View sessions")}</Link>
+            </Stack>
+            {gameOperations.upcomingSessionList.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>{t("No upcoming sessions scheduled.")}</Typography>
+            ) : (
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }, columnGap: 2, minWidth: 0 }}>
+                {gameOperations.upcomingSessionList.map((item) => (
+                  <SessionPreview key={item.id} item={item} upcoming locale={locale} unavailable={unavailable} now={now} t={t} />
+                ))}
+              </Box>
+            )}
+          </Stack>
+        </Box>
+      ) : null}
     </Stack>
   );
 }

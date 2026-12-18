@@ -1,4 +1,4 @@
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 import {
   Alert,
   Box,
@@ -214,7 +214,7 @@ export function CommunityPage() {
                     {game.memberCount}/{game.capacity}
                   </TableCell>
                   <TableCell>
-                    {formatEthiopianDateTime(game.scheduledStartAt)}
+                    {formatDeviceDateTime(game.scheduledStartAt)}
                   </TableCell>
                   <TableCell>
                     <Stack

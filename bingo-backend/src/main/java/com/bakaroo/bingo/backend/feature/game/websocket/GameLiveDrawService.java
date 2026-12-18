@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
+import com.bakaroo.bingo.backend.feature.game.service.RoomSessionCadenceService;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.DrawEvent;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
@@ -13,12 +14,15 @@ import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.repository.DrawEventRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.security.SecureRandom;
 import org.springframework.context.ApplicationEventPublisher;
@@ -26,9 +30,13 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class GameLiveDrawService {
+
+    private static final Logger log = LoggerFactory.getLogger(GameLiveDrawService.class);
 
     private static final List<Integer> BINGO_POOL = IntStream.rangeClosed(1, 75).boxed().toList();
 
@@ -40,16 +48,20 @@ public class GameLiveDrawService {
     private final TransactionTemplate transactionTemplate;
     private final GameWinnerService winners;
     private final GameSnapshotMapper snapshots;
+    private final RoomSessionCadenceService roomSessionCadence;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final ConcurrentHashMap<Long, AtomicInteger> consecutiveDrawFailures = new ConcurrentHashMap<>();
 
     public GameLiveDrawService(GameSessionRepository gameSessionRepository,
             DrawEventRepository drawEventRepository,
             GameProperties gameProperties,
             ApplicationEventPublisher applicationEventPublisher,
             AuditLogService auditLogService,
-            PlatformTransactionManager transactionManager, GameWinnerService winners, GameSnapshotMapper snapshots) {
+            PlatformTransactionManager transactionManager, GameWinnerService winners, GameSnapshotMapper snapshots,
+            RoomSessionCadenceService roomSessionCadence) {
         this.winners = winners;
         this.snapshots = snapshots;
+        this.roomSessionCadence = roomSessionCadence;
         this.gameSessionRepository = gameSessionRepository;
         this.drawEventRepository = drawEventRepository;
         this.gameProperties = gameProperties;
@@ -68,7 +80,22 @@ public class GameLiveDrawService {
                 .toList();
 
         for (Long sessionId : sessionIds) {
-            advanceSessionDrawIfDue(sessionId, now).ifPresent(draws::add);
+            try {
+                Optional<DrawEventResponse> draw = advanceSessionDrawIfDue(sessionId, now);
+                if (draw.isPresent()) {
+                    consecutiveDrawFailures.remove(sessionId);
+                    draws.add(draw.get());
+                }
+            } catch (RuntimeException exception) {
+                int failures = consecutiveDrawFailures.computeIfAbsent(sessionId, ignored -> new AtomicInteger())
+                        .incrementAndGet();
+                log.atError().addKeyValue("operation", "scheduled_session_draw")
+                        .addKeyValue("outcome", "failed").addKeyValue("sessionId", sessionId)
+                        .addKeyValue("consecutiveFailures", failures)
+                        .addKeyValue("alert", failures >= 3 ? "REPEATED_SESSION_DRAW_FAILURE" : "NONE")
+                        .addKeyValue("failureType", exception.getClass().getSimpleName())
+                        .setCause(exception).log("Due session draw failed; sweep continues to other sessions");
+            }
         }
         return draws;
     }
@@ -113,24 +140,30 @@ public class GameLiveDrawService {
             }
             return Optional.empty();
         }
+        GameSessionState initialState = session.getState();
 
         // The session lock serializes completion with claims and further draws.
         // Also catches a previously completed game after a scheduler restart.
         if (configuredPatternsComplete(session)) {
             closeFinishedSession(session, now);
+            publishStateChangeIfNeeded(session, initialState);
             return Optional.empty();
         }
 
-        Instant anchor = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(sessionId)
-                .map(DrawEvent::getDrawnAt)
-                .orElse(session.getStartedAt());
-        if (anchor != null && anchor.plus(gameProperties.drawInterval()).isAfter(now)) {
+        Optional<DrawEvent> lastDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(sessionId);
+        Instant anchor = lastDraw.map(DrawEvent::getDrawnAt).orElse(session.getStartedAt());
+        Duration drawInterval = gameProperties.drawInterval();
+        if (lastDraw.filter(draw -> draw.getSequenceNo() % 10 == 0).isPresent()) {
+            drawInterval = Duration.ofSeconds(20);
+        }
+        if (anchor != null && anchor.plus(drawInterval).isAfter(now)) {
             return Optional.empty();
         }
 
         List<Integer> remainingNumbers = remainingNumbers(sessionId);
         if (remainingNumbers.isEmpty()) {
             closeFinishedSession(session, now);
+            publishStateChangeIfNeeded(session, initialState);
             return Optional.empty();
         }
 
@@ -159,14 +192,22 @@ public class GameLiveDrawService {
                         "sequenceNo", draw.getSequenceNo(),
                         "numberDrawn", draw.getNumberDrawn()));
         applicationEventPublisher.publishEvent(new GameDrawRecordedEvent(response));
+        publishStateChangeIfNeeded(session, initialState);
         return Optional.of(response);
     }
 
+    private void publishStateChangeIfNeeded(GameSession session, GameSessionState initialState) {
+        if (session.getState() != initialState) {
+            applicationEventPublisher.publishEvent(
+                    new GameSessionStateChangedEvent(session.getId(), session.getState()));
+        }
+    }
+
     private boolean configuredPatternsComplete(GameSession session) {
-        if (!"EARLIEST_SPLIT_V1".equals(session.getRulesVersion())) return false;
         var patterns = snapshots.readPatterns(session.getPatternsSnapshotJson());
         return !patterns.isEmpty() && patterns.stream()
-                .allMatch(pattern -> !winners.winners(session.getId(), pattern).ticketIds().isEmpty());
+                .allMatch(pattern -> !winners.winners(session.getId(), pattern,
+                        session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty());
     }
 
     private List<Integer> remainingNumbers(Long sessionId) {
@@ -195,6 +236,7 @@ public class GameLiveDrawService {
                 && session.getState() != GameSessionState.CANCELLED) {
             session.setState(GameSessionState.CLOSED);
             session.setEndedAt(now);
+            roomSessionCadence.scheduleAfterSuccessfulCompletion(session, now);
         }
     }
 }

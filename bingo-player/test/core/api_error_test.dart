@@ -93,6 +93,40 @@ void main() {
     expect(permissionError.userMessage(localizations), isNot(contains('SQL')));
   });
 
+  test(
+    'maps prize and unclaimed-win errors to actionable localized messages',
+    () {
+      ApiError errorFor(String code) => mapDioApiError(
+        responseError(
+          status: 409,
+          path: '/api/v1/player/win-claims',
+          method: 'POST',
+          data: {'code': code},
+        ),
+      );
+      expect(
+        errorFor('WIN_CLAIM_TERMINAL').userMessage(localizations),
+        localizations.errorClaimAlreadyFinal,
+      );
+      expect(
+        errorFor('WIN_NOT_UNCLAIMED').userMessage(localizations),
+        localizations.errorUnclaimedWinResolved,
+      );
+      expect(
+        errorFor('CLAIM_WINDOW_OPEN').userMessage(localizations),
+        localizations.errorClaimWindowStillOpen,
+      );
+      expect(
+        errorFor('PRIZE_SETTLEMENT_BLOCKED').userMessage(localizations),
+        localizations.errorPrizeSettlementUnavailable,
+      );
+      expect(
+        errorFor('CLAIMANT_CANNOT_SETTLE').userMessage(localizations),
+        localizations.errorPrizeSettlementSeparation,
+      );
+    },
+  );
+
   test('localizes safe login and unknown-code fallbacks in Amharic', () async {
     final amharic = await AppLocalizations.delegate.load(const Locale('am'));
     final loginError = mapDioApiError(
@@ -127,6 +161,27 @@ void main() {
     expect(fieldErrorMessage(error, 'amount', localizations), isNull);
   });
 
+  test(
+    'maps server deposit maximum errors to the accurate safe message',
+    () async {
+      final error = ApiError(
+        code: 'DEPOSIT_AMOUNT_ABOVE_MAXIMUM',
+        statusCode: 400,
+      );
+      final tigrinya = await AppLocalizations.delegate.load(const Locale('ti'));
+
+      expect(
+        error.userMessage(localizations),
+        localizations.depositAmountAboveMaximum,
+      );
+      expect(
+        error.userMessage(localizations),
+        isNot(localizations.depositAmountLimitChanged),
+      );
+      expect(error.userMessage(tigrinya), tigrinya.depositAmountAboveMaximum);
+    },
+  );
+
   test('maps the per-player ticket limit to a clear message', () {
     final error = ApiError(
       code: 'PLAYER_TICKET_LIMIT_REACHED',
@@ -143,6 +198,54 @@ void main() {
     final error = ApiError(code: 'SESSION_CAPACITY_REACHED', statusCode: 409);
 
     expect(error.userMessage(localizations), localizations.errorGameFull);
+  });
+
+  test(
+    'maps withdrawal policy and player deposit evidence errors in both locales',
+    () async {
+      final amharic = await AppLocalizations.delegate.load(const Locale('am'));
+      final cases = <String, String Function(AppLocalizations)>{
+        'WITHDRAWAL_AMOUNT_OUT_OF_RANGE': (l) => l.errorWithdrawalAmountRange,
+        'WITHDRAWAL_DAILY_AMOUNT_LIMIT_REACHED': (l) =>
+            l.errorWithdrawalDailyAmountLimit,
+        'WITHDRAWAL_DAILY_REQUEST_LIMIT_REACHED': (l) =>
+            l.errorWithdrawalDailyRequestLimit,
+        'WITHDRAWAL_SEPARATION_OF_DUTIES_REQUIRED': (l) =>
+            l.errorWithdrawalSeparation,
+        'DEPOSIT_BANK_ACCOUNT_INACTIVE': (l) =>
+            l.errorDepositBankAccountInactive,
+        'DEPOSIT_BANK_ACCOUNT_NOT_ELIGIBLE': (l) =>
+            l.errorDepositBankAccountNotEligible,
+        'DEPOSIT_BANK_EVIDENCE_REQUIRED': (l) => l.errorDepositBankEvidence,
+      };
+
+      for (final entry in cases.entries) {
+        final error = ApiError(code: entry.key, statusCode: 409);
+        expect(
+          error.userMessage(localizations),
+          entry.value(localizations),
+          reason: entry.key,
+        );
+        expect(
+          error.userMessage(amharic),
+          entry.value(amharic),
+          reason: entry.key,
+        );
+        expect(error.userMessage(amharic), isNot(entry.key));
+      }
+    },
+  );
+
+  test('maps the scheduled ticket sales cutoff to a localized message', () {
+    final error = ApiError(
+      code: 'SESSION_SALES_CUTOFF_REACHED',
+      statusCode: 409,
+    );
+
+    expect(
+      error.userMessage(localizations),
+      localizations.errorTicketSalesCutoffReached,
+    );
   });
 
   test(

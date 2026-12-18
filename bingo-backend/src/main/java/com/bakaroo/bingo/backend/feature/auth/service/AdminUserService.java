@@ -82,6 +82,14 @@ public class AdminUserService {
                 .map(this::toSummary);
     }
 
+    @Transactional(readOnly = true)
+    public UserSummaryResponse getAdminUser(Long userId) {
+        return userRepository.findById(userId)
+                .filter(user -> user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))
+                .map(this::toSummary)
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+    }
+
     @Transactional
     public UserSummaryResponse createUser(AdminUserCreateRequest request) {
         return createUser(request, null);
@@ -198,11 +206,6 @@ public class AdminUserService {
             String actorDisplayName) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
-        if (user.hasRole(UserRole.AGENT)) {
-            throw new ConflictException("AGENT_LIFECYCLE_REQUIRED",
-                    "Agent account status and role must be changed through the agent lifecycle workflow");
-        }
-
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
         if (!normalizedEmail.equals(user.getEmail())) {
@@ -297,6 +300,7 @@ public class AdminUserService {
                 user.getStatus(),
                 user.getCreatedAt(),
                 user.getUpdatedAt(),
+                user.getLastLoginAt(),
                 user.getCreatedByDisplayName(),
                 user.getUpdatedByDisplayName(),
                 user.getActivationEmailStatus(),

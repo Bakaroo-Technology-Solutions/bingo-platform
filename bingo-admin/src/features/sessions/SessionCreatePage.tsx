@@ -6,6 +6,8 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  FormControlLabel,
   Grid,
   MenuItem,
   Paper,
@@ -20,12 +22,34 @@ import { StatusState } from "../../components/StatusState";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import {
-  ethiopianTimeParts,
-  ethiopianTimeToLocal,
-  type EthiopianTimePeriod,
+  ethiopianDateInputToGregorianDate,
+  formatEthiopianDateInput,
+  currentCalendarPreference,
+  formatDateTimeInTimeZone,
+  getDeviceTimeZone,
 } from "../../utils/ethiopianDateTime";
-import { translateAdminStatus } from "../../i18n";
-import { getDefaultEthiopianRoomScheduleTime, resolveEthiopianRoomScheduleTime } from "./sessionScheduleTime";
+import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from "./sessionScheduleTime";
+import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import {
+  BingoPatternPreviewDialog,
+} from "../rooms/BingoPatternPreviewDialog";
+import type { BingoPatternValue } from "../rooms/bingoPatternPreview";
+
+const prizePatterns = [
+  "LINE", "TWO_LINES", "FOUR_CORNERS", "POSTAGE_STAMP", "X_SHAPE",
+  "T_SHAPE", "L_SHAPE", "OUTER_FRAME", "FULL_HOUSE", "HORIZONTAL_LINE",
+  "VERTICAL_LINE", "DIAGONAL_LINES", "LINE_TOUCHING_FREE",
+  "LINE_NOT_TOUCHING_FREE", "NON_CROSSING_LINES", "SQUARE", "RECTANGLE",
+  "SMALL_X", "SMALL_T", "SMALL_CROSS", "BIG_T", "BIG_Z", "BIG_H",
+  "BIG_L", "BIG_U", "HALF_HOUSE", "BIG_O", "CORNER_BALLS",
+] as const;
+type PrizePattern = BingoPatternValue;
+
+interface PrizeDraft {
+  prizeType: PrizePattern;
+  amount: string;
+}
 
 interface SessionDraft {
   roomId: string;
@@ -33,6 +57,14 @@ interface SessionDraft {
   scheduledDate: string;
   scheduledTime: string;
   state: string;
+  configuredPrizes: PrizeDraft[];
+  ticketPrice: string;
+  prizePercentage: string;
+  currency: string;
+  sessionCapacity: string;
+  maxTicketsPerPlayer: string;
+  ticketSalesCloseOnSessionStart: boolean;
+  allowMultipleWinnersPerPrize: boolean;
 }
 
 function createInitialDraft(): SessionDraft {
@@ -42,6 +74,14 @@ function createInitialDraft(): SessionDraft {
     scheduledDate: "",
     scheduledTime: "",
     state: "OPEN",
+    configuredPrizes: [],
+    ticketPrice: "",
+    prizePercentage: "",
+    currency: "",
+    sessionCapacity: "",
+    maxTicketsPerPlayer: "",
+    ticketSalesCloseOnSessionStart: true,
+    allowMultipleWinnersPerPrize: true,
   };
 }
 
@@ -52,33 +92,55 @@ export function SessionCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const createKey = useIdempotencyKey("admin-session-create");
   const roomsQuery = useQuery({ queryKey: ["rooms"], queryFn: listRooms });
   const rooms = (roomsQuery.data ?? []).filter((room) => room.active);
+  const calendarPreference = currentCalendarPreference();
+  const deviceTimeZone = getDeviceTimeZone();
   const [draft, setDraft] = useState<SessionDraft>(createInitialDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [patternPreview, setPatternPreview] =
+    useState<BingoPatternValue | null>(null);
   const selectedRoom = rooms.find((room) => room.id === Number(draft.roomId));
   const scheduleTime = selectedRoom
-    ? resolveEthiopianRoomScheduleTime(draft.scheduledDate, draft.scheduledTime, selectedRoom.timezone)
+    ? resolveEthiopianScheduleTime(draft.scheduledDate, draft.scheduledTime, deviceTimeZone)
     : { instant: null, error: null };
-  const ethiopianTime = ethiopianTimeParts(draft.scheduledTime) ?? {
-    hour: 12,
-    minute: 0,
-    period: "daytime" as EthiopianTimePeriod,
-  };
+  const roomScheduleTime = selectedRoom && scheduleTime.instant
+    ? formatDateTimeInTimeZone(scheduleTime.instant, selectedRoom.timezone)
+    : selectedRoom?.timezone;
+  const scheduleTimeContext = selectedRoom
+    ? `${t("Device local time")} (${deviceTimeZone}) · ${t("Room local time")}: ${roomScheduleTime}`
+    : t("Choose a room to set its local time zone.");
 
   const createMutation = useMutation({
     mutationFn: (body: SessionDraft) => {
       const room = rooms.find((candidate) => candidate.id === Number(body.roomId));
       if (!room) throw new Error("Choose an active room before creating a session.");
-      const resolvedStart = resolveEthiopianRoomScheduleTime(body.scheduledDate, body.scheduledTime, room.timezone);
+      const resolvedStart = resolveEthiopianScheduleTime(body.scheduledDate, body.scheduledTime, deviceTimeZone);
       if (!resolvedStart.instant) throw new Error(resolvedStart.error);
-      return createSession(Number(body.roomId), {
+      const payload = {
         sessionName: body.sessionName,
         scheduledStartAt: resolvedStart.instant.toISOString(),
         state: body.state,
-      });
+        ticketPrice: body.ticketPrice ? Number(body.ticketPrice) : undefined,
+        prizePercentage: Number(body.prizePercentage),
+        currency: body.currency.trim() || undefined,
+        sessionCapacity: body.sessionCapacity ? Number(body.sessionCapacity) : undefined,
+        maxTicketsPerPlayer: body.maxTicketsPerPlayer ? Number(body.maxTicketsPerPlayer) : undefined,
+        ticketSalesCloseOnSessionStart: body.ticketSalesCloseOnSessionStart,
+        allowMultipleWinnersPerPrize: body.allowMultipleWinnersPerPrize,
+        configuredPatterns: body.configuredPrizes.map((prize) => prize.prizeType),
+        configuredPrizes: body.configuredPrizes.map((prize) => ({
+          prizeType: prize.prizeType,
+          amount: Number(prize.amount),
+          settlementPath: "PLAYER_WALLET",
+        })),
+      };
+      return createSession(Number(body.roomId), payload,
+        createKey.getKey(JSON.stringify({ roomId: body.roomId, payload })));
     },
     onSuccess: async (session) => {
+      createKey.resetKey();
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       navigate(`/sessions/${session.id}${location.search}`);
@@ -91,6 +153,21 @@ export function SessionCreatePage() {
     && draft.sessionName.trim().length <= 120
     && draft.scheduledDate
     && draft.scheduledTime
+    && (!draft.ticketPrice || (/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice) && Number(draft.ticketPrice) >= 0.01))
+    && /^\d+(\.\d{1,2})?$/.test(draft.prizePercentage)
+    && Number(draft.prizePercentage) >= 0
+    && Number(draft.prizePercentage) <= 100
+    && (!draft.currency.trim() || /^[A-Z]{3}$/.test(draft.currency.trim()))
+    && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0 && Number(draft.sessionCapacity) <= selectedRoom.sessionCapacity))
+    && (!draft.maxTicketsPerPlayer || (/^\d+$/.test(draft.maxTicketsPerPlayer) && Number(draft.maxTicketsPerPlayer) > 0))
+    && draft.configuredPrizes.length === 1
+    && new Set(draft.configuredPrizes.map((prize) => prize.prizeType)).size ===
+      draft.configuredPrizes.length
+    && draft.configuredPrizes.every(
+      (prize) =>
+        /^\d+(\.\d{1,2})?$/.test(prize.amount) &&
+        Number(prize.amount) >= (draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom.sessionCapacity) / 100,
+    )
     && scheduleTime.instant
     && initialSessionStates.includes(draft.state),
   );
@@ -106,13 +183,15 @@ export function SessionCreatePage() {
     if (createMutation.error) createMutation.reset();
   }
 
-  function updateEthiopianTime(next: Partial<typeof ethiopianTime>) {
-    const localTime = ethiopianTimeToLocal(
-      next.hour ?? ethiopianTime.hour,
-      next.minute ?? ethiopianTime.minute,
-      next.period ?? ethiopianTime.period,
-    );
-    if (localTime) updateDraft({ scheduledTime: localTime });
+  function updatePrize(index: number, next: Partial<PrizeDraft>) {
+    updateDraft({
+      ...(next.prizeType
+        ? { sessionName: translateAdminValue(next.prizeType, t) }
+        : {}),
+      configuredPrizes: draft.configuredPrizes.map((prize, prizeIndex) =>
+        prizeIndex === index ? { ...prize, ...next } : prize,
+      ),
+    });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -138,20 +217,25 @@ export function SessionCreatePage() {
   }
 
   return (
-    <Stack spacing={3}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
-        <Typography variant="h4">{t("Create session")}</Typography>
-        <Button onClick={cancelCreation} variant="outlined">
-          {t("Back to sessions")}
-        </Button>
-      </Box>
-
+    <Stack spacing={2}>
       <Paper variant="outlined" sx={{ borderRadius: 3, overflow: "hidden" }}>
-        <Box sx={{ px: { xs: 2, md: 3 }, py: 2.5, borderBottom: "1px solid", borderColor: "divider", bgcolor: "grey.50" }}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap", px: { xs: 2, md: 3 }, py: 2, borderBottom: "1px solid", borderColor: "divider", bgcolor: "grey.50" }}>
           <Typography variant="h5">{t("Session details")}</Typography>
+          <Button onClick={cancelCreation} variant="outlined">
+            {t("Back to sessions")}
+          </Button>
         </Box>
-        <Box component="form" onSubmit={handleSubmit} sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 3 } }}>
-          <Stack spacing={3}>
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{
+            maxWidth: 1180,
+            mx: 0,
+            px: { xs: 2, md: 3 },
+            py: { xs: 2, md: 2.5 },
+          }}
+        >
+          <Stack spacing={2}>
             {createMutation.error ? (
               <Alert severity="error">
                 {t(getUserFacingErrorMessage(createMutation.error) ?? "Something went wrong. Please try again.")}
@@ -172,8 +256,8 @@ export function SessionCreatePage() {
               </Alert>
             ) : null}
 
-            <Grid container spacing={2}>
-              <Grid item xs={12} md={6}>
+            <Grid container spacing={1.5}>
+              <Grid item xs={12} md={selectedRoom ? 4 : 12}>
                 <TextField
                   select
                   label={t("Room")}
@@ -182,12 +266,36 @@ export function SessionCreatePage() {
                     const roomId = event.target.value;
                     const room = rooms.find((candidate) => candidate.id === Number(roomId));
                     const defaults = room
-                      ? getDefaultEthiopianRoomScheduleTime(room.timezone)
+                      ? getDefaultEthiopianScheduleTime(deviceTimeZone)
                       : { scheduledDate: "", scheduledTime: "" };
                     updateDraft({
                       roomId,
-                      scheduledDate: draft.scheduledDate || defaults.scheduledDate,
-                      scheduledTime: draft.scheduledTime || defaults.scheduledTime,
+                      sessionName: room ? room.name : "",
+                      ticketPrice: room ? String(room.ticketPrice) : "",
+                      prizePercentage: room ? String(room.prizePercentage) : "",
+                      currency: "",
+                      sessionCapacity: room ? String(room.sessionCapacity) : "",
+                      maxTicketsPerPlayer: room
+                        ? String(room.maxTicketsPerPlayer)
+                        : "",
+                      ticketSalesCloseOnSessionStart: true,
+                      configuredPrizes: room
+                        ? room.configuredPrizes
+                            .filter((prize) =>
+                              prizePatterns.includes(
+                                prize.prizeType as PrizePattern,
+                              ),
+                            )
+                            .slice(0, 1)
+                            .map((prize) => ({
+                              prizeType: prize.prizeType as PrizePattern,
+                              amount: String(prize.amount),
+                            }))
+                        : [],
+                      scheduledDate:
+                        draft.scheduledDate || defaults.scheduledDate,
+                      scheduledTime:
+                        draft.scheduledTime || defaults.scheduledTime,
                     });
                   }}
                   fullWidth
@@ -200,7 +308,7 @@ export function SessionCreatePage() {
                   ))}
                 </TextField>
               </Grid>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={selectedRoom ? 4 : 12}>
                 <TextField
                   label={t("Session name")}
                   value={draft.sessionName}
@@ -209,65 +317,274 @@ export function SessionCreatePage() {
                   required
                   inputProps={{ maxLength: 120 }}
                   error={draft.sessionName.trim().length > 120}
-                  helperText={draft.sessionName.trim().length > 120 ? t("Session name must be 120 characters or fewer.") : undefined}
+                  helperText={
+                    draft.sessionName.trim().length > 120
+                      ? t("Session name must be 120 characters or fewer.")
+                      : undefined
+                  }
                 />
               </Grid>
-              <Grid item xs={12} md={6}>
-                <EthiopianDatePicker
-                  label={t("Ethiopian calendar date")}
-                  value={draft.scheduledDate}
-                  onChange={(scheduledDate) => updateDraft({ scheduledDate })}
+              {selectedRoom ? (
+                <>
+                  <Grid item xs={12}>
+                    <Paper
+                      component="section"
+                      aria-labelledby="session-prize-calculation-heading"
+                      variant="outlined"
+                      sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}
+                    >
+                      <Stack spacing={1.5}>
+                      <Box>
+                        <Typography
+                          id="session-prize-calculation-heading"
+                          variant="h6"
+                        >
+                          {t("Prize calculation")}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {t(
+                            "The prize amount is based on the ticket price, session capacity, and prize percentage.",
+                          )}
+                        </Typography>
+                      </Box>
+                      <Grid container spacing={1.5}>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`}
+                            type="number"
+                            value={draft.ticketPrice}
+                            onChange={(event) =>
+                              updateDraft({ ticketPrice: event.target.value })
+                            }
+                            inputProps={{ min: 0.01, step: 0.01 }}
+                            fullWidth
+                            helperText={t(
+                              "Inherited from the room and editable for this session.",
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Session capacity override")}
+                            type="number"
+                            value={draft.sessionCapacity}
+                            placeholder={String(selectedRoom.sessionCapacity)}
+                            onChange={(event) =>
+                              updateDraft({ sessionCapacity: event.target.value })
+                            }
+                            inputProps={{
+                              min: 1,
+                              max: selectedRoom.sessionCapacity,
+                              step: 1,
+                            }}
+                            fullWidth
+                            helperText={t(
+                              "Cannot exceed the room capacity: {{value}}",
+                              { value: selectedRoom.sessionCapacity },
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Prize percentage (%)")}
+                            type="number"
+                            value={draft.prizePercentage}
+                            onChange={(event) =>
+                              updateDraft({ prizePercentage: event.target.value })
+                            }
+                            inputProps={{ min: 0, max: 100, step: 0.01 }}
+                            fullWidth
+                            helperText={t(
+                              "Inherited from the room and editable for this session.",
+                            )}
+                          />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                          <TextField
+                            label={t("Currency override")}
+                            value={draft.currency}
+                            placeholder={selectedRoom.currency}
+                            onChange={(event) =>
+                              updateDraft({
+                                currency: event.target.value.toUpperCase(),
+                              })
+                            }
+                            inputProps={{ maxLength: 3 }}
+                            fullWidth
+                            helperText={t("Leave blank to use the room currency.")}
+                          />
+                        </Grid>
+                      </Grid>
+                      <Stack spacing={1}>
+                        <Box>
+                          <Typography variant="subtitle1">
+                            {t("Session prizes")}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {t(
+                              "Prizes are copied from the room and can be edited for this session.",
+                            )}
+                          </Typography>
+                        </Box>
+                        {draft.configuredPrizes.map((prize, index) => (
+                          <Paper
+                            key={`${prize.prizeType}-${index}`}
+                            variant="outlined"
+                            sx={{ p: 1 }}
+                          >
+                            <Grid container spacing={1} alignItems="center">
+                              <Grid item xs={12} sm={6}>
+                                <Stack spacing={0.75}>
+                                  <TextField
+                                    select
+                                    label={t("Pattern")}
+                                    value={prize.prizeType}
+                                    onChange={(event) =>
+                                      updatePrize(index, {
+                                        prizeType: event.target
+                                          .value as PrizePattern,
+                                      })
+                                    }
+                                    fullWidth
+                                  >
+                                    {prizePatterns.map((pattern) => (
+                                      <MenuItem
+                                        key={pattern}
+                                        value={pattern}
+                                        disabled={draft.configuredPrizes.some(
+                                          (other, otherIndex) =>
+                                            otherIndex !== index &&
+                                            other.prizeType === pattern,
+                                        )}
+                                      >
+                                        {translateAdminValue(pattern, t)}
+                                      </MenuItem>
+                                    ))}
+                                  </TextField>
+                                  <Button
+                                    size="small"
+                                    sx={{ alignSelf: "flex-start" }}
+                                    onClick={() =>
+                                      setPatternPreview(prize.prizeType)
+                                    }
+                                  >
+                                    {t("Preview pattern")}
+                                  </Button>
+                                </Stack>
+                              </Grid>
+                              <Grid item xs={12} sm={6}>
+                                <TextField
+                                  label={`${t("Prize amount")} (${selectedRoom.currency})`}
+                                  type="number"
+                                  value={prize.amount}
+                                  onChange={(event) =>
+                                    updatePrize(index, {
+                                      amount: event.target.value,
+                                    })
+                                  }
+                                  inputProps={{
+                                    min: selectedRoom.sessionCapacity / 100,
+                                    step: 0.01,
+                                  }}
+                                  error={
+                                    !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
+                                    Number(prize.amount) <
+                                      selectedRoom.sessionCapacity / 100
+                                  }
+                                  helperText={t("Minimum {{amount}} {{currency}}", {
+                                    amount: (
+                                      selectedRoom.sessionCapacity / 100
+                                    ).toFixed(2),
+                                    currency: selectedRoom.currency,
+                                  })}
+                                  fullWidth
+                                />
+                              </Grid>
+                            </Grid>
+                          </Paper>
+                        ))}
+                      </Stack>
+                      </Stack>
+                    </Paper>
+                  </Grid>
+                  <Grid item xs={12} md={4}>
+                    <TextField
+                      label={t("Maximum tickets per player override")}
+                      type="number"
+                      value={draft.maxTicketsPerPlayer}
+                      placeholder={String(selectedRoom.maxTicketsPerPlayer)}
+                      onChange={(event) =>
+                        updateDraft({
+                          maxTicketsPerPlayer: event.target.value,
+                        })
+                      }
+                      inputProps={{ min: 1, step: 1 }}
+                      fullWidth
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={draft.allowMultipleWinnersPerPrize}
+                          onChange={(event) =>
+                            updateDraft({
+                              allowMultipleWinnersPerPrize: event.target.checked,
+                            })
+                          }
+                        />
+                      }
+                      label={t("Allow multiple winners per prize")}
+                    />
+                  </Grid>
+                </>
+              ) : null}
+              <Grid item xs={12} md={4}>
+                {calendarPreference === "ETHIOPIAN" ? (
+                  <EthiopianDatePicker
+                    label={t("Ethiopian calendar date")}
+                    value={draft.scheduledDate}
+                    onChange={(scheduledDate) => updateDraft({ scheduledDate })}
+                    required
+                    error={Boolean(selectedRoom && draft.scheduledDate && scheduleTime.error)}
+                    helperText={selectedRoom
+                      ? scheduleTime.error
+                        ? t(scheduleTime.error)
+                        : scheduleTimeContext
+                      : scheduleTimeContext}
+                  />
+                ) : (
+                  <TextField
+                    label={t("Gregorian calendar date")}
+                    type="date"
+                    value={ethiopianDateInputToGregorianDate(draft.scheduledDate) ?? ""}
+                    onChange={(event) => updateDraft({ scheduledDate: event.target.value ? formatEthiopianDateInput(`${event.target.value}T12:00:00Z`) : "" })}
+                    fullWidth
+                    required
+                    error={Boolean(selectedRoom && draft.scheduledDate && scheduleTime.error)}
+                    helperText={selectedRoom
+                      ? scheduleTime.error
+                        ? t(scheduleTime.error)
+                        : scheduleTimeContext
+                      : scheduleTimeContext}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                  />
+                )}
+              </Grid>
+              <Grid item xs={12} md={4}>
+                <TextField
+                  label={t("Scheduled time")}
+                  type="time"
+                  value={draft.scheduledTime}
+                  onChange={(event) => updateDraft({ scheduledTime: event.target.value })}
+                  fullWidth
                   required
-                  error={Boolean(selectedRoom && draft.scheduledDate && scheduleTime.error)}
-                  helperText={selectedRoom
-                    ? scheduleTime.error
-                      ? t(scheduleTime.error)
-                      : `${t("Room local time")} (${selectedRoom.timezone})`
-                    : t("Choose a room to set its local time zone.")}
+                  error={Boolean(selectedRoom && draft.scheduledTime && scheduleTime.error)}
+                  helperText={scheduleTimeContext}
+                  slotProps={{ inputLabel: { shrink: true } }}
                 />
               </Grid>
-              <Grid item xs={12} md={6}>
-                <Stack spacing={1}>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("Scheduled time")} *
-                  </Typography>
-                  <Stack direction="row" spacing={1}>
-                    <TextField
-                      select
-                      label={t("Hour")}
-                      value={ethiopianTime.hour}
-                      onChange={(event) => updateEthiopianTime({ hour: Number(event.target.value) })}
-                      fullWidth
-                    >
-                      {Array.from({ length: 12 }, (_, index) => index + 1).map((hour) => (
-                        <MenuItem key={hour} value={hour}>{hour}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      select
-                      label={t("Minute")}
-                      value={ethiopianTime.minute}
-                      onChange={(event) => updateEthiopianTime({ minute: Number(event.target.value) })}
-                      fullWidth
-                    >
-                      {Array.from({ length: 60 }, (_, minute) => minute).map((minute) => (
-                        <MenuItem key={minute} value={minute}>{String(minute).padStart(2, "0")}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      select
-                      label={t("Period")}
-                      value={ethiopianTime.period}
-                      onChange={(event) => updateEthiopianTime({ period: event.target.value as EthiopianTimePeriod })}
-                      fullWidth
-                    >
-                      <MenuItem value="daytime">{t("Daytime")}</MenuItem>
-                      <MenuItem value="nighttime">{t("Nighttime")}</MenuItem>
-                    </TextField>
-                  </Stack>
-                </Stack>
-              </Grid>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={4}>
                 <TextField
                   select
                   label={t("Initial state")}
@@ -296,12 +613,23 @@ export function SessionCreatePage() {
           </Stack>
         </Box>
       </Paper>
+      <BingoPatternPreviewDialog
+        pattern={patternPreview}
+        patternLabel={
+          patternPreview
+            ? translateAdminValue(patternPreview, t)
+            : ""
+        }
+        onClose={() => setPatternPreview(null)}
+        t={t}
+      />
       <ConfirmDialog
         open={discardOpen}
         title={t("Discard unsaved changes?")}
         description={t("Your changes have not been saved. Discard them?")}
         confirmLabel={t("Discard")}
         cancelLabel={t("Keep editing")}
+        destructive
         onCancel={() => setDiscardOpen(false)}
         onConfirm={() => navigate(`/sessions${location.search}`)}
       />

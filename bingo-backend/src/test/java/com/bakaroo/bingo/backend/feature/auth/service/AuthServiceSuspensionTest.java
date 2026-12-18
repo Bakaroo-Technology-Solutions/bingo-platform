@@ -26,7 +26,7 @@ class AuthServiceSuspensionTest {
         var throttle = mock(AuthenticationAttemptThrottleService.class);
         var service = new AuthService(users, passwords, authentication,
                 new EthiopianPhoneNormalizer(), jwt, mock(WalletService.class),
-                mock(SignupRewardService.class), throttle);
+                mock(SignupRewardService.class), mock(SignupRewardDeviceRegistrationService.class), throttle);
         var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED,
                 Set.of(UserRole.PLAYER), Instant.now());
         when(users.findByNormalizedPhoneAndRole("251911000004", UserRole.PLAYER))

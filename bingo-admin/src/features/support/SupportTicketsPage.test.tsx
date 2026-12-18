@@ -35,7 +35,7 @@ describe("SupportTicketsPage", () => {
     await i18n.changeLanguage("en");
     supportAssigneesMock.mockReset();
     supportTicketsMock.mockReset();
-    supportAssigneesMock.mockResolvedValue([{ userId: 7, displayName: "Support Agent", roles: ["SUPPORT"] }]);
+    supportAssigneesMock.mockResolvedValue([{ userId: 7, displayName: "Support Specialist", roles: ["SUPPORT"] }]);
     supportTicketsMock.mockResolvedValue({
       content: [
         {
@@ -99,7 +99,7 @@ describe("SupportTicketsPage", () => {
     );
 
     await user.click(screen.getByRole("combobox", { name: "Assignee" }));
-    await user.click(await screen.findByRole("option", { name: "Support Agent" }));
+    await user.click(await screen.findByRole("option", { name: "Support Specialist" }));
     await waitFor(() =>
       expect(supportTicketsMock).toHaveBeenLastCalledWith("wallet", "OPEN", "WALLET", "7", "HIGH", 0, 20),
     );

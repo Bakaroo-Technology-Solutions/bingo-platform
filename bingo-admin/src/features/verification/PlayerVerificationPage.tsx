@@ -1,3 +1,5 @@
+import { AdminActionButton } from "../../components/AdminActionButton";
+import { PlayerNameLink } from "../../components/PlayerNameLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -24,7 +26,6 @@ import {
 } from "@mui/material";
 import { useCallback, useState, type FormEvent } from "react";
 import {
-  Link as RouterLink,
   useLocation,
   useSearchParams,
 } from "react-router-dom";
@@ -39,13 +40,13 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
+import { AdminPageHeader } from "../../components/AdminPageHeader";
 import {
   ListRefreshButton,
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { StatusState } from "../../components/StatusState";
-import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { translateAdminStatus } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
@@ -221,26 +222,14 @@ export function PlayerVerificationPage() {
   return (
     <AdminTablePage>
       <Stack spacing={3}>
-        <AdminPageHeader
-          title={t("Player verification")}
-          description={t(
-            "Track player verification outcomes and review history.",
-          )}
-          refresh={{
-            isFetching: queueQuery.isFetching,
-            failed: queueQuery.isRefetchError,
-            error: queueQuery.error,
-            onRefresh: () => queueQuery.refetch(),
-          }}
-        />
-
+        <AdminPageHeader title={t("Player verification")} />
         <Alert severity="info">
           {t(
             "Track checks performed using your approved process. This screen stores review outcomes only; do not enter or upload identity documents. Verification status does not automatically restrict play or withdrawals.",
           )}
         </Alert>
 
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+        <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
           <TextField
             label={t("Search by player name, phone, or ID")}
             value={query}
@@ -248,7 +237,7 @@ export function PlayerVerificationPage() {
               setQuery(event.target.value);
               updateListState({ page: "" });
             }}
-            fullWidth
+            sx={{ flex: 1, minWidth: { xl: 260 } }}
           />
           <TextField
             select
@@ -257,7 +246,7 @@ export function PlayerVerificationPage() {
             onChange={(event) => {
               updateListState({ status: event.target.value, page: "" });
             }}
-            sx={{ minWidth: { xs: "100%", md: 250 } }}
+            sx={{ flex: 1, minWidth: { xl: 220 } }}
           >
             <MenuItem value="">{t("All statuses")}</MenuItem>
             {verificationStatuses.map((status) => (
@@ -266,7 +255,19 @@ export function PlayerVerificationPage() {
               </MenuItem>
             ))}
           </TextField>
+          <ListRefreshButton
+            refreshing={queueQuery.isFetching}
+            onRefresh={() => queueQuery.refetch()}
+          />
         </Stack>
+
+        {queueQuery.isRefetchError ? (
+          <ListRefreshError
+            retrying={queueQuery.isFetching}
+            error={queueQuery.error}
+            onRetry={() => queueQuery.refetch()}
+          />
+        ) : null}
 
         {queueQuery.isLoading ? (
           <StatusState title={t("Loading verification queue")} loading />
@@ -309,13 +310,7 @@ export function PlayerVerificationPage() {
                     <TableRow key={player.playerId} hover>
                       <TableCell>
                         <Stack spacing={0.25}>
-                          <Typography
-                            component={RouterLink}
-                            to={`/players/${player.playerId}${location.search}`}
-                            fontWeight={600}
-                          >
-                            {player.displayName}
-                          </Typography>
+                          <PlayerNameLink to={`/players/${player.playerId}${location.search}`}>{player.displayName}</PlayerNameLink>
                           <Typography variant="caption" color="text.secondary">
                             {t("Player ID")}: {player.playerId}
                           </Typography>
@@ -337,9 +332,8 @@ export function PlayerVerificationPage() {
                         {formatDate(player.reviewedAt, t("Not reviewed"))}
                       </TableCell>
                       <TableCell align="right">
-                        <Button
+                        <AdminActionButton action="review"
                           size="small"
-                          variant="outlined"
                           onClick={() => openReview(player)}
                           disabled={
                             allowedNextStatuses[player.verificationStatus]
@@ -350,7 +344,7 @@ export function PlayerVerificationPage() {
                             .length > 0
                             ? t("Review player")
                             : t("Review closed")}
-                        </Button>
+                        </AdminActionButton>
                       </TableCell>
                     </TableRow>
                   ))}

@@ -8,9 +8,23 @@ function getApiBaseUrl(): string {
 }
 
 export const apiBaseUrl = getApiBaseUrl();
+const requestBaseUrl = import.meta.env.DEV ? '' : apiBaseUrl;
+
+export function isTestApiBaseUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.test.bingo.bakaroo.com';
+  } catch {
+    return false;
+  }
+}
 
 export const http = axios.create({
-  baseURL: apiBaseUrl,
+  baseURL: requestBaseUrl,
+  timeout: 30000,
+});
+
+export const publicHttp = axios.create({
+  baseURL: requestBaseUrl,
   timeout: 30000,
 });
 
@@ -45,4 +59,9 @@ http.interceptors.response.use(
     }
     return Promise.reject(parseApiError(error));
   },
+);
+
+publicHttp.interceptors.response.use(
+  (response) => response,
+  (error) => Promise.reject(parseApiError(error)),
 );

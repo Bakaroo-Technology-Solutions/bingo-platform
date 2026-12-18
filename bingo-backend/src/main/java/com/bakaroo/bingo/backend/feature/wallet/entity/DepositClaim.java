@@ -28,6 +28,9 @@ public class DepositClaim {
     @JoinColumn(name = "player_id", nullable = false)
     private User player;
 
+    @Column(name = "receiving_bank_account_id")
+    private Long receivingBankAccountId;
+
     @Column(name = "submitted_cash_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal submittedCashAmount;
 
@@ -60,6 +63,20 @@ public class DepositClaim {
     @Column(name = "review_note", length = 500)
     private String reviewNote;
 
+    @Column(name = "approval_payment_reference", length = 120)
+    private String approvalPaymentReference;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_reason", length = 64)
+    private DepositApprovalReason approvalReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "approval_maker_user_id")
+    private User approvalMaker;
+
+    @Column(name = "approval_submitted_at")
+    private Instant approvalSubmittedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "verified_by_user_id")
     private User verifiedBy;
@@ -80,9 +97,11 @@ public class DepositClaim {
             BigDecimal calculatedCreditAmount,
             String normalizedTelebirrReference,
             String operationId,
-            Instant submittedAt) {
+            Instant submittedAt,
+            Long receivingBankAccountId) {
         DepositClaim claim = new DepositClaim();
         claim.player = player;
+        claim.receivingBankAccountId = receivingBankAccountId;
         claim.submittedCashAmount = submittedCashAmount;
         claim.currency = currency;
         claim.conversionRateSnapshot = conversionRateSnapshot;
@@ -94,12 +113,27 @@ public class DepositClaim {
         return claim;
     }
 
+    public static DepositClaim create(User player, BigDecimal submittedCashAmount, String currency,
+            BigDecimal conversionRateSnapshot, BigDecimal calculatedCreditAmount,
+            String normalizedTelebirrReference, String operationId, Instant submittedAt) {
+        return create(player, submittedCashAmount, currency, conversionRateSnapshot, calculatedCreditAmount,
+                normalizedTelebirrReference, operationId, submittedAt, null);
+    }
+
     public Long getId() {
         return id;
     }
 
     public User getPlayer() {
         return player;
+    }
+
+    public Long getReceivingBankAccountId() {
+        return receivingBankAccountId;
+    }
+
+    public void setReceivingBankAccountId(Long receivingBankAccountId) {
+        this.receivingBankAccountId = receivingBankAccountId;
     }
 
     public BigDecimal getSubmittedCashAmount() {
@@ -156,6 +190,47 @@ public class DepositClaim {
 
     public void setReviewNote(String reviewNote) {
         this.reviewNote = reviewNote;
+    }
+
+    public String getApprovalPaymentReference() {
+        return approvalPaymentReference;
+    }
+
+    public DepositApprovalReason getApprovalReason() {
+        return approvalReason;
+    }
+
+    public User getApprovalMaker() {
+        return approvalMaker;
+    }
+
+    public Instant getApprovalSubmittedAt() {
+        return approvalSubmittedAt;
+    }
+
+    public void submitApproval(User maker, String paymentReference, DepositApprovalReason reason, Instant submittedAt) {
+        approvalMaker = maker;
+        approvalPaymentReference = paymentReference;
+        approvalReason = reason;
+        approvalSubmittedAt = submittedAt;
+        status = DepositClaimStatus.COMPLETION_PENDING;
+        reviewedBy = null;
+        reviewedAt = null;
+        reviewNote = null;
+    }
+
+    public void confirmApproval(User checker, Instant reviewedAt) {
+        status = DepositClaimStatus.APPROVED;
+        reviewedBy = checker;
+        this.reviewedAt = reviewedAt;
+        reviewNote = null;
+    }
+
+    public void reject(User reviewer, String reason, Instant reviewedAt) {
+        status = DepositClaimStatus.REJECTED;
+        reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+        reviewNote = reason;
     }
 
     public String getOperationId() {

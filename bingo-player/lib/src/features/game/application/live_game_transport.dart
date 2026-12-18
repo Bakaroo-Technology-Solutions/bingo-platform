@@ -20,12 +20,28 @@ abstract class LiveGameTransport {
   Future<void> disconnect();
 }
 
-class StompLiveGameTransport implements LiveGameTransport {
+abstract class LobbySessionUpdatesTransport {
+  bool get isConnected;
+
+  Future<void> connectToSessionUpdates({
+    required Uri uri,
+    required String accessToken,
+    required void Function() onSessionChanged,
+    required void Function(Object error) onError,
+    required void Function() onDisconnected,
+  });
+
+  Future<void> disconnect();
+}
+
+class StompLiveGameTransport
+    implements LiveGameTransport, LobbySessionUpdatesTransport {
   StompLiveGameTransport({
     this.heartbeatOutgoing = const Duration(seconds: 10),
     this.heartbeatIncoming = const Duration(seconds: 10),
     this.heartbeatTimeoutMultiplier = 2,
     this.connectTimeout = const Duration(seconds: 15),
+    this.frameSender,
   }) : assert(heartbeatOutgoing >= Duration.zero),
        assert(heartbeatIncoming >= Duration.zero),
        assert(heartbeatTimeoutMultiplier >= 1),
@@ -37,6 +53,7 @@ class StompLiveGameTransport implements LiveGameTransport {
   final Duration heartbeatIncoming;
   final int heartbeatTimeoutMultiplier;
   final Duration connectTimeout;
+  final void Function(String frame)? frameSender;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -47,6 +64,7 @@ class StompLiveGameTransport implements LiveGameTransport {
   bool _failureReported = false;
   final StringBuffer _frameBuffer = StringBuffer();
   void Function(LiveDrawEvent event)? _onDraw;
+  void Function()? _onSessionChanged;
   void Function(Object error)? _onError;
   void Function()? _onDisconnected;
   int? _sessionId;
@@ -66,10 +84,43 @@ class StompLiveGameTransport implements LiveGameTransport {
     required void Function(LiveDrawEvent event) onDraw,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
+  }) => _connect(
+    uri: uri,
+    accessToken: accessToken,
+    sessionId: sessionId,
+    onDraw: onDraw,
+    onError: onError,
+    onDisconnected: onDisconnected,
+  );
+
+  @override
+  Future<void> connectToSessionUpdates({
+    required Uri uri,
+    required String accessToken,
+    required void Function() onSessionChanged,
+    required void Function(Object error) onError,
+    required void Function() onDisconnected,
+  }) => _connect(
+    uri: uri,
+    accessToken: accessToken,
+    onSessionChanged: onSessionChanged,
+    onError: onError,
+    onDisconnected: onDisconnected,
+  );
+
+  Future<void> _connect({
+    required Uri uri,
+    required String accessToken,
+    int? sessionId,
+    void Function(LiveDrawEvent event)? onDraw,
+    void Function()? onSessionChanged,
+    required void Function(Object error) onError,
+    required void Function() onDisconnected,
   }) async {
     await disconnect();
     _sessionId = sessionId;
     _onDraw = onDraw;
+    _onSessionChanged = onSessionChanged;
     _onError = onError;
     _onDisconnected = onDisconnected;
     _connected = false;
@@ -127,6 +178,10 @@ class StompLiveGameTransport implements LiveGameTransport {
       _stopHeartbeat();
       _connected = false;
       _sessionId = null;
+      _onDraw = null;
+      _onSessionChanged = null;
+      _onError = null;
+      _onDisconnected = null;
       _connectCompleter = null;
       return;
     }
@@ -149,6 +204,10 @@ class StompLiveGameTransport implements LiveGameTransport {
       _subscription = null;
       _channel = null;
       _sessionId = null;
+      _onDraw = null;
+      _onSessionChanged = null;
+      _onError = null;
+      _onDisconnected = null;
       _connectCompleter = null;
       try {
         await subscription?.cancel();
@@ -166,6 +225,14 @@ class StompLiveGameTransport implements LiveGameTransport {
     if (_disconnecting || _failureReported) {
       return;
     }
+    try {
+      _processMessage(message);
+    } on Object catch (error) {
+      _signalConnectedError(error);
+    }
+  }
+
+  void _processMessage(dynamic message) {
     _lastServerActivity = DateTime.now();
     final text = message.toString().replaceFirst(RegExp(r'^(?:\r?\n)+'), '');
     if (text.isEmpty) {
@@ -195,14 +262,39 @@ class StompLiveGameTransport implements LiveGameTransport {
               'ack': 'auto',
             });
           }
+          if (_onSessionChanged != null) {
+            _sendFrame('SUBSCRIBE', {
+              'id': 'sessions',
+              'destination': '/topic/sessions',
+              'ack': 'auto',
+            });
+          }
           final completer = _connectCompleter;
           if (completer != null && !completer.isCompleted) {
             completer.complete();
           }
           break;
         case 'MESSAGE':
-          final decoded = jsonDecode(frame.body) as Map<String, dynamic>;
-          _onDraw?.call(LiveDrawEvent.fromJson(decoded));
+          if (frame.headers['destination'] == '/topic/sessions' ||
+              (_onDraw == null && _onSessionChanged != null)) {
+            _onSessionChanged?.call();
+            break;
+          }
+          final decoded = jsonDecode(frame.body);
+          if (decoded is! Map) {
+            throw const FormatException('Live draw payload must be an object');
+          }
+          final event = LiveDrawEvent.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+          if (event.sessionId != _sessionId ||
+              event.sequenceNo < 1 ||
+              event.numberDrawn < 1 ||
+              event.numberDrawn > 75 ||
+              event.drawnAt.millisecondsSinceEpoch == 0) {
+            throw const FormatException('Live draw payload is invalid');
+          }
+          _onDraw?.call(event);
           break;
         case 'ERROR':
           final error = StateError(
@@ -256,10 +348,18 @@ class StompLiveGameTransport implements LiveGameTransport {
     if (_failureReported || _disconnecting) {
       return;
     }
+    final wasConnected = _connected;
     _failureReported = true;
     _connected = false;
     _stopHeartbeat();
-    _onError?.call(error);
+    final completer = _connectCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(error);
+    } else if (wasConnected) {
+      _onError?.call(error);
+    } else {
+      _onError?.call(error);
+    }
   }
 
   void _negotiateHeartbeats(String? header) {
@@ -319,8 +419,13 @@ class StompLiveGameTransport implements LiveGameTransport {
     final now = DateTime.now();
     if (_negotiatedOutgoing > Duration.zero &&
         now.difference(_lastClientActivity ?? now) >= _negotiatedOutgoing) {
-      _channel?.sink.add('\n');
-      _lastClientActivity = now;
+      try {
+        _channel?.sink.add('\n');
+        _lastClientActivity = now;
+      } on Object catch (error) {
+        _signalConnectedError(error);
+        return;
+      }
     }
 
     if (_negotiatedIncoming > Duration.zero &&
@@ -352,8 +457,17 @@ class StompLiveGameTransport implements LiveGameTransport {
     buffer.write('\n');
     buffer.write(body);
     buffer.write('\u0000');
-    _channel?.sink.add(buffer.toString());
-    _lastClientActivity = DateTime.now();
+    try {
+      final frame = buffer.toString();
+      if (frameSender != null) {
+        frameSender!(frame);
+      } else {
+        _channel?.sink.add(frame);
+      }
+      _lastClientActivity = DateTime.now();
+    } on Object catch (error) {
+      _signalConnectedError(error);
+    }
   }
 
   _ParsedFrames _consumeFrames(String input) {

@@ -1,17 +1,24 @@
 spring:
   application:
     name: bingo-backend
+  devtools:
+    restart:
+      enabled: false
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    url: jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:root}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 105MB
   config:
     import: ${BINGO_ENV_IMPORT:optional:file:.env[.properties]}
   main:
@@ -40,21 +47,21 @@ logging:
 
 springdoc:
   api-docs:
+    enabled: true
     path: /v3/api-docs
   swagger-ui:
+    enabled: true
     path: /swagger-ui.html
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,env,beans
+        include: health
   endpoint:
     health:
-      show-components: always
+      show-components: never
       show-details: never
-    env:
-      show-values: never
   health:
     mail:
       enabled: false
@@ -73,6 +80,19 @@ app:
   qa:
     synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
+  jobs:
+    enabled: ${APP_JOBS_ENABLED:true}
+    live-draw-sweep-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_DELAY:1000}
+    live-draw-sweep-initial-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_INITIAL_DELAY:0}
+    unclaimed-win-report-delay: ${APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY:300000}
+    unclaimed-win-report-initial-delay: ${APP_JOBS_UNCLAIMED_WIN_REPORT_INITIAL_DELAY:0}
+  reporting:
+    schedules-enabled: ${APP_REPORTING_SCHEDULES_ENABLED:true}
+    poll-delay: ${APP_REPORTING_POLL_DELAY:5000}
+    initial-delay: ${APP_REPORTING_INITIAL_DELAY:5000}
+    cleanup-delay: ${APP_REPORTING_CLEANUP_DELAY:3600000}
+    artifact-retention-days: ${APP_REPORTING_ARTIFACT_RETENTION_DAYS:30}
+    max-artifact-bytes: ${APP_REPORTING_MAX_ARTIFACT_BYTES:26214400}
   security:
     jwt:
       secret: ${JWT_SECRET:}
@@ -88,6 +108,9 @@ app:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
     deposit-conversion-rate: ${APP_WALLET_DEPOSIT_CONVERSION_RATE:1.000000}
+    deposit-maximum-amount: ${APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT:10000.00}
+    withdrawal-minimum-amount: ${APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT:500.00}
+    withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT:100000.00}
     payment-provider-name: ${APP_PAYMENT_PROVIDER_NAME:Telebirr}
     business-account: ${APP_PAYMENT_BUSINESS_ACCOUNT:}
     payment-instructions: ${APP_PAYMENT_INSTRUCTIONS:Submit the telebirr reference after payment for manual verification.}
@@ -96,14 +119,7 @@ app:
       minimum-house-margin-bps: ${APP_GAME_MINIMUM_HOUSE_MARGIN_BPS:1000}
       session-cost-reserve: ${APP_GAME_SESSION_COST_RESERVE:0.00}
       claim-window: ${APP_GAME_CLAIM_WINDOW:PT24H}
-      payouts-enabled: ${APP_GAME_PAYOUTS_ENABLED:false}
     max-tickets-per-player: ${APP_GAME_MAX_TICKETS_PER_PLAYER:10}
     session-capacity: ${APP_GAME_SESSION_CAPACITY:1000}
     ticket-sales-close-on-session-start: ${APP_GAME_TICKET_SALES_CLOSE_ON_SESSION_START:true}
-    draw-interval: ${APP_GAME_DRAW_INTERVAL:PT5S}
-  agent:
-    pin-reconfirm-threshold: ${APP_AGENT_PIN_RECONFIRM_THRESHOLD:1000.00}
-    login-attempt-limit: ${APP_AGENT_LOGIN_ATTEMPT_LIMIT:5}
-    pin-attempt-limit: ${APP_AGENT_PIN_ATTEMPT_LIMIT:5}
-    payout-code-attempt-limit: ${APP_AGENT_PAYOUT_CODE_ATTEMPT_LIMIT:5}
-    attempt-window: ${APP_AGENT_ATTEMPT_WINDOW:PT15M}
+    draw-interval: ${APP_GAME_DRAW_INTERVAL:PT10S}

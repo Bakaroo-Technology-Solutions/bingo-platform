@@ -9,7 +9,7 @@ const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
 
 async function tokenFromBrowser(page: Page) {
   return page.evaluate(() => {
-    const value = localStorage.getItem('bingo-admin-session');
+    const value = sessionStorage.getItem('bingo-admin-session');
     return value ? (JSON.parse(value) as { accessToken: string }).accessToken : '';
   });
 }
@@ -42,10 +42,9 @@ test('dashboard metrics match the live API, refresh, and fit a mobile viewport',
     activeSessions: 'Active sessions',
     openDepositReviews: 'Open deposit reviews',
     openWinClaims: 'Open win claims',
-    openSupportTickets: 'Open support tickets',
-    activeAgents: 'Active agents',
+    supportTicketsNeedingResponse: 'Support tickets needing response',
+    pendingWithdrawals: 'Pending withdrawals',
     playerWalletBalanceTotal: 'Player wallet total',
-    agentFloatAvailableTotal: 'Agent float total',
   };
   for (const [field, label] of Object.entries(metricLabels)) {
     const card = page.locator('.MuiCard-root').filter({ has: page.getByText(label, { exact: true }) });
@@ -81,7 +80,6 @@ test('dashboard metrics match the live API, refresh, and fit a mobile viewport',
     mobileDimensions: dimensions,
   }, null, 2) + '\n', 'utf8');
 });
-
 test('dashboard loading state resolves from the actual metrics endpoint', async ({ page, request }) => {
   const loginResponse = await request.post(`${qaBaseUrls().backend}/api/v1/admin/login`, {
     data: {
@@ -91,7 +89,7 @@ test('dashboard loading state resolves from the actual metrics endpoint', async 
   });
   expect(loginResponse.ok()).toBeTruthy();
   const session = await loginResponse.json();
-  await page.addInitScript((value) => localStorage.setItem('bingo-admin-session', JSON.stringify(value)), session);
+  await page.addInitScript((value) => sessionStorage.setItem('bingo-admin-session', JSON.stringify(value)), session);
   await page.route('**/api/v1/admin/dashboard/metrics', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     await route.continue();
@@ -110,7 +108,7 @@ test('dashboard displays API failure and recovers on retry', async ({ page, requ
   });
   expect(loginResponse.ok()).toBeTruthy();
   const session = await loginResponse.json();
-  await page.addInitScript((value) => localStorage.setItem('bingo-admin-session', JSON.stringify(value)), session);
+  await page.addInitScript((value) => sessionStorage.setItem('bingo-admin-session', JSON.stringify(value)), session);
   await page.route('**/api/v1/admin/dashboard/metrics', (route) => route.fulfill({
     status: 503,
     contentType: 'application/json',
@@ -137,9 +135,8 @@ test('every implemented protected route renders live QA data and detail routes r
     ['/sessions', 'Sessions'],
     ['/players', 'Players'],
     ['/claims', 'Win claims'],
-    ['/prize-entitlements', 'Prize entitlements'],
+    ['/prize-entitlements', 'Win claims'],
     ['/deposits', 'Deposits'],
-    ['/agents', 'Agents'],
     ['/wallet/signup-reward', 'Wallet policies'],
     ['/wallet/transfer-policy', 'Wallet policies'],
     ['/wallet/transfers', 'Transfer history'],
@@ -156,7 +153,6 @@ test('every implemented protected route renders live QA data and detail routes r
   }
 
   const players = await adminGet(page, '/api/v1/admin/players?page=0&size=20');
-  const agents = await adminGet(page, '/api/v1/admin/agents?page=0&size=20');
   const rooms = await adminGet(page, '/api/v1/admin/rooms?page=0&size=20');
   const sessions = await adminGet(page, '/api/v1/admin/sessions?page=0&size=20');
   const support = await adminGet(page, '/api/v1/admin/support/tickets?page=0&size=20');
@@ -165,10 +161,6 @@ test('every implemented protected route renders live QA data and detail routes r
   if (players.content?.[0]) {
     const player = players.content[0];
     details.push({ route: `/players/${player.id}`, heading: new RegExp(player.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
-  }
-  if (agents.content?.[0]) {
-    const agent = agents.content[0];
-    details.push({ route: `/agents/${agent.agentId}`, heading: new RegExp(agent.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
   }
   if (sessions.content?.[0]) {
     const session = sessions.content[0];
@@ -198,13 +190,11 @@ test('every implemented protected route renders live QA data and detail routes r
     visited,
     detailRoutesUnavailableBecauseNoRecords: [
       ...(players.content?.length ? [] : ['player']),
-      ...(agents.content?.length ? [] : ['agent']),
       ...(sessions.content?.length ? [] : ['session']),
       ...(support.content?.length ? [] : ['support-ticket']),
     ],
   }, null, 2) + '\n', 'utf8');
 });
-
 test('anonymous users are redirected and admin endpoints reject unauthenticated access', async ({ page, request }) => {
   await page.goto('/players');
   await expect(page).toHaveURL(/\/login$/);
@@ -218,7 +208,7 @@ test('anonymous users are redirected and admin endpoints reject unauthenticated 
   }, null, 2) + '\n', 'utf8');
 });
 
-test('player and agent search, pending status, details, and policy reads stay consistent after refresh', async ({ page }) => {
+test('player search, pending status, details, and policy reads stay consistent after refresh', async ({ page }) => {
   await loginAdmin(page);
 
   await page.goto('/players');
@@ -234,13 +224,6 @@ test('player and agent search, pending status, details, and policy reads stay co
   const playerDetail = await adminGet(page, '/api/v1/admin/players/6');
   expect(playerDetail.status).toBe('PENDING');
 
-  await page.goto('/agents');
-  await page.getByLabel('Search agents').fill('251900000002');
-  const agentRow = page.getByRole('row').filter({ hasText: '251900000002' });
-  await expect(agentRow).toHaveCount(1);
-  await agentRow.getByRole('link', { name: 'Detail' }).click();
-  await expect(page.getByText('APPROVED', { exact: true }).first()).toBeVisible();
-
   await page.goto('/wallet/signup-reward');
   const rewardBefore = await adminGet(page, '/api/v1/admin/wallet/signup-rewards/settings');
   await expect(page.getByLabel('Reward amount')).toHaveValue(String(rewardBefore.rewardAmount));
@@ -250,10 +233,10 @@ test('player and agent search, pending status, details, and policy reads stay co
 
   await page.goto('/wallet/transfer-policy');
   const transferBefore = await adminGet(page, '/api/v1/admin/wallet/transfers/settings');
-  await expect(page.getByLabel('Max single transfer')).toHaveValue(String(transferBefore.maxSingleTransferAmount));
-  await expect(page.getByLabel('Daily outgoing limit')).toHaveValue(String(transferBefore.dailyOutgoingLimitAmount));
+  await expect(page.getByRole('columnheader', { name: 'Outgoing limit per period' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: String(transferBefore.periodOutgoingLimitAmount), exact: true }).first()).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Max single transfer')).toHaveValue(String(transferBefore.maxSingleTransferAmount));
+  await expect(page.getByRole('cell', { name: String(transferBefore.periodOutgoingLimitAmount), exact: true }).first()).toBeVisible();
 
   await mkdir(evidenceDir, { recursive: true });
   await page.screenshot({ path: path.join(evidenceDir, 'module-02-transfer-policy-read.png'), fullPage: true });
@@ -344,7 +327,7 @@ test('admin manages a dedicated synthetic support ticket through the browser', a
   }, null, 2) + '\n', 'utf8');
 });
 
-test('player and agent bearer tokens cannot read or mutate admin resources', async ({ request }) => {
+test('player bearer tokens cannot read or mutate admin resources', async ({ request }) => {
   const playerLogin = await request.post(`${qaBaseUrls().backend}/api/v1/auth/login`, {
     data: {
       phoneNumber: requiredQaEnv('BINGO_QA_PLAYER_001_PHONE'),
@@ -354,58 +337,32 @@ test('player and agent bearer tokens cannot read or mutate admin resources', asy
   expect(playerLogin.ok()).toBeTruthy();
   const player = await playerLogin.json() as { accessToken: string };
 
-  const agentLogin = await request.post(`${qaBaseUrls().backend}/api/v1/agent/login`, {
-    data: {
-      phoneNumber: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PHONE'),
-      password: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PASSWORD'),
-      pin: requiredQaEnv('BINGO_QA_APPROVED_AGENT_PIN'),
-    },
-  });
-  expect(agentLogin.ok()).toBeTruthy();
-  const agent = await agentLogin.json() as { accessToken: string };
   const restrictedPlayerId = '9223372036854775807';
 
   const playerRead = await request.get(`${qaBaseUrls().backend}/api/v1/admin/dashboard/metrics`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
   });
-  const agentRead = await request.get(`${qaBaseUrls().backend}/api/v1/admin/agents`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
-  });
   const playerMutation = await request.put(`${qaBaseUrls().backend}/api/v1/admin/players/${restrictedPlayerId}/status`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
-    data: { status: 'PENDING', reason: 'Module 02 authorization probe' },
-  });
-  const agentMutation = await request.put(`${qaBaseUrls().backend}/api/v1/admin/players/${restrictedPlayerId}/status`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
     data: { status: 'PENDING', reason: 'Module 02 authorization probe' },
   });
   const playerPolicyMutation = await request.post(`${qaBaseUrls().backend}/api/v1/admin/wallet/signup-rewards/settings`, {
     headers: { Authorization: `Bearer ${player.accessToken}` },
     data: {},
   });
-  const agentPolicyMutation = await request.post(`${qaBaseUrls().backend}/api/v1/admin/wallet/signup-rewards/settings`, {
-    headers: { Authorization: `Bearer ${agent.accessToken}` },
-    data: {},
-  });
   expect(playerRead.status()).toBe(403);
-  expect(agentRead.status()).toBe(403);
   expect(playerMutation.status()).toBe(403);
-  expect(agentMutation.status()).toBe(403);
   expect(playerPolicyMutation.status()).toBe(403);
-  expect(agentPolicyMutation.status()).toBe(403);
-  for (const response of [playerRead, agentRead, playerMutation, agentMutation, playerPolicyMutation, agentPolicyMutation]) {
+  for (const response of [playerRead, playerMutation, playerPolicyMutation]) {
     const body = await response.text();
-    expect(body).not.toMatch(/passwordHash|agentPinHash|accessToken|secret/i);
+    expect(body).not.toMatch(/passwordHash|accessToken|secret/i);
   }
 
   await mkdir(evidenceDir, { recursive: true });
   await writeFile(path.join(evidenceDir, 'module-02-role-authorization.json'), JSON.stringify({
     playerAdminReadHttp: playerRead.status(),
-    agentAdminReadHttp: agentRead.status(),
     playerAdminMutationHttp: playerMutation.status(),
-    agentAdminMutationHttp: agentMutation.status(),
     playerPolicyMutationHttp: playerPolicyMutation.status(),
-    agentPolicyMutationHttp: agentPolicyMutation.status(),
     deniedResponsesContainSecretFields: false,
   }, null, 2) + '\n', 'utf8');
 });
@@ -627,34 +584,5 @@ test('room and session creation, search, detail, and refresh retain a dedicated 
     sessionCreateHttp: sessionResponse.status(),
     sessionDetailHttpVerified: true,
     sessionSearchFilterVerified: true,
-  }, null, 2) + '\n', 'utf8');
-});
-
-test('commission rule persists as an inactive version after refresh', async ({ page }) => {
-  await loginAdmin(page);
-  await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: 'Commission rules' })).toBeVisible();
-  await page.getByLabel('Commission rate (bps)').fill('0');
-  await page.getByLabel('Effective from').fill('2000-01-01T00:00');
-  const activeSwitch = page.getByRole('checkbox', { name: 'Active' });
-  if (await activeSwitch.isChecked()) await activeSwitch.uncheck();
-  await page.getByRole('button', { name: 'Publish rule' }).click();
-
-  await expect.poll(async () => (await adminGet(page, '/api/v1/admin/agents/commission-rules/current')).versionNumber)
-    .toBeGreaterThan(0);
-  const current = await adminGet(page, '/api/v1/admin/agents/commission-rules/current');
-  expect(current.commissionRateBps).toBe(0);
-  expect(current.active).toBe(false);
-  expect(current.effectiveFrom).toBe('1999-12-31T21:00:00Z');
-  await expect(page.getByTestId('current-commission-rule')).toContainText(`Current version ${current.versionNumber} · Inactive`);
-  await page.reload();
-  await expect(page.getByTestId('current-commission-rule')).toContainText(`Current version ${current.versionNumber} · Inactive`);
-  await mkdir(evidenceDir, { recursive: true });
-  await writeFile(path.join(evidenceDir, 'module-02-commission-rule-api.json'), JSON.stringify({
-    id: current.id,
-    versionNumber: current.versionNumber,
-    commissionRateBps: current.commissionRateBps,
-    active: current.active,
-    effectiveFrom: current.effectiveFrom,
   }, null, 2) + '\n', 'utf8');
 });

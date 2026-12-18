@@ -30,6 +30,9 @@ public class BingoRoom {
     @Column(name = "ticket_price", nullable = false, precision = 19, scale = 2)
     private BigDecimal ticketPrice;
 
+    @Column(name = "prize_percentage", nullable = false, precision = 5, scale = 2)
+    private BigDecimal prizePercentage = BigDecimal.ZERO;
+
     @Column(name = "currency", nullable = false, length = 3)
     private String currency;
 
@@ -125,6 +128,14 @@ public class BingoRoom {
 
     public void setTicketPrice(BigDecimal ticketPrice) {
         this.ticketPrice = ticketPrice;
+    }
+
+    public BigDecimal getPrizePercentage() {
+        return prizePercentage;
+    }
+
+    public void setPrizePercentage(BigDecimal prizePercentage) {
+        this.prizePercentage = prizePercentage;
     }
 
     public String getCurrency() {

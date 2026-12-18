@@ -2,11 +2,14 @@ package com.bakaroo.bingo.backend.feature.community.repository;
 
 import static com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.*;
 
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -21,14 +24,22 @@ public class CommunityRepository {
     jdbc.queryForObject("select id from users where id=? for update", Long.class, id);
   }
 
-  public record PrivateRow(Long roomId, Long sessionId, Long hostId, Instant expiresAt) {}
+  public record PrivateRow(
+      Long roomId,
+      Long sessionId,
+      Long hostId,
+      Instant expiresAt,
+      PrivateGameStartMode startMode,
+      PrivateGameAccessMode accessMode) {}
 
   private PrivateRow privateRow(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new PrivateRow(
         rs.getLong("room_id"),
         rs.getLong("session_id"),
         rs.getLong("host_id"),
-        rs.getTimestamp("invite_expires_at").toInstant());
+        rs.getTimestamp("invite_expires_at").toInstant(),
+        PrivateGameStartMode.valueOf(rs.getString("start_mode")),
+        PrivateGameAccessMode.valueOf(rs.getString("access_mode")));
   }
 
   public Optional<PrivateRow> privateGame(Long roomId, boolean lock) {
@@ -55,18 +66,184 @@ public class CommunityRepository {
   }
 
   public void createPrivate(
-      Long room, Long session, Long host, String hash, Instant expires, Instant now) {
+      Long room,
+      Long session,
+      Long host,
+      String hash,
+      Instant expires,
+      Instant now,
+      PrivateGameStartMode startMode,
+      PrivateGameAccessMode accessMode) {
     jdbc.update(
         "insert into"
-            + " private_games(room_id,session_id,host_id,invite_hash,invite_expires_at,created_at)"
-            + " values(?,?,?,?,?,?)",
+            + " private_games(room_id,session_id,host_id,invite_hash,invite_expires_at,created_at,"
+            + "start_mode,access_mode)"
+            + " values(?,?,?,?,?,?,?,?)",
         room,
         session,
         host,
         hash,
         Timestamp.from(expires),
-        Timestamp.from(now));
+        Timestamp.from(now),
+        startMode.name(),
+        accessMode.name());
     addMember(room, host, now);
+  }
+
+  public void addInvitedPlayers(Long room, List<Long> players, Instant now) {
+    for (Long player : players) {
+      jdbc.update(
+          "insert into private_game_invited_players(room_id,player_id,invited_at,status)"
+              + " values(?,?,?,'INVITED') on duplicate key update status='INVITED',"
+              + "invited_at=values(invited_at),responded_at=null",
+          room,
+          player,
+          Timestamp.from(now));
+    }
+  }
+
+  public Optional<String> invitationStatus(Long room, Long player) {
+    return jdbc
+        .query(
+            "select status from private_game_invited_players where room_id=? and player_id=?",
+            (rs, n) -> rs.getString(1),
+            room,
+            player)
+        .stream()
+        .findFirst();
+  }
+
+  public boolean pendingInvitation(Long room, Long player) {
+    return invitationStatus(room, player).filter("INVITED"::equals).isPresent();
+  }
+
+  public int updateInvitationStatus(Long room, Long player, String status, Instant now) {
+    return jdbc.update(
+        "update private_game_invited_players set status=?,responded_at=?"
+            + " where room_id=? and player_id=? and status='INVITED'",
+        status,
+        Timestamp.from(now),
+        room,
+        player);
+  }
+
+  public int pendingInviteeCount(Long room) {
+    return jdbc.queryForObject(
+        "select count(*) from private_game_invited_players where room_id=? and status='INVITED'",
+        Integer.class,
+        room);
+  }
+
+  public List<PrivateGameInviteeStatus> invitees(Long room) {
+    return jdbc.query(
+        """
+        select u.id,u.display_name,u.normalized_phone,i.status,i.invited_at
+        from private_game_invited_players i
+        join users u on u.id=i.player_id
+        where i.room_id=?
+        order by case i.status when 'ACCEPTED' then 0 when 'INVITED' then 1 else 2 end,
+          i.invited_at,u.display_name,u.id
+        """,
+        (rs, n) ->
+            new PrivateGameInviteeStatus(
+                rs.getLong("id"),
+                rs.getString("display_name"),
+                rs.getString("normalized_phone"),
+                rs.getString("status"),
+                rs.getTimestamp("invited_at").toInstant()),
+        room);
+  }
+
+  public boolean inviteGroupNameExists(Long owner, String name) {
+    return jdbc.queryForObject(
+            "select count(*) from private_game_invite_groups where owner_id=? and name=?",
+            Integer.class,
+            owner,
+            name)
+        > 0;
+  }
+
+  public PrivateInviteGroup createInviteGroup(
+      Long owner, String name, List<Long> players, Instant now) {
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbc.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  "insert into private_game_invite_groups(owner_id,name,created_at)"
+                      + " values(?,?,?)",
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setLong(1, owner);
+          statement.setString(2, name);
+          statement.setTimestamp(3, Timestamp.from(now));
+          return statement;
+        },
+        keyHolder);
+    Number generatedKey = keyHolder.getKey();
+    if (generatedKey == null) {
+      throw new IllegalStateException("Private invite group insert returned no ID");
+    }
+    long groupId = generatedKey.longValue();
+    for (Long player : players) {
+      jdbc.update(
+          "insert into private_game_invite_group_members(group_id,player_id,added_at)"
+              + " values(?,?,?)",
+          groupId,
+          player,
+          Timestamp.from(now));
+    }
+    return inviteGroup(owner, groupId).orElseThrow();
+  }
+
+  public List<PrivateInviteGroup> inviteGroups(Long owner) {
+    List<PrivateInviteGroup> groups =
+        jdbc.query(
+            "select id,name from private_game_invite_groups where owner_id=?"
+                + " order by created_at desc,id desc",
+            (rs, n) ->
+                new PrivateInviteGroup(rs.getLong("id"), rs.getString("name"), new ArrayList<>()),
+            owner);
+    if (groups.isEmpty()) return groups;
+    Map<Long, PrivateInviteGroup> byId = new LinkedHashMap<>();
+    for (PrivateInviteGroup group : groups) byId.put(group.id(), group);
+    jdbc.query(
+        """
+        select m.group_id,u.id,u.display_name,u.normalized_phone
+        from private_game_invite_group_members m
+        join private_game_invite_groups g on g.id=m.group_id
+        join users u on u.id=m.player_id
+        where g.owner_id=?
+        order by m.group_id,m.player_id
+        """,
+        rs -> {
+          PrivateInviteGroup group = byId.get(rs.getLong("group_id"));
+          if (group != null) {
+            group.members()
+                .add(
+                    new PrivateInvitee(
+                        rs.getLong("id"),
+                        rs.getString("display_name"),
+                        rs.getString("normalized_phone")));
+          }
+        },
+        owner);
+    return groups.stream()
+        .map(group -> new PrivateInviteGroup(group.id(), group.name(), List.copyOf(group.members())))
+        .toList();
+  }
+
+  public Optional<PrivateInviteGroup> inviteGroup(Long owner, Long groupId) {
+    return inviteGroups(owner).stream().filter(group -> group.id().equals(groupId)).findFirst();
+  }
+
+  public boolean invited(Long room, Long player) {
+    return jdbc.queryForObject(
+            "select count(*) from private_game_invited_players where room_id=? and player_id=?"
+                + " and status in ('INVITED','ACCEPTED')",
+            Integer.class,
+            room,
+            player)
+        > 0;
   }
 
   public boolean member(Long room, Long user) {
@@ -102,9 +279,22 @@ public class CommunityRepository {
 
   public List<Long> myRooms(Long user) {
     return jdbc.query(
-        "select p.room_id from private_games p join private_game_members m on m.room_id=p.room_id"
-            + " where m.player_id=? order by p.created_at desc limit 100",
+        """
+        select room_id from (
+          select p.room_id,p.created_at
+          from private_games p join private_game_members m on m.room_id=p.room_id
+          where m.player_id=?
+          union
+          select p.room_id,p.created_at
+          from private_games p
+          join private_game_invited_players i on i.room_id=p.room_id
+          join bingo_sessions s on s.id=p.session_id
+          where i.player_id=? and i.status='INVITED' and s.state='OPEN'
+        ) visible_games
+        order by created_at desc limit 100
+        """,
         (rs, n) -> rs.getLong(1),
+        user,
         user);
   }
 

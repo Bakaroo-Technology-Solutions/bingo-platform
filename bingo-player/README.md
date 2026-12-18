@@ -21,14 +21,41 @@ Tools with the **Desktop development with C++** workload and a Windows 10/11
 SDK. Start MySQL and the backend `dev` profile first; the backend guide
 explains its local `.env` setup.
 
+On Windows, configure the persistent `PUB_CACHE` and supported Android paths
+as described in the repository [local development guide](../README.md). The
+launcher preserves Gradle daemons, Gradle build caching, and Kotlin
+incremental compilation. It runs `flutter pub get` when package configuration
+is missing or stale; after changing dependencies, run it from `bingo-player`
+first.
+Keep the Android launch terminal open for hot reload (`r`) and hot restart
+(`R`). Use `-CleanRebuild` only to recover this app's generated build state;
+ordinary launches retain it.
+
 The equivalent VS Code launch configurations are **Bingo Player — Android
 emulator**, **Bingo Player — Chrome**, and **Bingo Player — Windows**. For
 Android, select the emulator in the VS Code device picker. The app uses the
-backend origin `http://10.0.2.2:8080` in the emulator and
+backend origin `http://127.0.0.1:8080` through the local launcher's ADB
+reverse tunnel in the emulator and
 `http://localhost:8080` in Chrome/Windows. REST routes are under `/api/v1`;
 live draws use `ws://<backend-host>:8080/ws`. Chrome authentication is stored
-for its origin; logout clears that app's saved session. Chrome's localhost
-origin is separate from the Agent app's origin on port 5181.
+for its origin; logout clears that app's saved session. Chrome runs on port
+5180.
+
+The Player's current browser target is for local development and browser QA.
+The repository deploys the public information website, but has no configured
+public Player web deployment or public web authentication release. Do not treat
+the browser target as approved for real accounts or public production use.
+Chrome uses Flutter's standard JavaScript renderer. The current
+`flutter_secure_storage_web` 1.2.1 implementation stores encrypted values and
+the AES key used to encrypt them in the same origin's browser `localStorage`;
+it does not provide hardware-backed secret storage or protect a session from
+same-origin script execution/XSS. If web deployment is later approved, require
+HTTPS, a restrictive CSP, careful XSS/dependency controls, and an explicit
+session-storage/security review before accepting real sessions. Flutter's
+WebAssembly dry-run warning for this plugin (`dart:html`/`dart:js_util` and
+`package:js`) means that plugin is not Wasm-compatible; it does not prevent the
+standard JavaScript web build. A standard JavaScript build is not evidence that
+the browser authentication storage is suitable for public deployment.
 
 Switching platforms starts a separate app instance and does not transfer an
 in-progress game session. Development HTTP/WS URLs are debug-only; profile and
@@ -85,7 +112,7 @@ Signed package and store release instructions are in the
 ### Ethiopian dates and times
 
 Player-facing dates use the Ethiopian calendar (including Pagume and its leap
-day), with month names in the selected English or Amharic language. Times use
+day), with month names in the selected English, Amharic, or Tigrinya language. Times use
 Ethiopia's UTC+3 timezone and Ethiopian 12-hour clock, with explicit daytime or
 nighttime labels: 07:00 EAT is 1:00 daytime. The date changes at local midnight.
 Use `EthiopianDateTime` in `src/core/localization/ethiopian_date_time.dart` for

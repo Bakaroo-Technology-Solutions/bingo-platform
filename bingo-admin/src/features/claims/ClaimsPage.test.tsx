@@ -1,21 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approveWinClaim, rejectWinClaim, winClaims } from "../../api/admin";
+import { expireUnclaimedWin, unclaimedWins, winClaims } from "../../api/admin";
 import i18n from "../../i18n";
 import { ClaimsPage } from "./ClaimsPage";
 
 vi.mock("../../api/admin", () => ({
-  approveWinClaim: vi.fn(),
-  rejectWinClaim: vi.fn(),
+  expireUnclaimedWin: vi.fn(),
+  unclaimedWins: vi.fn(),
   winClaims: vi.fn(),
 }));
 
-const approveWinClaimMock = vi.mocked(approveWinClaim);
-const rejectWinClaimMock = vi.mocked(rejectWinClaim);
+const expireUnclaimedWinMock = vi.mocked(expireUnclaimedWin);
+const unclaimedWinsMock = vi.mocked(unclaimedWins);
 const winClaimsMock = vi.mocked(winClaims);
 
 function createWrapper({ children }: PropsWithChildren) {
@@ -42,8 +42,9 @@ describe("ClaimsPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     winClaimsMock.mockReset();
-    approveWinClaimMock.mockReset();
-    rejectWinClaimMock.mockReset();
+    expireUnclaimedWinMock.mockReset();
+    unclaimedWinsMock.mockReset();
+    unclaimedWinsMock.mockResolvedValue([]);
     winClaimsMock.mockResolvedValue({
       content: [
         {
@@ -65,6 +66,9 @@ describe("ClaimsPage", () => {
           reviewedBy: null,
           reviewedAt: null,
           entitlementId: null,
+          prizeStatus: null,
+          prizeAmount: null,
+          prizeCurrency: null,
           createdAt: "2026-10-20T15:07:22Z",
           updatedAt: "2026-10-20T15:07:22Z",
         },
@@ -78,14 +82,69 @@ describe("ClaimsPage", () => {
     });
   });
 
-  it("loads claims into the table and preserves review actions", async () => {
+  it("loads claims with a single action to open the review page", async () => {
     render(<ClaimsPage />, { wrapper: createWrapper });
 
     expect(await screen.findByTestId("claim-row-21")).toBeInTheDocument();
     expect(screen.getByText("Ticket 81")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    const reviewButton = screen.getByTestId("claim-review-21");
+    expect(reviewButton).toHaveTextContent("Review & approve");
+    expect(reviewButton).toHaveAttribute("href", "/claims/21");
+    expect(screen.queryByTestId("claim-approve-21")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("claim-reject-21")).not.toBeInTheDocument();
     expect(winClaimsMock).toHaveBeenCalledWith(0, 20, undefined, undefined, undefined, undefined);
+    expect(screen.getByRole("tab", { name: "Win claims" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Unclaimed eligible wins" })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("shows eligible unclaimed liabilities and records a reasoned expired disposition", async () => {
+    unclaimedWinsMock.mockResolvedValue([{
+      sessionId: 15,
+      sessionName: "Friday Game",
+      ticketId: 81,
+      ticketCode: "81",
+      playerId: 10,
+      playerName: "Player One",
+      pattern: "LINE",
+      prizeAmount: "25.00",
+      currency: "ETB",
+      claimDeadline: "2020-01-01T00:00:00Z",
+      sessionState: "CLOSED",
+      resultStatus: "ACTIONABLE",
+    }]);
+    expireUnclaimedWinMock.mockResolvedValue({} as Awaited<ReturnType<typeof expireUnclaimedWin>>);
+    render(<ClaimsPage />, { wrapper: createWrapper });
+
+    await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
+    expect(await screen.findByRole("tabpanel", { name: "Unclaimed eligible wins" })).toBeVisible();
+    expect(screen.getByText("25.00 ETB")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Expired win disposition reason"), "Claim period expired");
+    await userEvent.click(screen.getByRole("button", { name: "Record expired disposition" }));
+    await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired", expect.any(String)));
+  });
+
+  it("labels drawing wins provisional and prevents expiry disposition before closure", async () => {
+    unclaimedWinsMock.mockResolvedValue([{
+      sessionId: 15,
+      sessionName: "Friday Game",
+      ticketId: 81,
+      ticketCode: "81",
+      playerId: 10,
+      playerName: "Player One",
+      pattern: "LINE",
+      prizeAmount: "25.00",
+      currency: "ETB",
+      claimDeadline: null,
+      sessionState: "DRAWING",
+      resultStatus: "PROVISIONAL",
+    }]);
+    render(<ClaimsPage />, { wrapper: createWrapper });
+
+    await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
+    expect(await screen.findByText("Provisional (draw in progress)")).toBeInTheDocument();
+    expect(screen.getByText("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")).toBeInTheDocument();
+    expect(screen.getByText("Available after session closure")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record expired disposition" })).toBeDisabled();
   });
 
   it("uses the pending review status when opened from the dashboard claim metric", async () => {
@@ -136,7 +195,7 @@ describe("ClaimsPage", () => {
     );
   });
 
-  it("keeps claims that fail server validation ineligible for approval and rejection", async () => {
+  it("keeps failed claims out of approval and allows staff to record a rejection decision", async () => {
     winClaimsMock.mockResolvedValue({
       content: [
         {
@@ -145,7 +204,7 @@ describe("ClaimsPage", () => {
           sessionId: 15,
           claimantId: 10,
           claimedPattern: "LINE",
-          status: "PENDING_REVIEW",
+          status: "FAILED_SERVER_VALIDATION",
           serverValidationPassed: false,
           serverValidationCode: "INVALID_PATTERN",
           serverValidationMessage: "The claim does not match the draw.",
@@ -171,51 +230,7 @@ describe("ClaimsPage", () => {
     render(<ClaimsPage />, { wrapper: createWrapper });
     await screen.findByTestId("claim-row-21");
 
-    expect(screen.getByTestId("claim-approve-21")).toBeDisabled();
-    expect(screen.getByTestId("claim-reject-21")).toBeDisabled();
-    expect(approveWinClaimMock).not.toHaveBeenCalled();
-    expect(rejectWinClaimMock).not.toHaveBeenCalled();
-  });
-
-  it("requires a review reason and reports errors without duplicate claim approval", async () => {
-    const user = userEvent.setup();
-    approveWinClaimMock.mockRejectedValue({
-      response: { status: 403, data: { code: "ACCESS_DENIED", message: "Internal authorization detail" } },
-    });
-    render(<ClaimsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("claim-row-21");
-
-    await user.click(screen.getByTestId("claim-approve-21"));
-    const confirm = screen.getByRole("button", { name: "Confirm" });
-    expect(confirm).toBeDisabled();
-    const note = screen.getByRole("textbox", { name: "Validation note" });
-    await user.type(note, "   ");
-    expect(confirm).toBeDisabled();
-    expect(approveWinClaimMock).not.toHaveBeenCalled();
-    await user.clear(note);
-    await user.type(note, "Verified against draw");
-    expect(confirm).toBeEnabled();
-    await user.click(confirm);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "You don’t have permission to perform this action.",
-    );
-    expect(approveWinClaimMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("prevents duplicate claim approval while the server request is pending", async () => {
-    const user = userEvent.setup();
-    approveWinClaimMock.mockReturnValue(new Promise(() => {}));
-    render(<ClaimsPage />, { wrapper: createWrapper });
-    await screen.findByTestId("claim-row-21");
-
-    await user.click(screen.getByTestId("claim-approve-21"));
-    await user.type(screen.getByRole("textbox", { name: "Validation note" }), "Verified");
-    const confirm = screen.getByRole("button", { name: "Confirm" });
-    await user.click(confirm);
-    await waitFor(() => expect(confirm).toBeDisabled());
-    fireEvent.click(confirm);
-
-    expect(approveWinClaimMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("claim-review-21")).toHaveTextContent("Review & approve");
+    expect(screen.getByTestId("claim-review-21")).toHaveAttribute("href", "/claims/21");
   });
 });

@@ -18,11 +18,13 @@ import {
   adminSessionDetail,
   adminTicketDetail,
   adminWinClaimDetail,
+  adminPrizeEntitlement,
   playerDetail,
   type AdminPlayerDetailResponse,
   type GameSessionResponse,
   type TicketResponse,
   type WinClaimResponse,
+  type PrizeEntitlementResponse,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
@@ -31,11 +33,15 @@ import {
   translateAdminStatus,
   translateAdminValue,
 } from "../../i18n";
-import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import {
+  formatDeviceDateTime,
+  formatEthiopianDateTime,
+} from "../../utils/ethiopianDateTime";
 import { WinningTicketCard } from "../../components/WinningTicketCard";
+import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export type EntitlementReference = {
-  kind: "player" | "claim" | "session" | "ticket";
+  kind: "player" | "claim" | "credit" | "session" | "ticket";
   id: number;
   winningClaimId?: number;
 };
@@ -44,7 +50,9 @@ type ReferenceRecord =
   | AdminPlayerDetailResponse
   | WinClaimResponse
   | GameSessionResponse
-  | TicketResponse;
+  | TicketResponse
+  | PrizeEntitlementResponse;
+
 interface DetailField {
   label: string;
   value: string;
@@ -65,6 +73,13 @@ function detailFields(
   reference: EntitlementReference,
   record: ReferenceRecord,
   t: (key: string) => string,
+  formatCurrency: (
+    amount: string | number | null | undefined,
+    currency: string | null | undefined,
+    unavailable?: string,
+  ) => string,
+  creditClaim?: WinClaimResponse,
+  creditClaimLoading = false,
 ): DetailField[] {
   if (reference.kind === "player") {
     const player = record as AdminPlayerDetailResponse;
@@ -86,11 +101,19 @@ function detailFields(
       },
       {
         label: t("Available balance"),
-        value: player.walletAvailableBalance ?? t("Not available"),
+        value: formatCurrency(
+          player.walletAvailableBalance,
+          player.walletCurrency,
+          t("Not available"),
+        ),
       },
       {
         label: t("Promotional balance"),
-        value: player.walletPromotionalBalance ?? t("Not available"),
+        value: formatCurrency(
+          player.walletPromotionalBalance,
+          player.walletCurrency,
+          t("Not available"),
+        ),
       },
       {
         label: t("Wallet transactions"),
@@ -163,7 +186,7 @@ function detailFields(
       },
       { label: t("Reviewed at"), value: formatDate(claim.reviewedAt, t) },
       {
-        label: t("Entitlement ID"),
+        label: t("Wallet credit ID"),
         value:
           claim.entitlementId == null
             ? t("Not available")
@@ -183,13 +206,13 @@ function detailFields(
       { label: t("State"), value: translateAdminStatus(session.state, t) },
       {
         label: t("Scheduled start"),
-        value: formatDate(session.scheduledStartAt, t),
+        value: formatDeviceDateTime(session.scheduledStartAt, t("Not available")),
       },
       { label: t("Started"), value: formatDate(session.startedAt, t) },
       { label: t("Ended"), value: formatDate(session.endedAt, t) },
       {
         label: t("Ticket price"),
-        value: `${session.ticketPrice} ${session.currency}`,
+        value: formatCurrency(session.ticketPrice, session.currency),
       },
       {
         label: t("Capacity / max per player"),
@@ -212,6 +235,35 @@ function detailFields(
     ];
   }
 
+  if (reference.kind === "credit") {
+    const entitlement = record as PrizeEntitlementResponse;
+    return [
+      { label: t("Wallet credit ID"), value: String(entitlement.id) },
+      { label: t("Claim ID"), value: String(entitlement.winClaimId) },
+      {
+        label: t("Player"),
+        value:
+          creditClaim?.claimantDisplayName ??
+          entitlement.claimantDisplayName ??
+          t("Not available"),
+      },
+      {
+        label: t("Phone"),
+        value:
+          creditClaim?.claimantPhoneNumber ??
+          (creditClaimLoading ? t("Loading...") : t("Not available")),
+      },
+      { label: t("Prize"), value: formatCurrency(entitlement.prizeAmount, entitlement.currency) },
+      { label: t("Credit status"), value: entitlement.status === "SETTLED" ? t("Credited") : translateAdminStatus(entitlement.status, t) },
+      { label: t("External reference"), value: entitlement.settlementReference ?? t("Not provided") },
+      { label: t("Credited by"), value: entitlement.settledBy == null ? t("Not available") : String(entitlement.settledBy) },
+      { label: t("Credited at"), value: formatDate(entitlement.settledAt, t) },
+      { label: t("Credit note"), value: entitlement.settlementNote ?? t("No credit note") },
+      { label: t("Created"), value: formatDate(entitlement.createdAt, t) },
+      { label: t("Operation ID"), value: entitlement.operationId },
+    ];
+  }
+
   const ticket = record as TicketResponse;
   return [
     { label: t("Ticket ID"), value: String(ticket.id) },
@@ -228,6 +280,7 @@ export function EntitlementReferenceDialog({
   onClose,
 }: EntitlementReferenceDialogProps) {
   const { t } = useTranslation();
+  const formatCurrency = useAdminCurrencyFormatter();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const detailQuery = useQuery<ReferenceRecord>({
@@ -241,6 +294,8 @@ export function EntitlementReferenceDialog({
           return playerDetail(reference.id);
         case "claim":
           return adminWinClaimDetail(reference.id);
+        case "credit":
+          return adminPrizeEntitlement(reference.id);
         case "session":
           return adminSessionDetail(reference.id);
         case "ticket":
@@ -248,6 +303,20 @@ export function EntitlementReferenceDialog({
       }
     },
     enabled: reference != null,
+  });
+  const creditClaimId =
+    reference?.kind === "credit" && detailQuery.data
+      ? (detailQuery.data as PrizeEntitlementResponse).winClaimId
+      : null;
+  const creditClaimQuery = useQuery({
+    queryKey: ["entitlement-credit-claim", creditClaimId],
+    queryFn: () => {
+      if (creditClaimId == null) {
+        throw new Error("A wallet credit claim is required");
+      }
+      return adminWinClaimDetail(creditClaimId);
+    },
+    enabled: creditClaimId != null,
   });
   const winningClaimQuery = useQuery({
     queryKey: ["winning-ticket-claim", reference?.winningClaimId],
@@ -258,7 +327,9 @@ export function EntitlementReferenceDialog({
     ? t(
         reference.kind === "claim"
           ? "Claim"
-          : reference.kind === "player"
+          : reference.kind === "credit"
+            ? "Wallet credit"
+            : reference.kind === "player"
             ? "Player"
             : reference.kind === "session"
               ? "Session"
@@ -276,7 +347,14 @@ export function EntitlementReferenceDialog({
       : t("{{kind}} #{{id}}", { kind: referenceType, id: reference.id });
   const fields =
     reference && detailQuery.data
-      ? detailFields(reference, detailQuery.data, t)
+      ? detailFields(
+          reference,
+          detailQuery.data,
+          t,
+          formatCurrency,
+          creditClaimQuery.data,
+          creditClaimQuery.isLoading,
+        )
       : [];
 
   return (
@@ -312,6 +390,25 @@ export function EntitlementReferenceDialog({
           >
             {t(
               getUserFacingErrorMessage(detailQuery.error) ??
+                "Unable to load record details.",
+            )}
+          </Alert>
+        ) : null}
+        {reference?.kind === "credit" && creditClaimQuery.error ? (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => creditClaimQuery.refetch()}
+              >
+                {t("Retry")}
+              </Button>
+            }
+          >
+            {t(
+              getUserFacingErrorMessage(creditClaimQuery.error) ??
                 "Unable to load record details.",
             )}
           </Alert>

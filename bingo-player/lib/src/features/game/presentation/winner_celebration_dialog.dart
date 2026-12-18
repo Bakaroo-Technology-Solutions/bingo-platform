@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:flutter/material.dart';
 
@@ -12,8 +13,17 @@ class WinnerCelebrationDialog extends StatelessWidget {
   final List<TicketResponse> tickets;
   final int totalTickets;
 
-  static String money(int minor, String currency) =>
-      '${(minor / 100).toStringAsFixed(minor % 100 == 0 ? 0 : 2)} $currency';
+  static String money(int minor, String currency, String localeName) {
+    final whole = minor.abs() ~/ 100;
+    final fractional = (minor.abs() % 100).toString().padLeft(2, '0');
+    final amount = '${minor < 0 ? '-' : ''}$whole.$fractional';
+    return formatCurrencyAmount(
+      amount,
+      currency,
+      localeName,
+      minimumFractionDigits: minor % 100 == 0 ? 0 : 2,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +37,10 @@ class WinnerCelebrationDialog extends StatelessWidget {
         ifAbsent: () => ticket.totalWinningMinor,
       );
     }
-    final total = totals.entries.map((e) => money(e.value, e.key)).join('\n');
+    final localeName = Localizations.localeOf(context).toLanguageTag();
+    final total = totals.entries
+        .map((e) => money(e.value, e.key, localeName))
+        .join('\n');
     final action = FilledButton(
       key: const ValueKey('winner-celebration-ok'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -139,7 +152,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      l.celebrationTicket(tickets[index].id),
+                                      l.celebrationPrize(index + 1),
                                       style: TextStyle(
                                         color: colors.onSurface,
                                         fontSize: 16,
@@ -152,6 +165,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                                       money(
                                         tickets[index].totalWinningMinor,
                                         tickets[index].prizeCurrency,
+                                        localeName,
                                       ),
                                       textAlign: TextAlign.end,
                                       style: TextStyle(

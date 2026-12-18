@@ -1,102 +1,31 @@
-# Deployment admin accounts by email
+# Production SSH trust and Admin provisioning
 
-The deployment workflow enables email bootstrap for `apps@bakaroo.com` and
-`equarhishe@gmail.com` by default. Repository variables can override this:
+## Deployment configuration
 
-| Variable | Default |
-|---|---|
-| `ADMIN_EMAIL_BOOTSTRAP_ENABLED` | `true` in the deployment workflow; `false` outside it |
-| `ADMIN_BOOTSTRAP_EMAILS` | `apps@bakaroo.com,equarhishe@gmail.com` |
+The web/backend workflow selects `test` for `develop` and `prod` for `release`.
+Put deployment settings and secrets in their matching GitHub Environments.
+Configure `ADMIN_BOOTSTRAP_EMAILS` separately in both Environments. The
+`test` list is used by `develop`; the `prod` list is used by `release`.
 
-Keep the legacy `ADMIN_BOOTSTRAP_ENABLED=false`. The deployment validator rejects
-both modes being enabled together. No bootstrap password or phone number is
-needed for email bootstrap. Configure either SMTP or Graph using `APP_EMAIL_PROVIDER` as described in
-[Email providers](EMAIL_PROVIDERS.md). `APP_EMAIL_FROM` is the sender address;
-it defaults to `SPRING_MAIL_USERNAME` in SMTP mode.
+The deployment uses the existing `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, and
+`LIGHTSAIL_SSH_KEY_B64` settings. It populates runner-local `known_hosts`
+using `ssh-keyscan` against the configured host, then uses strict host checking
+for deployment connections. No additional GitHub setting is required.
 
-After Flyway completes, each missing email gets an active ADMIN account with
-its own cryptographically random, readable password (six pronounceable groups
-and four digits). The password is emailed only to that account, stored only as
-a password hash, never logged, and expires in 24 hours. First login requires a
-password change. Existing email identities are skipped without changing roles,
-passwords, or status, including existing non-admin accounts.
+## Admin bootstrap policy
 
-Each account is created in a separate transaction. Email provider failures fail startup
-and roll back that account, allowing the next deployment to retry it while
-previously completed accounts are skipped. Provider acceptance is not proof of inbox
-delivery; monitor delivery/bounces. Database commit and email delivery cannot be
-atomic, so a rare commit failure after sending can result in another email on
-retry. Expired passwords use the existing administrator password-reset flow.
-Concurrent account creation is constrained by the unique email index; retry a
-failed deployment after confirming the other attempt completed.
+Admin email bootstrap runs automatically on each `develop` and `release` backend deployment; no enable/disable variable or per-run bootstrap approval is needed. The workflow reads `ADMIN_BOOTSTRAP_EMAILS` from the selected Environment. For each address not already associated with an account, bootstrap creates a pending Admin and sends a single-use, 24-hour activation link so the recipient can set their password; it does not email a temporary password. Existing accounts with those emails are skipped without modification or promotion. If activation email delivery fails, that account creation is rolled back and deployment startup fails, so correct email-provider settings are required in both Environments.
 
-Set `ADMIN_EMAIL_BOOTSTRAP_ENABLED=false` to stop checks. It can remain enabled
-for later deployments because existing accounts are never recreated or emailed.
+The deployment validator requires a non-empty, valid comma-separated recipient list in both Environments before SSH starts. A manual production dispatch still requires `confirm_production=true`; that is the existing production deployment safeguard, not an Admin bootstrap toggle.
 
----
+The bootstrap runner checks every configured address at application startup on each backend deployment. Keep the recipient list configured; after the account exists, subsequent deployments skip it. Do not delete or recreate existing Admin accounts as a bootstrap workaround; use the normal Admin account recovery process.
 
-# Legacy one-time production Admin bootstrap
+## Required secret rotation
 
-The production-only bootstrap creates one active `ADMIN` user and its required
-`user_roles` association after Spring has initialized the database and Flyway
-migrations. It does not create agents, players, wallets, sample transactions,
-or development fixtures. It is disabled unless `ADMIN_BOOTSTRAP_ENABLED=true`.
-The development seeder remains separate and cannot run when the `prod` profile
-is active, including when profiles are combined.
+- Rotate `LIGHTSAIL_SSH_KEY_B64` by installing the replacement public key on the host first, updating the repository secret, verifying a deployment, then removing the retired host authorization. Host-key rotation is learned by the next deployment's `ssh-keyscan`.
+- Rotate database and email provider credentials at their provider, update the matching repository secrets, deploy, then revoke the old credential. Do not put secret values in workflow variables or the repository.
+- `JWT_SECRET` rotation invalidates existing signed access tokens; schedule it as a deliberate session revocation event and update the repository secret before deployment.
+- `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` protects stored receiving-account ciphertext. The workflow temporarily falls back to the legacy `BINGO_FLOAT_BANK_ENCRYPTION_KEY` secret name. Do not replace it as an ordinary credential rotation: existing ciphertext must be decrypted with the old key and re-encrypted with the new key in a separately reviewed rotation procedure. Preserve a protected backup of the old key until migration and verification are complete. Production configuration and deployment validation fail closed if the key is missing or does not decode to exactly 32 bytes.
+- Remove one-time bootstrap password material immediately after initial provisioning and password change. Approval inputs are time-limited and only available to authorized workflow dispatchers.
 
-## Configure the one-time credentials
-
-The production deployment reads repository variables and secrets through the
-existing GitHub Actions deployment workflow. Use an authenticated GitHub CLI
-and replace `OWNER` with the repository owner. The bootstrap password is
-entered without echo and is never placed in shell history:
-
-```bash
-gh variable set ADMIN_BOOTSTRAP_ENABLED --repo OWNER/bingo-platform --body true
-gh variable set ADMIN_BOOTSTRAP_PHONE --repo OWNER/bingo-platform --body '+2519XXXXXXXX'
-gh variable set ADMIN_BOOTSTRAP_NAME --repo OWNER/bingo-platform --body 'Your Admin Name'
-gh variable set ADMIN_BOOTSTRAP_EMAIL --repo OWNER/bingo-platform --body 'you@example.com'
-read -rsp 'Initial Admin password: ' ADMIN_BOOTSTRAP_PASSWORD
-printf '\n'
-printf '%s' "$ADMIN_BOOTSTRAP_PASSWORD" | gh secret set ADMIN_BOOTSTRAP_PASSWORD --repo OWNER/bingo-platform
-unset ADMIN_BOOTSTRAP_PASSWORD
-```
-
-Use a unique Ethiopian mobile number, a valid email, and a password of at least
-16 characters and at most 72 UTF-8 bytes. The email is required for the normal
-Admin login flow. Phone, display name, email, and password are required while
-enabled. Configure these values only in GitHub repository settings or its
-authenticated CLI; do not add real values to repository files.
-
-## Deploy and log in
-
-1. Merge the reviewed release through the repository's normal protected PR
-   deployment path. The existing `Build and Deploy Bingo to Lightsail`
-   workflow passes the settings to the root-protected runtime environment. The
-   bootstrap runs after Flyway migrations.
-2. Open `https://admin.bingo.bakaroo.com` and log in with the configured email
-   and initial password. This uses the normal `/api/v1/admin/login` flow and
-   the existing `ADMIN` role.
-3. From the Admin account menu, open **Change password** and replace the
-   bootstrap password with a new password. The existing flow verifies the
-   current password before saving the new one.
-4. Set `ADMIN_BOOTSTRAP_ENABLED` to `false`, then remove the password secret.
-   Remove the identity variables too if they are no longer needed:
-
-   ```bash
-   gh variable set ADMIN_BOOTSTRAP_ENABLED --repo OWNER/bingo-platform --body false
-   gh secret delete ADMIN_BOOTSTRAP_PASSWORD --repo OWNER/bingo-platform
-   gh variable delete ADMIN_BOOTSTRAP_PHONE --repo OWNER/bingo-platform
-   gh variable delete ADMIN_BOOTSTRAP_NAME --repo OWNER/bingo-platform
-   gh variable delete ADMIN_BOOTSTRAP_EMAIL --repo OWNER/bingo-platform
-   ```
-
-5. Run the next normal deployment so the protected `/opt/bingo/.env` is
-   refreshed without the one-time secret and with bootstrap disabled.
-
-If the requested phone or email already belongs to any account, bootstrap
-skips without changing that account's password, status, or roles. Check the
-existing account and use the normal account recovery procedure if needed. A
-concurrent unique-key collision fails startup with a safe instruction to
-verify the account before retrying. Bootstrap never upgrades an existing
-player/support account to `ADMIN`.
+No production host, account, or credential was changed as part of this repository change.

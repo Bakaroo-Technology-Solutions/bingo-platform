@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.game.dto;
 import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -26,5 +27,15 @@ public record BingoRoomRequest(
         boolean active,
         @NotEmpty @Valid List<@NotNull BingoPatternType> configuredPatterns,
         @NotEmpty @Valid List<@NotNull BingoPrizeConfigRequest> configuredPrizes,
+        @DecimalMin(value = "0.00") @DecimalMax(value = "100.00") @Digits(integer = 3, fraction = 2) BigDecimal prizePercentage,
         Long version) {
+
+    public BingoRoomRequest(String name, String description, BigDecimal ticketPrice, String currency, String timezone,
+            String scheduleRule, int sessionCapacity, int maxTicketsPerPlayer, boolean ticketSalesCloseOnSessionStart,
+            boolean allowMultipleWinnersPerPrize, boolean active, List<BingoPatternType> configuredPatterns,
+            List<BingoPrizeConfigRequest> configuredPrizes, Long version) {
+        this(name, description, ticketPrice, currency, timezone, scheduleRule, sessionCapacity, maxTicketsPerPlayer,
+                ticketSalesCloseOnSessionStart, allowMultipleWinnersPerPrize, active, configuredPatterns,
+                configuredPrizes, BigDecimal.ZERO, version);
+    }
 }

@@ -81,6 +81,34 @@ class AdminAccountNotificationServiceTest {
     }
 
     @Test
+    void synchronousBootstrapEmailSendsSetupLinkAndPropagatesDeliveryFailure() {
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        SimpleMailMessage[] sentMessage = new SimpleMailMessage[1];
+        doAnswer(invocation -> {
+            sentMessage[0] = invocation.getArgument(0);
+            return null;
+        }).when(mailSender).send(any(SimpleMailMessage.class));
+
+        AdminAccountNotificationService service = new AdminAccountNotificationService(
+                mailSender, "no-reply@example.invalid");
+        service.sendActivationLinkSynchronously(
+                USER, "https://admin.example.invalid/activate-account#token=single-use");
+
+        assertEquals("Complete your Bingo Admin account setup", sentMessage[0].getSubject());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                sentMessage[0].getText().contains("Set your password using this single-use link:"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                sentMessage[0].getText().contains("https://admin.example.invalid/activate-account#token=single-use"));
+        org.junit.jupiter.api.Assertions.assertFalse(sentMessage[0].getText().contains("Temporary password:"));
+
+        doThrow(new MailSendException("SMTP unavailable"))
+                .when(mailSender).send(any(SimpleMailMessage.class));
+        org.junit.jupiter.api.Assertions.assertThrows(MailSendException.class,
+                () -> service.sendActivationLinkSynchronously(
+                        USER, "https://admin.example.invalid/activate-account#token=single-use"));
+    }
+
+    @Test
     @ExtendWith(OutputCaptureExtension.class)
     void logsMailDeliveryFailureWithoutFailingTheAdminRequest(CapturedOutput output) {
         JavaMailSender mailSender = mock(JavaMailSender.class);

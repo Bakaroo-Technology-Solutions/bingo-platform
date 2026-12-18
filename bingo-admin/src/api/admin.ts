@@ -1,5 +1,23 @@
-import { http } from './http';
+import { http, publicHttp } from './http';
 import type { PageResponse } from './types';
+
+export type ReportCategory = 'OPERATIONS' | 'SECURITY' | 'GAMES' | 'FINANCE' | 'PLAYERS' | 'PAYMENTS' | 'PRIZES' | 'SUPPORT';
+export interface ReportDefinition {
+  id: string; name: string; description: string; category: ReportCategory;
+  columns: { key: string; label: string; dataType: string; format: string | null; sensitive: boolean; currencyField: string | null }[];
+  filters: { key: string; label: string; dataType: string; required: boolean; allowedValues: string[] }[];
+  supportedDateFields: string[]; summaryMetrics: { key: string; label: string; description: string; dataType: string }[];
+  sortableColumns: string[]; groupableColumns: string[]; exportFormats: string[];
+  drillDownTemplate: string | null; executable: boolean; maximumPeriodDays: number; maximumPageSize: number;
+}
+export interface ReportExecutionRequest {
+  from: string; to: string; dateField?: string; timezone: string; filters: Record<string, string>;
+  page: number; pageSize: number; sortBy?: string; sortDirection?: 'ASC' | 'DESC'; groupBy?: string;
+}
+export interface ReportExecutionResponse {
+  reportId: string; generatedAt: string; reportingTimezone: string; page: number; pageSize: number;
+  totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
+}
 
 export interface AuthResponse {
   accessToken: string;
@@ -19,6 +37,94 @@ export interface AdminUserProfile {
   updatedAt: string;
   mustChangePassword?: boolean;
   preferredLanguage?: string;
+  preferredCalendar?: string;
+}
+
+export interface ScheduledSessionStartPolicyResponse {
+  gracePeriodMinutes: number;
+  version: number;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+}
+
+export interface PrivateGamePolicyResponse {
+  winnerPayoutPercentage: number | string;
+  minimumPlatformFee: number | string;
+  version: number;
+  reason: string;
+  changedByUserId: number | null;
+  changedAt: string;
+}
+
+export interface PrivateGamePolicyItemResponse {
+  id: number;
+  winnerPayoutPercentage: number | string;
+  minimumPlatformFee: number | string;
+  status: "DRAFT" | "ACTIVE" | "INACTIVE";
+  version: number;
+  reason: string;
+  createdAt: string;
+  activatedAt: string | null;
+}
+
+export async function privateGamePolicy() {
+  const { data } = await http.get<PrivateGamePolicyResponse>("/api/v1/admin/game-policy/private-games");
+  return data;
+}
+
+export async function privateGamePolicyHistory(page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<PrivateGamePolicyItemResponse>>(
+    "/api/v1/admin/game-policy/private-games/history",
+    { params: { page, size } },
+  );
+  return data;
+}
+
+export async function createPrivateGamePolicy(
+  winnerPayoutPercentage: number,
+  minimumPlatformFee: number,
+  reason: string,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<PrivateGamePolicyItemResponse>(
+    "/api/v1/admin/game-policy/private-games/policies",
+    { winnerPayoutPercentage, minimumPlatformFee, reason },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function activatePrivateGamePolicy(
+  policyId: number,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<PrivateGamePolicyItemResponse>(
+    `/api/v1/admin/game-policy/private-games/policies/${policyId}/activate`,
+    { version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function scheduledSessionStartPolicy() {
+  const { data } = await http.get<ScheduledSessionStartPolicyResponse>("/api/v1/admin/game-policy/scheduled-start");
+  return data;
+}
+
+export async function updateScheduledSessionStartPolicy(
+  gracePeriodMinutes: number,
+  reason: string,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.put<ScheduledSessionStartPolicyResponse>(
+    "/api/v1/admin/game-policy/scheduled-start",
+    { gracePeriodMinutes, reason, version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
 }
 
 export interface MeResponse {
@@ -38,13 +144,26 @@ export interface PlayerAppSettingsResponse {
   updatedAt: string;
 }
 
+export interface PlayerApkReleaseResponse {
+  enabled: boolean;
+  available: boolean;
+  downloadUrl: string | null;
+  fileName: string | null;
+  sizeBytes: number;
+  sha256: string | null;
+  uploadedAt: string | null;
+}
+
 export interface PlayerAnnouncementResponse {
   id: number;
   titleEn: string;
   titleAm: string | null;
   bodyEn: string;
   bodyAm: string | null;
+  imageUrl: string | null;
   published: boolean;
+  showInCarousel: boolean;
+  displayOrder: number;
   read: boolean;
   createdAt: string;
   updatedAt: string;
@@ -52,7 +171,7 @@ export interface PlayerAnnouncementResponse {
 
 export type PlayerAppSettingsRequest = Omit<PlayerAppSettingsResponse, "updatedAt">;
 export type PlayerAnnouncementRequest = Pick<PlayerAnnouncementResponse,
-  "titleEn" | "titleAm" | "bodyEn" | "bodyAm" | "published">;
+  "titleEn" | "titleAm" | "bodyEn" | "bodyAm" | "imageUrl" | "published" | "showInCarousel" | "displayOrder">;
 
 export async function playerAppSettings() {
   const { data } = await http.get<PlayerAppSettingsResponse>("/api/v1/admin/player-app/content");
@@ -66,6 +185,11 @@ export async function savePlayerAppSettings(body: PlayerAppSettingsRequest) {
 
 export async function playerAnnouncements() {
   const { data } = await http.get<PlayerAnnouncementResponse[]>("/api/v1/admin/player-app/messages");
+  return data;
+}
+
+export async function playerBannerSlides() {
+  const { data } = await http.get<PlayerAnnouncementResponse[]>("/api/v1/admin/player-app/banners");
   return data;
 }
 
@@ -83,19 +207,47 @@ export async function deletePlayerAnnouncement(id: number) {
   await http.delete(`/api/v1/admin/player-app/messages/${id}`);
 }
 
+export async function uploadPlayerBannerImage(id: number, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await http.post<PlayerAnnouncementResponse>(
+    `/api/v1/admin/player-app/messages/${id}/image`,
+    form,
+  );
+  return data;
+}
+
+export async function playerApkRelease() {
+  const { data } = await http.get<PlayerApkReleaseResponse>("/api/v1/admin/player-app/apk");
+  return data;
+}
+
+export async function uploadPlayerApk(file: File, onProgress?: (percentage: number) => void) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await http.post<PlayerApkReleaseResponse>(
+    "/api/v1/admin/player-app/apk",
+    form,
+    {
+      timeout: 3600000,
+      onUploadProgress: event => {
+        if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+      },
+    },
+  );
+  return data;
+}
+
 export interface AdminDashboardMetricsResponse {
   generatedAt: string;
   businessTimezone: string;
   activePlayers: number;
-  activeAgents: number;
-  openSupportTickets: number;
   openDepositReviews: number;
-  openAgentFloatReviews: number;
   openWinClaims: number;
   activeSessions: number;
-  playerWalletBalanceTotal: string;
-  agentFloatAvailableTotal: string;
-  agentFloatClearingTotal: string;
+  playerWalletBalanceTotal: number | string | null;
+  pendingWithdrawals: number;
+  supportTicketsNeedingResponse: number;
 }
 
 export interface DailyTrendPoint {
@@ -107,6 +259,108 @@ export interface AdminDashboardTrendsResponse {
   businessTimezone: string;
   playerRegistrations: DailyTrendPoint[];
   supportTicketsCreated: DailyTrendPoint[];
+}
+
+export interface DashboardAnalyticsDay {
+  date: string;
+  newRegistrations: number | null;
+  participatingPlayers: number | null;
+  sessionsCompleted: number | null;
+  ticketsSold: number | null;
+}
+
+export interface DashboardAnalyticsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  days: 7 | 30 | 90;
+  totalRegisteredPlayers: number;
+  activePlayerAccounts: number;
+  suspendedPlayerAccounts: number;
+  newRegistrationsToday: number;
+  participatingPlayersToday: number;
+  daily: DashboardAnalyticsDay[];
+}
+
+export interface DashboardFinancialTrendDay {
+  date: string;
+  verifiedDeposits: string | null;
+  completedWithdrawals: string | null;
+  ticketSales: string | null;
+  prizesPaid: string | null;
+}
+
+export interface DashboardFinancialTrendsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  days: 7 | 30 | 90;
+  daily: DashboardFinancialTrendDay[];
+}
+
+export interface DashboardGameSessionResponse {
+  id: number;
+  sessionName: string;
+  roomName: string;
+  state: string;
+  scheduledStartAt: string;
+  startedAt: string | null;
+  ticketPrice: number | string;
+  currency: string;
+  ticketCount: number;
+  sessionCapacity: number;
+  drawCount: number;
+  ticketSalesStatus: "OPEN" | "CLOSED" | "SOLD_OUT" | "NOT_OPEN";
+}
+
+export interface DashboardGameOperationsResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  activeSessions: number;
+  upcomingSessions: number;
+  sessionsWithOpenTicketSales: number;
+  sessionsCompletedToday: number;
+  sessionsCancelledToday: number;
+  ticketsSoldToday: number;
+  liveSessions: DashboardGameSessionResponse[];
+  upcomingSessionList: DashboardGameSessionResponse[];
+}
+
+export interface DashboardFinancialMetric {
+  count: number;
+  amount: string;
+}
+
+export interface DashboardFinancialOverviewResponse {
+  generatedAt: string;
+  businessTimezone: string;
+  currency: string;
+  verifiedDepositsToday: DashboardFinancialMetric;
+  completedWithdrawalsToday: DashboardFinancialMetric;
+  ticketSalesToday: DashboardFinancialMetric;
+  prizesPaidToday: DashboardFinancialMetric;
+  refundsToday: DashboardFinancialMetric;
+  pendingWithdrawals: DashboardFinancialMetric;
+  playerWalletBalance: string;
+  transferableWalletBalance: string;
+  promotionalWalletBalance: string;
+  grossGamingRevenue: string;
+  grossGamingRevenueBasis: string;
+}
+
+export type DashboardSystemHealthCategory = "HEALTHY" | "WARNING" | "CRITICAL" | "UNKNOWN";
+
+export interface DashboardSystemHealthIndicator {
+  id: string;
+  category: DashboardSystemHealthCategory;
+  state: string | null;
+  count: number | null;
+  lastObservedAt: string | null;
+  href: string | null;
+}
+
+export interface DashboardSystemHealthResponse {
+  generatedAt: string;
+  indicators: DashboardSystemHealthIndicator[];
 }
 
 export interface AdminPlayerSummaryResponse {
@@ -197,19 +451,25 @@ export interface PlayerStatusResponse {
 
 export interface AdminSessionSummaryResponse {
   id: number;
+  version: number;
   roomId: number;
   roomName: string;
   sessionName: string;
   state: string;
   scheduledStartAt: string;
+  ticketSalesCutoffAt?: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  ticketPrice: string;
+  ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
+  sessionCapacity: number;
   ticketCount: number;
   drawCount: number;
+  payoutsEnabled?: boolean;
   winClaimCount: number;
   supportTicketCount: number;
+  configuredPrizes?: BingoPatternConfig[];
 }
 
 export interface AdminSessionTicketResponse {
@@ -245,6 +505,7 @@ export interface UserSummaryResponse {
   status: string;
   createdAt: string;
   updatedAt: string;
+  lastLoginAt?: string | null;
   createdByDisplayName?: string | null;
   updatedByDisplayName?: string | null;
   activationEmailStatus?: "NOT_SENT" | "UNKNOWN" | "SENDING" | "SENT" | "FAILED";
@@ -268,206 +529,6 @@ export interface AdminUserUpdateRequest {
   phoneNumber: string | null;
   status: string;
   roles: string[];
-}
-
-export interface AdminAgentSummaryResponse {
-  agentId: number;
-  userId: number;
-  displayName: string;
-  normalizedPhone: string;
-  status: string;
-  city: string | null;
-  territory: string | null;
-  createdAt: string;
-  updatedAt: string;
-  ticketSalesCount: number;
-  floatTransactionCount: number;
-  topUpRequestCount: number;
-  payoutVerificationCount: number;
-}
-
-export interface AdminAgentDetailResponse extends AdminAgentSummaryResponse {
-  idDocumentType: string;
-  idDocumentNumber: string;
-  idDocumentFrontReference: string | null;
-  idDocumentBackReference: string | null;
-}
-
-export interface AgentProfileResponse {
-  agentId: number | null;
-  userId: number | null;
-  phoneNumber: string;
-  displayName: string;
-  status: string;
-  city: string | null;
-  territory: string | null;
-  idDocumentType: string | null;
-  idDocumentNumber: string | null;
-  idDocumentFrontReference: string | null;
-  idDocumentBackReference: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AgentDashboardResponse {
-  agentId: number;
-  status: string;
-  availableFloat: string;
-  clearingFloat: string;
-  ticketsSold: number;
-  commissionAccruals: number;
-  topUpRequests: number;
-  generatedAt: string;
-}
-
-export interface AgentFloatResponse {
-  agentId: number;
-  floatId: number;
-  currency: string;
-  availableBalance: string;
-  clearingBalance: string;
-  updatedAt: string;
-}
-
-export interface AgentFloatTransactionResponse {
-  id: number;
-  agentFloatId: number;
-  transactionType: string;
-  amount: string;
-  availableBefore: string;
-  availableAfter: string;
-  clearingBefore: string;
-  clearingAfter: string;
-  relatedEntityType: string | null;
-  relatedEntityId: number | null;
-  operationId: string;
-  note: string | null;
-  createdAt: string;
-}
-
-export interface CommissionAccrualResponse {
-  id: number;
-  agentId: number;
-  ticketId: number;
-  sessionId: number;
-  commissionRuleVersion: number;
-  saleAmount: string;
-  commissionAmount: string;
-  status: string;
-  operationId: string;
-  createdAt: string;
-  settledAt: string | null;
-  settlementReference: string | null;
-  settlementNote: string | null;
-}
-
-export interface FloatTopUpRequestResponse {
-  id: number;
-  agentId: number;
-  requestedByUserId: number;
-  amount: string;
-  currency: string;
-  status: string;
-  operationId: string;
-  reviewNote: string | null;
-  reviewedByUserId: number | null;
-  reviewedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  submissionNote?: string | null;
-    receivingBankAccountId?: number | null;
-    bankNameSnapshot?: string | null;
-    maskedAccountSnapshot?: string | null;
-    accountHolderSnapshot?: string | null;
-    transferReference?: string | null;
-    supportingEvidenceNote?: string | null;
-}
-
-export interface AdminFloatTopUpRequestResponse extends FloatTopUpRequestResponse {
-  agentDisplayName: string;
-  agentPhoneNumber: string;
-}
-
-export interface CommissionRuleRequest {
-  commissionRateBps: number;
-  effectiveFrom: string;
-  active: boolean;
-}
-
-export interface AdminCommissionRuleResponse extends CommissionRuleRequest {
-  id: number | null;
-  versionNumber: number;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-export interface ReviewFloatTopUpRequest {
-  approve: boolean;
-  reviewNote: string;
-}
-
-export interface FloatBankAccountResponse {
-  id: number;
-  bankName: string;
-  maskedAccountNumber: string;
-  accountHolderName: string;
-  currency: string;
-  active: boolean;
-  playerDepositsEnabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface FloatBankAccountRequest {
-  bankName: string;
-  accountNumber: string;
-  accountHolderName: string;
-  currency: "ETB";
-}
-
-export interface FloatVerificationResponse {
-  id: number | null;
-  requestId: number | null;
-  statementEntryId: number | null;
-  reviewerUserId: number;
-  outcome: string;
-  exceptionReason: string | null;
-  evidenceSource: string;
-  actualReceivingBankAccountId: number | null;
-  bankTransactionReference: string | null;
-  verifiedAmount: string | null;
-  bankTransactionDate: string | null;
-  verifiedAt: string;
-  synthetic: boolean;
-}
-
-export interface FloatPostingResponse {
-  journalId: number;
-  requestId: number;
-  postingReference: string;
-  simulated: boolean;
-  currency: string;
-  amount: string;
-  availableBalance: string;
-  verifierUserId: number;
-  approverUserId: number;
-  postedAt: string;
-}
-
-export interface FloatReconciliationResponse {
-  statementDate: string;
-  syntheticQaData: boolean;
-  settledStatementCount: number;
-  settledStatementAmount: string;
-  postingCount: number;
-  postedAmount: string;
-  debitTotal: string;
-  creditTotal: string;
-  unmatchedSettledStatementCount: number;
-  verifiedUnpostedRequestCount: number;
-  unresolvedExceptionCount: number;
-  statementToPostingDifference: string;
-  journalBalanced: boolean;
 }
 
 export interface SupportMessageResponse {
@@ -581,7 +642,6 @@ export interface BingoPatternConfig {
   prizeType: string;
   amount: number;
   settlementPath: string;
-  maxWinners?: number | null;
 }
 
 export interface BingoRoomResponse {
@@ -589,7 +649,8 @@ export interface BingoRoomResponse {
   version?: number;
   name: string;
   description: string | null;
-  ticketPrice: string;
+  ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
   timezone: string;
   scheduleRule: string;
@@ -607,8 +668,7 @@ export interface BingoRoomResponse {
 }
 
 export interface GameFundingSummary {
-  cashBackedRevenue: string;
-  commissionLiability: string;
+  ticketSalesRevenue: string;
   prizeLiability: string;
   costReserve: string;
   requiredHouseRetention: string;
@@ -617,7 +677,7 @@ export interface GameFundingSummary {
 }
 
 export interface GameSessionResponse {
-  rulesVersion?: string;
+  version: number;
   minimumHouseMarginBps?: number;
   claimWindowSeconds?: number;
   payoutsEnabled?: boolean;
@@ -628,9 +688,11 @@ export interface GameSessionResponse {
   sessionName: string;
   state: string;
   scheduledStartAt: string;
+  ticketSalesCutoffAt?: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  ticketPrice: string;
+  ticketPrice: number | string;
+  prizePercentage: number | string;
   currency: string;
   sessionCapacity: number;
   maxTicketsPerPlayer: number;
@@ -642,6 +704,12 @@ export interface GameSessionResponse {
   drawCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SessionWinnerResponse {
+  playerId: number;
+  displayName: string;
+  patterns: string[];
 }
 
 export interface DrawEventResponse {
@@ -667,10 +735,13 @@ export interface WinClaimResponse {
   prizeAmount?: string | null;
   prizeCurrency?: string | null;
   prizeStatus?: string | null;
-  payoutCode?: string | null;
+  settlementPath?: string | null;
+  claimDeadline?: string | null;
+  nextAction?: string;
   id: number;
   ticketId: number;
   sessionId: number;
+  sessionName?: string;
   claimantId: number;
   claimantDisplayName?: string;
   claimantPhoneNumber?: string;
@@ -694,7 +765,36 @@ export interface WinClaimResponse {
 
 export interface WinClaimReviewRequest {
   reviewNote: string;
-  idempotencyKey?: string;
+  idempotencyKey: string;
+}
+
+export interface UnclaimedWinResponse {
+  sessionId: number;
+  sessionName: string;
+  ticketId: number;
+  ticketCode: string;
+  playerId: number;
+  playerName: string;
+  pattern: string;
+  prizeAmount: string;
+  currency: string;
+  claimDeadline: string | null;
+  sessionState: "DRAWING" | "CLOSED";
+  resultStatus: "PROVISIONAL" | "ACTIONABLE" | "BLOCKED";
+}
+
+export async function unclaimedWins() {
+  const { data } = await http.get<UnclaimedWinResponse[]>("/api/v1/admin/unclaimed-wins");
+  return data;
+}
+
+export async function expireUnclaimedWin(ticketId: number, pattern: string, reviewNote: string, idempotencyKey: string) {
+  const { data } = await http.post<PrizeEntitlementResponse>(
+    `/api/v1/admin/unclaimed-wins/${ticketId}/${pattern}/expire`,
+    { reviewNote },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
 }
 
 export interface PrizeEntitlementResponse {
@@ -721,6 +821,31 @@ export interface PrizeEntitlementResponse {
   settlementReference: string | null;
   settlementNote: string | null;
 }
+
+export interface AdminGamePerformanceSessionResponse {
+  sessionId: number;
+  roomName: string;
+  sessionName: string;
+  state: string;
+  startedAt: string;
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
+}
+
+export interface AdminGamePerformanceCurrencyTotals {
+  currency: string;
+  netTicketCount: number;
+  netTicketSales: string;
+  settledPrizes: string;
+  requiredPlatformRetention: string;
+}
+
+export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerformanceSessionResponse> & {
+  currencyTotals: AdminGamePerformanceCurrencyTotals[];
+};
 
 export interface WalletBalanceResponse {
   walletId: number;
@@ -787,6 +912,7 @@ export interface WalletTransferLedgerEntryResponse {
   id: number;
   walletId: number;
   walletOwnerId: number;
+  walletOwnerDisplayName: string;
   operationId: string;
   transactionType: string;
   amount: string;
@@ -800,13 +926,92 @@ export interface WalletTransferLedgerEntryResponse {
 
 export interface WalletTransferDetailResponse {
   transfer: WalletTransferResponse;
+  senderDisplayName: string;
+  recipientDisplayName: string;
   ledgerEntries: WalletTransferLedgerEntryResponse[];
+}
+
+export interface FinancialLedgerJournalSummary {
+  id: number;
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  operationId: string | null;
+  postingReference: string | null;
+  currency: string;
+  description: string;
+  synthetic: boolean;
+  actorUserId: number | null;
+  reversalOfJournalId: number | null;
+  postedAt: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+}
+
+export interface FinancialLedgerJournalLine {
+  lineNumber: number;
+  accountCode: string;
+  accountName: string;
+  walletOwnerId: number | null;
+  debitAmount: number | string;
+  creditAmount: number | string;
+  currency: string;
+}
+
+export interface FinancialLedgerJournalDetail {
+  journal: FinancialLedgerJournalSummary;
+  lines: FinancialLedgerJournalLine[];
+}
+
+export interface FinancialLedgerTrialBalanceItem {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  normalBalance: string;
+  currency: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  balance: number | string;
+}
+
+export interface FinancialLedgerTrialBalanceResponse {
+  currency: string;
+  syntheticOnly: boolean;
+  asOf: string | null;
+  timezone: string;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  difference: number | string;
+  accounts: FinancialLedgerTrialBalanceItem[];
+}
+
+export interface WalletLedgerReconciliationItem {
+  playerId: number;
+  playerName: string;
+  currency: string;
+  walletTransferableBalance: number | string;
+  ledgerTransferableBalance: number | string;
+  transferableDifference: number | string;
+  walletPromotionalBalance: number | string;
+  ledgerPromotionalBalance: number | string;
+  promotionalDifference: number | string;
+}
+
+export interface FinancialLedgerBackfillReport {
+  dryRun: boolean;
+  walletTransactionsScanned: number;
+  journalsPlanned: number;
+  journalsPosted: number;
+  journalsAlreadyPosted: number;
+  walletsOutOfBalance: number;
+  exceptions: string[];
+  exceptionsTruncated: boolean;
 }
 
 export interface SignupRewardSettingsResponse {
   id: number | null;
   enabled: boolean;
-  rewardAmount: string;
+  rewardAmount: number | string;
   currency: string;
   effectiveFrom: string;
   effectiveUntil: string | null;
@@ -838,16 +1043,18 @@ export interface SignupRewardGrantResponse {
   awardedAt: string;
 }
 
-export type PromotionalRewardTrigger = 'SIGNUP' | 'MANUAL';
+export type PromotionalRewardTrigger = 'SIGNUP' | 'REFERRAL' | 'WALLET_CREDIT' | 'MANUAL';
 
 export interface PromotionalRewardCampaignResponse extends SignupRewardSettingsResponse {
   name: string;
   triggerType: PromotionalRewardTrigger;
+  thresholdAmount?: number | string | null;
 }
 
 export interface PromotionalRewardCampaignRequest extends SignupRewardSettingsRequest {
   name: string;
   triggerType: PromotionalRewardTrigger;
+  thresholdAmount?: number | null;
 }
 
 export interface PromotionalRewardGrantResponse extends SignupRewardGrantResponse {
@@ -860,7 +1067,8 @@ export interface WalletTransferSettingsResponse {
   id: number;
   enabled: boolean;
   maxSingleTransferAmount: string;
-  dailyOutgoingLimitAmount: string;
+  periodOutgoingLimitAmount: string;
+  limitPeriod: "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   currency: string;
   effectiveFrom: string;
   effectiveUntil: string | null;
@@ -874,17 +1082,46 @@ export interface WalletTransferSettingsResponse {
 export interface WalletTransferSettingsRequest {
   enabled: boolean;
   maxSingleTransferAmount: number;
-  dailyOutgoingLimitAmount: number;
+  periodOutgoingLimitAmount: number;
+  limitPeriod: "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   currency: string;
   effectiveFrom: string;
   effectiveUntil?: string | null;
   reason?: string | null;
 }
 
+export interface WalletWithdrawalPolicyResponse {
+  id: number | null; enabled: boolean; minimumAmount: string; maximumAmount: string; dailyAmountLimit: string; dailyRequestLimit: number; currency: string;
+  effectiveFrom: string; effectiveUntil: string | null; changedByUserId: number | null; reason: string | null;
+  createdAt: string; updatedAt: string; activeNow: boolean;
+}
+export interface WalletWithdrawalPolicyRequest {
+  enabled: boolean; minimumAmount: number; maximumAmount: number; dailyAmountLimit: number; dailyRequestLimit: number; currency: string;
+  effectiveFrom: string; effectiveUntil?: string | null; reason?: string | null;
+}
+
+export interface WalletDepositPolicyResponse {
+  id: number | null;
+  maximumAmount: string;
+  currency: string;
+  effectiveFrom: string | null;
+  changedByUserId: number | null;
+  reason: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  deploymentFallback: boolean;
+}
+
+export interface WalletDepositPolicyRequest {
+  maximumAmount: string;
+  reason?: string;
+}
+
 export interface DepositClaimResponse {
   id: number;
   operationId: string;
   playerId: number;
+  receivingBankAccountId: number | null;
   playerDisplayName: string;
   playerPhoneNumber: string | null;
   submittedCashAmount: string;
@@ -899,14 +1136,35 @@ export interface DepositClaimResponse {
   reviewNote: string | null;
   verifiedBy: number | null;
   verifiedAt: string | null;
+  statementRecordedByUserId: number | null;
   paymentInstructions: PaymentInstructionsResponse | null;
+  approvalPaymentReference?: string | null;
+  approvalReason?: DepositApprovalReason | null;
+  approvalMakerUserId?: number | null;
+  approvalSubmittedAt?: string | null;
 }
+
+export type DepositApprovalReason =
+  | "PAYMENT_REFERENCE_CONFIRMED"
+  | "PAYMENT_RECEIVED"
+  | "BANK_TRANSFER_CONFIRMED"
+  | "OTHER";
+
+export type DepositRejectionReason =
+  | "PAYMENT_REFERENCE_NOT_FOUND"
+  | "PAYMENT_REFERENCE_MISMATCH"
+  | "SENDER_PHONE_MISMATCH"
+  | "AMOUNT_MISMATCH"
+  | "PAYMENT_NOT_SETTLED"
+  | "DUPLICATE_OR_ALREADY_USED"
+  | "OTHER";
 
 export interface DepositVerificationResponse {
   id: number;
   depositClaimId: number;
   statementEntryId: number | null;
   receivingBankAccountId: number | null;
+  statementRecordedByUserId: number | null;
   transactionReference: string | null;
   amount: string | null;
   currency: string | null;
@@ -918,11 +1176,47 @@ export interface DepositVerificationResponse {
   createdAt: string;
 }
 
+export interface DepositBankAccountResponse {
+  id: number;
+  bankName: string;
+  maskedAccountNumber: string;
+  accountHolderName: string;
+  currency: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+}
+
+export interface TelebirrDepositAccountResponse {
+  id: number;
+  fullName: string;
+  phoneNumber: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+}
+
+export interface TelebirrDepositAccountRequest {
+  fullName: string;
+  phoneNumber: string;
+}
+
+export interface DepositStatementEntryResponse {
+  id: number;
+  receivingBankAccountId: number;
+  transactionReference: string;
+  amount: string;
+  currency: string;
+  transactionDate: string;
+  settlementState: string;
+  source: string;
+  recordedByUserId: number;
+}
+
 export interface WalletAdjustmentSubmissionRequest {
   amount: number;
   currency: string;
   reason: string;
   supportingReference: string;
+  idempotencyKey?: string;
 }
 
 export interface WalletAdjustmentRequestResponse {
@@ -955,6 +1249,17 @@ export interface PaymentInstructionsResponse {
 
 export interface DepositReviewRequest {
   reviewNote: string;
+  idempotencyKey?: string;
+}
+
+export interface DepositApprovalRequest {
+  paymentReference: string;
+  approvalReason: DepositApprovalReason;
+  idempotencyKey?: string;
+}
+
+export interface DepositRejectionRequest {
+  rejectionReason: DepositRejectionReason;
   idempotencyKey?: string;
 }
 
@@ -1014,6 +1319,10 @@ export async function login(request: LoginRequest) {
   return data;
 }
 
+export async function validateAdminAccountActivationToken(token: string) {
+  await publicHttp.post<void>('/api/v1/admin/activate/validate', { token });
+}
+
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {
   await http.post('/api/v1/admin/activate', request);
 }
@@ -1034,6 +1343,31 @@ export async function dashboardMetrics() {
 
 export async function dashboardTrends(days = 14) {
   const { data } = await http.get<AdminDashboardTrendsResponse>("/api/v1/admin/dashboard/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardAnalytics(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardAnalyticsResponse>("/api/v1/admin/dashboard/analytics", { params: { days } });
+  return data;
+}
+
+export async function dashboardFinancialTrends(days: 7 | 30 | 90) {
+  const { data } = await http.get<DashboardFinancialTrendsResponse>("/api/v1/admin/dashboard/finance/trends", { params: { days } });
+  return data;
+}
+
+export async function dashboardGameOperations() {
+  const { data } = await http.get<DashboardGameOperationsResponse>("/api/v1/admin/dashboard/game-operations");
+  return data;
+}
+
+export async function dashboardFinancialOverview() {
+  const { data } = await http.get<DashboardFinancialOverviewResponse>("/api/v1/admin/dashboard/finance");
+  return data;
+}
+
+export async function dashboardSystemHealth() {
+  const { data } = await http.get<DashboardSystemHealthResponse>("/api/v1/admin/dashboard/system-health");
   return data;
 }
 
@@ -1229,13 +1563,23 @@ export async function sessionDetail(sessionId: number) {
   return data;
 }
 
-export async function createSession(roomId: number, body: Record<string, unknown>) {
-  const { data } = await http.post<GameSessionResponse>(`/api/v1/admin/rooms/${roomId}/sessions`, body);
+export async function sessionWinners(sessionId: number) {
+  const { data } = await http.get<SessionWinnerResponse[]>(`/api/v1/admin/sessions/${sessionId}/winners`);
   return data;
 }
 
-export async function updateSessionState(sessionId: number, state: string) {
-  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state });
+export async function createSession(roomId: number, body: Record<string, unknown>, idempotencyKey: string) {
+  const { data } = await http.post<GameSessionResponse>(`/api/v1/admin/rooms/${roomId}/sessions`, body, { headers: { "Idempotency-Key": idempotencyKey } });
+  return data;
+}
+
+export async function updateSession(sessionId: number, body: Record<string, unknown>, idempotencyKey: string) {
+  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}`, body, { headers: { "Idempotency-Key": idempotencyKey } });
+  return data;
+}
+
+export async function updateSessionState(sessionId: number, state: string, version: number, idempotencyKey: string) {
+  const { data } = await http.put<GameSessionResponse>(`/api/v1/admin/sessions/${sessionId}/state`, { state, version }, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
@@ -1246,8 +1590,8 @@ export async function sessionDraws(sessionId: number, afterSequence?: number) {
   return data;
 }
 
-export async function postDraw(sessionId: number) {
-  const { data } = await http.post<DrawEventResponse>(`/api/v1/admin/sessions/${sessionId}/draws`);
+export async function postDraw(sessionId: number, idempotencyKey: string) {
+  const { data } = await http.post<DrawEventResponse>(`/api/v1/admin/sessions/${sessionId}/draws`, undefined, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
@@ -1266,36 +1610,23 @@ export async function winClaims(
 }
 
 export async function approveWinClaim(claimId: number, body: WinClaimReviewRequest) {
+  if (!body.idempotencyKey) throw new Error("Idempotency key is required");
   const { data } = await http.post<WinClaimResponse>(`/api/v1/admin/win-claims/${claimId}/approve`, { reviewNote: body.reviewNote }, {
-    headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined,
+    headers: { 'Idempotency-Key': body.idempotencyKey },
   });
   return data;
 }
 
 export async function rejectWinClaim(claimId: number, body: WinClaimReviewRequest) {
+  if (!body.idempotencyKey) throw new Error("Idempotency key is required");
   const { data } = await http.post<WinClaimResponse>(`/api/v1/admin/win-claims/${claimId}/reject`, { reviewNote: body.reviewNote }, {
-    headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined,
+    headers: { 'Idempotency-Key': body.idempotencyKey },
   });
   return data;
 }
 
-export async function prizeEntitlements(page = 0, size = 20, query?: string, status?: string) {
-  const { data } = await http.get<PageResponse<PrizeEntitlementResponse>>('/api/v1/admin/prize-entitlements', {
-    params: { page, size, query, status },
-  });
-  return data;
-}
-
-export interface PrizeEntitlementSettlementRequest {
-  settlementReference: string;
-  settlementNote?: string;
-}
-
-export async function settlePrizeEntitlement(
-  entitlementId: number,
-  body: PrizeEntitlementSettlementRequest,
-) {
-  const { data } = await http.post<PrizeEntitlementResponse>(`/api/v1/admin/prize-entitlements/${entitlementId}/settle`, body);
+export async function adminPrizeEntitlement(entitlementId: number) {
+  const { data } = await http.get<PrizeEntitlementResponse>(`/api/v1/admin/prize-entitlements/${entitlementId}`);
   return data;
 }
 
@@ -1306,33 +1637,123 @@ export async function deposits(page = 0, size = 20, query?: string, status?: str
   return data;
 }
 
+ export type WithdrawalRejectionReason = 'INVALID_RECIPIENT_DETAILS'|'RECIPIENT_NAME_MISMATCH'|'TRANSFER_NOT_RECEIVED'|'DUPLICATE_REQUEST'|'PLAYER_REQUESTED_CANCELLATION'|'OTHER';
+ export type WithdrawalApprovalReason = 'TELEBIRR_TRANSFER_COMPLETED'|'BANK_TRANSFER_COMPLETED'|'RECIPIENT_DETAILS_VERIFIED'|'PAYMENT_CONFIRMED'|'OTHER';
+ export interface WithdrawalResponse { id:number; operationId:string; playerId:number; playerDisplayName:string; playerPhoneNumber:string|null; amount:string; currency:string; destinationType:string; accountName:string; phoneNumber:string|null; bankName:string|null; accountNumber:string|null; status:string; createdAt:string; reviewedBy:number|null; reviewedAt:string|null; transferReference:string|null; reviewNote:string|null; paymentEvidence:string|null; rejectionReason:WithdrawalRejectionReason|null; approvalReason:WithdrawalApprovalReason|null; completionMakerUserId:number|null; completionSubmittedAt:string|null; completionDecision:string|null }
+ export interface WithdrawalReviewRequest { transferReference?:string; reviewNote?:string; rejectionReason?:WithdrawalRejectionReason; approvalReason?:WithdrawalApprovalReason; idempotencyKey:string }
+export async function withdrawals(page=0,size=20,query?:string,status?:string){const {data}=await http.get<PageResponse<WithdrawalResponse>>('/api/v1/admin/wallet/withdrawals',{params:{page,size,query,status}});return data;}
+export async function withdrawalDetail(id:number){const {data}=await http.get<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}`);return data;}
+export async function submitWithdrawalCompletion(id:number,body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/completion`,{transferReference:body.transferReference,approvalReason:body.approvalReason},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
+export async function reviewWithdrawal(id:number,action:'complete'|'reject',body:WithdrawalReviewRequest){const {data}=await http.post<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}/${action}`,action==='complete'?{}:{reviewNote:body.reviewNote,rejectionReason:body.rejectionReason},{headers:{'Idempotency-Key':body.idempotencyKey}});return data;}
+
 export async function deposit(depositId: number) {
   const { data } = await http.get<DepositClaimResponse>(`/api/v1/admin/deposits/${depositId}`);
   return data;
 }
 
-export async function approveDeposit(depositId: number, body: DepositReviewRequest) {
+export async function approveDeposit(depositId: number, body: DepositApprovalRequest) {
   const { data } = await http.post<DepositClaimResponse>(
     `/api/v1/admin/deposits/${depositId}/approve`,
-    { reviewNote: body.reviewNote },
+    { paymentReference: body.paymentReference, approvalReason: body.approvalReason },
     { headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined },
   );
   return data;
 }
 
-export async function rejectDeposit(depositId: number, body: DepositReviewRequest) {
+export async function confirmDeposit(depositId: number, idempotencyKey: string) {
+  const { data } = await http.post<DepositClaimResponse>(
+    `/api/v1/admin/deposits/${depositId}/confirm`,
+    {},
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function rejectDeposit(depositId: number, body: DepositRejectionRequest) {
   const { data } = await http.post<DepositClaimResponse>(
     `/api/v1/admin/deposits/${depositId}/reject`,
-    { reviewNote: body.reviewNote },
+    { rejectionReason: body.rejectionReason },
     { headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined },
   );
   return data;
 }
 
-export async function verifyDeposit(depositId: number, paymentReference: string) {
+export async function verifyDeposit(depositId: number, evidence: number | string, idempotencyKey: string) {
   const { data } = await http.post<DepositVerificationResponse>(
     `/api/v1/admin/deposits/${depositId}/verify`,
-    { paymentReference },
+    typeof evidence === "number" ? { statementEntryId: evidence } : { paymentReference: evidence },
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  return data;
+}
+
+export async function depositReceivingAccounts() {
+  const { data } = await http.get<DepositBankAccountResponse[]>('/api/v1/admin/deposit-bank-accounts');
+  return data;
+}
+
+export async function telebirrDepositAccounts() {
+  const { data } = await http.get<TelebirrDepositAccountResponse[]>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+  );
+  return data;
+}
+
+export async function createTelebirrDepositAccount(
+  request: TelebirrDepositAccountRequest,
+) {
+  const { data } = await http.post<TelebirrDepositAccountResponse>(
+    '/api/v1/admin/deposit-bank-accounts/telebirr',
+    request,
+  );
+  return data;
+}
+
+export async function setTelebirrDepositAccountActive(
+  accountId: number,
+  active: boolean,
+) {
+  const { data } = await http.put<TelebirrDepositAccountResponse>(
+    `/api/v1/admin/deposit-bank-accounts/telebirr/${accountId}/enabled`,
+    null,
+    { params: { enabled: active } },
+  );
+  return data;
+}
+
+export async function reconcileDepositStatementEntry(input: {
+  receivingBankAccountId: number;
+  transactionReference: string;
+  amount: string;
+  currency: string;
+  transactionDate: string;
+  settlementState: string;
+}, idempotencyKey: string) {
+  const { data } = await http.post<DepositStatementEntryResponse>(
+    '/api/v1/admin/deposits/statement-entries', input,
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  return data;
+}
+
+export async function depositStatementEntries(depositId: number, query: string, page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<DepositStatementEntryResponse>>(
+    `/api/v1/admin/deposits/${depositId}/statement-entries`,
+    { params: { query, page, size } },
+  );
+  return data;
+}
+
+export async function remediateDepositReceivingAccount(
+  depositId: number,
+  receivingBankAccountId: number,
+  supportingEvidenceReference: string,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<DepositClaimResponse>(
+    `/api/v1/admin/deposits/${depositId}/receiving-account-remediation`,
+    { receivingBankAccountId, supportingEvidenceReference },
+    { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;
 }
@@ -1343,7 +1764,8 @@ export async function submitWalletAdjustmentRequest(
 ) {
   const { data } = await http.post<WalletAdjustmentRequestResponse>(
     `/api/v1/admin/players/${playerId}/wallet-adjustments/requests`,
-    body,
+    { amount: body.amount, currency: body.currency, reason: body.reason, supportingReference: body.supportingReference },
+    { headers: { 'Idempotency-Key': body.idempotencyKey } },
   );
   return data;
 }
@@ -1366,10 +1788,12 @@ export async function reviewWalletAdjustmentRequest(
   requestId: number,
   decision: "approve" | "reject",
   reviewNote: string,
+  idempotencyKey: string,
 ) {
   const { data } = await http.post<WalletAdjustmentRequestResponse>(
     `/api/v1/admin/wallet-adjustment-requests/${requestId}/${decision}`,
     { reviewNote },
+    { headers: { 'Idempotency-Key': idempotencyKey } },
   );
   return data;
 }
@@ -1466,6 +1890,43 @@ export async function saveWalletTransferSettings(request: WalletTransferSettings
   return data;
 }
 
+export async function setWalletTransferPolicyStatus(policyId: number, enabled: boolean) {
+  const { data } = await http.put<WalletTransferSettingsResponse>(
+    `/api/v1/admin/wallet/transfers/settings/${policyId}/status`,
+    { enabled },
+  );
+  return data;
+}
+
+export async function currentWalletWithdrawalPolicy() {
+  const { data } = await http.get<WalletWithdrawalPolicyResponse>("/api/v1/admin/wallet/withdrawals/policy");
+  return data;
+}
+export async function walletWithdrawalPolicyHistory(page = 0, size = 20, enabled?: boolean) {
+  const { data } = await http.get<PageResponse<WalletWithdrawalPolicyResponse>>("/api/v1/admin/wallet/withdrawals/policy/history", { params: { page, size, enabled } });
+  return data;
+}
+export async function saveWalletWithdrawalPolicy(request: WalletWithdrawalPolicyRequest, key: string) {
+  const { data } = await http.post<WalletWithdrawalPolicyResponse>("/api/v1/admin/wallet/withdrawals/policy", request, { headers: { "Idempotency-Key": key } });
+  return data;
+}
+export async function setWalletWithdrawalPolicyStatus(policyId: number, enabled: boolean, key: string) {
+  const { data } = await http.put<WalletWithdrawalPolicyResponse>(`/api/v1/admin/wallet/withdrawals/policy/${policyId}/status`, { enabled }, { headers: { "Idempotency-Key": key } });
+  return data;
+}
+export async function currentWalletDepositPolicy() {
+  const { data } = await http.get<WalletDepositPolicyResponse>("/api/v1/admin/wallet/deposit-policy");
+  return data;
+}
+export async function walletDepositPolicyHistory(page = 0, size = 20) {
+  const { data } = await http.get<PageResponse<WalletDepositPolicyResponse>>("/api/v1/admin/wallet/deposit-policy/history", { params: { page, size } });
+  return data;
+}
+export async function saveWalletDepositPolicy(request: WalletDepositPolicyRequest, key: string) {
+  const { data } = await http.post<WalletDepositPolicyResponse>("/api/v1/admin/wallet/deposit-policy", request, { headers: { "Idempotency-Key": key } });
+  return data;
+}
+
 export async function walletTransfers(
   query?: string,
   status?: string,
@@ -1482,6 +1943,59 @@ export async function walletTransfers(
 
 export async function walletTransferDetail(transferId: number) {
   const { data } = await http.get<WalletTransferDetailResponse>(`/api/v1/admin/wallet/transfers/${transferId}`);
+  return data;
+}
+
+export async function financialLedgerJournals(
+  query?: string,
+  currency?: string,
+  accountCode?: string,
+  page = 0,
+  size = 25,
+) {
+  const { data } = await http.get<PageResponse<FinancialLedgerJournalSummary>>(
+    "/api/v1/admin/finance/ledger/journals",
+    { params: { query, currency, accountCode, page, size } },
+  );
+  return data;
+}
+
+export async function financialLedgerJournal(journalId: number) {
+  const { data } = await http.get<FinancialLedgerJournalDetail>(
+    `/api/v1/admin/finance/ledger/journals/${journalId}`,
+  );
+  return data;
+}
+
+export async function financialLedgerTrialBalance(
+  currency: string,
+  syntheticOnly = false,
+  asOf?: string,
+  timezone = "UTC",
+) {
+  const { data } = await http.get<FinancialLedgerTrialBalanceResponse>(
+    "/api/v1/admin/finance/ledger/trial-balance",
+    { params: { currency, syntheticOnly, asOf, timezone } },
+  );
+  return data;
+}
+
+export async function financialLedgerWalletReconciliation(
+  currency?: string,
+  page = 0,
+  size = 25,
+) {
+  const { data } = await http.get<PageResponse<WalletLedgerReconciliationItem>>(
+    "/api/v1/admin/finance/ledger/wallet-reconciliation",
+    { params: { currency, page, size } },
+  );
+  return data;
+}
+
+export async function financialLedgerBackfillReport() {
+  const { data } = await http.get<FinancialLedgerBackfillReport>(
+    "/api/v1/admin/finance/ledger/backfill/report",
+  );
   return data;
 }
 
@@ -1512,6 +2026,16 @@ export async function sessionActivityReport(
   const { data } = await http.get<PageResponse<AdminSessionSummaryResponse>>(
     "/api/v1/admin/reports/sessions",
     { params: { from, to, query: query?.trim() || undefined, state, page, size } },
+  );
+  return data;
+}
+
+export async function gamePerformanceReport(
+  from: string, to: string, page = 0, size = 100, query?: string, state?: string,
+) {
+  const { data } = await http.get<AdminGamePerformanceReportResponse>(
+    "/api/v1/admin/reports/game-performance",
+    { params: { from, to, page, size, query: query?.trim() || undefined, state } },
   );
   return data;
 }
@@ -1563,12 +2087,17 @@ export async function adminUsers(page = 0, size = 20, search = "", status = "") 
   return data;
 }
 
+export async function adminUserDetail(userId: number) {
+  const { data } = await http.get<UserSummaryResponse>(`/api/v1/admin/users/${userId}`);
+  return data;
+}
+
 export async function refreshAdminUserProfile() {
   const { data } = await http.get<MeResponse>("/api/v1/auth/me");
   return data.user;
 }
 
-export async function updateMyPreferences(request: { preferredLanguage: string }) {
+export async function updateMyPreferences(request: { preferredLanguage?: string; preferredCalendar?: string }) {
   const { data } = await http.put<MeResponse>("/api/v1/me/preferences", request);
   return data.user;
 }
@@ -1595,136 +2124,15 @@ export async function resetAdminAccountPassword(request: { token: string; newPas
   await http.post<void>("/api/v1/admin/reset-password", request);
 }
 
+export async function validateAdminPasswordResetToken(token: string) {
+  await publicHttp.post<void>("/api/v1/admin/reset-password/validate", { token });
+}
+
 export async function updateAdminUser(userId: number, request: AdminUserUpdateRequest) {
   const { data } = await http.put<UserSummaryResponse>(`/api/v1/admin/users/${userId}`, request);
   return data;
 }
 
-
-export async function setAgentPin(userId: number, pin: string) {
-  await http.post<void>(`/api/v1/admin/users/${userId}/agent-pin`, { pin });
-}
-
-export async function adminAgents(page = 0, size = 20, query?: string, status?: string) {
-  const { data } = await http.get<PageResponse<AdminAgentSummaryResponse>>('/api/v1/admin/agents', {
-    params: { page, size, query: query || undefined, status: status || undefined },
-  });
-  return data;
-}
-
-export async function adminAgentDetail(agentId: number) {
-  const { data } = await http.get<AdminAgentDetailResponse>(`/api/v1/admin/agents/${agentId}`);
-  return data;
-}
-
-export async function adminAgentFloatBalance(agentId: number) {
-  const { data } = await http.get<AgentFloatResponse>(`/api/v1/admin/agents/${agentId}/float`);
-  return data;
-}
-
-export async function adminAgentFloatHistory(agentId: number, page = 0, size = 20) {
-  const { data } = await http.get<PageResponse<AgentFloatTransactionResponse>>(
-    `/api/v1/admin/agents/${agentId}/float/history`, { params: { page, size } },
-  );
-  return data;
-}
-
-export async function approveAgent(agentId: number) {
-  const { data } = await http.post<AgentProfileResponse>(`/api/v1/admin/agents/${agentId}/approve`);
-  return data;
-}
-
-export async function suspendAgent(agentId: number) {
-  const { data } = await http.post<AgentProfileResponse>(`/api/v1/admin/agents/${agentId}/suspend`);
-  return data;
-}
-
-export async function reviewFloatTopUpRequest(requestId: number, body: ReviewFloatTopUpRequest) {
-  const { data } = await http.post<FloatTopUpRequestResponse>(`/api/v1/admin/agents/float-top-up-requests/${requestId}/review`, body);
-  return data;
-}
-
-export async function adminFloatTopUpRequests(page = 0, size = 20, status = "PENDING", query?: string) {
-  const { data } = await http.get<PageResponse<AdminFloatTopUpRequestResponse>>(
-    "/api/v1/admin/agents/float-top-up-requests",
-    { params: { page, size, status, query } },
-  );
-  return data;
-}
-
-export async function adminFloatBankAccounts() {
-  const { data } = await http.get<FloatBankAccountResponse[]>("/api/v1/admin/float-bank-accounts");
-  return data;
-}
-
-export async function createFloatBankAccount(body: FloatBankAccountRequest) {
-  const { data } = await http.post<FloatBankAccountResponse>("/api/v1/admin/float-bank-accounts", body);
-  return data;
-}
-
-export async function setFloatBankAccountActive(accountId: number, active: boolean) {
-  const { data } = await http.put<FloatBankAccountResponse>(
-    `/api/v1/admin/float-bank-accounts/${accountId}/active`, null, { params: { active } },
-  );
-  return data;
-}
-
-export async function setFloatBankAccountPlayerDepositsEnabled(accountId: number, enabled: boolean) {
-  const { data } = await http.put<FloatBankAccountResponse>(
-    `/api/v1/admin/float-bank-accounts/${accountId}/player-deposit-eligibility`,
-    null,
-    { params: { enabled } },
-  );
-  return data;
-}
-
-export async function recordSyntheticFloatBankStatement(body: {
-  receivingBankAccountId: number; transactionReference: string; amount: string; currency: "ETB";
-  transactionDate: string; settlementState: "SETTLED" | "UNSETTLED" | "REVERSED";
-}) {
-  const { data } = await http.post<FloatVerificationResponse>("/api/v1/admin/float-bank-statements/synthetic", body);
-  return data;
-}
-
-export async function verifyFloatTopUp(requestId: number, body: {
-  statementEntryId?: number; exceptionOutcome?: string; exceptionReason?: string;
-}) {
-  const { data } = await http.post<FloatVerificationResponse>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/verify`, body,
-  );
-  return data;
-}
-
-export async function floatTopUpVerificationHistory(requestId: number) {
-  const { data } = await http.get<FloatVerificationResponse[]>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/verifications`,
-  );
-  return data;
-}
-
-export async function postVerifiedFloatTopUp(requestId: number, reviewNote: string) {
-  const { data } = await http.post<FloatPostingResponse>(
-    `/api/v1/admin/agents/float-top-up-requests/${requestId}/post`, { approve: true, reviewNote },
-  );
-  return data;
-}
-
-export async function dailyFloatReconciliation(date: string) {
-  const { data } = await http.get<FloatReconciliationResponse>(
-    "/api/v1/admin/float-reconciliation/daily", { params: { date } },
-  );
-  return data;
-}
-
-export async function commissionRule(body: CommissionRuleRequest) {
-  const { data } = await http.post<CommissionRuleRequest>('/api/v1/admin/agents/commission-rules', body);
-  return data;
-}
-
-export async function currentCommissionRule() {
-  const { data } = await http.get<AdminCommissionRuleResponse>('/api/v1/admin/agents/commission-rules/current');
-  return data;
-}
 
 export async function supportTickets(
   query?: string,
@@ -1761,22 +2169,67 @@ export async function supportTicketDetail(ticketId: number) {
   return data;
 }
 
-export async function assignSupportTicket(ticketId: number, body: SupportTicketAssignmentRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/assign`, body);
+export async function assignSupportTicket(ticketId: number, body: SupportTicketAssignmentRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/assign`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function replySupportTicket(ticketId: number, body: SupportTicketMessageRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/messages`, body);
+export async function replySupportTicket(ticketId: number, body: SupportTicketMessageRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/messages`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function noteSupportTicket(ticketId: number, body: SupportTicketMessageRequest) {
-  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/notes`, body);
+export async function noteSupportTicket(ticketId: number, body: SupportTicketMessageRequest, idempotencyKey: string) {
+  const { data } = await http.post<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/notes`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
 
-export async function updateSupportTicketStatus(ticketId: number, body: SupportTicketStatusUpdateRequest) {
-  const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body);
+export async function updateSupportTicketStatus(ticketId: number, body: SupportTicketStatusUpdateRequest, idempotencyKey: string) {
+  const { data } = await http.put<SupportTicketResponse>(`/api/v1/admin/support/tickets/${ticketId}/status`, body, { headers: { "Idempotency-Key": idempotencyKey } });
   return data;
 }
+
+export async function reportingCatalog() {
+  const { data } = await http.get<ReportDefinition[]>('/api/v1/admin/reporting/reports');
+  return data;
+}
+
+export async function executeReport(reportId: string, request: ReportExecutionRequest, signal?: AbortSignal) {
+  const { data } = await http.post<ReportExecutionResponse>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/execute`, request, { signal },
+  );
+  return data;
+}
+
+export async function exportReport(reportId: string, request: ReportExecutionRequest, format = "CSV") {
+  const { data } = await http.post<Blob>(
+    `/api/v1/admin/reporting/reports/${encodeURIComponent(reportId)}/export`, request,
+    { responseType: 'blob', params: { format } },
+  );
+  return data;
+}
+
+export type SavedReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[]; createdAt: string; updatedAt: string };
+export type SavedReportConfigurationRequest = { name: string; reportId: string; preferredFormat: string; favorite: boolean; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfiguration = { id: string; name: string; reportId: string; preferredFormat: string; frequency: string; localExecutionTime: string; timezone: string; dayOfWeek: number | null; dayOfMonth: number | null; relativePeriod: string; enabled: boolean; nextExecutionAt: string | null; lastExecutionAt: string | null; configuration: ReportExecutionRequest; visibleColumns: string[] };
+export type ScheduledReportConfigurationRequest = Omit<ScheduledReportConfiguration, "id" | "nextExecutionAt" | "lastExecutionAt"> & { configuration: ReportExecutionRequest };
+
+export async function savedReportConfigurations() {
+  const { data } = await http.get<SavedReportConfiguration[]>("/api/v1/admin/reporting/saved-configurations"); return data;
+}
+export async function saveReportConfiguration(body: SavedReportConfigurationRequest, id?: string) {
+  const { data } = id ? await http.put<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`,body)
+    : await http.post<SavedReportConfiguration>("/api/v1/admin/reporting/saved-configurations",body); return data;
+}
+export async function deleteReportConfiguration(id: string) { await http.delete(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}`); }
+export async function duplicateReportConfiguration(id: string) { const { data } = await http.post<SavedReportConfiguration>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/duplicate`); return data; }
+export async function executeSavedReport(id: string) { const { data } = await http.post<ReportExecutionResponse>(`/api/v1/admin/reporting/saved-configurations/${encodeURIComponent(id)}/execute`); return data; }
+export async function scheduledReportConfigurations() { const { data } = await http.get<ScheduledReportConfiguration[]>("/api/v1/admin/reporting/schedules"); return data; }
+export async function saveScheduledReport(body: ScheduledReportConfigurationRequest,id?:string) {
+  const { data }=id?await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`,body):await http.post<ScheduledReportConfiguration>("/api/v1/admin/reporting/schedules",body); return data;
+}
+export async function deleteScheduledReport(id:string){await http.delete(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}`);}
+export async function setScheduledReportEnabled(id:string,enabled:boolean){const {data}=await http.put<ScheduledReportConfiguration>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/enabled`,null,{params:{enabled}});return data;}
+export async function runScheduledReport(id:string){const {data}=await http.post<{executionId:string}>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/run`);return data;}
+export async function scheduledReportHistory(id:string){const {data}=await http.get<Record<string,unknown>[]>(`/api/v1/admin/reporting/schedules/${encodeURIComponent(id)}/executions`);return data;}
+export async function downloadScheduledReport(executionId:string){const response=await http.get<Blob>(`/api/v1/admin/reporting/executions/${encodeURIComponent(executionId)}/download`,{responseType:"blob"});const disposition=String(response.headers["content-disposition"]??"");const filename=disposition.match(/filename="?([^";]+)"?/i)?.[1]??"scheduled-report";return {blob:response.data,filename};}

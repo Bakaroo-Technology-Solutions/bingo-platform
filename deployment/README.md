@@ -1,197 +1,158 @@
-# Production Deployment
+# Application deployment runbook
 
-Production application deployment uses GitHub Actions to build Bingo and
-upload it over SSH to an existing Ubuntu Lightsail/EC2 host. The sole
-production application deployment workflow is `.github/workflows/deploy.yml`;
-it runs after an in-repository feature-branch pull request is merged into
-`main`. Changed application files select what is built and deployed from the
-merge commit. Manual dispatch on `main` can redeploy selected applications.
-There is no OIDC deployment role or required source-branch naming convention.
+## Local backend and Admin frontend (macOS/Linux)
 
-## Runtime layout and deployment behavior
+Run `./deployment/deploy-local.sh` from the repository root. It packages the
+backend, installs Admin dependencies with `npm ci`, starts the backend with the
+`dev` profile, waits for its health endpoint, and serves Admin through Vite.
+Backend is at <http://localhost:8080> and Admin at <http://localhost:3000>.
+Before building, the launcher stops existing TCP listeners on ports **8080**
+and **3000**, first with SIGTERM and then SIGKILL if needed. It fails with a
+clear error if a listener requires administrator privileges. MySQL on 3307
+is left running. Ctrl+C stops both services and their child processes.
 
-| Component | Production location |
-|---|---|
-| Backend JAR | `/opt/bingo/backend.jar`, service `bingo-backend` |
-| Backend environment | `/opt/bingo/.env`, root-owned mode 600 |
-| Admin SPA | `/var/www/bingo-admin` |
-| Public website | `/var/www/bingo-website` |
-| MySQL schema | `bingo` |
-| API listener | `127.0.0.1:8081` |
+Prerequisites: Java 25+, Maven 3.9+, Node >=22.13.0 <23, npm 10+, Python 3, lsof,
+and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Copy
+`bingo-backend/.env.example` to `bingo-backend/.env` if needed, then configure
+`SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and a private
+`JWT_SECRET` of at least 32 UTF-8 bytes. Also configure
+`BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` using a stable Base64-encoded 32-byte key
+for deposit receiving accounts. Local MySQL credentials are `root` / `root`. The `bingotest` schema must already exist
+and the account needs permission to run Flyway migrations. Startup applies
+pending migrations; Maven database tests are skipped. The launcher pins the
+database to `localhost:3307/bingotest` and Admin to the local API even when other
+targets are configured in environment files. The backend binds to `0.0.0.0`
+for local mobile-device access; Admin remains on loopback. Use a trusted private
+LAN and allow the backend through macOS Firewall. To restrict backend access to
+this computer, start it with `LOCAL_BACKEND_BIND_ADDRESS=127.0.0.1`. Follow the
+[local mobile installation instructions](mobile/README.md#local-backend-installations).
 
-The workflow builds selected applications only: the Java 25 backend with Maven,
-and the Admin/Astro frontends with Node 22, then deploys them over SSH. PR validation is the test gate:
-`.github/workflows/pr-validation-pipeline.yml` runs backend tests against
-disposable MySQL, Admin tests/lint/build, and website checks. Require this
-validation in branch protection. The deployment package step skips backend
-tests. `.github/workflows/validate-lightsail-infrastructure.yml` checks
-deployment shell/Python syntax, the Nginx template, and the retained
-CloudFormation reference; it does not deploy.
+Use `./deployment/deploy-local.sh --check` to check prerequisites, MySQL TCP
+connectivity, and available application ports without starting services or stopping existing listeners.
+This does not validate database credentials or the schema. Local email flows
+also need an SMTP sink such as Mailpit on port 1025 (inbox on port 8025).
+Development account seeding remains controlled by `APP_DEV_SEED_ENABLED` in
+the backend environment file. This launcher serves the Admin frontend;
+the public marketing website and Flutter Player are separate applications.
 
-The backend deploy retains the previous JAR/environment pair and attempts
-restoration after a failed restart/health check only if the previous pair was
-healthy. Static deployments retain `.backup` directories. Health-check
-failures fail the workflow. Database migrations are not automatically rolled
-back; take a database snapshot before a risky Flyway release. A failed
-frontend check can be recovered from its backup. Fix the cause and use the
-normal reviewed merge/deployment path.
+`frontend-local.sh test|prod` serves Admin against a hosted API;
+`deployment/aws/*` and `deployment/admin/deploy-admin.sh` deploy to remote
+hosts. The legacy `deploy-all.sh` references the removed
+`deployment/backend/deploy-backend.sh`; use the local launcher above for local
+work and the GitHub workflow below for hosted deployments.
 
-The backend is intentionally single-instance because scheduler and WebSocket
-state are process-local. Configure monitoring, log retention, backups, restore
-ownership, and incident procedures before production use.
+This file covers deployment operations only. The canonical
+[deployment guide](../deployment-guide.md) is the source of truth for branch
+mapping, public URLs, ports, schemas, host paths, Environment variables and
+secrets, and mobile publishing configuration.
 
-## Server, database, DNS, and HTTPS setup
+## Before the first deployment
 
-1. Provision a separate Ubuntu Lightsail/EC2 server with a static IP. Install
-   Java 25 at `/usr/bin/java`, Nginx, curl, Certbot, and gettext-base. The
-   deployment SSH user needs noninteractive sudo. Permit SSH from the runner
-   and inbound HTTP/HTTPS; do not expose port 8081 publicly.
-2. Provision MySQL schema `bingo` and a separate application identity scoped
-   to `bingo.*` with the privileges required by Flyway and the application.
-   The workflow does not create the database. Keep it private and use its DNS
-   hostname for `MYSQL_HOST`; production JDBC requires `sslMode=VERIFY_IDENTITY`.
-   The deployment prepares `/etc/bingo/database-truststore.jks` from Java's
-   default roots plus the official AWS database CA bundle. Its truststore
-   password protects public CA material, not an application credential.
-3. Point `bingo.bakaroo.com`, `admin.bingo.bakaroo.com`, and
-   `api.bingo.bakaroo.com` to the server's static IP. After DNS resolves, copy
-   `deployment/aws/setup-web-host.sh` and `nginx-bingo.conf.template` to the
-   server and run `sudo bash setup-web-host.sh`. The script installs Bingo
-   virtual hosts, obtains the `bingo-platform` certificate, validates HTTPS,
-   and restores the previous Bingo Nginx configuration if setup fails.
-   Existing Certbot renewal timers are reused.
+1. Review the canonical guide and provision the shared host, per-environment
+   backend/frontend layout, MySQL schemas/accounts, DNS, Nginx, and production
+   TLS out of band. Application deployment does not provision infrastructure,
+   configure DNS/firewall rules, install Nginx, or run Terraform.
+2. Install test and production Nginx configurations separately using
+   `deployment/aws/setup-test-web-host.sh` and
+   `deployment/aws/setup-web-host.sh`. Both setup scripts use Certbot to issue
+   separate certificates for their three public hosts, validate HTTPS health
+   endpoints, and restore the previous Bingo Nginx configuration if setup
+   fails. Before running the test setup, point all three test DNS records to
+   the host and allow inbound HTTP/HTTPS for ACME validation and application
+   traffic.
+3. Configure the `test` and `prod` GitHub Environments, including required
+   values and secrets. Restrict each Environment to its intended deployment
+   branch and configure independent production approval before relying on a
+   release gate.
+4. Require the repository's PR validation checks before promoting code. The
+   deploy package step does not run backend tests.
 
-   For manual Nginx setup, render only the three domain variables:
+### Recreate an empty production database
 
-   ```bash
-   export SITE_DOMAIN=bingo.bakaroo.com ADMIN_DOMAIN=admin.bingo.bakaroo.com API_DOMAIN=api.bingo.bakaroo.com
-   envsubst '${SITE_DOMAIN} ${ADMIN_DOMAIN} ${API_DOMAIN}' < deployment/aws/nginx-bingo.conf.template > /tmp/nginx-bingo.conf
-   sudo install -m 644 /tmp/nginx-bingo.conf /etc/nginx/sites-available/bingo.conf
-   sudo ln -sfn /etc/nginx/sites-available/bingo.conf /etc/nginx/sites-enabled/bingo.conf
-   sudo nginx -t
-   sudo systemctl reload nginx
-   ```
+The backend deployment does not create database/catalogs; Flyway creates tables
+after the existing `bingo` database is reachable. If the production database is
+absent, `python3 deployment/aws/provision-production-database.py` performs a
+read-only connection check using the ignored `deployment/resources.txt` file.
+Before using it, configure the file with the production `db url`, `db port`,
+`db username`, and `db password`; a separate privileged `db bootstrap username`
+and `db bootstrap password`; the explicit `db app account host`; and the
+trusted `production db host`, `production db port`, `production db app username`,
+and `production db app account host`. Those production values must match the
+runtime database target and application account. The URL may name only the
+`bingo` schema. The bootstrap account needs permission to create the database
+and grant schema privileges; the application account must be a separate,
+pre-created MySQL account.
 
-The deployment scripts do not configure Nginx or certificates. During initial
-SSH setup, verify the server host fingerprint out of band; `ssh-keyscan` alone
-does not authenticate the host. The SSH workflow requires reachable port 22
-and passwordless sudo for the deployment account.
+To create `bingo` if absent and grant the explicit application account
+privileges scoped to that database, run:
 
-## GitHub Actions configuration
-
-For automated import, copy `deployment/aws/github-actions.env.example` to the
-ignored `deployment/aws/github-actions.env`, enter one `KEY=VALUE` per line,
-and run from the repository root with an authenticated `gh` CLI:
-
-```bash
-bash deployment/aws/bootstrap-github-actions-config.sh deployment/aws/github-actions.env
+```sh
+python3 deployment/aws/provision-production-database.py --apply --confirm-production
 ```
 
-Set `GH_REPO=owner/bingo-platform` if repository detection is unavailable.
-The importer writes repository secrets/variables only; it does not provision
-AWS or deploy. Do not put real values in the example file or commit the ignored
-configuration.
+The script never drops a database or its data. It requires the EC2 host key to
+be present in `~/.ssh/known_hosts`, ignores ambient MySQL option and login-path
+files, uses TLS identity verification for RDS, and streams a temporary MySQL
+client configuration over the pinned SSH connection. It verifies the explicit
+schema grant and then tests connectivity with the application credentials.
+After provisioning, deploy the backend from `release` to apply Flyway
+migrations. Do not use the test ref or `bingotest` for this production
+operation.
 
-Repository **secrets**:
+## Deployment operation
 
-| Name | Purpose |
-|---|---|
-| `LIGHTSAIL_HOST`, `LIGHTSAIL_USER` | Server address and SSH account |
-| `LIGHTSAIL_SSH_KEY_B64` or `LIGHTSAIL_SSH_KEY` | Preferred Base64 or optional raw/newline-escaped private key |
-| `MYSQL_PASSWORD` | Application database password |
-| `JWT_SECRET` | Random signing secret of at least 32 characters |
-| `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP credentials when authenticated delivery is required |
-| `BINGO_FLOAT_BANK_ENCRYPTION_KEY` | Base64 encoding of 32 random bytes; back up and preserve it across deployments |
-| `ADMIN_BOOTSTRAP_PASSWORD` | One-time secret only while the bootstrap is explicitly enabled |
+`.github/workflows/deploy.yml` deploys application changes after pushes to the
+deployment branches. A manual dispatch is available for a test redeployment;
+production dispatch requires explicit confirmation. The workflow serializes
+deployments because both lanes share host-level resources and selects only
+affected server applications. Documentation and mobile-only changes do not
+deploy server applications.
 
-Repository **variables**:
+The workflow establishes strict SSH host checking from a runner-local
+`known_hosts` file, transfers artifacts into private temporary staging
+directories, and removes those artifacts during cleanup. The SSH deployment
+account requires passwordless `sudo`. The workflow does not alter Nginx or
+certificates, and it does not migrate database data or create DB users/grants.
+For a manual backend rollout from a trusted host when production settings are
+already installed on the server, `DEPLOY_REUSE_REMOTE_ENV=true` preserves the
+remote environment file and updates only the deployment-managed APK settings;
+the normal Flyway preflight, health check, and rollback safeguards still run.
+Test API, Admin, website, CORS, WebSocket, and mobile publishing URLs must use
+HTTPS. After the test certificate and Nginx vhosts are installed and verified,
+update the `test` GitHub Environment URL/origin variables to their HTTPS
+origins before deploying applications or publishing test mobile builds.
 
-| Name | Purpose/default |
-|---|---|
-| `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER` | Database DNS, `3306`, and application user |
-| `JWT_ACCESS_TOKEN_TTL_SECONDS` | `3600` |
-| `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` | Exact comma-separated browser origins, including Admin HTTPS origin |
-| `ADMIN_ACCOUNT_ACTIVATION_URL` | `https://admin.bingo.bakaroo.com/activate-account` |
-| `ADMIN_BOOTSTRAP_ENABLED` | `false`; enable only for one-time initial Admin setup |
-| `ADMIN_BOOTSTRAP_PHONE`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_EMAIL` | Initial Admin identity, only while bootstrap is enabled |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | SMTP provider; Gmail defaults are `smtp.gmail.com`, `587` |
-| `VITE_API_BASE_URL`, `ADMIN_PUBLIC_URL` | Admin HTTPS API origin and public origin |
-| `PUBLIC_SITE_URL`, `PUBLIC_SITE_INDEXABLE` | Website origin and approved indexing state |
-| `PUBLIC_ANDROID_AVAILABILITY`, `PUBLIC_ANDROID_URL`, `PUBLIC_IOS_AVAILABILITY`, `PUBLIC_IOS_URL` | Optional public app download state/URLs |
-| `PUBLIC_SUPPORT_EMAIL`, `PUBLIC_SUPPORT_TELEGRAM_URL`, `PUBLIC_SUPPORT_WHATSAPP_URL` | Optional public contact channels |
-| `APP_PAYMENT_PROVIDER_NAME`, `APP_PAYMENT_BUSINESS_ACCOUNT`, `APP_PAYMENT_INSTRUCTIONS` | Public payment instructions; defaults to Telebirr |
+## Monitor CPU and memory during a game
 
-Production profile, schema `bingo`, port 8081, loopback binding, Hibernate
-validation, and disabled development seeding are fixed by the deployment
-scripts. This workflow does not require AWS access keys, an OIDC role, or
-Secrets Manager ARNs.
+To sample host CPU/RAM and the backend service's CPU/RSS while running a
+high-load game, use the SSH monitor from a trusted workstation:
 
-## Release and verification
+```sh
+BINGO_SERVER_SSH_KEY="$HOME/.ssh/bingo-server.pem" \
+  bash deployment/aws/monitor-server.sh ubuntu@YOUR_SERVER 5 bingo-backend
+```
 
-1. Protect `main` with required PR validation and workflow-file review rules.
-2. For a host using the retired OIDC deployment, stop its workflow and back
-   up the database, runtime configuration, and artifacts. The current service
-   uses `/opt/bingo`, not the old `/opt/bingo/backend/current` layout. Plan the
-   JAR/service and static-root cutover together with Nginx; back up existing
-   files first.
-3. Merge a reviewed feature-branch PR into `main`. The deployment workflow
-   checks out the merge commit and serializes production runs without
-   cancelling a previous merge's deployment.
-4. Verify website, Admin login, `/actuator/health`, CORS, authenticated
-   WebSockets, email activation, encrypted receiving bank accounts, and
-   persistence. Confirm Flyway and application health from sanitized logs.
-5. Before any store release, configure
-   `BINGO_MOBILE_API_BASE_URL=https://api.bingo.bakaroo.com`; agent release
-   builds must also receive `--dart-define=API_BASE_URL=https://api.bingo.bakaroo.com`.
+Use an SSH host alias instead of `ubuntu@YOUR_SERVER` if configured. The key
+argument is optional when SSH agent or `~/.ssh/config` already provides it.
+Production uses `bingo-backend`; the test service is `bingo-backend-test`.
+Press Ctrl+C to stop. The script prints readings every five seconds and saves
+the raw CSV under `$TMPDIR` (or `/tmp`); pass a fourth argument to choose a
+different CSV path. It requires a pinned server host key, uses only SSH plus
+standard Ubuntu `/proc` and `systemctl` metrics, and does not install agents or
+change the server.
 
-The old manual backend/Admin/all workflows, `deployment/lightsail/`, and
-`lightsail-stack.yaml` describe reference/retired paths with different
-filesystem layouts and secret handling. Do not deploy the OIDC CloudFormation
-stack unchanged or run its old scripts against this SSH service. Mobile
-publishing is separate; see the [mobile release guide](mobile/README.md).
+## Verification and recovery
 
-The one-time first-admin procedure is documented in
-[Admin bootstrap](aws/ADMIN_BOOTSTRAP.md). It is disabled by default, creates
-only the requested first administrator, and must be disabled and cleaned up
-after the initial password is changed.
+Follow the deployment run's health checks and inspect sanitized systemd logs
+for backend, batch, Admin, and website failures. Backend promotion is guarded
+by Flyway history checks. Failed application health checks may restore a
+previous backend artifact only when the prior artifact was healthy and the
+database schema did not advance; database migrations are never automatically
+rolled back. Take an appropriate database snapshot before risky migrations.
+Frontend backups are retained for recovery. Fix the cause and redeploy through
+the normal reviewed branch workflow rather than manually changing live files.
 
-Email delivery is selected with `APP_EMAIL_PROVIDER=smtp|graph`. See
-[Email providers](aws/EMAIL_PROVIDERS.md) for Graph credentials, sender mailbox,
-and SMTP settings. Both providers support deployment admin bootstrap.
-
-## Selective deployments
-
-For a merged PR, the workflow compares the merged commit with its first parent:
-
-| Changed files | Applications deployed |
-|---|---|
-| `bingo-backend/` | Backend only; Flyway runs on backend startup |
-| `bingo-admin/` | Admin only; backend remains running |
-| `bingo-website/` | Public website only |
-| Backend deploy script, service unit, or RDS truststore script | Backend only |
-| Frontend deploy script | Both frontends |
-| Deployment workflow or other shared AWS deployment configuration | All three |
-| Markdown documentation or mobile-only files | None |
-
-Changes spanning multiple applications select all affected applications. Removed
-and renamed files count as changes. Frontend uploads replace only selected static
-roots and preserve their individual backups. Selected frontends still require
-working HTTPS and a healthy API for verification.
-
-To deploy after changing repository secrets/variables, or to redeploy without a
-source change, use **Actions → Build and Deploy Bingo to Lightsail → Run workflow**,
-select branch **main**, and choose `all`, `backend`, `frontend`, `admin`, or `website`.
-`frontend` selects both frontends. Other branches cannot use manual production
-deployment. Existing concurrency protection serializes these deployments.
-
-The diff selects changes from the current merge, not from the last successful
-deployment. Resolve and rerun failed deployments before subsequent releases;
-if releases were skipped or a previous deployment partly failed, manually deploy
-`all` from the latest `main` to reconcile all application artifacts. Manually
-redeploying an older workflow run can deploy older code, so prefer this latest-main
-manual action for recovery. Nginx and certificate setup remain separate one-time
-host operations.
-
-For direct scripted frontend deployment, pass `admin`, `website`, or `all` to
-`deployment/aws/deploy-frontend.sh`; omitting the argument retains the original
-behavior of uploading both frontends.
+For store account creation, signing credentials, and direct-share Player
+packages, see the [mobile publishing runbook](mobile/README.md). The canonical
+guide remains authoritative for all mobile app IDs, backend URLs, build
+variables, and required secret names.

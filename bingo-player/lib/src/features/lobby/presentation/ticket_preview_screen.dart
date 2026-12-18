@@ -1,9 +1,11 @@
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/lobby/presentation/game_rules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,7 +46,7 @@ class TicketPreviewScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.ticketPreviewTitle),
+        title: Text(l10n.gameRules),
         actions: [
           IconButton(
             key: const ValueKey('ticket-preview-refresh'),
@@ -71,9 +73,18 @@ class TicketPreviewScreen extends ConsumerWidget {
             final hasCapacity = session.availableSeats > 0;
 
             return RefreshIndicator(
-              onRefresh: () async =>
-                  ref.invalidate(ticketPreviewProvider((sessionId, roomId))),
+              onRefresh: () async {
+                ref.invalidate(ticketPreviewProvider((sessionId, roomId)));
+                try {
+                  await ref.read(
+                    ticketPreviewProvider((sessionId, roomId)).future,
+                  );
+                } catch (_) {
+                  // The status view displays the error and retry action.
+                }
+              },
               child: ListView(
+                key: const ValueKey('game-rules-scroll'),
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -90,7 +101,11 @@ class TicketPreviewScreen extends ConsumerWidget {
                         const SizedBox(height: 12),
                         _PreviewLine(
                           label: l10n.roomPriceLabel,
-                          value: '${session.ticketPrice} ${session.currency}',
+                          value: formatCurrencyAmount(
+                            session.ticketPrice,
+                            session.currency,
+                            Localizations.localeOf(context).toLanguageTag(),
+                          ),
                           key: const ValueKey('ticket-preview-price'),
                         ),
                         _PreviewLine(
@@ -103,23 +118,20 @@ class TicketPreviewScreen extends ConsumerWidget {
                               '${session.availableSeats} / ${session.sessionCapacity}',
                           key: const ValueKey('ticket-preview-availability'),
                         ),
-                        _PreviewLine(
-                          label: l10n.gamePatterns,
-                          value: session.configuredPatterns.isEmpty
-                              ? l10n.ticketPatternsUnavailable
-                              : session.configuredPatterns.join(', '),
-                        ),
+                        if ((data.room.description ?? '').isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            'Game rules',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(data.room.description!),
+                        ],
                       ],
                     ),
                   ),
-                  if (session.rulesVersion == 'EARLIEST_SPLIT_V1') ...[
-                    const SizedBox(height: 12),
-                    Text(l10n.earliestSplitRule),
-                    if (session.claimWindowSeconds != null)
-                      Text(l10n.gameClaimWindow((session.claimWindowSeconds! / 3600).toStringAsFixed(1))),
-                    for (final prize in session.configuredPrizes)
-                      Text('${prize.prizeType}: ${prize.amount} ${session.currency}'),
-                  ],
+                  const SizedBox(height: 12),
+                  SessionGamePatterns(session: session),
                   const SizedBox(height: 12),
                   SectionCard(
                     child: Column(

@@ -91,6 +91,38 @@ class AdminUserServiceTest {
         }
 
         @Test
+        void getAdminUserMapsStaffAccountDetails() {
+                User support = User.create("251911000011", "Support User", "hash", AccountStatus.ACTIVE,
+                                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(support, "id", 11L);
+                support.setEmail("support@example.com");
+                support.setCreatedByDisplayName("Platform Owner");
+                Instant lastLoginAt = Instant.parse("2026-01-03T00:00:00Z");
+                support.setLastLoginAt(lastLoginAt);
+                when(userRepository.findById(11L)).thenReturn(Optional.of(support));
+
+                var result = service.getAdminUser(11L);
+
+                assertThat(result.id()).isEqualTo(11L);
+                assertThat(result.displayName()).isEqualTo("Support User");
+                assertThat(result.email()).isEqualTo("support@example.com");
+                assertThat(result.roles()).containsExactly(UserRole.SUPPORT);
+                assertThat(result.createdByDisplayName()).isEqualTo("Platform Owner");
+                assertThat(result.lastLoginAt()).isEqualTo(lastLoginAt);
+        }
+
+        @Test
+        void getAdminUserDoesNotExposePlayersOrMissingAccounts() {
+                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE,
+                                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(player, "id", 12L);
+                when(userRepository.findById(12L)).thenReturn(Optional.of(player));
+
+                assertThrows(NotFoundException.class, () -> service.getAdminUser(12L));
+                assertThrows(NotFoundException.class, () -> service.getAdminUser(99L));
+        }
+
+        @Test
         void resetPasswordMarksEmailSendingAndQueuesResetLink() {
                 User admin = User.create("251911000009", "Admin User", "hash", AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
@@ -181,7 +213,7 @@ class AdminUserServiceTest {
 
                 var response = service.updateUser(31L,
                                 new AdminUserUpdateRequest(" Updated Admin ", "existing@example.com",
-                                                "0911000003", "   ", AccountStatus.SUSPENDED,
+                                                "0911000003", AccountStatus.SUSPENDED,
                                                 Set.of(UserRole.ADMIN)), 17L, "Operations Admin");
 
                 assertThat(response.displayName()).isEqualTo("Updated Admin");
@@ -203,10 +235,10 @@ class AdminUserServiceTest {
                 when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(existing));
 
                 assertThrows(ConflictException.class, () -> service.updateUser(42L,
-                                new AdminUserUpdateRequest("Existing Admin", "updated@example.com", "0911000008", "",
+                                new AdminUserUpdateRequest("Existing Admin", "updated@example.com", "0911000008",
                                                 AccountStatus.ACTIVE, Set.of(UserRole.ADMIN))));
                 assertThrows(ConflictException.class, () -> service.updateUser(42L,
-                                new AdminUserUpdateRequest("Existing Admin", "existing@example.com", "0911000008", "",
+                                new AdminUserUpdateRequest("Existing Admin", "existing@example.com", "0911000008",
                                                 AccountStatus.ACTIVE, Set.of(UserRole.ADMIN, UserRole.SUPPORT))));
 
                 verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
@@ -219,7 +251,7 @@ class AdminUserServiceTest {
                 when(userRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
                 assertThrows(NotFoundException.class, () -> service.updateUser(99L, new AdminUserUpdateRequest(
-                                "Admin", "admin@example.com", "0911000005", "Secret123!", AccountStatus.ACTIVE,
+                                "Admin", "admin@example.com", "0911000005", AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN))));
         }
 
@@ -238,7 +270,7 @@ class AdminUserServiceTest {
                 when(userRepository.findByEmail("taken@example.com")).thenReturn(Optional.of(other));
 
                 assertThrows(ConflictException.class, () -> service.updateUser(40L, new AdminUserUpdateRequest(
-                                "Admin", "taken@example.com", "0911000006", null, AccountStatus.ACTIVE,
+                                "Admin", "taken@example.com", "0911000006", AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN))));
         }
 

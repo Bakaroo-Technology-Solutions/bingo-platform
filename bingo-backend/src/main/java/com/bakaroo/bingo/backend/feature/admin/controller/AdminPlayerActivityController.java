@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.TicketResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.WinClaimResponse;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketSummaryResponse;
 import com.bakaroo.bingo.backend.feature.support.service.SupportService;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,9 +45,10 @@ public class AdminPlayerActivityController {
 
     @GetMapping("/deposits")
     public PageResponse<DepositClaimResponse> deposits(@PathVariable Long playerId,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 20, sort = { "submittedAt",
                     "id" }, direction = Sort.Direction.DESC) Pageable pageable) {
-        return PageResponse.from(walletService.getAdminPlayerDeposits(playerId, pageable));
+        return PageResponse.from(walletService.getAdminPlayerDeposits(playerId, pageable, principal));
     }
 
     @GetMapping("/support-tickets")

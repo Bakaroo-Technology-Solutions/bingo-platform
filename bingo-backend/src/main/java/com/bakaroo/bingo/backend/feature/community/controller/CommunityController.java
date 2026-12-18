@@ -22,15 +22,44 @@ import org.springframework.web.bind.annotation.*;
 public class CommunityController {
   private final PrivateGameService games;
   private final PlayerProgressService progress;
+  private final PrivateGamePolicyService privateGamePolicy;
 
-  public CommunityController(PrivateGameService games, PlayerProgressService progress) {
+  public CommunityController(
+      PrivateGameService games,
+      PlayerProgressService progress,
+      PrivateGamePolicyService privateGamePolicy) {
     this.games = games;
     this.progress = progress;
+    this.privateGamePolicy = privateGamePolicy;
+  }
+
+  @GetMapping("/private-games/policy")
+  public PrivateGamePolicyResponse privateGamePolicy() {
+    return privateGamePolicy.current();
   }
 
   @GetMapping("/private-games")
   public List<PrivateGame> mine(@AuthenticationPrincipal BingoUserPrincipal p) {
     return games.mine(p);
+  }
+
+  @PostMapping("/private-games/invitees/search")
+  public PrivateInviteeSearchResponse searchInvitees(
+      @AuthenticationPrincipal BingoUserPrincipal p,
+      @Valid @RequestBody SearchPrivateInviteesRequest request) {
+    return games.searchInvitees(p, request);
+  }
+
+  @GetMapping("/private-games/invite-groups")
+  public List<PrivateInviteGroup> inviteGroups(@AuthenticationPrincipal BingoUserPrincipal p) {
+    return games.inviteGroups(p);
+  }
+
+  @PostMapping("/private-games/invite-groups")
+  public PrivateInviteGroup createInviteGroup(
+      @AuthenticationPrincipal BingoUserPrincipal p,
+      @Valid @RequestBody CreatePrivateInviteGroupRequest request) {
+    return games.createInviteGroup(p, request);
   }
 
   @PostMapping("/private-games")
@@ -55,6 +84,39 @@ public class CommunityController {
   public PrivateGameDetails details(
       @PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal p) {
     return games.details(id, p);
+  }
+
+  @GetMapping("/private-games/{id}/invitation")
+  public PrivateGameInvitationDetails invitation(
+      @PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal p) {
+    return games.invitationDetails(id, p);
+  }
+
+  @PostMapping("/private-games/{id}/accept")
+  public PrivateGame acceptInvitation(
+      @PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal p) {
+    return games.acceptInvitation(id, p);
+  }
+
+  @PostMapping("/private-games/{id}/decline")
+  public ResponseEntity<Void> declineInvitation(
+      @PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal p) {
+    games.declineInvitation(id, p);
+    return ResponseEntity.noContent().build();
+  }
+
+  @GetMapping("/private-games/{id}/invitees")
+  public PrivateGameInvitees invitees(
+      @PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal p) {
+    return games.invitees(id, p);
+  }
+
+  @PostMapping("/private-games/{id}/invitees")
+  public PrivateGameInvitees invitees(
+      @PathVariable Long id,
+      @AuthenticationPrincipal BingoUserPrincipal p,
+      @Valid @RequestBody InvitePrivateGamePlayersRequest request) {
+    return games.invitees(id, p, request);
   }
 
   @PostMapping("/private-games/{id}/invite")
