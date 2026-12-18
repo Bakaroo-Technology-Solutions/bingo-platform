@@ -113,7 +113,6 @@ class HomeScreen extends StatelessWidget {
           children: [
             _FeatureCard(
               title: l.homeLiveGames,
-              subtitle: l.homeLiveGamesBody,
               icon: Icons.emoji_events_rounded,
               color: bingoBlue,
               background: const Color(0xFFEBF4FF),
@@ -121,7 +120,6 @@ class HomeScreen extends StatelessWidget {
             ),
             _FeatureCard(
               title: l.homePrivateGame,
-              subtitle: l.privateHomeBody,
               icon: Icons.groups_rounded,
               color: const Color(0xFFFF8A12),
               background: const Color(0xFFFFF5E7),
@@ -131,7 +129,6 @@ class HomeScreen extends StatelessWidget {
             ),
             _FeatureCard(
               title: l.homeDailyChallenge,
-              subtitle: l.challengeHomeBody,
               icon: Icons.calendar_month_rounded,
               color: const Color(0xFF12892B),
               background: const Color(0xFFEAF8EE),

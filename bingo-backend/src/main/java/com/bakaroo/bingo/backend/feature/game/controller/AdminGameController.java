@@ -141,6 +141,18 @@ public class AdminGameController {
         return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
+    @PostMapping("/game-policy/private-games/policies/{policyId}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrivateGamePolicyItemResponse> deactivatePrivateGamePolicy(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable long policyId,
+            @Valid @RequestBody PrivateGamePolicyTransitionRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PrivateGamePolicyItemResponse> result =
+                privateGamePolicy.deactivate(principal, policyId, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
     @GetMapping("/rooms")
     @PreAuthorize("hasRole('ADMIN')")
     public PageResponse<BingoRoomResponse> rooms(@RequestParam(required = false) String query,

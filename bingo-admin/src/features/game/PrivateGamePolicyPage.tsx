@@ -10,6 +10,7 @@ import {
   TableBody,
   TableCell,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -17,7 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
-import { activatePrivateGamePolicy, createPrivateGamePolicy, privateGamePolicyHistory } from "../../api/admin";
+import { activatePrivateGamePolicy, createPrivateGamePolicy, deactivatePrivateGamePolicy, privateGamePolicyHistory } from "../../api/admin";
 import type { PrivateGamePolicyItemResponse } from "../../api/admin";
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
@@ -35,6 +36,7 @@ interface DraftInput {
 interface PolicyActivation {
   id: number;
   version: number;
+  action: "activate" | "deactivate";
 }
 
 export function PrivateGamePolicyPage() {
@@ -42,17 +44,19 @@ export function PrivateGamePolicyPage() {
   const session = useSession();
   const client = useQueryClient();
   const createKey = useIdempotencyKey(`private-game-policy-create-${session?.user.id ?? "unknown"}`);
-  const activationKey = useIdempotencyKey(`private-game-policy-activate-${session?.user.id ?? "unknown"}`);
+  const transitionKey = useIdempotencyKey(`private-game-policy-transition-${session?.user.id ?? "unknown"}`);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const history = useQuery({
-    queryKey: ["game-policies", "private-games", "history"],
-    queryFn: () => privateGamePolicyHistory(),
+    queryKey: ["game-policies", "private-games", "history", page, pageSize],
+    queryFn: () => privateGamePolicyHistory(page, pageSize),
   });
   const [winnerPercentage, setWinnerPercentage] = useState("");
   const [minimumFee, setMinimumFee] = useState("");
   const [reason, setReason] = useState("");
   const [initializedFromActive, setInitializedFromActive] = useState(false);
   const [uncertainCreate, setUncertainCreate] = useState(false);
-  const [uncertainActivationId, setUncertainActivationId] = useState<number | null>(null);
+  const [uncertainTransition, setUncertainTransition] = useState<PolicyActivation | null>(null);
   const policies = history.data?.content ?? [];
   const activePolicy = policies.find(policy => policy.status === "ACTIVE");
   const isAdmin = session?.user.roles.includes("ADMIN") === true;
@@ -77,6 +81,7 @@ export function PrivateGamePolicyPage() {
       createKey.resetKey();
       setUncertainCreate(false);
       void client.invalidateQueries({ queryKey: ["game-policies", "private-games"] });
+      setPage(0);
       setReason("");
     },
     onError: (error) => {
@@ -91,23 +96,24 @@ export function PrivateGamePolicyPage() {
     },
   });
 
-  const activate = useMutation({
-    mutationFn: (input: PolicyActivation) =>
-      activatePrivateGamePolicy(input.id, input.version, activationKey.getKey()),
+  const transition = useMutation({
+    mutationFn: (input: PolicyActivation) => input.action === "activate"
+      ? activatePrivateGamePolicy(input.id, input.version, transitionKey.getKey())
+      : deactivatePrivateGamePolicy(input.id, input.version, transitionKey.getKey()),
     onSuccess: () => {
-      activationKey.resetKey();
-      setUncertainActivationId(null);
+      transitionKey.resetKey();
+      setUncertainTransition(null);
       void client.invalidateQueries({ queryKey: ["game-policies", "private-games"] });
     },
     onError: (error, input) => {
       const failure = parseApiError(error);
       if (!failure.outcomeUnknown && !failure.cancelled
           && failure.status >= 400 && failure.status < 500 && failure.status !== 408) {
-        activationKey.resetKey();
-        setUncertainActivationId(null);
+        transitionKey.resetKey();
+        setUncertainTransition(null);
         void client.invalidateQueries({ queryKey: ["game-policies", "private-games"] });
       } else {
-        setUncertainActivationId(input.id);
+        setUncertainTransition(input);
       }
     },
   });
@@ -126,8 +132,12 @@ export function PrivateGamePolicyPage() {
   };
   const formLocked = createDraft.isPending || uncertainCreate;
 
-  const activatePolicy = (policy: PrivateGamePolicyItemResponse) => {
-    activate.mutate({ id: policy.id, version: policy.version });
+  const transitionPolicy = (policy: PrivateGamePolicyItemResponse) => {
+    transition.mutate({
+      id: policy.id,
+      version: policy.version,
+      action: policy.status === "ACTIVE" ? "deactivate" : "activate",
+    });
   };
 
   return <Stack spacing={3}>
@@ -143,8 +153,8 @@ export function PrivateGamePolicyPage() {
         {createDraft.error && <Alert severity="error">
           {getUserFacingErrorMessage(createDraft.error) ?? t("Unable to create a draft policy.")}
         </Alert>}
-        {activate.error && <Alert severity="error">
-          {getUserFacingErrorMessage(activate.error) ?? t("Unable to activate private game policy.")}
+        {transition.error && <Alert severity="error">
+          {getUserFacingErrorMessage(transition.error) ?? t("Unable to update private game policy status.")}
         </Alert>}
         {activePolicy && <Alert severity="info">
           {t("Current policy")}: {activePolicy.winnerPayoutPercentage}% {t("winner payout")} ·
@@ -195,7 +205,7 @@ export function PrivateGamePolicyPage() {
     </Card>
     <Card elevation={0} sx={{ border: "1px solid", borderColor: "divider" }}>
       <CardContent>
-        <Typography variant="h6" sx={{ mb: 2 }}>{t("Policy history")}</Typography>
+        <Typography variant="h6" sx={{ mb: 2 }}>{t("Policies")}</Typography>
         <Table size="small">
           <TableHead><TableRow>
             {["Winner payout", "Minimum platform fee", "Status", "Created", "Reason", "Action"].map(label => (
@@ -204,8 +214,10 @@ export function PrivateGamePolicyPage() {
           </TableRow></TableHead>
           <TableBody>
             {policies.map(policy => {
-              const isRetry = uncertainActivationId === policy.id;
-              const actionBlocked = uncertainActivationId !== null && !isRetry;
+              const isRetry = uncertainTransition?.id === policy.id
+                && uncertainTransition.action === (policy.status === "ACTIVE" ? "deactivate" : "activate");
+              const actionBlocked = uncertainTransition !== null && !isRetry;
+              const action = policy.status === "ACTIVE" ? "deactivate" : "activate";
               return <TableRow key={policy.id}>
                 <TableCell>{policy.winnerPayoutPercentage}%</TableCell>
                 <TableCell>{policy.minimumPlatformFee} ETB</TableCell>
@@ -219,15 +231,17 @@ export function PrivateGamePolicyPage() {
                 <TableCell>{formatEthiopianDateTime(policy.createdAt)}</TableCell>
                 <TableCell>{policy.reason}</TableCell>
                 <TableCell>
-                  {policy.status === "DRAFT" && <Button
+                  <Button
                     size="small"
-                    disabled={!isAdmin || activate.isPending || actionBlocked}
-                    onClick={() => activatePolicy(policy)}
+                    disabled={!isAdmin || transition.isPending || actionBlocked}
+                    onClick={() => transitionPolicy(policy)}
                   >
-                    {activate.isPending && activate.variables?.id === policy.id
-                      ? t("Activating...")
-                      : isRetry ? t("Retry activation") : t("Activate")}
-                  </Button>}
+                    {transition.isPending && transition.variables?.id === policy.id
+                      ? action === "activate" ? t("Activating...") : t("Deactivating...")
+                      : isRetry
+                        ? action === "activate" ? t("Retry activation") : t("Retry deactivation")
+                        : action === "activate" ? t("Activate") : t("Deactivate")}
+                  </Button>
                 </TableCell>
               </TableRow>;
             })}
@@ -236,6 +250,18 @@ export function PrivateGamePolicyPage() {
             )}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={history.data?.totalElements ?? 0}
+          page={page}
+          onPageChange={(_, nextPage) => setPage(nextPage)}
+          rowsPerPage={pageSize}
+          onRowsPerPageChange={event => {
+            setPageSize(Number(event.target.value));
+            setPage(0);
+          }}
+          rowsPerPageOptions={[10, 20, 50, 100]}
+        />
       </CardContent>
     </Card>
   </Stack>;

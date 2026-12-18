@@ -551,6 +551,8 @@ void main() {
       await tap(t, 'Invite players');
 
       expect(find.byType(PrivateGameInviteePickerScreen), findsOneWidget);
+      expect(find.byType(CreatePrivateGameScreen), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
       final phoneField = find.byKey(
         const ValueKey('private-invite-picker-phones'),
       );
@@ -590,7 +592,7 @@ void main() {
       await t.tap(find.byKey(const ValueKey('private-picker-group-100')));
       await t.pumpAndSettle();
       await tap(t, 'Use selected players');
-      expect(find.textContaining('Aster Player'), findsOneWidget);
+      expect(find.textContaining('Aster Player'), findsNothing);
 
       await t.enterText(find.byType(TextField).first, 'Friends');
       await tap(t, 'Create game');
@@ -647,7 +649,7 @@ void main() {
         s.calls('POST', '/api/v1/private-games/invitees/search'),
         hasLength(1),
       );
-      expect(find.textContaining('Aster Player'), findsWidgets);
+      expect(find.textContaining('Aster Player'), findsNothing);
 
       await t.enterText(phoneField, '0911111111, 0912345678');
       await t.pump();
@@ -688,6 +690,26 @@ void main() {
       expect(find.text('Invited'), findsOneWidget);
     },
   );
+
+  testWidgets('private game invitation manager opens as a dismissible sheet', (
+    t,
+  ) async {
+    await mount(t, CommunityServer(), const PrivateGameScreen(roomId: 7));
+    await t.ensureVisible(
+      find.byKey(const ValueKey('private-manage-invitations')),
+    );
+    await t.tap(find.byKey(const ValueKey('private-manage-invitations')));
+    await t.pumpAndSettle();
+
+    expect(find.byType(PrivateGameScreen), findsOneWidget);
+    expect(find.byType(PrivateGameInvitationsScreen), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('private-invite-dismiss')));
+    await t.pumpAndSettle();
+    expect(find.byType(PrivateGameScreen), findsOneWidget);
+    expect(find.byType(PrivateGameInvitationsScreen), findsNothing);
+  });
 
   testWidgets('invitation manager can invite multiple reusable groups', (
     t,

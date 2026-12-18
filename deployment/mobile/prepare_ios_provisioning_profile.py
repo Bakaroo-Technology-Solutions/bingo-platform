@@ -84,6 +84,28 @@ def prepare_profile(
     return profile_uuid
 
 
+def validate_profile_file(
+    profile_path: Path,
+    bundle_id: str,
+    team_id: str,
+) -> str:
+    """Validate a profile without installing it into the current user's Xcode state."""
+    decoded = subprocess.run(
+        ["security", "cms", "-D", "-i", str(profile_path)],
+        check=True,
+        capture_output=True,
+    ).stdout
+    try:
+        profile = plistlib.loads(decoded)
+    except plistlib.InvalidFileException as error:
+        raise ValueError("Provisioning profile could not be decoded as a plist.") from error
+    if profile.get("ProvisionsAllDevices") or profile.get("ProvisionedDevices"):
+        raise ValueError("Provisioning profile must be an App Store distribution profile.")
+    if profile.get("get-task-allow") or profile.get("Entitlements", {}).get("get-task-allow"):
+        raise ValueError("Provisioning profile must not allow debugging.")
+    return validate_profile_metadata(profile, bundle_id, team_id)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, type=Path)
@@ -91,17 +113,32 @@ def main() -> None:
     parser.add_argument("--team-id", required=True)
     parser.add_argument("--export-options", required=True, type=Path)
     parser.add_argument("--home", type=Path, default=Path.home())
+    parser.add_argument("--validate-only", action="store_true")
     args = parser.parse_args()
     try:
-        print(
-            prepare_profile(
-                args.profile,
-                args.bundle_id,
-                args.team_id,
-                args.export_options,
-                args.home,
+        if args.validate_only:
+            profile_uuid = validate_profile_file(args.profile, args.bundle_id, args.team_id)
+            export_options = {
+                "method": "app-store-connect",
+                "provisioningProfiles": {args.bundle_id: profile_uuid},
+                "signingCertificate": "Apple Distribution",
+                "signingStyle": "manual",
+                "teamID": args.team_id,
+            }
+            args.export_options.parent.mkdir(parents=True, exist_ok=True)
+            with args.export_options.open("wb") as stream:
+                plistlib.dump(export_options, stream)
+            print(profile_uuid)
+        else:
+            print(
+                prepare_profile(
+                    args.profile,
+                    args.bundle_id,
+                    args.team_id,
+                    args.export_options,
+                    args.home,
+                )
             )
-        )
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error) if not isinstance(error, subprocess.CalledProcessError)
                      else "Could not decode the provisioning profile with security cms.")

@@ -529,7 +529,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   key: const ValueKey('profile-general-game-rules'),
                   leading: const Icon(Icons.menu_book_outlined),
                   title: Text(localizations.generalGameRulesTitle),
-                  subtitle: Text(localizations.generalGameRulesDescription),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -545,7 +544,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   key: const ValueKey('profile-change-pin'),
                   leading: const Icon(Icons.lock_reset_rounded),
                   title: Text(localizations.changePinTitle),
-                  subtitle: Text(localizations.changePinDescription),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _showChangePinDialog,
                 ),
@@ -601,14 +599,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(localizations.soundTitle),
-                      subtitle: Text(localizations.soundDescription),
                       value: preferences.soundEnabled,
                       onChanged: preferences.setSound,
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(localizations.notificationsTitle),
-                      subtitle: Text(localizations.notificationsDescription),
                       value: preferences.notificationsEnabled,
                       onChanged: (enabled) async {
                         if (enabled) {
@@ -663,8 +659,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       localizations.profileLanguagePreference,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const SizedBox(height: 4),
-                    Text(localizations.profileLanguagePreferenceDescription),
                     const SizedBox(height: 8),
                     const Align(
                       alignment: AlignmentDirectional.centerEnd,

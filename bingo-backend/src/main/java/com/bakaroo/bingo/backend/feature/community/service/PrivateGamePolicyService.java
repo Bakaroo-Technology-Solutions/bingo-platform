@@ -133,14 +133,84 @@ public class PrivateGamePolicyService {
         () -> activateDraft(actor, policyId, request, operationId));
   }
 
+  @Transactional
+  public IdempotentResult<PrivateGamePolicyItemResponse> deactivate(
+      BingoUserPrincipal principal,
+      long policyId,
+      PrivateGamePolicyTransitionRequest request,
+      String idempotencyKey) {
+    User actor = requireAdmin(principal);
+    String path = POLICY_PATH + "/" + policyId + "/deactivate";
+    String operationId = UUID.randomUUID().toString();
+    return idempotency.execute(
+        actor.getId(),
+        idempotencyKey,
+        hashes.hash("POST", path, request),
+        operationId,
+        HttpStatus.OK.value(),
+        PrivateGamePolicyItemResponse.class,
+        () -> deactivateActive(actor, policyId, request, operationId));
+  }
+
+  private PrivateGamePolicyItemResponse deactivateActive(
+      User actor,
+      long policyId,
+      PrivateGamePolicyTransitionRequest request,
+      String operationId) {
+    lockCurrentPolicy();
+    PolicyItemState active = readItemState(policyId, true);
+    if (!"ACTIVE".equals(active.status())) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_NOT_ACTIVE", "Only active private game policies can be deactivated");
+    }
+    if (request.version() != active.version()) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_VERSION_CONFLICT",
+          "The private game policy changed; reload it before deactivating");
+    }
+
+    Instant now = Instant.now();
+    int updated =
+        jdbc.update(
+            """
+            update private_game_policy_items
+            set status='INACTIVE', version=version+1, status_changed_by_user_id=?, status_changed_at=?
+            where id=? and status='ACTIVE' and version=?
+            """,
+            actor.getId(),
+            Timestamp.from(now),
+            active.id(),
+            active.version());
+    if (updated != 1) {
+      throw new ConflictException(
+          "PRIVATE_GAME_POLICY_STATUS_CONFLICT",
+          "The active private game policy changed; reload the policy list");
+    }
+    audit.record(
+        actor,
+        "DEACTIVATE_PRIVATE_GAME_POLICY",
+        "PRIVATE_GAME_POLICY",
+        active.id(),
+        active.reason(),
+        operationId,
+        Map.of(
+            "previousStatus", "ACTIVE",
+            "newStatus", "INACTIVE",
+            "previousVersion", active.version(),
+            "newVersion", active.version() + 1,
+            "winnerPayoutPercentage", active.winnerPayoutPercentage(),
+            "minimumPlatformFee", active.minimumPlatformFee()));
+    return readItem(active.id(), false);
+  }
+
   private PrivateGamePolicyItemResponse activateDraft(
       User actor, long policyId, PrivateGamePolicyTransitionRequest request, String operationId) {
     lockCurrentPolicy();
     PolicyItemState draft = readItemState(policyId, true);
-    if (!"DRAFT".equals(draft.status())) {
+    if (!("DRAFT".equals(draft.status()) || "INACTIVE".equals(draft.status()))) {
       throw new ConflictException(
-          "PRIVATE_GAME_POLICY_NOT_DRAFT",
-          "Only draft private game policies can be activated; inactive policies cannot be reactivated");
+          "PRIVATE_GAME_POLICY_NOT_ACTIVATABLE",
+          "Only draft or inactive private game policies can be activated");
     }
     if (request.version() != draft.version()) {
       throw new ConflictException(
@@ -168,18 +238,20 @@ public class PrivateGamePolicyService {
       }
     }
 
+    String previousStatus = draft.status();
     int activated =
         jdbc.update(
             """
             update private_game_policy_items
             set status='ACTIVE', version=version+1, status_changed_by_user_id=?,
                 status_changed_at=?, activated_at=?
-            where id=? and status='DRAFT' and version=?
+            where id=? and status=? and version=?
             """,
             actor.getId(),
             Timestamp.from(now),
             Timestamp.from(now),
             draft.id(),
+            previousStatus,
             draft.version());
     if (activated != 1) {
       throw new ConflictException(
@@ -209,7 +281,7 @@ public class PrivateGamePolicyService {
     Map<String, Object> metadata =
         new java.util.HashMap<>(
             Map.of(
-                "previousStatus", "DRAFT",
+                "previousStatus", previousStatus,
                 "newStatus", "ACTIVE",
                 "previousVersion", draft.version(),
                 "newVersion", draft.version() + 1,

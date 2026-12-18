@@ -16,9 +16,11 @@ class PrivateGameInviteePickerScreen extends ConsumerStatefulWidget {
   const PrivateGameInviteePickerScreen({
     super.key,
     required this.initialSelected,
+    this.isBottomSheet = false,
   });
 
   final List<PrivateInvitee> initialSelected;
+  final bool isBottomSheet;
 
   @override
   ConsumerState<PrivateGameInviteePickerScreen> createState() =>
@@ -174,13 +176,24 @@ class _PrivateGameInviteePickerScreenState
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: AppBar(title: Text(l.privateInvitePlayersSection)),
+      appBar: AppBar(
+        automaticallyImplyLeading: !widget.isBottomSheet,
+        title: Text(l.privateInvitePlayersSection),
+        actions: widget.isBottomSheet
+            ? [
+                IconButton(
+                  key: const ValueKey('private-picker-dismiss'),
+                  tooltip: l.communityBack,
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ]
+            : null,
+      ),
       body: ResponsiveContent(
         child: ListView(
           padding: const EdgeInsets.all(PlayerSpacing.lg),
           children: [
-            Text(l.privateInviteeNumbersHelp),
-            const SizedBox(height: PlayerSpacing.md),
             SectionCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,7 +261,6 @@ class _PrivateGameInviteePickerScreenState
                         key: const ValueKey('private-picker-groups'),
                         tilePadding: EdgeInsets.zero,
                         title: Text(l.privateInviteGroups),
-                        subtitle: Text(l.privateInviteSelectGroup),
                         children: groups
                             .map(
                               (group) => CheckboxListTile(
@@ -303,8 +315,7 @@ class _PrivateGameInviteePickerScreenState
                         ),
                         contentPadding: EdgeInsets.zero,
                         value: _selectedPlayerIds.contains(invitee.playerId),
-                        title: Text(invitee.displayName),
-                        subtitle: Text(invitee.normalizedPhone),
+                        title: Text(invitee.normalizedPhone),
                         onChanged: (selected) => setState(() {
                           if (selected == true) {
                             _manuallySelectedIds.add(invitee.playerId);
@@ -367,12 +378,14 @@ class PrivateGameInvitationsScreen extends ConsumerStatefulWidget {
     super.key,
     required this.roomId,
     required this.gameName,
+    this.isBottomSheet = false,
     this.initialCode,
     this.expiresAt,
   });
 
   final int roomId;
   final String gameName;
+  final bool isBottomSheet;
   final String? initialCode;
   final String? expiresAt;
 
@@ -643,7 +656,24 @@ class _PrivateGameInvitationsScreenState
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: AppBar(title: Text(l.privateManageInvitations)),
+      appBar: AppBar(
+        automaticallyImplyLeading: !widget.isBottomSheet,
+        title: Text(
+          widget.isBottomSheet
+              ? l.privateInvitePlayersSection
+              : l.privateManageInvitations,
+        ),
+        actions: widget.isBottomSheet
+            ? [
+                IconButton(
+                  key: const ValueKey('private-invite-dismiss'),
+                  tooltip: l.communityBack,
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ]
+            : null,
+      ),
       body: ResponsiveContent(
         child: ListView(
           padding: const EdgeInsets.all(PlayerSpacing.lg),
@@ -784,7 +814,6 @@ class _PrivateGameInvitationsScreenState
                         key: const ValueKey('private-invite-group-list'),
                         tilePadding: EdgeInsets.zero,
                         title: Text(l.privateInviteGroups),
-                        subtitle: Text(l.privateInviteSelectGroup),
                         children: groups
                             .map(
                               (group) => CheckboxListTile(
@@ -839,8 +868,7 @@ class _PrivateGameInvitationsScreenState
                         ),
                         contentPadding: EdgeInsets.zero,
                         value: _selectedPlayerIds.contains(invitee.playerId),
-                        title: Text(invitee.displayName),
-                        subtitle: Text(invitee.normalizedPhone),
+                        title: Text(invitee.normalizedPhone),
                         onChanged: _sending
                             ? null
                             : (checked) => setState(() {
@@ -938,6 +966,26 @@ class _PrivateGameInvitationsScreenState
           ],
         ),
       ),
+      bottomNavigationBar: widget.isBottomSheet
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  PlayerSpacing.lg,
+                  PlayerSpacing.sm,
+                  PlayerSpacing.lg,
+                  PlayerSpacing.md,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    key: const ValueKey('private-invite-done'),
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(l.communityBack),
+                  ),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }
