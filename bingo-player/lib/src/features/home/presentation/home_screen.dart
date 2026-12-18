@@ -285,14 +285,12 @@ class _HomeFeatureGrid extends StatelessWidget {
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
     required this.title,
-    this.subtitle,
     required this.icon,
     required this.color,
     required this.background,
     required this.onTap,
   });
   final String title;
-  final String? subtitle;
   final IconData icon;
   final Color color;
   final Color background;
@@ -303,7 +301,6 @@ class _FeatureCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final featureColor = isDark ? colors.onSurface : color;
-    final subtitleText = subtitle;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact =
@@ -364,19 +361,6 @@ class _FeatureCard extends StatelessWidget {
                       letterSpacing: -.4,
                     ),
                   ),
-                  if (subtitleText != null && subtitleText.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitleText,
-                      style: TextStyle(
-                        fontSize: compact ? 12 : 13,
-                        height: 1.25,
-                        color: isDark
-                            ? colors.onSurfaceVariant
-                            : const Color(0xFF626C7C),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
