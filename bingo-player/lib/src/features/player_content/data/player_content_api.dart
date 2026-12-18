@@ -26,6 +26,73 @@ class PlayerContentApi {
         .toList();
   }
 
+  Future<PageResult<PlayerNotificationItem>> getNotifications({
+    required int page,
+    int size = 20,
+    String? category,
+    bool? read,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/me/notifications',
+      queryParameters: {
+        'page': page,
+        'size': size,
+        if (category != null) 'category': category,
+        if (read != null) 'read': read,
+      },
+    );
+    return PageResult.fromJson(
+      response.data ?? const {},
+      PlayerNotificationItem.fromJson,
+    );
+  }
+
+  Future<int> getUnreadNotificationCount() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/me/notifications/unread-count',
+    );
+    return (response.data?['unreadCount'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> registerAndroidPushToken(String token) => _dio
+      .post<void>(
+        '/api/v1/me/notifications/devices',
+        data: {'token': token, 'platform': 'ANDROID'},
+      )
+      .then((_) {});
+
+  Future<void> removeAndroidPushToken() =>
+      _dio.delete<void>('/api/v1/me/notifications/devices').then((_) {});
+
+  Future<PlayerNotificationItem> getNotification(int id) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/me/notifications/$id',
+    );
+    return PlayerNotificationItem.fromJson(response.data ?? const {});
+  }
+
+  Future<void> markNotificationRead(int id) =>
+      _dio.patch<void>('/api/v1/me/notifications/$id/read').then((_) {});
+  Future<void> markAllNotificationsRead() =>
+      _dio.post<void>('/api/v1/me/notifications/read-all').then((_) {});
+
+  Future<PlayerNotificationPreferences> getNotificationPreferences() async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/me/notification-preferences',
+    );
+    return PlayerNotificationPreferences.fromJson(response.data ?? const {});
+  }
+
+  Future<PlayerNotificationPreferences> updateNotificationPreferences(
+    PlayerNotificationPreferences preferences,
+  ) async {
+    final response = await _dio.put<Map<String, dynamic>>(
+      '/api/v1/me/notification-preferences',
+      data: preferences.toJson(),
+    );
+    return PlayerNotificationPreferences.fromJson(response.data ?? const {});
+  }
+
   Future<List<PlayerAnnouncement>> getBannerSlides() async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/player-app/banners',

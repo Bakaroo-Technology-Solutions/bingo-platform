@@ -167,6 +167,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         @BeforeEach
         void setUp() {
+                jdbcTemplate.update("delete from notification_events");
                 jdbcTemplate.update("delete from audit_log_entries");
                 jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from deposit_bank_statement_entries");
@@ -741,6 +742,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(ticketsBefore, ticketRepository.count());
                 assertEquals(transactionsBefore, walletTransactionRepository.count());
                 assertEquals(idempotencyBefore, idempotencyRecordRepository.count());
+                assertEquals(0, notificationCount("TICKET_PURCHASED", playerOne.getId()));
                 assertEquals(accountingJournalsBefore, jdbcTemplate.queryForObject(
                                 "select (select count(*) from deposit_accounting_journals)"
                                                 + " + (select count(*) from wallet_adjustment_accounting_journals)",
@@ -1241,6 +1243,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", failure.body().serverValidationCode());
                 assertFalse(failure.body().serverValidationPassed());
                 assertEquals(WinClaimStatus.FAILED_SERVER_VALIDATION, winClaimRepository.findAll().getFirst().getStatus());
+                assertEquals(1, notificationCount("WIN_CLAIM_VALIDATION_FAILED", playerOne.getId()));
                 assertTrue(prizeEntitlementRepository.findAll().isEmpty());
                 assertTrue(walletTransactionRepository.findAll().stream().noneMatch(transaction ->
                                 transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT));
@@ -1313,6 +1316,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var player = new BingoUserPrincipal(playerOne);
                 var admin = new BingoUserPrincipal(adminUser);
                 var purchase = bingoGameService.purchaseTicket(session.id(), player, "review-fixture");
+                assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
                 Ticket ticket = ticketRepository.findById(purchase.body().ticket().id()).orElseThrow();
                 bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
                 int sequence = 0;
@@ -1322,6 +1326,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                         draw.setOperationId(java.util.UUID.randomUUID().toString()); drawEventRepository.save(draw);
                 }
                 var claim = bingoGameService.submitWinClaim(ticket.getId(), player, new WinClaimRequest(BingoPatternType.LINE), "review-claim").body();
+                assertEquals(1, notificationCount("WIN_CLAIM_SUBMITTED", playerOne.getId()));
                 ExecutorService workers = Executors.newFixedThreadPool(2);
                 CountDownLatch ready = new CountDownLatch(2), go = new CountDownLatch(1);
                 java.util.concurrent.Callable<String> decision = () -> {
@@ -1335,7 +1340,30 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                         var results = List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
                         assertTrue(results.contains("APPROVED")); assertTrue(results.contains("WIN_CLAIM_ALREADY_REVIEWED"));
                         assertEquals(1, prizeEntitlementRepository.count());
+                        assertEquals(1, notificationCount("WIN_CLAIM_APPROVED", playerOne.getId()));
                 } finally { workers.shutdownNow(); }
+        }
+
+        @Test
+        void bulkTicketPurchaseCreatesOneSummarizedNotificationAndRetriesDoNotDuplicateIt() {
+                var room = bingoGameService.createRoom(roomRequest("Bulk notice", 2, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 2));
+                var player = new BingoUserPrincipal(playerOne);
+                var request = new com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest(2);
+                bingoGameService.purchaseTickets(session.id(), player, request, "bulk-notice-key");
+                bingoGameService.purchaseTickets(session.id(), player, request, "bulk-notice-key");
+                assertEquals(2, ticketRepository.countBySessionIdAndOwnerId(session.id(), playerOne.getId()));
+                assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+        }
+
+        private int notificationCount(String eventType, Long playerId) {
+                Integer count = jdbcTemplate.queryForObject("""
+                        select count(*) from notification_events e
+                        join notifications n on n.event_id=e.id
+                        join notification_recipients r on r.notification_id=n.id
+                        where e.event_type=? and r.user_id=?
+                        """, Integer.class, eventType, playerId);
+                return count == null ? 0 : count;
         }
 
         private BingoRoomRequest roomRequest(String name, int sessionCapacity, int maxTicketsPerPlayer,
@@ -1367,13 +1395,17 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         private GameSessionRequest sessionRequest(GameSessionState state) {
+                return sessionRequest(state, 1);
+        }
+
+        private GameSessionRequest sessionRequest(GameSessionState state, int sessionCapacity) {
                 return new GameSessionRequest(
                                 "Session One",
                                 Instant.now().plusSeconds(3600),
                                 state,
                                 new BigDecimal("4.00"),
                                 "ETB",
-                                1,
+                                sessionCapacity,
                                 10,
                                 true,
                                 true,

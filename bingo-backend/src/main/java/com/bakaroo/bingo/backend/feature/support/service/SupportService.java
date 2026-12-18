@@ -20,6 +20,8 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
@@ -35,6 +37,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class SupportService {
@@ -51,6 +54,12 @@ public class SupportService {
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
     private final ApplicationEventPublisher eventPublisher;
+    private PlayerNotificationWriter playerNotifications;
+
+    @Autowired
+    void setPlayerNotifications(PlayerNotificationWriter playerNotifications) {
+        this.playerNotifications = playerNotifications;
+    }
 
     public SupportService(SupportTicketRepository supportTicketRepository,
             SupportMessageRepository supportMessageRepository,
@@ -95,6 +104,7 @@ public class SupportService {
                     ticket = supportTicketRepository.save(ticket);
                     supportMessageRepository.save(
                             SupportMessage.create(ticket, requester, request.description().trim(), operationId));
+                    notifyPlayer(ticket, "SUPPORT_TICKET_CREATED", operationId);
                     return toResponse(ticket, false);
                 });
     }
@@ -141,8 +151,12 @@ public class SupportService {
                         throw new AccessDeniedException("You can only reply to your own ticket");
                     }
                     requireNotClosed(ticket);
+                    SupportTicketStatus previousStatus = ticket.getStatus();
                     supportMessageRepository.save(SupportMessage.create(ticket, requester, request.body().trim(), operationId));
                     ticket.setStatus(ticket.getAssignedTo() == null ? SupportTicketStatus.OPEN : SupportTicketStatus.IN_PROGRESS);
+                    if (previousStatus == SupportTicketStatus.RESOLVED) {
+                        notifyPlayer(ticket, "SUPPORT_TICKET_REOPENED", operationId);
+                    }
                     publishStaffReplyNotifications(ticket, request.body().trim());
                     return toResponse(ticket, false);
                 });
@@ -206,9 +220,13 @@ public class SupportService {
                                 "Tickets can only be assigned to active admin or support accounts");
                     }
                     requireNotClosed(ticket);
+                    Long previousAssigneeId = ticket.getAssignedTo() == null ? null : ticket.getAssignedTo().getId();
                     ticket.setAssignedTo(assignee);
                     ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
                     supportTicketRepository.save(ticket);
+                    if (!assignee.getId().equals(previousAssigneeId)) {
+                        notifyPlayer(ticket, "SUPPORT_TICKET_ASSIGNED", operationId);
+                    }
                     return toResponse(ticket, true);
                 });
     }
@@ -226,6 +244,7 @@ public class SupportService {
                     requireNotClosed(ticket);
                     supportMessageRepository.save(SupportMessage.create(ticket, admin, request.body().trim(), operationId));
                     ticket.setStatus(SupportTicketStatus.WAITING_FOR_CUSTOMER);
+                    notifyPlayer(ticket, "SUPPORT_TICKET_REPLIED", operationId);
                     eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
                             ticket.getTicketNumber(), ticket.getSubject(), "A support specialist replied to your ticket.",
                             request.body().trim()));
@@ -267,6 +286,10 @@ public class SupportService {
                     }
                     SupportTicketStatus previousStatus = ticket.getStatus();
                     ticket.setStatus(request.status());
+                    if (request.status() == SupportTicketStatus.WAITING_FOR_CUSTOMER
+                            && previousStatus != SupportTicketStatus.WAITING_FOR_CUSTOMER) {
+                        notifyPlayer(ticket, "SUPPORT_TICKET_WAITING_FOR_CUSTOMER", operationId);
+                    }
                     if (request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED) {
                         ticket.setResolutionSummary(request.resolutionSummary());
                     }
@@ -286,12 +309,27 @@ public class SupportService {
                     }
                     if ((request.status() == SupportTicketStatus.RESOLVED || request.status() == SupportTicketStatus.CLOSED)
                             && previousStatus != SupportTicketStatus.RESOLVED && previousStatus != SupportTicketStatus.CLOSED) {
+                        notifyPlayer(ticket, request.status() == SupportTicketStatus.RESOLVED
+                                ? "SUPPORT_TICKET_RESOLVED" : "SUPPORT_TICKET_CLOSED", operationId);
                         eventPublisher.publishEvent(new SupportTicketNotificationEvent(ticket.getRequester().getEmail(),
                                 ticket.getTicketNumber(), ticket.getSubject(), "Your support ticket was resolved.",
                                 request.resolutionSummary()));
                     }
+                    if (previousStatus == SupportTicketStatus.RESOLVED && request.status() != SupportTicketStatus.RESOLVED
+                            && request.status() != SupportTicketStatus.CLOSED) {
+                        notifyPlayer(ticket, "SUPPORT_TICKET_REOPENED", operationId);
+                    }
                     return toResponse(ticket, true);
                 });
+    }
+
+    private void notifyPlayer(SupportTicket ticket, String eventType, String operationId) {
+        if (playerNotifications != null && ticket.getRequester().hasRole(UserRole.PLAYER)) {
+            playerNotifications.send("support:" + ticket.getId() + ":" + operationId + ":" + eventType,
+                    eventType, NotificationCategory.SUPPORT, ticket.getRequester().getId(),
+                    "/support/tickets/" + ticket.getId(),
+                    java.util.Map.of("supportTicketNumber", ticket.getTicketNumber()));
+        }
     }
 
     private void publishStaffReplyNotifications(SupportTicket ticket, String detail) {

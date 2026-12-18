@@ -38,6 +38,43 @@ class ContentApi extends PlayerContentApi {
   final historyDone = Completer<PageResult<PlayerGameHistoryItem>>();
   int historyCalls = 0;
 
+  PlayerNotificationItem get item => PlayerNotificationItem(
+    id: 1,
+    category: 'GAME',
+    priority: 'NORMAL',
+    title: 'Welcome back',
+    body: 'Your game is ready.',
+    actionLabel: null,
+    deepLink: null,
+    createdAt: DateTime.utc(2026, 12, 4),
+    read: false,
+  );
+
+  @override
+  Future<PageResult<PlayerNotificationItem>> getNotifications({
+    required int page,
+    int size = 20,
+    String? category,
+    bool? read,
+  }) async => PageResult(
+    content: [item],
+    page: 0,
+    size: size,
+    totalElements: 1,
+    totalPages: 1,
+    first: true,
+    last: true,
+  );
+
+  @override
+  Future<PlayerNotificationItem> getNotification(int id) async => item;
+
+  @override
+  Future<void> markNotificationRead(int id) {
+    readCalls++;
+    return readDone.future;
+  }
+
   @override
   Future<List<PlayerAnnouncement>> getMessages() async {
     messageLoads++;
@@ -157,7 +194,7 @@ void main() {
   }
 
   testWidgets(
-    'reading a message preserves its body without reloading the inbox',
+    'opening notification detail displays content and marks it read',
     (tester) async {
       final content = ContentApi();
       await tester.pumpWidget(app(const MessagesScreen(), content));
@@ -165,17 +202,11 @@ void main() {
       await tester.tap(find.text('Welcome back'));
       await tester.pumpAndSettle();
       expect(content.readCalls, 1);
-      // Collapse and expand while the write is pending: only one write is sent.
-      await tester.tap(find.text('Welcome back'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Welcome back'));
-      await tester.pumpAndSettle();
-      expect(content.readCalls, 1);
+      // The preview remains in the list behind the detail sheet.
+      expect(find.text('Your game is ready.'), findsNWidgets(2));
       content.readDone.complete();
       await tester.pumpAndSettle();
-      expect(content.messageLoads, 1);
-      expect(find.text('Your game is ready.'), findsOneWidget);
-      expect(find.byIcon(Icons.drafts_outlined), findsOneWidget);
+      expect(content.readCalls, 1);
       expect(tester.takeException(), isNull);
     },
   );

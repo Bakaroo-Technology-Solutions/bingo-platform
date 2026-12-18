@@ -8,6 +8,10 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
@@ -53,6 +57,7 @@ public class SignupRewardService {
     private final WalletProperties walletProperties;
     private final UserRepository userRepository;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public SignupRewardService(SignupRewardPolicyRepository policyRepository,
             SignupRewardGrantRepository grantRepository,
@@ -60,7 +65,8 @@ public class SignupRewardService {
             WalletTransactionRepository walletTransactionRepository,
             WalletProperties walletProperties,
             UserRepository userRepository,
-            FinancialLedgerService financialLedgerService) {
+            FinancialLedgerService financialLedgerService,
+            NotificationEventService notificationEvents) {
         this.policyRepository = policyRepository;
         this.grantRepository = grantRepository;
         this.walletRepository = walletRepository;
@@ -68,6 +74,7 @@ public class SignupRewardService {
         this.walletProperties = walletProperties;
         this.userRepository = userRepository;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional
@@ -138,6 +145,7 @@ public class SignupRewardService {
                 null,
                 now));
         postRewardLedger(grant, null, now, "Player signup promotional reward");
+        enqueueRewardNotification(grant, "SIGNUP_REWARD_CREDITED");
     }
 
     @Transactional
@@ -184,6 +192,13 @@ public class SignupRewardService {
                 wallet.getAvailableBalance(), wallet.getAvailableBalance(), before, after,
                 wallet.getCurrency(), "PROMOTIONAL_REWARD", grant.getId(), rewardDescription(campaign), null, now));
         postRewardLedger(grant, null, now, "Automatic promotional reward");
+        String eventType = switch (campaign.getTriggerType()) {
+            case REFERRAL -> "REFERRAL_REWARD_CREDITED";
+            case WALLET_CREDIT -> "WALLET_CREDIT_REWARD_GRANTED";
+            case SIGNUP -> "SIGNUP_REWARD_CREDITED";
+            case MANUAL -> "PROMOTIONAL_REWARD_CREDITED";
+        };
+        enqueueRewardNotification(grant, eventType);
     }
 
     @Transactional(readOnly = true)
@@ -336,7 +351,16 @@ public class SignupRewardService {
                 wallet.getAvailableBalance(), wallet.getAvailableBalance(), before, after,
                 wallet.getCurrency(), "PROMOTIONAL_REWARD", grant.getId(), rewardDescription(campaign), null, now));
         postRewardLedger(grant, principal.getUser().getId(), now, "Admin-awarded promotional reward");
+        enqueueRewardNotification(grant, "PROMOTIONAL_REWARD_CREDITED");
         return toPromotionalGrantResponse(grant);
+    }
+
+    private void enqueueRewardNotification(SignupRewardGrant grant, String eventType) {
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                "reward-grant:" + grant.getId() + ":credited", eventType, NotificationCategory.REWARD,
+                NotificationPriority.NORMAL, java.util.List.of(grant.getPlayer().getId()), "/wallet", null,
+                java.util.Map.of("rewardName", "Promotional balance reward",
+                        "rewardAmount", grant.getRewardAmount(), "currency", grant.getCurrency())));
     }
 
     private void postRewardLedger(SignupRewardGrant grant, Long actorUserId, Instant postedAt, String description) {

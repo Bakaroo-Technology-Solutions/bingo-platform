@@ -82,6 +82,7 @@ class WinClaimSessionSecurityTest {
     @Mock private ObjectMapper objectMapper;
     @Mock private GameLiveDrawService gameLiveDrawService;
     @Mock private RoomSessionCadenceService roomSessionCadence;
+    @Mock private com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService notificationEvents;
 
     private BingoGameService service;
     private User player;
@@ -103,7 +104,8 @@ class WinClaimSessionSecurityTest {
                         java.time.Duration.ofHours(24)),
                 mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,
                 mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class),
-                mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class));
+                mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class),
+                notificationEvents);
 
     }
 

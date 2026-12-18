@@ -13,6 +13,10 @@ import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.repository.DrawEventRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,6 +53,7 @@ public class GameLiveDrawService {
     private final GameWinnerService winners;
     private final GameSnapshotMapper snapshots;
     private final RoomSessionCadenceService roomSessionCadence;
+    private final NotificationEventService notifications;
     private final SecureRandom secureRandom = new SecureRandom();
     private final ConcurrentHashMap<Long, AtomicInteger> consecutiveDrawFailures = new ConcurrentHashMap<>();
 
@@ -58,10 +63,11 @@ public class GameLiveDrawService {
             ApplicationEventPublisher applicationEventPublisher,
             AuditLogService auditLogService,
             PlatformTransactionManager transactionManager, GameWinnerService winners, GameSnapshotMapper snapshots,
-            RoomSessionCadenceService roomSessionCadence) {
+            RoomSessionCadenceService roomSessionCadence, NotificationEventService notifications) {
         this.winners = winners;
         this.snapshots = snapshots;
         this.roomSessionCadence = roomSessionCadence;
+        this.notifications = notifications;
         this.gameSessionRepository = gameSessionRepository;
         this.drawEventRepository = drawEventRepository;
         this.gameProperties = gameProperties;
@@ -236,6 +242,11 @@ public class GameLiveDrawService {
                 && session.getState() != GameSessionState.CANCELLED) {
             session.setState(GameSessionState.CLOSED);
             session.setEndedAt(now);
+            notifications.enqueueTemplatedForSessionParticipants(new TemplatedNotificationEventRequest(
+                    "game-completed:session:" + session.getId(), "GAME_COMPLETED", NotificationCategory.GAME,
+                    NotificationPriority.NORMAL, List.of(), "/games/sessions/" + session.getId(), null,
+                    Map.of("gameName", session.getSessionName(), "roomName", session.getRoom().getName())),
+                    session.getId());
             roomSessionCadence.scheduleAfterSuccessfulCompletion(session, now);
         }
     }

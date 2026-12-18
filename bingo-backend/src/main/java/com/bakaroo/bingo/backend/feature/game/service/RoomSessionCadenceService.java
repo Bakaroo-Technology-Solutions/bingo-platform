@@ -6,6 +6,10 @@ import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.repository.BingoRoomRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -23,12 +27,14 @@ public class RoomSessionCadenceService {
     private final BingoRoomRepository rooms;
     private final GameSessionRepository sessions;
     private final GamePolicyProperties policy;
+    private final NotificationEventService notifications;
 
     public RoomSessionCadenceService(BingoRoomRepository rooms, GameSessionRepository sessions,
-            GamePolicyProperties policy) {
+            GamePolicyProperties policy, NotificationEventService notifications) {
         this.rooms = rooms;
         this.sessions = sessions;
         this.policy = policy;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -37,7 +43,8 @@ public class RoomSessionCadenceService {
         if (room == null || !room.isActive()) return;
         Instant now = Instant.now();
         if (sessions.existsFutureNonCancelledSession(roomId, now, null)) return;
-        nextTime(room, now, now).ifPresent(scheduled -> sessions.save(createSession(room, scheduled)));
+        nextTime(room, now, now).ifPresent(scheduled -> publishNext(room,
+                sessions.saveAndFlush(createSession(room, scheduled))));
     }
 
     @Transactional
@@ -48,7 +55,18 @@ public class RoomSessionCadenceService {
         if (room == null || !room.isActive()
                 || sessions.existsFutureNonCancelledSession(roomId, completedAt, completed.getId())) return;
         nextTime(room, completed.getScheduledStartAt(), completedAt)
-                .ifPresent(scheduled -> sessions.save(createSession(room, scheduled)));
+                .ifPresent(scheduled -> publishNext(room, sessions.saveAndFlush(createSession(room, scheduled))));
+    }
+
+    private void publishNext(BingoRoom room, GameSession session) {
+        if (room.isPrivateRoom() || session.getState() != GameSessionState.OPEN) return;
+        notifications.enqueueTemplatedForActivePlayers(new TemplatedNotificationEventRequest(
+                "next-game-available:session:" + session.getId(), "NEXT_GAME_AVAILABLE",
+                NotificationCategory.GAME,
+                NotificationPriority.NORMAL, java.util.List.of(), "/games/sessions/" + session.getId(),
+                session.getScheduledStartAt(), java.util.Map.of("gameName", session.getSessionName(),
+                        "roomName", room.getName(),
+                        "scheduledStartTime", session.getScheduledStartAt().toString())));
     }
 
     private GameSession createSession(BingoRoom room, Instant scheduled) {

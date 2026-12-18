@@ -17,6 +17,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +41,9 @@ class AdminPlayerVerificationServiceTest {
     @Mock
     PlayerVerificationReviewRepository reviewRepository;
 
+    @Mock
+    PlayerNotificationWriter notificationWriter;
+
     private AdminPlayerVerificationService service;
     private User player;
     private User admin;
@@ -47,6 +51,7 @@ class AdminPlayerVerificationServiceTest {
     @BeforeEach
     void setUp() {
         service = new AdminPlayerVerificationService(userRepository, reviewRepository);
+        ReflectionTestUtils.setField(service, "notifications", notificationWriter);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000025", "Test Player", "hash", AccountStatus.ACTIVE,
                 Set.of(UserRole.PLAYER), now);
@@ -87,6 +92,8 @@ class AdminPlayerVerificationServiceTest {
         assertThat(player.getPlayerVerificationReviewedAt()).isNotNull();
         verify(userRepository).save(player);
         verify(reviewRepository).save(any(PlayerVerificationReview.class));
+        verify(notificationWriter).send(any(), org.mockito.ArgumentMatchers.eq("ACCOUNT_VERIFIED"), any(),
+                org.mockito.ArgumentMatchers.eq(25L), any(), any());
     }
 
     @Test

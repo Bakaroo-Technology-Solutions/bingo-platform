@@ -88,6 +88,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,6 +113,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         ObjectMapper objectMapper;
+
+        @Autowired
+        PlatformTransactionManager transactionManager;
 
         @Autowired
         JdbcTemplate jdbcTemplate;
@@ -207,6 +212,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @BeforeEach
         void setUp() {
+                jdbcTemplate.update("delete from notification_events where event_type like 'DEPOSIT_%' or event_type like 'WITHDRAWAL_%'");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservation_sources_v57");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservations_v57");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservation_sources");
@@ -492,6 +498,22 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 depositRequest(new BigDecimal("5.00"), "ETB", "REJECTED DUP REF"),
                                 "rejected-ref-retry-new-key"));
                 assertEquals(1L, depositClaimRepository.count());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_REJECTED", playerUser.getId()));
+        }
+
+        @Test
+        void rolledBackDepositSubmissionDoesNotLeaveNotificationOutboxEvent() {
+                TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+                assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
+                        walletService.submitDeposit(new BingoUserPrincipal(playerUser),
+                                        depositRequest(new BigDecimal("12.00"), "ETB", "ROLLBACK-NOTIFICATION"),
+                                        "deposit-notification-rollback");
+                        throw new IllegalStateException("rollback business transaction");
+                }));
+                assertEquals(0, jdbcTemplate.queryForObject("select count(*) from deposit_claims", Integer.class));
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from notification_events where event_type='DEPOSIT_SUBMITTED'",
+                                Integer.class));
         }
 
         @Test
@@ -536,6 +558,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         assertEquals(firstResult.body().id(), secondResult.body().id());
                         assertEquals(1L, depositClaimRepository.count());
                         assertEquals(1L, idempotencyRecordRepository.count());
+                        assertEquals(1, countPlayerNotifications("DEPOSIT_SUBMITTED", playerUser.getId()));
                 } finally {
                         start.countDown();
                         executor.shutdownNow();
@@ -579,6 +602,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
                 walletRepository.save(wallet);
                 var created = withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("40.00"), "withdraw-submit-1");
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
                 mockMvc.perform(get("/api/v1/admin/wallet/withdrawals/{id}", created.body().id())
                                 .header("Authorization", "Bearer " + jwtService.generateToken(adminUser)))
                         .andExpect(status().isOk())
@@ -596,6 +620,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         null, com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalApprovalReason.TELEBIRR_TRANSFER_COMPLETED);
                 var proposed = withdrawalService.submitCompletion(created.body().id(), new BingoUserPrincipal(adminUser), staffDto, "withdraw-propose-admin");
                 assertEquals("COMPLETION_PENDING", proposed.body().status());
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_COMPLETION_PENDING", playerUser.getId()));
                 assertEquals(adminUser.getId(), proposed.body().completionMakerUserId());
                 assertTrue(proposed.body().completionSubmittedAt() != null);
                 assertEquals("TELEBIRR_TRANSFER_COMPLETED", proposed.body().approvalReason());
@@ -610,6 +635,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(completed.body().id(), replay.body().id());
                 assertEquals("ref-123", replay.body().transferReference());
                 assertEquals("APPROVED", replay.body().completionDecision());
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_COMPLETED", playerUser.getId()));
                 assertEquals(support.getId(), replay.body().reviewedBy());
                 assertTrue(replay.body().reviewedAt() != null);
                 assertNull(replay.body().paymentEvidence());
@@ -648,9 +674,17 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                         com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRejectionReason.INVALID_RECIPIENT_DETAILS);
                 var rejection = withdrawalService.reject(rejected.body().id(), new BingoUserPrincipal(adminUser), rejectionDto, "withdraw-reject-1");
                 withdrawalService.reject(rejected.body().id(), new BingoUserPrincipal(adminUser), rejectionDto, "withdraw-reject-1");
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_REJECTED", playerUser.getId()));
+                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from notification_events where event_type='WITHDRAWAL_REJECTED'", Integer.class));
                 assertEquals("INVALID_RECIPIENT_DETAILS", rejection.body().rejectionReason());
                 assertEquals(new BigDecimal("100.00"), walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
                 assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM wallet_transactions WHERE reference_type='WALLET_WITHDRAWAL' AND transaction_type='WALLET_WITHDRAWAL_REFUND'", Integer.class));
+                Long combinedNotification = jdbcTemplate.queryForObject("""
+                        select n.id from notifications n join notification_events e on e.id=n.event_id
+                        where e.event_type='WITHDRAWAL_REJECTED' order by n.id desc limit 1
+                        """, Long.class);
+                assertTrue(jdbcTemplate.queryForObject("select body_en from notifications where id=?", String.class,
+                        combinedNotification).contains("was returned to your wallet"));
                 wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
                 walletRepository.save(wallet);
@@ -1327,6 +1361,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 new DepositClaimRequest(null, new BigDecimal("60.00"), "ETB", "TBR-VERIFIED-001"),
                                 "verified-deposit");
                 Long depositId = submitted.body().id();
+                assertEquals(1, countPlayerNotifications("DEPOSIT_SUBMITTED", playerUser.getId()));
                 assertNull(submitted.body().receivingBankAccountId());
 
                 var verification = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
@@ -1337,19 +1372,24 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertFalse(verification.synthetic());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_UNDER_REVIEW", playerUser.getId()));
                 IdempotentResult<DepositClaimResponse> submittedApproval = submitDepositApproval(depositId, verifier,
                                 DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "approve-verified-1");
                 assertEquals("COMPLETION_PENDING", submittedApproval.body().status());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_COMPLETION_PENDING", playerUser.getId()));
+                assertEquals(0, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
                 assertEquals(new BigDecimal("0.00"),
                                 walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
                 IdempotentResult<DepositClaimResponse> approved = depositFinancialService.confirmApproval(depositId,
                                 new BingoUserPrincipal(adminUser), "confirm-verified-1");
                 assertEquals("APPROVED", approved.body().status());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
                 assertEquals(verifier.getId(), approved.body().approvalMakerUserId());
 
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 assertEquals(new BigDecimal("60.00"), wallet.getAvailableBalance());
                 assertEquals(1L, walletTransactionRepository.count());
+                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from notification_events where event_type='DEPOSIT_APPROVED'", Integer.class));
                 assertEquals(1L, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
                                 Long.class, depositId));
@@ -1509,6 +1549,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 new DepositVerificationRequest("TBR-FOUR-EYES-ADMIN"));
                 assertEquals(adminUser.getId(), adminVerification.verifierUserId());
                 assertEquals(2, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
+                var reopened = submitDepositApproval(adminReviewDepositId, secondAdmin,
+                                DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "four-eyes-reopen");
+                assertEquals("COMPLETION_PENDING", reopened.body().status());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_REOPENED", playerUser.getId()));
+                assertEquals(0, jdbcTemplate.queryForObject("select count(*) from notification_events where event_type='DEPOSIT_COMPLETION_PENDING' and event_key like ?",
+                                Integer.class, "deposit:" + adminReviewDepositId + ":completion-pending"));
                 Long adminApprovalDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("35.00"), "ETB", "TBR-FOUR-EYES-ADMIN-APPROVAL"),
                                 "four-eyes-admin-approval").body().id();
@@ -1635,6 +1681,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 User checker = financeUser("0911000185", Set.of(UserRole.ADMIN));
                 assertEquals("APPROVED", depositFinancialService.confirmApproval(depositId,
                                 new BingoUserPrincipal(checker), "concurrent-approval-confirm").body().status());
+                assertEquals(1, countPlayerNotifications("DEPOSIT_COMPLETION_PENDING", playerUser.getId()));
+                assertEquals(1, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 assertEquals(new BigDecimal("80.00"), wallet.getAvailableBalance());
                 assertEquals(1L, walletTransactionRepository.count());
@@ -1770,6 +1818,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 select count(*) from wallet_adjustment_accounting_journals
                                 where adjustment_request_id=?
                                 """, Long.class, request.id()));
+                assertEquals(1L, jdbcTemplate.queryForObject("select count(*) from notification_events where event_key=?",
+                                Long.class, "wallet-adjustment:" + request.id() + ":posted"));
                 assertNull(jdbcTemplate.queryForObject("""
                                 select reversal_of_journal_id from financial_ledger_journals
                                 where source_type='WALLET_ADJUSTMENT_REQUEST' and source_id=?
@@ -1858,6 +1908,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(new BigDecimal("25.00"), wallet.getTotalBalance());
                 assertEquals(1L, signupRewardGrantRepository.count());
                 assertEquals(1L, walletTransactionRepository.count());
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                                select count(*) from notification_events e
+                                join notifications n on n.event_id=e.id
+                                join notification_recipients r on r.notification_id=n.id
+                                where e.event_type='SIGNUP_REWARD_CREDITED' and r.user_id=?
+                                """, Long.class, newPlayer.getId()));
                 assertEquals(WalletTransactionType.SIGNUP_REWARD_CREDIT,
                                 walletTransactionRepository.findAll().get(0).getTransactionType());
                 assertWalletSnapshot(walletTransactionRepository.findAll().get(0),
@@ -2458,6 +2514,15 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         private DepositApprovalRequest depositApprovalRequestFor(Long depositId, DepositApprovalReason reason) {
                 DepositClaim claim = depositClaimRepository.findById(depositId).orElseThrow();
                 return new DepositApprovalRequest(claim.getNormalizedTelebirrReference(), reason);
+        }
+
+        private int countPlayerNotifications(String eventType, Long playerId) {
+                return jdbcTemplate.queryForObject("""
+                        select count(*) from notification_events e
+                        join notifications n on n.event_id=e.id
+                        join notification_recipients r on r.notification_id=n.id
+                        where e.event_type=? and r.user_id=?
+                        """, Integer.class, eventType, playerId);
         }
 
         private IdempotentResult<DepositClaimResponse> submitDepositApproval(Long depositId, User maker,

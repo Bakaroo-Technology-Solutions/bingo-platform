@@ -39,6 +39,7 @@ Widget _home({
         onGames: onGames,
         onOpenMenu: onOpenMenu ?? () {},
         onSupport: onSupport ?? () {},
+        onNotifications: () {},
       ),
     ),
   ),

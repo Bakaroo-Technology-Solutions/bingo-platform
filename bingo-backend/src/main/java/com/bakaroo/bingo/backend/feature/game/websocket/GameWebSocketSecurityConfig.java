@@ -18,6 +18,8 @@ public class GameWebSocketSecurityConfig {
         // Clients subscribe to server-authoritative game events; they never publish them.
         messages.simpTypeMatchers(org.springframework.messaging.simp.SimpMessageType.MESSAGE).denyAll();
         messages.simpDestMatchers("/app/**").denyAll();
+        messages.simpSubscribeDestMatchers("/user/queue/notifications").hasRole("PLAYER");
+        messages.simpSubscribeDestMatchers("/user/**").denyAll();
         messages.anyMessage().permitAll();
         return messages.build();
     }
