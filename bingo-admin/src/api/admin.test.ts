@@ -47,6 +47,7 @@ import {
   walletWithdrawalPolicyHistory,
   activatePrivateGamePolicy,
   createPrivateGamePolicy,
+  deactivatePrivateGamePolicy,
   privateGamePolicyHistory,
   winClaims,
 } from "./admin";
@@ -79,6 +80,7 @@ describe("admin API client", () => {
     await privateGamePolicyHistory(2, 15);
     await createPrivateGamePolicy(75, 4.5, "Adjust game economics", "draft-key");
     await activatePrivateGamePolicy(42, 0, "activate-key");
+    await deactivatePrivateGamePolicy(42, 1, "deactivate-key");
 
     expect(httpMock.get).toHaveBeenCalledWith(
       "/api/v1/admin/game-policy/private-games/history",
@@ -95,6 +97,12 @@ describe("admin API client", () => {
       "/api/v1/admin/game-policy/private-games/policies/42/activate",
       { version: 0 },
       { headers: { "Idempotency-Key": "activate-key" } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      3,
+      "/api/v1/admin/game-policy/private-games/policies/42/deactivate",
+      { version: 1 },
+      { headers: { "Idempotency-Key": "deactivate-key" } },
     );
   });
 

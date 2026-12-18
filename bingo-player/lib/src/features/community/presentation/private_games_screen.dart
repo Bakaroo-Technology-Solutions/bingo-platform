@@ -414,12 +414,22 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
   }
 
   Future<void> _manageInvitations(String gameName) async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PrivateGameInvitationsScreen(
-          roomId: widget.roomId,
-          gameName: gameName,
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.94,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(PlayerRadii.sheet),
+          ),
+          child: PrivateGameInvitationsScreen(
+            roomId: widget.roomId,
+            gameName: gameName,
+            isBottomSheet: true,
+          ),
         ),
       ),
     );
@@ -883,11 +893,21 @@ class _CreatePrivateGameScreenState
   }
 
   Future<void> _chooseInvitees() async {
-    final selected = await Navigator.push<List<PrivateInvitee>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PrivateGameInviteePickerScreen(
-          initialSelected: _selectedInvitees,
+    final selected = await showModalBottomSheet<List<PrivateInvitee>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.94,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(PlayerRadii.sheet),
+          ),
+          child: PrivateGameInviteePickerScreen(
+            initialSelected: _selectedInvitees,
+            isBottomSheet: true,
+          ),
         ),
       ),
     );
@@ -1063,7 +1083,6 @@ class _CreatePrivateGameScreenState
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.verified_user_outlined),
                           title: Text(l.privateInvitedPlayersOnly),
-                          subtitle: Text(l.privateInvitedPlayersOnlyHelp),
                         ),
                         OutlinedButton.icon(
                           key: const ValueKey('private-choose-invitees'),
@@ -1074,7 +1093,7 @@ class _CreatePrivateGameScreenState
                         if (_selectedInvitees.isNotEmpty) ...[
                           const SizedBox(height: PlayerSpacing.xs),
                           Text(
-                            '${l.privateInviteesFound}: ${_selectedInvitees.map((invitee) => invitee.displayName).join(', ')}',
+                            '${l.privateInviteesFound}: ${_selectedInvitees.map((invitee) => invitee.normalizedPhone).join(', ')}',
                             key: const ValueKey('private-selected-invitees'),
                           ),
                         ],
@@ -1209,7 +1228,6 @@ class _CreatePrivateGameScreenState
                             value: 'MANUAL',
                             contentPadding: EdgeInsets.zero,
                             title: Text(l.privateManualStartMode),
-                            subtitle: Text(l.privateManualStartHelp),
                           ),
                           RadioListTile<String>(
                             value: 'SCHEDULED',
@@ -1239,11 +1257,6 @@ class _CreatePrivateGameScreenState
                                       _minutes = value;
                                       _changed();
                                     }),
-                            ),
-                            const SizedBox(height: PlayerSpacing.sm),
-                            Text(
-                              l.privateScheduleHelp,
-                              style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
                         ],

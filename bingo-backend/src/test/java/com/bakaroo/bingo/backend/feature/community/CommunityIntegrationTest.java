@@ -177,7 +177,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
 
   @Test
   @Transactional
-  void privateGamePolicyMovesFromDraftToActiveToInactiveAndCannotReactivate() {
+  void privateGamePolicyMovesFromDraftToActiveToInactiveAndCanReactivate() {
     var principal = new BingoUserPrincipal(admin);
     var current = privateGamePolicy.history(PageRequest.of(0, 100)).getContent().stream()
         .filter(policy -> policy.status().equals("ACTIVE"))
@@ -211,14 +211,19 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     var retired = policies.stream().filter(policy -> policy.id() == current.id()).findFirst().orElseThrow();
     assertThat(retired.status()).isEqualTo("INACTIVE");
     assertThat(retired.version()).isEqualTo(current.version() + 1);
-    assertThatThrownBy(
-            () ->
-                privateGamePolicy.activate(
-                    principal,
-                    retired.id(),
-                    new PrivateGamePolicyTransitionRequest(retired.version()),
-                    UUID.randomUUID().toString()))
-        .hasMessageContaining("inactive policies cannot be reactivated");
+
+    var reactivated =
+        privateGamePolicy
+            .activate(
+                principal,
+                retired.id(),
+                new PrivateGamePolicyTransitionRequest(retired.version()),
+                UUID.randomUUID().toString())
+            .body();
+    assertThat(reactivated.status()).isEqualTo("ACTIVE");
+    assertThat(reactivated.version()).isEqualTo(retired.version() + 1);
+    assertThat(privateGamePolicy.current().winnerPayoutPercentage())
+        .isEqualByComparingTo(retired.winnerPayoutPercentage());
   }
 
   @Test

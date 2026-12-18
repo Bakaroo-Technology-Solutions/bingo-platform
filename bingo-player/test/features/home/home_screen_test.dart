@@ -218,13 +218,12 @@ void main() {
         final iconTile = find
             .ancestor(of: icon, matching: find.byType(Container))
             .first;
-        final subtitle = find.descendant(
+        final title = find.descendant(
           of: liveGamesCard,
-          matching: find.text('Play with others'),
+          matching: find.text('Live Games'),
         );
         final contentCenter =
-            (tester.getTopLeft(iconTile).dy +
-                tester.getBottomRight(subtitle).dy) /
+            (tester.getTopLeft(iconTile).dy + tester.getBottomRight(title).dy) /
             2;
         expect(
           contentCenter,

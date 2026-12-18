@@ -108,6 +108,19 @@ export async function activatePrivateGamePolicy(
   return data;
 }
 
+export async function deactivatePrivateGamePolicy(
+  policyId: number,
+  version: number,
+  idempotencyKey: string,
+) {
+  const { data } = await http.post<PrivateGamePolicyItemResponse>(
+    `/api/v1/admin/game-policy/private-games/policies/${policyId}/deactivate`,
+    { version },
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
 export async function scheduledSessionStartPolicy() {
   const { data } = await http.get<ScheduledSessionStartPolicyResponse>("/api/v1/admin/game-policy/scheduled-start");
   return data;

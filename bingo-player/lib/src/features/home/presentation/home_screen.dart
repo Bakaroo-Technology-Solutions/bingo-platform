@@ -136,7 +136,6 @@ class HomeScreen extends ConsumerWidget {
           children: [
             _FeatureCard(
               title: l.homeLiveGames,
-              subtitle: l.homeLiveGamesBody,
               icon: Icons.emoji_events_rounded,
               color: bingoBlue,
               background: const Color(0xFFEBF4FF),
@@ -144,7 +143,6 @@ class HomeScreen extends ConsumerWidget {
             ),
             _FeatureCard(
               title: l.homePrivateGame,
-              subtitle: l.privateHomeBody,
               icon: Icons.groups_rounded,
               color: const Color(0xFFFF8A12),
               background: const Color(0xFFFFF5E7),
@@ -154,7 +152,6 @@ class HomeScreen extends ConsumerWidget {
             ),
             _FeatureCard(
               title: l.homeDailyChallenge,
-              subtitle: l.challengeHomeBody,
               icon: Icons.calendar_month_rounded,
               color: const Color(0xFF12892B),
               background: const Color(0xFFEAF8EE),
@@ -311,14 +308,12 @@ class _HomeFeatureGrid extends StatelessWidget {
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
     required this.title,
-    this.subtitle,
     required this.icon,
     required this.color,
     required this.background,
     required this.onTap,
   });
   final String title;
-  final String? subtitle;
   final IconData icon;
   final Color color;
   final Color background;
@@ -329,7 +324,6 @@ class _FeatureCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final featureColor = isDark ? colors.onSurface : color;
-    final subtitleText = subtitle;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact =
@@ -390,19 +384,6 @@ class _FeatureCard extends StatelessWidget {
                       letterSpacing: -.4,
                     ),
                   ),
-                  if (subtitleText != null && subtitleText.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitleText,
-                      style: TextStyle(
-                        fontSize: compact ? 12 : 13,
-                        height: 1.25,
-                        color: isDark
-                            ? colors.onSurfaceVariant
-                            : const Color(0xFF626C7C),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
