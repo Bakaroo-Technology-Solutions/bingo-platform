@@ -6,10 +6,12 @@ on:
       - develop
       - release
     paths:
-      - bingo-player/**
-      - deployment/mobile/prepare-store-credentials.py
-      - deployment/mobile/release_provenance.py
-      - .github/workflows/bingo-player-android-internal-testing.yml
+      - bingo-player/lib/**
+      - bingo-player/assets/**
+      - bingo-player/android/**
+      - bingo-player/pubspec.yaml
+      - bingo-player/pubspec.lock
+      - bingo-player/l10n.yaml
   workflow_dispatch:
     inputs:
       release_notes:

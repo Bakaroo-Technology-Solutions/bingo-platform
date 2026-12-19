@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  detect-changes:
     if: >-
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       github.ref_type == 'branch' &&
@@ -35,6 +35,38 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
       (github.ref == 'refs/heads/develop' ||
       (github.ref == 'refs/heads/release' && inputs.confirm_production == true))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.changes.outputs.backend }}
+      admin: ${{ steps.changes.outputs.admin }}
+      website: ${{ steps.changes.outputs.website }}
+      any: ${{ steps.changes.outputs.any }}
+      frontend_target: ${{ steps.changes.outputs.frontend_target }}
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Detect affected applications
+        id: changes
+        env:
+          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
+        run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
+
+  build-and-deploy:
+    needs: detect-changes
+    if: >-
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
+      github.ref_type == 'branch' &&
+      ((github.event_name == 'push' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
+      (github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/develop' ||
+      (github.ref == 'refs/heads/release' && inputs.confirm_production == true)))) &&
+      needs.detect-changes.outputs.any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
@@ -127,14 +159,8 @@ jobs:
               ;;
             *) echo 'Refusing deployment: only develop test and release production deployments are supported.' >&2; exit 1 ;;
           esac
-      - name: Detect affected applications
-        id: changes
-        env:
-          DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'auto' }}
-          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        run: python3 deployment/aws/detect-deployment-changes.py --target "$DEPLOY_TARGET"
       - name: Set up Java
-        if: steps.changes.outputs.backend == 'true'
+        if: needs.detect-changes.outputs.backend == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -143,7 +169,7 @@ jobs:
           cache-dependency-path: |
             bingo-backend/pom.xml
       - name: Set up Node.js
-        if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
+        if: needs.detect-changes.outputs.admin == 'true' || needs.detect-changes.outputs.website == 'true'
         uses: actions/setup-node@v5
         with:
           node-version-file: .node-version
@@ -152,10 +178,10 @@ jobs:
             bingo-admin/package-lock.json
             bingo-website/package-lock.json
       - name: Validate deployment configuration
-        if: steps.changes.outputs.any == 'true'
+        if: needs.detect-changes.outputs.any == 'true'
         run: python3 deployment/aws/validate-config.py
       - name: Build backend
-        if: steps.changes.outputs.backend == 'true'
+        if: needs.detect-changes.outputs.backend == 'true'
         working-directory: bingo-backend
         shell: bash
         run: |
@@ -182,7 +208,7 @@ jobs:
             sleep "$delay"
           done
       - name: Build admin
-        if: steps.changes.outputs.admin == 'true'
+        if: needs.detect-changes.outputs.admin == 'true'
         working-directory: bingo-admin
         env:
           VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
@@ -190,7 +216,7 @@ jobs:
           npm ci
           npm run build
       - name: Build public website
-        if: steps.changes.outputs.website == 'true'
+        if: needs.detect-changes.outputs.website == 'true'
         working-directory: bingo-website
         run: |
           npm ci
@@ -198,7 +224,7 @@ jobs:
           npm run validate:links
           npm run build
       - name: Configure SSH
-        if: steps.changes.outputs.any == 'true'
+        if: needs.detect-changes.outputs.any == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -229,12 +255,12 @@ jobs:
           printf 'SSH_KEY=%s\nSERVER=%s@%s\nDEPLOY_SSH_KNOWN_HOSTS_FILE=%s\n' "$key" "$DEPLOY_USER" "$DEPLOY_HOST" "$DEPLOY_SSH_KNOWN_HOSTS_FILE" >> "$GITHUB_ENV"
           ssh "${SSH_OPTIONS[@]}" -o ConnectTimeout=20 -i "$key" "$DEPLOY_USER@$DEPLOY_HOST" true
       - name: Deploy backend
-        if: steps.changes.outputs.backend == 'true'
+        if: needs.detect-changes.outputs.backend == 'true'
         run: bash deployment/aws/deploy-backend.sh
       - name: Deploy admin and public website
-        if: steps.changes.outputs.admin == 'true' || steps.changes.outputs.website == 'true'
+        if: needs.detect-changes.outputs.admin == 'true' || needs.detect-changes.outputs.website == 'true'
         env:
-          FRONTEND_TARGET: ${{ steps.changes.outputs.frontend_target }}
+          FRONTEND_TARGET: ${{ needs.detect-changes.outputs.frontend_target }}
         run: bash deployment/aws/deploy-frontend.sh "$FRONTEND_TARGET"
       - name: Remove deployment key
         if: always()
