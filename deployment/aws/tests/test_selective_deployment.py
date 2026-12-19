@@ -30,13 +30,23 @@ class ChangeSelectionTest(unittest.TestCase):
             with self.subTest(folder=folder):
                 self.assertEqual(changes.affected([folder + '/src/app']), {expected})
 
-    def test_shared_and_backend_deployment_changes(self):
-        self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), {'backend'})
-        self.assertEqual(changes.affected(['deployment/aws/deploy-frontend.sh']), {'admin', 'website'})
-        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), {'backend', 'admin', 'website'})
+    def test_deployment_mechanics_do_not_deploy_application_payloads(self):
+        self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), set())
+        self.assertEqual(changes.affected(['deployment/aws/deploy-frontend.sh']), set())
+        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), set())
 
     def test_docs_and_mobile_do_not_deploy(self):
-        self.assertEqual(changes.affected(['docs/setup.md', 'bingo-admin/README.md', 'bingo-player/lib/main.dart']), set())
+        self.assertEqual(changes.affected([
+            'docs/setup.md', 'bingo-admin/README.md', 'bingo-admin/src/components/StatusState.test.tsx',
+            'bingo-website/scripts/validate-links.ts', 'bingo-player/lib/main.dart',
+        ]), set())
+
+    def test_application_payload_changes_select_only_the_affected_app(self):
+        self.assertEqual(changes.affected([
+            'bingo-backend/src/main/java/com/example/Application.java',
+            'bingo-admin/src/features/games/GamePage.tsx',
+            'bingo-website/src/pages/download.astro',
+        ]), {'backend', 'admin', 'website'})
 
     def test_git_diff_includes_deleted_and_renamed_application_files(self):
         with tempfile.TemporaryDirectory() as directory:

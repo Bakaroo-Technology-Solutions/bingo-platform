@@ -6,12 +6,12 @@ on:
       - develop
       - release
     paths:
-      - bingo-player/**
-      - deployment/mobile/prepare-store-credentials.py
-      - deployment/mobile/prepare_ios_provisioning_profile.py
-      - deployment/mobile/configure_ios_bundle_id.py
-      - deployment/mobile/release_provenance.py
-      - .github/workflows/bingo-player-ios-testflight.yml
+      - bingo-player/lib/**
+      - bingo-player/assets/**
+      - bingo-player/ios/**
+      - bingo-player/pubspec.yaml
+      - bingo-player/pubspec.lock
+      - bingo-player/l10n.yaml
   workflow_dispatch:
     inputs:
       release_notes:
