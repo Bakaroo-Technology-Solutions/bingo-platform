@@ -227,6 +227,52 @@ void main() {
     expect(transport.isConnected, isTrue);
   });
 
+  test('subscribes to the private notification destination and receives hints', () async {
+    final subscriptionObserved = Completer<void>();
+    final received = Completer<Map<String, dynamic>>();
+    late WebSocket peer;
+    final server = await _startServer((socket) {
+      peer = socket;
+      socket.listen((dynamic message) {
+        final text = message.toString();
+        if (text.startsWith('CONNECT\n')) {
+          socket.add('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\u0000');
+        } else if (text.contains('destination:/user/queue/notifications')) {
+          subscriptionObserved.complete();
+        }
+      });
+    });
+    final transport = StompLiveGameTransport(
+      heartbeatOutgoing: Duration.zero,
+      heartbeatIncoming: Duration.zero,
+      connectTimeout: const Duration(seconds: 2),
+    );
+    addTearDown(() async {
+      await transport.disconnect();
+      await server.close();
+    });
+
+    await transport.connectToNotifications(
+      uri: server.uri,
+      accessToken: 'test-token',
+      onNotification: received.complete,
+      onError: (error) => fail('Unexpected transport error: $error'),
+      onDisconnected: () {},
+    );
+    await subscriptionObserved.future.timeout(const Duration(seconds: 2));
+    peer.add(
+      'MESSAGE\ndestination:/queue/notifications-user42\n'
+      'content-type:application/json\n\n'
+      '{"type":"NOTIFICATION_CREATED","notificationId":812,"unreadCount":3}\u0000',
+    );
+
+    expect(await received.future.timeout(const Duration(seconds: 2)), {
+      'type': 'NOTIFICATION_CREATED',
+      'notificationId': 812,
+      'unreadCount': 3,
+    });
+  });
+
   test(
     'reports malformed draw messages through the transport error callback',
     () async {

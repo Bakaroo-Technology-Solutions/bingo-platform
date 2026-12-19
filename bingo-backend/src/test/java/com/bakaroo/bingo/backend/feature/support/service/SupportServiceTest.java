@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
+import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -79,6 +80,7 @@ class SupportServiceTest {
     @Mock IdempotencyService idempotencyService;
     @Mock RequestHashService requestHashService;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock PlayerNotificationWriter playerNotifications;
 
     ObjectMapper objectMapper = new ObjectMapper();
 
@@ -95,6 +97,7 @@ class SupportServiceTest {
                 userRepository, depositClaimRepository, walletRepository, ticketRepository, prizeEntitlementRepository,
                 objectMapper, idempotencyService,
                 requestHashService, eventPublisher);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "playerNotifications", playerNotifications);
         lenient().when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
                 eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
                         new IdempotentResult<>(invocation.getArgument(4),
@@ -334,6 +337,10 @@ class SupportServiceTest {
                 new SupportTicketStatusUpdateRequest(SupportTicketStatus.CLOSED, "Fixed"), "status-key").body();
         assertEquals(SupportTicketStatus.CLOSED, closed.status());
         verify(eventPublisher, times(2)).publishEvent(any(SupportTicketNotificationEvent.class));
+        verify(playerNotifications).send(any(), eq("SUPPORT_TICKET_ASSIGNED"), any(), eq(player.getId()), any(), any());
+        verify(playerNotifications).send(any(), eq("SUPPORT_TICKET_REPLIED"), any(), eq(player.getId()), any(), any());
+        verify(playerNotifications).send(any(), eq("SUPPORT_TICKET_CLOSED"), any(), eq(player.getId()), any(), any());
+        verify(playerNotifications, org.mockito.Mockito.never()).send(any(), eq("SUPPORT_TICKET_INTERNAL_NOTE"), any(), any(), any(), any());
     }
 
     @Test

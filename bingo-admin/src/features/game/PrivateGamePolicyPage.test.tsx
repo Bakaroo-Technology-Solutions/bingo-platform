@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activatePrivateGamePolicy,
   createPrivateGamePolicy,
+  deactivatePrivateGamePolicy,
   privateGamePolicyHistory,
 } from "../../api/admin";
 import { PrivateGamePolicyPage } from "./PrivateGamePolicyPage";
@@ -11,6 +12,7 @@ import { PrivateGamePolicyPage } from "./PrivateGamePolicyPage";
 vi.mock("../../api/admin", () => ({
   activatePrivateGamePolicy: vi.fn(),
   createPrivateGamePolicy: vi.fn(),
+  deactivatePrivateGamePolicy: vi.fn(),
   privateGamePolicyHistory: vi.fn(),
 }));
 vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
@@ -18,6 +20,7 @@ vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles:
 const historyMock = vi.mocked(privateGamePolicyHistory);
 const createMock = vi.mocked(createPrivateGamePolicy);
 const activateMock = vi.mocked(activatePrivateGamePolicy);
+const deactivateMock = vi.mocked(deactivatePrivateGamePolicy);
 const policies = [
   {
     id: 2,
@@ -72,6 +75,7 @@ describe("PrivateGamePolicyPage", () => {
     historyMock.mockResolvedValue(history);
     createMock.mockResolvedValue(policies[0]);
     activateMock.mockResolvedValue({ ...policies[0], status: "ACTIVE", version: 1 });
+    deactivateMock.mockResolvedValue({ ...policies[1], status: "INACTIVE", version: 2 });
   });
 
   it("creates a draft and shows policy lifecycle states", async () => {
@@ -83,14 +87,15 @@ describe("PrivateGamePolicyPage", () => {
       expect(fee).toHaveValue(5);
     });
     expect(await screen.findByRole("heading", { name: "Create draft" })).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Policy history" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Policies" })).toBeVisible();
     expect(screen.getByText("New game economics")).toBeVisible();
     expect(screen.getByText("Initial private game policy")).toBeVisible();
     expect(screen.getByText("Older policy")).toBeVisible();
     expect(screen.getByText("DRAFT")).toBeVisible();
     expect(screen.getByText("ACTIVE")).toBeVisible();
     expect(screen.getByText("INACTIVE")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Activate" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Activate" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Deactivate" })).toBeVisible();
 
     fireEvent.change(percentage, { target: { value: "75" } });
     fireEvent.change(fee, { target: { value: "4.5" } });
@@ -107,12 +112,21 @@ describe("PrivateGamePolicyPage", () => {
     ));
   });
 
-  it("activates drafts but does not offer activation for inactive policies", async () => {
+  it("activates drafts and inactive policies", async () => {
     renderPage();
     await screen.findByText("Older policy");
-    expect(screen.getAllByRole("button", { name: "Activate" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    const inactiveRow = screen.getByText("Older policy").closest("tr");
+    expect(inactiveRow).not.toBeNull();
+    fireEvent.click(inactiveRow!.querySelector("button")!);
 
-    await waitFor(() => expect(activateMock).toHaveBeenCalledWith(2, 0, expect.any(String)));
+    await waitFor(() => expect(activateMock).toHaveBeenCalledWith(0, 4, expect.any(String)));
+  });
+
+  it("deactivates the active policy", async () => {
+    renderPage();
+    await screen.findByText("Initial private game policy");
+    fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
+
+    await waitFor(() => expect(deactivateMock).toHaveBeenCalledWith(1, 1, expect.any(String)));
   });
 });

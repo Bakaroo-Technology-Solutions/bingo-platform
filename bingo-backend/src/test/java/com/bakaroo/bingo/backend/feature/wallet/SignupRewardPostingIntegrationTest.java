@@ -598,6 +598,7 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 .findFirst().orElseThrow();
         assertEquals(1, transactionRepository.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "PROMOTIONAL_REWARD", grant.getId()).size());
+        assertEquals(1, countPlayerNotifications("WALLET_CREDIT_REWARD_GRANTED", player.getId()));
     }
 
     @Test
@@ -620,11 +621,22 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         assertEquals(BigDecimal.ZERO.setScale(2), walletRepository.findByOwnerId(player.getId()).orElseThrow()
                 .getPromotionalBalance());
         assertEquals(transactionCount, transactionRepository.count());
+        assertEquals(0, countPlayerNotifications("WALLET_CREDIT_REWARD_GRANTED", player.getId()));
 
         signupRewardService.grantWalletCreditReward(player);
         assertEquals(1, grantsFor(campaign, player));
         assertEquals(new BigDecimal("7.50"), walletRepository.findByOwnerId(player.getId()).orElseThrow()
                 .getPromotionalBalance());
+        assertEquals(1, countPlayerNotifications("WALLET_CREDIT_REWARD_GRANTED", player.getId()));
+    }
+
+    private int countPlayerNotifications(String eventType, Long userId) {
+        return jdbcTemplate.queryForObject("""
+                select count(*) from notification_events e
+                join notifications n on n.event_id=e.id
+                join notification_recipients r on r.notification_id=n.id
+                where e.event_type=? and r.user_id=?
+                """, Integer.class, eventType, userId);
     }
 
     private int grantsFor(SignupRewardPolicy campaign, User beneficiary) {

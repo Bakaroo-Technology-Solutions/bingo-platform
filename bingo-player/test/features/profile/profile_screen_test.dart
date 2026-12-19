@@ -23,7 +23,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() async => SharedPreferences.setMockInitialValues({}));
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('bingo_player/notifications'), (call) async {
+      if (call.method == 'notificationPermissionGranted') return false;
+      if (call.method == 'getTimeZoneId') return 'UTC';
+      return null;
+    });
+  });
 
   testWidgets(
     'profile puts identity before balance and referral, with working copy',
@@ -629,6 +637,18 @@ class _ProfileContentApi extends PlayerContentApi {
 
   @override
   Future<List<PlayerAnnouncement>> getBannerSlides() async => slides;
+
+  @override
+  Future<PlayerNotificationPreferences> getNotificationPreferences() async =>
+      PlayerNotificationPreferences.fromJson({
+        'timezone': 'UTC',
+        'categories': const [],
+      });
+
+  @override
+  Future<PlayerNotificationPreferences> updateNotificationPreferences(
+    PlayerNotificationPreferences preferences,
+  ) async => preferences;
 }
 
 class _ProfileWalletRepository extends WalletRepository {

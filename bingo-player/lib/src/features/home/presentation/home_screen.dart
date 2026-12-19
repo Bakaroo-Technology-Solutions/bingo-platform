@@ -4,26 +4,38 @@ import 'package:flutter/material.dart';
 import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/daily_challenges_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/leaderboard_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 
 const bingoNavy = Color(0xFF081D46);
 const bingoBlue = Color(0xFF1688FF);
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({
     super.key,
     required this.onGames,
     required this.onOpenMenu,
     required this.onSupport,
+    required this.onNotifications,
   });
 
   final VoidCallback onGames;
   final VoidCallback onOpenMenu;
   final VoidCallback onSupport;
+  final VoidCallback onNotifications;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
+    final playerId = ref.watch(authSessionControllerProvider).session?.user.id;
+    final unread = playerId == null ? null : ref.watch(notificationUnreadCountProvider(playerId)).valueOrNull;
+    final unreadLabel = switch (Localizations.localeOf(context).languageCode) {
+      'am' => 'ያልተነበቡ',
+      'ti' => 'ዘይተነበቡ',
+      _ => 'unread',
+    };
     return LayoutBuilder(
       builder: (context, constraints) {
         final contentWidth = constraints.maxWidth >= 640
@@ -55,6 +67,17 @@ class HomeScreen extends StatelessWidget {
                     icon: const Icon(Icons.menu_rounded, size: 28),
                   ),
                   const Spacer(),
+                  Semantics(
+                    label: '${l.notificationsTitle}${unread != null && unread > 0 ? ', $unread $unreadLabel' : ''}',
+                    button: true,
+                    child: IconButton(
+                      key: const ValueKey('home-notifications'),
+                      tooltip: l.notificationsTitle,
+                      onPressed: onNotifications,
+                      color: Colors.white,
+                      icon: Badge(isLabelVisible: (unread ?? 0) > 0, label: Text((unread ?? 0) > 99 ? '99+' : '${unread ?? 0}'), child: const Icon(Icons.notifications_outlined, size: 27)),
+                    ),
+                  ),
                   IconButton(
                     tooltip: l.homeSupport,
                     onPressed: onSupport,
@@ -113,7 +136,6 @@ class HomeScreen extends StatelessWidget {
           children: [
             _FeatureCard(
               title: l.homeLiveGames,
-              subtitle: l.homeLiveGamesBody,
               icon: Icons.emoji_events_rounded,
               color: bingoBlue,
               background: const Color(0xFFEBF4FF),
@@ -121,7 +143,6 @@ class HomeScreen extends StatelessWidget {
             ),
             _FeatureCard(
               title: l.homePrivateGame,
-              subtitle: l.privateHomeBody,
               icon: Icons.groups_rounded,
               color: const Color(0xFFFF8A12),
               background: const Color(0xFFFFF5E7),
@@ -131,7 +152,6 @@ class HomeScreen extends StatelessWidget {
             ),
             _FeatureCard(
               title: l.homeDailyChallenge,
-              subtitle: l.challengeHomeBody,
               icon: Icons.calendar_month_rounded,
               color: const Color(0xFF12892B),
               background: const Color(0xFFEAF8EE),
@@ -288,14 +308,12 @@ class _HomeFeatureGrid extends StatelessWidget {
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
     required this.title,
-    this.subtitle,
     required this.icon,
     required this.color,
     required this.background,
     required this.onTap,
   });
   final String title;
-  final String? subtitle;
   final IconData icon;
   final Color color;
   final Color background;
@@ -306,7 +324,6 @@ class _FeatureCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final featureColor = isDark ? colors.onSurface : color;
-    final subtitleText = subtitle;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact =
@@ -367,19 +384,6 @@ class _FeatureCard extends StatelessWidget {
                       letterSpacing: -.4,
                     ),
                   ),
-                  if (subtitleText != null && subtitleText.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitleText,
-                      style: TextStyle(
-                        fontSize: compact ? 12 : 13,
-                        height: 1.25,
-                        color: isDark
-                            ? colors.onSurfaceVariant
-                            : const Color(0xFF626C7C),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

@@ -174,6 +174,7 @@ public class PrivateGameService {
           if (!invitedPlayerIds.isEmpty()) {
             repo.addInvitedPlayers(room.getId(), invitedPlayerIds, now);
           }
+          games.notifyPrivateSessionInvitations(session.id(), invitedPlayerIds);
           audit.record(
               actor,
               "PRIVATE_GAME_CREATED",
@@ -398,6 +399,7 @@ public class PrivateGameService {
     }
     if (!playersToInvite.isEmpty()) {
       repo.addInvitedPlayers(room, playersToInvite, time.now());
+      games.notifyPrivateSessionInvitations(row.sessionId(), playersToInvite);
       audit.record(
           actor,
           "PRIVATE_GAME_PLAYERS_INVITED",
@@ -446,8 +448,10 @@ public class PrivateGameService {
           if (!repo.member(roomId, actor.getId())) {
             if (repo.members(roomId) >= session.getSessionCapacitySnapshot())
               throw new ConflictException("PRIVATE_GAME_FULL", "This private game is full");
-            if (repo.pendingInvitation(roomId, actor.getId())) {
+            boolean wasInvited = repo.pendingInvitation(roomId, actor.getId());
+            if (wasInvited) {
               repo.updateInvitationStatus(roomId, actor.getId(), "ACCEPTED", time.now());
+              games.notifyPrivateInvitationAccepted(row.sessionId(), row.hostId(), actor.getId());
             }
             repo.addMember(roomId, actor.getId(), time.now());
             audit.record(actor, "PRIVATE_GAME_JOINED", "BINGO_ROOM", roomId, null, null, Map.of());
@@ -487,6 +491,7 @@ public class PrivateGameService {
           "PRIVATE_GAME_NEEDS_PLAYERS", "At least two members must have tickets before starting");
     games.updateSessionState(
         row.sessionId(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
+    games.notifyPrivateGameStarted(row.sessionId());
     audit.record(
         actor,
         "PRIVATE_GAME_STARTED",
@@ -512,6 +517,7 @@ public class PrivateGameService {
               + " games");
     games.updateSessionState(
         row.sessionId(), new GameSessionStateUpdateRequest(GameSessionState.CANCELLED));
+    games.notifyPrivateGameClosed(row.sessionId(), affectedPlayers(row.roomId(), row.hostId()), "PRIVATE_GAME_CANCELLED");
     audit.record(actor, "PRIVATE_GAME_CANCELLED", "BINGO_ROOM", room, null, null, Map.of());
     return view(room, actor.getId());
   }
@@ -521,6 +527,16 @@ public class PrivateGameService {
     if (!row.hostId().equals(actor.getId()))
       throw new AccessDeniedException("Only the host can manage this private game");
     return row;
+  }
+
+  private List<Long> affectedPlayers(Long roomId, Long hostId) {
+    LinkedHashSet<Long> players = new LinkedHashSet<>();
+    players.add(hostId);
+    repo.invitees(roomId).stream()
+        .filter(invitee -> "INVITED".equals(invitee.status()) || "ACCEPTED".equals(invitee.status()))
+        .map(PrivateGameInviteeStatus::playerId)
+        .forEach(players::add);
+    return List.copyOf(players);
   }
 
   private PrivateGame view(Long roomId, Long viewer) {
@@ -659,6 +675,8 @@ public class PrivateGameService {
     repo.privateGame(id, true).orElseThrow(PrivateGameService::missing);
     var room = rooms.findById(id).orElseThrow(PrivateGameService::missing);
     room.setActive(false);
+    var privateGame = repo.privateGame(id, false).orElseThrow(PrivateGameService::missing);
+    games.notifyPrivateGameClosed(privateGame.sessionId(), affectedPlayers(id, privateGame.hostId()), "PRIVATE_GAME_DISABLED");
     audit.record(
         principal.getUser(),
         "PRIVATE_GAME_DISABLED",

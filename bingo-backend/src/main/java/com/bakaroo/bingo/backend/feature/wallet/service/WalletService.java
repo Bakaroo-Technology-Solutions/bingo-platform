@@ -9,6 +9,10 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
@@ -67,6 +71,7 @@ public class WalletService {
     private final DepositBankAccountService depositBankAccountService;
     private final WalletDepositPolicyService depositPolicyService;
     private final JdbcTemplate jdbc;
+    private final NotificationEventService notificationEvents;
 
     public WalletService(WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
@@ -79,7 +84,8 @@ public class WalletService {
             RequestHashService requestHashService,
             DepositBankAccountService depositBankAccountService,
             WalletDepositPolicyService depositPolicyService,
-            JdbcTemplate jdbc) {
+            JdbcTemplate jdbc,
+            NotificationEventService notificationEvents) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.depositClaimRepository = depositClaimRepository;
@@ -92,6 +98,7 @@ public class WalletService {
         this.depositBankAccountService = depositBankAccountService;
         this.depositPolicyService = depositPolicyService;
         this.jdbc = jdbc;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional
@@ -239,6 +246,12 @@ public class WalletService {
                             Instant.now(),
                             request.receivingBankAccountId());
                     claim = depositClaimRepository.save(claim);
+
+                    notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                            "deposit:" + claim.getId() + ":submitted", "DEPOSIT_SUBMITTED",
+                            NotificationCategory.DEPOSIT, NotificationPriority.NORMAL,
+                            java.util.List.of(player.getId()), "/wallet/deposits/" + claim.getId(), null,
+                            java.util.Map.of("amount", claim.getSubmittedCashAmount(), "currency", claim.getCurrency())));
 
                     return toDepositResponse(claim, false);
                     });

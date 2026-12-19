@@ -11,6 +11,10 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
@@ -58,12 +62,13 @@ public class WithdrawalService {
     private final WithdrawalReferenceNormalizer referenceNormalizer;
     private final WalletWithdrawalPolicyRepository policyRepository;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public WithdrawalService(WithdrawalRequestRepository requests, WalletRepository wallets,
             WalletTransactionRepository transactions, WalletProperties properties, IdempotencyService idempotency,
             RequestHashService hashes, WithdrawalTransferReferenceReservationRepository referenceReservations,
             WithdrawalReferenceNormalizer referenceNormalizer, WalletWithdrawalPolicyRepository policyRepository,
-            FinancialLedgerService financialLedgerService) {
+            FinancialLedgerService financialLedgerService, NotificationEventService notificationEvents) {
         this.requests = requests;
         this.wallets = wallets;
         this.transactions = transactions;
@@ -74,6 +79,7 @@ public class WithdrawalService {
         this.referenceNormalizer = referenceNormalizer;
         this.policyRepository = policyRepository;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
     }
 
     @Transactional(readOnly = true)
@@ -163,6 +169,9 @@ public class WithdrawalService {
                             "Withdrawal request submitted", Instant.now(), List.of(
                                     FinancialLedgerLine.debit("PLAYER_WALLET_LIABILITY", player.getId(), amount),
                                     FinancialLedgerLine.credit("WITHDRAWAL_PAYABLE", null, amount)));
+                    enqueueWithdrawalNotification(request, "WITHDRAWAL_SUBMITTED",
+                            "withdrawal:" + request.getId() + ":submitted", NotificationPriority.NORMAL,
+                            Map.of("amount", amount, "currency", request.getCurrency()));
                     return WithdrawalResponse.from(request);
                 });
     }
@@ -329,6 +338,9 @@ public class WithdrawalService {
                             "External withdrawal payment submitted for independent review", now, List.of(
                                     FinancialLedgerLine.debit("WITHDRAWAL_PAYABLE", null, request.getAmount()),
                                     FinancialLedgerLine.credit("WITHDRAWAL_SUSPENSE", null, request.getAmount())));
+                    enqueueWithdrawalNotification(request, "WITHDRAWAL_COMPLETION_PENDING",
+                            "withdrawal:" + id + ":completion-pending", NotificationPriority.NORMAL,
+                            Map.of("amount", request.getAmount(), "currency", request.getCurrency()));
                     return WithdrawalResponse.from(requests.save(request));
                 });
     }
@@ -358,7 +370,11 @@ public class WithdrawalService {
                             "Verified external withdrawal payment", now, List.of(
                                     FinancialLedgerLine.debit("WITHDRAWAL_SUSPENSE", null, request.getAmount()),
                                     FinancialLedgerLine.credit("BANK_CASH_ASSET", null, request.getAmount())));
-                    return WithdrawalResponse.from(requests.save(request));
+                    WithdrawalRequest completed = requests.save(request);
+                    enqueueWithdrawalNotification(completed, "WITHDRAWAL_COMPLETED",
+                            "withdrawal:" + id + ":completed", NotificationPriority.HIGH,
+                            Map.of("amount", completed.getAmount(), "currency", completed.getCurrency()));
+                    return WithdrawalResponse.from(completed);
                 });
     }
 
@@ -412,7 +428,12 @@ public class WithdrawalService {
                                             null, request.getAmount()),
                                     FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY",
                                             request.getPlayer().getId(), request.getAmount())));
-                    return WithdrawalResponse.from(requests.save(request));
+                    WithdrawalRequest rejected = requests.save(request);
+                    enqueueWithdrawalNotification(rejected, "WITHDRAWAL_REJECTED",
+                            "withdrawal:" + id + ":rejected", NotificationPriority.HIGH,
+                            Map.of("amount", rejected.getAmount(), "currency", rejected.getCurrency(),
+                                    "rejectionReason", publicWithdrawalRejectionReason(dto.rejectionReason())));
+                    return WithdrawalResponse.from(rejected);
                 });
     }
 
@@ -456,5 +477,21 @@ public class WithdrawalService {
 
     private String blank(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private void enqueueWithdrawalNotification(WithdrawalRequest request, String eventType, String eventKey,
+            NotificationPriority priority, Map<String, Object> variables) {
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(eventKey, eventType,
+                NotificationCategory.WITHDRAWAL, priority, List.of(request.getPlayer().getId()),
+                "/wallet/withdrawals/" + request.getId(), null, variables));
+    }
+
+    private static String publicWithdrawalRejectionReason(WithdrawalRejectionReason reason) {
+        return switch (reason) {
+            case DUPLICATE_REQUEST -> "DUPLICATE_REQUEST";
+            case TRANSFER_NOT_RECEIVED -> "PAYMENT_NOT_SETTLED";
+            case PLAYER_REQUESTED_CANCELLATION -> "REQUESTED_CANCELLATION";
+            default -> "INVALID_DETAILS";
+        };
     }
 }

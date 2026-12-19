@@ -34,8 +34,20 @@ abstract class LobbySessionUpdatesTransport {
   Future<void> disconnect();
 }
 
+abstract class PlayerNotificationTransport {
+  bool get isConnected;
+  Future<void> connectToNotifications({
+    required Uri uri,
+    required String accessToken,
+    required void Function(Map<String, dynamic> event) onNotification,
+    required void Function(Object error) onError,
+    required void Function() onDisconnected,
+  });
+  Future<void> disconnect();
+}
+
 class StompLiveGameTransport
-    implements LiveGameTransport, LobbySessionUpdatesTransport {
+    implements LiveGameTransport, LobbySessionUpdatesTransport, PlayerNotificationTransport {
   StompLiveGameTransport({
     this.heartbeatOutgoing = const Duration(seconds: 10),
     this.heartbeatIncoming = const Duration(seconds: 10),
@@ -65,6 +77,7 @@ class StompLiveGameTransport
   final StringBuffer _frameBuffer = StringBuffer();
   void Function(LiveDrawEvent event)? _onDraw;
   void Function()? _onSessionChanged;
+  void Function(Map<String, dynamic> event)? _onNotification;
   void Function(Object error)? _onError;
   void Function()? _onDisconnected;
   int? _sessionId;
@@ -94,6 +107,21 @@ class StompLiveGameTransport
   );
 
   @override
+  Future<void> connectToNotifications({
+    required Uri uri,
+    required String accessToken,
+    required void Function(Map<String, dynamic> event) onNotification,
+    required void Function(Object error) onError,
+    required void Function() onDisconnected,
+  }) => _connect(
+    uri: uri,
+    accessToken: accessToken,
+    onNotification: onNotification,
+    onError: onError,
+    onDisconnected: onDisconnected,
+  );
+
+  @override
   Future<void> connectToSessionUpdates({
     required Uri uri,
     required String accessToken,
@@ -114,6 +142,7 @@ class StompLiveGameTransport
     int? sessionId,
     void Function(LiveDrawEvent event)? onDraw,
     void Function()? onSessionChanged,
+    void Function(Map<String, dynamic> event)? onNotification,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
   }) async {
@@ -121,6 +150,7 @@ class StompLiveGameTransport
     _sessionId = sessionId;
     _onDraw = onDraw;
     _onSessionChanged = onSessionChanged;
+    _onNotification = onNotification;
     _onError = onError;
     _onDisconnected = onDisconnected;
     _connected = false;
@@ -180,6 +210,7 @@ class StompLiveGameTransport
       _sessionId = null;
       _onDraw = null;
       _onSessionChanged = null;
+      _onNotification = null;
       _onError = null;
       _onDisconnected = null;
       _connectCompleter = null;
@@ -206,6 +237,7 @@ class StompLiveGameTransport
       _sessionId = null;
       _onDraw = null;
       _onSessionChanged = null;
+      _onNotification = null;
       _onError = null;
       _onDisconnected = null;
       _connectCompleter = null;
@@ -269,12 +301,29 @@ class StompLiveGameTransport
               'ack': 'auto',
             });
           }
+          if (_onNotification != null) {
+            _sendFrame('SUBSCRIBE', {
+              'id': 'notifications',
+              'destination': '/user/queue/notifications',
+              'ack': 'auto',
+            });
+          }
           final completer = _connectCompleter;
           if (completer != null && !completer.isCompleted) {
             completer.complete();
           }
           break;
         case 'MESSAGE':
+          if (_onNotification != null &&
+              (frame.headers['destination'] == '/user/queue/notifications' ||
+                  frame.headers['destination']?.startsWith('/queue/notifications-user') == true)) {
+            final decoded = jsonDecode(frame.body);
+            if (decoded is! Map) {
+              throw const FormatException('Notification event must be an object');
+            }
+            _onNotification?.call(Map<String, dynamic>.from(decoded));
+            break;
+          }
           if (frame.headers['destination'] == '/topic/sessions' ||
               (_onDraw == null && _onSessionChanged != null)) {
             _onSessionChanged?.call();

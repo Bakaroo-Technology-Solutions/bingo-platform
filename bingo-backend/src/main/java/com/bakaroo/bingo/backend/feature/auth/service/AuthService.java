@@ -15,6 +15,9 @@ import com.bakaroo.bingo.backend.feature.auth.dto.UserProfileResponse;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardDeviceRegistrationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationDeviceTokenService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
@@ -32,6 +35,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class AuthService {
@@ -45,6 +49,14 @@ public class AuthService {
     private final SignupRewardService signupRewardService;
     private final SignupRewardDeviceRegistrationService signupRewardDeviceRegistrationService;
     private final AuthenticationAttemptThrottleService throttleService;
+    private PlayerNotificationWriter notifications;
+    private NotificationDeviceTokenService deviceTokens;
+
+    @Autowired
+    void setNotifications(PlayerNotificationWriter notifications) { this.notifications = notifications; }
+
+    @Autowired
+    void setDeviceTokens(NotificationDeviceTokenService deviceTokens) { this.deviceTokens = deviceTokens; }
 
     public AuthService(UserRepository userRepository,
             PasswordEncoder passwordEncoder,
@@ -110,6 +122,7 @@ public class AuthService {
         String sessionId = jwtService.newPlayerSessionId();
         saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
         userRepository.save(saved);
+        notify(saved.getId(), "ACCOUNT_REGISTERED", "registration", null);
         String token = jwtService.generateToken(saved, sessionId);
         return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(saved));
     }
@@ -154,6 +167,9 @@ public class AuthService {
         User user = userRepository.findByIdForUpdate(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
         Instant now = Instant.now();
+        boolean replacing = replaceActiveSession && user.getActivePlayerSessionId() != null
+                && user.getActivePlayerSessionExpiresAt() != null
+                && user.getActivePlayerSessionExpiresAt().isAfter(now);
         if (!replaceActiveSession
                 && user.getActivePlayerSessionId() != null
                 && user.getActivePlayerSessionExpiresAt() != null
@@ -161,9 +177,13 @@ public class AuthService {
             throw new ConflictException("PLAYER_ALREADY_LOGGED_IN",
                     "This player account is already logged in on another device. Log out there first, then try again.");
         }
+        if (user.getActivePlayerSessionId() != null && deviceTokens != null) {
+            deviceTokens.disassociateSession(user.getId(), user.getActivePlayerSessionId());
+        }
         String sessionId = jwtService.newPlayerSessionId();
         user.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
         userRepository.save(user);
+        if (replacing) notify(user.getId(), "PLAYER_SESSION_REPLACED", "session:" + sessionId, null);
         throttleService.clearAccountAttempts("player", normalizedPhone);
         String token = jwtService.generateToken(user, sessionId);
         return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(user));
@@ -175,6 +195,7 @@ public class AuthService {
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
         user.revokeSecurityTokens();
         if (sessionId != null && sessionId.equals(user.getActivePlayerSessionId())) {
+            if (deviceTokens != null) deviceTokens.disassociateSession(user.getId(), sessionId);
             user.clearPlayerSession();
         }
     }
@@ -202,10 +223,12 @@ public class AuthService {
         if (passwordEncoder.matches(request.newPin(), user.getPasswordHash())) {
             throw new ConflictException("PIN_REUSE_NOT_ALLOWED", "Choose a PIN different from the current PIN");
         }
+        if (deviceTokens != null) deviceTokens.disassociateSession(user.getId(), user.getActivePlayerSessionId());
         user.setPasswordHash(passwordEncoder.encode(request.newPin()));
         user.revokeSecurityTokens();
         userRepository.save(user);
         throttleService.clearAccountAttempts("player", user.getNormalizedPhone());
+        notify(user.getId(), "PIN_CHANGED", "pin:" + user.getUpdatedAt(), null);
     }
 
     @Transactional
@@ -252,8 +275,16 @@ public class AuthService {
             }
             throw exception;
         }
+        notify(saved.getId(), "PROFILE_UPDATED", "profile:" + saved.getUpdatedAt(), null);
         return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId()), "Bearer", jwtService.getExpirationSeconds(),
                 toProfile(saved));
+    }
+
+    private void notify(Long playerId, String type, String transition, java.util.Map<String, Object> variables) {
+        if (notifications != null) notifications.send("player:" + playerId + ":" + type + ":" + transition,
+                type, type.startsWith("PLAYER_SESSION") || type.equals("PIN_CHANGED") || type.equals("PROFILE_UPDATED")
+                        ? NotificationCategory.SECURITY : NotificationCategory.ACCOUNT,
+                playerId, "/profile", variables == null ? java.util.Map.of() : variables);
     }
 
     private UserProfileResponse toProfile(User user) {

@@ -41,7 +41,7 @@ class SignupRewardServiceTest {
                 mock(SignupRewardGrantRepository.class), mock(WalletRepository.class),
                 mock(WalletTransactionRepository.class),
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
-                mock(UserRepository.class), mock(FinancialLedgerService.class));
+                mock(UserRepository.class), mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
         ZoneId zone = ZoneId.of("Africa/Addis_Ababa");
         Instant todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant();
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(service,
@@ -62,7 +62,7 @@ class SignupRewardServiceTest {
                 Set.of(UserRole.PLAYER), Instant.now());
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
-                mock(UserRepository.class), mock(FinancialLedgerService.class));
+                mock(UserRepository.class), mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
 
         service.grantForNewPlayer(player, false);
 
@@ -76,6 +76,7 @@ class SignupRewardServiceTest {
         WalletRepository wallets = mock(WalletRepository.class);
         WalletTransactionRepository transactions = mock(WalletTransactionRepository.class);
         UserRepository users = mock(UserRepository.class);
+        var notificationEvents = mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class);
         Instant now = Instant.now();
         SignupRewardPolicy campaign = SignupRewardPolicy.create("Referral reward",
                 SignupRewardPolicy.TriggerType.REFERRAL, true, new BigDecimal("15.00"), "ETB",
@@ -104,7 +105,7 @@ class SignupRewardServiceTest {
         });
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), notificationEvents);
 
         service.grantReferralReward(referrer, referred);
 
@@ -128,7 +129,7 @@ class SignupRewardServiceTest {
                 .thenReturn(List.of());
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
         Instant now = Instant.now();
         User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE,
                 Set.of(UserRole.PLAYER), now);
@@ -160,7 +161,7 @@ class SignupRewardServiceTest {
         referred.setReferralDetails("BREFFERED", otherReferrer);
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
 
         service.grantReferralReward(referrer, referred);
 
@@ -184,7 +185,7 @@ class SignupRewardServiceTest {
                 campaign.getEffectiveUntil())).thenReturn(new BigDecimal("99.99"));
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
         User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
                 Set.of(UserRole.PLAYER), now);
 
@@ -202,6 +203,7 @@ class SignupRewardServiceTest {
         WalletRepository wallets = mock(WalletRepository.class);
         WalletTransactionRepository transactions = mock(WalletTransactionRepository.class);
         UserRepository users = mock(UserRepository.class);
+        var notificationEvents = mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class);
         Instant now = Instant.now();
         SignupRewardPolicy campaign = SignupRewardPolicy.create("Wallet credit reward",
                 SignupRewardPolicy.TriggerType.WALLET_CREDIT, true, new BigDecimal("10.00"),
@@ -228,7 +230,7 @@ class SignupRewardServiceTest {
         });
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), notificationEvents);
 
         service.grantWalletCreditReward(player);
 
@@ -241,6 +243,11 @@ class SignupRewardServiceTest {
                 entry.getValue().getTransactionType());
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("10.00"), entry.getValue().getAmount());
         org.junit.jupiter.api.Assertions.assertEquals("Wallet credit reward", entry.getValue().getNote());
+        ArgumentCaptor<com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest> notification =
+                ArgumentCaptor.forClass(com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest.class);
+        verify(notificationEvents).enqueueTemplated(notification.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("WALLET_CREDIT_REWARD_GRANTED", notification.getValue().eventType());
+        org.junit.jupiter.api.Assertions.assertEquals("/wallet", notification.getValue().deepLink());
     }
 
     @Test
@@ -270,7 +277,7 @@ class SignupRewardServiceTest {
         when(grants.existsByPolicyIdAndTriggerReferenceKey(91L, "PLAYER-4")).thenReturn(true);
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
-                mock(FinancialLedgerService.class));
+                mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
 
         service.grantForNewPlayer(player);
 
@@ -299,7 +306,7 @@ class SignupRewardServiceTest {
         when(grants.existsByPolicyIdAndTriggerReferenceKey(92L, "PLAYER-4")).thenReturn(true);
         SignupRewardService service = new SignupRewardService(policies, grants, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
-                mock(UserRepository.class), mock(FinancialLedgerService.class));
+                mock(UserRepository.class), mock(FinancialLedgerService.class), mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
 
         service.grantForNewPlayer(player);
 
