@@ -479,6 +479,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/admin/wallet/signup-rewards/grants")
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-missing-promotional-campaign")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"campaignId\":999999,\"playerId\":999999}"))
                                 .andExpect(status().isNotFound())

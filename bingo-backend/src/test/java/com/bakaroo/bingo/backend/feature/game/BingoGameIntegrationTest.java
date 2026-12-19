@@ -575,10 +575,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 String purchaseAgainJson = mockMvc.perform(post("/api/v1/sessions/" + session.id() + "/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "ticket-1")
-                                .header("X-Expected-Ticket-Price", "999999.99")
-                                .header("X-Expected-Currency", "USD")
+                                .header("X-Expected-Ticket-Price", "4.00")
+                                .header("X-Expected-Currency", "ETB")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"ticketPrice\":999999.99}"))
+                                .content("{\"ticketPrice\":0.01,\"amount\":0.01}"))
                                 .andExpect(status().isCreated())
                                 .andReturn().getResponse().getContentAsString();
                 assertTrue(purchaseAgainJson.contains(ticket.getPublicTicketCode()));
