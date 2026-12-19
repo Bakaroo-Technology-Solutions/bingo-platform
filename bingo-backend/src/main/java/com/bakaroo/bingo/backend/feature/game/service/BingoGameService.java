@@ -798,9 +798,7 @@ public class BingoGameService {
                     settlementReconciliation.inspect(sessionId);
             if (!reconciliation.reconciled()) {
                 if (actor != null) {
-                    auditLogService.recordFailure(actor, "SESSION_SETTLEMENT_BLOCKED_RECONCILIATION",
-                            "GAME_SESSION", sessionId, "Financial reconciliation exceptions require audited remediation",
-                            null, Map.of("exceptions", reconciliation.exceptions()));
+                    scheduleSettlementReconciliationAudit(actor, sessionId, reconciliation.exceptions());
                 }
                 throw new ConflictException("SESSION_FINANCIAL_RECONCILIATION_REQUIRED",
                         "Financial reconciliation exceptions must be reviewed and explicitly remediated before settlement");
@@ -1687,6 +1685,21 @@ public class BingoGameService {
                 } catch (RuntimeException failure) {
                     log.warn("Could not schedule game reminders after ticket purchase for session {}", sessionId,
                             failure);
+                }
+            }
+        });
+    }
+
+    private void scheduleSettlementReconciliationAudit(User actor, Long sessionId, Map<String, Long> exceptions) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                try {
+                    auditLogService.recordFailure(actor, "SESSION_SETTLEMENT_BLOCKED_RECONCILIATION",
+                            "GAME_SESSION", sessionId, "Financial reconciliation exceptions require audited remediation",
+                            null, Map.of("exceptions", exceptions));
+                } catch (RuntimeException failure) {
+                    log.error("Could not record settlement reconciliation failure for session {}", sessionId, failure);
                 }
             }
         });
