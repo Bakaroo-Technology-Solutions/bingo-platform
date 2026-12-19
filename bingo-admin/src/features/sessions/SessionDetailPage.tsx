@@ -62,13 +62,7 @@ const transitionActionLabels: Record<string, string> = {
 };
 
 function availableTransitions(session: GameSessionResponse) {
-  let transitions = allowedStates[session.state] ?? [];
-  if (
-    session.state === "OPEN" &&
-    !isScheduledStartInFuture(session.scheduledStartAt)
-  ) {
-    transitions = transitions.filter((state) => state !== "STARTED");
-  }
+  const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
       state !== "CANCELLED" || canCancelSession(session),
@@ -301,11 +295,15 @@ export function SessionDetailPage() {
       setPendingState(null);
       setStateError(null);
     },
-    onError: (error) =>
+    onError: (error, nextState) => {
       setStateError(
         getUserFacingErrorMessage(error) ??
           "Something went wrong. Please try again.",
-      ),
+      );
+      if (nextState === "STARTED") {
+        setPendingState(nextState);
+      }
+    },
   });
 
   const session: GameSessionResponse | undefined = sessionQuery.data;
@@ -594,7 +592,11 @@ export function SessionDetailPage() {
                       disabled={stateMutation.isPending}
                       onClick={() => {
                         setStateError(null);
-                        setPendingState(nextState);
+                        if (nextState === "STARTED") {
+                          stateMutation.mutate(nextState);
+                        } else {
+                          setPendingState(nextState);
+                        }
                       }}
                     >
                       {transitionActionLabels[nextState]

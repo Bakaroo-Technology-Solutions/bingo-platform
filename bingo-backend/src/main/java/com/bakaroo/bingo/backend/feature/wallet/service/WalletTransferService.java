@@ -70,6 +70,7 @@ public class WalletTransferService {
     private final BusinessProperties businessProperties;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final SignupRewardService signupRewardService;
 
     public WalletTransferService(UserRepository userRepository,
             WalletRepository walletRepository,
@@ -83,7 +84,8 @@ public class WalletTransferService {
             ObjectMapper objectMapper,
             BusinessProperties businessProperties,
             FinancialLedgerService financialLedgerService,
-            NotificationEventService notificationEvents) {
+            NotificationEventService notificationEvents,
+            SignupRewardService signupRewardService) {
         this.userRepository = userRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -97,6 +99,7 @@ public class WalletTransferService {
         this.businessProperties = businessProperties;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.signupRewardService = signupRewardService;
     }
 
     @Transactional(readOnly = true)
@@ -348,6 +351,7 @@ public class WalletTransferService {
                 request.note(),
                 metadataJson,
                 now));
+        signupRewardService.releaseEligibleSignupRewards(recipient);
         financialLedgerService.post(new FinancialLedgerPosting(
                 "WALLET_TRANSFER",
                 transfer.getId().toString(),

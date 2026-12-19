@@ -13,6 +13,17 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
     @Query("""
             select coalesce(sum(t.amount), 0) from WalletTransaction t
             where t.wallet.owner.id = :ownerId
+                and t.currency = :currency
+                and t.transactionType in (
+                    com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType.DEPOSIT_CREDIT,
+                    com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType.WALLET_TRANSFER_CREDIT)
+            """)
+    java.math.BigDecimal sumSignupRewardQualifyingCredits(@Param("ownerId") Long ownerId,
+            @Param("currency") String currency);
+
+    @Query("""
+            select coalesce(sum(t.amount), 0) from WalletTransaction t
+            where t.wallet.owner.id = :ownerId
                 and t.transactionType = com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType.DEPOSIT_CREDIT
                 and t.currency = 'ETB'
                 and t.createdAt >= :effectiveFrom

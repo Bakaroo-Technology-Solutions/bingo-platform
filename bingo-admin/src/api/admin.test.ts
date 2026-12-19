@@ -656,7 +656,7 @@ describe("admin API client", () => {
     };
 
     await Promise.all([
-      adminApi.updateScheduledSessionStartPolicy(15, "Reason", 2, "policy-key"),
+      adminApi.updateScheduledSessionStartPolicy(15, 80, "Reason", 2, "policy-key"),
       adminApi.savePlayerAppSettings(appSettings),
       adminApi.createPlayerAnnouncement(announcement),
       adminApi.updatePlayerAnnouncement(18, announcement),
@@ -681,6 +681,11 @@ describe("admin API client", () => {
       adminApi.awardPromotionalReward(4, 8),
     ]);
 
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/game-policy/scheduled-start",
+      { gracePeriodMinutes: 15, minimumTicketSalesPercentage: 80, reason: "Reason", version: 2 },
+      { headers: { "Idempotency-Key": "policy-key" } },
+    );
     expect(httpMock.post.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
       "/api/v1/admin/player-app/messages",
       "/api/v1/admin/player-app/messages/18/image",

@@ -58,6 +58,26 @@ public class RoomSessionCadenceService {
                 .ifPresent(scheduled -> publishNext(room, sessions.saveAndFlush(createSession(room, scheduled))));
     }
 
+    @Transactional
+    public boolean deferSessionToNextCadence(GameSession session, Instant after) {
+        BingoRoom room = rooms.findByIdForUpdate(session.getRoom().getId()).orElse(null);
+        if (room == null || !room.isActive()) return false;
+        Optional<Instant> next = nextTime(room, session.getScheduledStartAt(), after);
+        while (next.isPresent()) {
+            GameSession conflicting = sessions.findByRoomIdAndScheduledStartAt(room.getId(), next.get())
+                    .orElse(null);
+            if (conflicting == null || conflicting.getId().equals(session.getId())) {
+                session.setScheduledStartAt(next.get());
+                if (session.isAutoScheduled()) {
+                    session.setSessionName(sessionName(room, next.get()));
+                }
+                return true;
+            }
+            next = nextTime(room, session.getScheduledStartAt(), next.get());
+        }
+        return false;
+    }
+
     private void publishNext(BingoRoom room, GameSession session) {
         if (room.isPrivateRoom() || session.getState() != GameSessionState.OPEN) return;
         notifications.enqueueTemplatedForActivePlayers(new TemplatedNotificationEventRequest(

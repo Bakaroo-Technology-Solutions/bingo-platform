@@ -241,6 +241,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletTransactionRepository.deleteAll();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 signupRewardGrantRepository.deleteAll();
                 signupRewardPolicyRepository.deleteAll();
                 walletTransferRepository.deleteAll();
@@ -1887,7 +1888,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void signupRewardIsGrantedOnRegistrationAndRecordedOnce() throws Exception {
+        void signupRewardRemainsPendingUntilQualifiedFunding() throws Exception {
                 String phone = "0911000103";
 
                 mockMvc.perform(post("/api/v1/auth/register")
@@ -1904,20 +1905,19 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
                 User newPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phone)).orElseThrow();
                 Wallet wallet = walletRepository.findByOwnerId(newPlayer.getId()).orElseThrow();
-                assertEquals(new BigDecimal("25.00"), wallet.getPromotionalBalance());
-                assertEquals(new BigDecimal("25.00"), wallet.getTotalBalance());
-                assertEquals(1L, signupRewardGrantRepository.count());
-                assertEquals(1L, walletTransactionRepository.count());
-                assertEquals(1L, jdbcTemplate.queryForObject("""
+                assertEquals(new BigDecimal("0.00"), wallet.getPromotionalBalance());
+                assertEquals(new BigDecimal("0.00"), wallet.getTotalBalance());
+                assertEquals(0L, signupRewardGrantRepository.count());
+                assertEquals(0L, walletTransactionRepository.count());
+                assertEquals(0L, jdbcTemplate.queryForObject("""
                                 select count(*) from notification_events e
                                 join notifications n on n.event_id=e.id
                                 join notification_recipients r on r.notification_id=n.id
                                 where e.event_type='SIGNUP_REWARD_CREDITED' and r.user_id=?
                                 """, Long.class, newPlayer.getId()));
-                assertEquals(WalletTransactionType.SIGNUP_REWARD_CREDIT,
-                                walletTransactionRepository.findAll().get(0).getTransactionType());
-                assertWalletSnapshot(walletTransactionRepository.findAll().get(0),
-                                "0.00", "0.00", "0.00", "25.00");
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                                "select count(*) from signup_reward_eligibilities where player_id = ?", Long.class,
+                                newPlayer.getId()));
         }
 
         @Test
@@ -1997,8 +1997,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 User concurrentPlayer = userRepository
                                 .findByNormalizedPhone(phoneNormalizer.normalize(concurrentPhone)).orElseThrow();
                 assertEquals(1L, walletRepository.countByOwnerId(concurrentPlayer.getId()));
-                assertTrue(signupRewardGrantRepository.existsByPlayerId(concurrentPlayer.getId()));
-                assertEquals(new BigDecimal("25.00"), walletRepository.findByOwnerId(concurrentPlayer.getId())
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                                "select count(*) from signup_reward_eligibilities where player_id = ?", Long.class,
+                                concurrentPlayer.getId()));
+                assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(concurrentPlayer.getId())
                                 .orElseThrow().getPromotionalBalance());
         }
 

@@ -42,6 +42,7 @@ export interface AdminUserProfile {
 
 export interface ScheduledSessionStartPolicyResponse {
   gracePeriodMinutes: number;
+  minimumTicketSalesPercentage: number;
   version: number;
   reason: string;
   changedByUserId: number | null;
@@ -128,13 +129,14 @@ export async function scheduledSessionStartPolicy() {
 
 export async function updateScheduledSessionStartPolicy(
   gracePeriodMinutes: number,
+  minimumTicketSalesPercentage: number,
   reason: string,
   version: number,
   idempotencyKey: string,
 ) {
   const { data } = await http.put<ScheduledSessionStartPolicyResponse>(
     "/api/v1/admin/game-policy/scheduled-start",
-    { gracePeriodMinutes, reason, version },
+    { gracePeriodMinutes, minimumTicketSalesPercentage, reason, version },
     { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return data;

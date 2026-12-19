@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
   sessionDetail,
   sessionDraws,
   sessionWinners,
+  updateSessionState,
 } from "../../api/admin";
 import { SessionDetailPage } from "./SessionDetailPage";
 
@@ -128,7 +130,7 @@ describe("SessionDetailPage automatic draws", () => {
     expect(playerDetail).toHaveBeenCalledWith(25);
   });
 
-  it("shows Edit instead of Start when an open session's scheduled start has passed", async () => {
+  it("keeps manual Start available when an open session's scheduled start has passed", async () => {
     vi.mocked(sessionDetail).mockResolvedValue({
       ...sessionFixture("OPEN"),
       scheduledStartAt: new Date(Date.now() - 60_000).toISOString(),
@@ -151,8 +153,41 @@ describe("SessionDetailPage automatic draws", () => {
       "href",
       "/sessions/9/edit",
     );
-    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("allows manual start before an open session's scheduled start", async () => {
+    const user = userEvent.setup();
+    vi.mocked(sessionDetail).mockResolvedValue({
+      ...sessionFixture("OPEN"),
+      scheduledStartAt: "2099-10-25T10:00:00Z",
+      startedAt: null,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/9"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId("session-transition-started"));
+
+    await waitFor(() =>
+      expect(updateSessionState).toHaveBeenCalledWith(
+        9,
+        "STARTED",
+        0,
+        expect.any(String),
+      ),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("previews configured patterns from session details", async () => {
