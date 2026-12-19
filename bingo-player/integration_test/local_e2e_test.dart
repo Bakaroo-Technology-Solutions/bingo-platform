@@ -13,6 +13,10 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   const phase = String.fromEnvironment('BINGO_E2E_PHASE', defaultValue: 'all');
+  const allowSupportTicketCreation = String.fromEnvironment(
+    'BINGO_E2E_ALLOW_SUPPORT_TICKET_CREATION',
+    defaultValue: 'false',
+  );
   const runId = String.fromEnvironment(
     'BINGO_E2E_RUN_ID',
     defaultValue: 'local',
@@ -260,14 +264,12 @@ void main() {
       primaryPhone,
       primaryPassword,
     );
-    final primaryWallet =
-        (await backendJson(
-              apiBaseUrl,
-              'GET',
-              '/api/v1/wallet/transactions?page=0&size=50',
-              token: primaryLogin['accessToken'] as String,
-            ))
-            as Map<String, dynamic>;
+    final primaryWallet = (await backendJson(
+      apiBaseUrl,
+      'GET',
+      '/api/v1/wallet/transactions?page=0&size=50',
+      token: primaryLogin['accessToken'] as String,
+    )) as Map<String, dynamic>;
     final primaryTransactions = (primaryWallet['content'] as List<dynamic>)
         .cast<Map<String, dynamic>>();
     expect(
@@ -287,6 +289,20 @@ void main() {
   testWidgets('player creates support ticket from the app', (tester) async {
     if (!phaseEnabled(phase, 'support')) {
       return;
+    }
+    if (phase != 'support' || allowSupportTicketCreation != 'true') {
+      if (phase == 'all') {
+        print(
+          'Skipping support ticket creation. Set '
+          'BINGO_E2E_PHASE=support and '
+          'BINGO_E2E_ALLOW_SUPPORT_TICKET_CREATION=true to create a real ticket.',
+        );
+        return;
+      }
+      fail(
+        'Set BINGO_E2E_ALLOW_SUPPORT_TICKET_CREATION=true to create a '
+        'support ticket against API_BASE_URL.',
+      );
     }
 
     requirePrimaryCredentials(primaryPhone, primaryPassword);
@@ -337,30 +353,26 @@ void main() {
       primaryPhone,
       primaryPassword,
     );
-    final ticketsResponse =
-        await backendJson(
-              apiBaseUrl,
-              'GET',
-              '/api/v1/sessions/$sessionId/my-tickets?page=0&size=20',
-              token: loginResponse['accessToken'] as String,
-            )
-            as Map<String, dynamic>;
+    final ticketsResponse = await backendJson(
+      apiBaseUrl,
+      'GET',
+      '/api/v1/sessions/$sessionId/my-tickets?page=0&size=20',
+      token: loginResponse['accessToken'] as String,
+    ) as Map<String, dynamic>;
     final tickets = (ticketsResponse['content'] as List<dynamic>)
         .cast<Map<String, dynamic>>();
     if (tickets.isEmpty) {
       fail('No tickets found for session $sessionId');
     }
     final ticketId = tickets.first['id'] as num;
-    final claimResponse =
-        await backendJson(
-              apiBaseUrl,
-              'POST',
-              '/api/v1/tickets/$ticketId/win-claims',
-              token: loginResponse['accessToken'] as String,
-              body: {'claimedPattern': 'LINE'},
-              idempotencyKey: '$runId:claim:$ticketId',
-            )
-            as Map<String, dynamic>;
+    final claimResponse = await backendJson(
+      apiBaseUrl,
+      'POST',
+      '/api/v1/tickets/$ticketId/win-claims',
+      token: loginResponse['accessToken'] as String,
+      body: {'claimedPattern': 'LINE'},
+      idempotencyKey: '$runId:claim:$ticketId',
+    ) as Map<String, dynamic>;
 
     expect(claimResponse['status'], 'PENDING_REVIEW');
 
@@ -650,12 +662,11 @@ Future<Map<String, dynamic>> backendLogin(
   String password,
 ) async {
   return (await backendJson(
-        baseUrl,
-        'POST',
-        '/api/v1/auth/login',
-        body: {'phoneNumber': phoneNumber, 'password': password},
-      ))
-      as Map<String, dynamic>;
+    baseUrl,
+    'POST',
+    '/api/v1/auth/login',
+    body: {'phoneNumber': phoneNumber, 'password': password},
+  )) as Map<String, dynamic>;
 }
 
 Future<dynamic> backendJson(
