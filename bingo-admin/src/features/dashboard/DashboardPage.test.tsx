@@ -358,9 +358,9 @@ describe("DashboardPage", () => {
     render(<DashboardPage />, { wrapper: createWrapper });
 
     expect(await screen.findByText(/Unable to load financial overview/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Gross gaming revenue today/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Gaming result today/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("link", { name: /Gross gaming revenue today/ })).toHaveTextContent("ETB 60.00");
+    expect(await screen.findByRole("link", { name: /Gaming result today/ })).toHaveTextContent("ETB 60.00");
   });
 
   it("shows system-health errors, retries, and does not turn unknown evidence into zero", async () => {
@@ -371,8 +371,9 @@ describe("DashboardPage", () => {
     const health = await screen.findByRole("region", { name: "System health and operational alerts" });
     expect(within(health).getByText(/Unable to load system health/)).toBeInTheDocument();
     await userEvent.click(within(health).getByRole("button", { name: "Retry" }));
-    expect(await within(health).findByText("No recent delivery evidence")).toBeInTheDocument();
-    expect(within(health).getByRole("link", { name: /Financial reconciliation discrepancies: Critical/ }))
+    expect(await within(health).findByRole("link", { name: /Notification backlog: Warning/ }))
+      .toHaveTextContent("3");
+    expect(within(health).getByRole("link", { name: /Unbalanced or line-less journals: Critical/ }))
       .toHaveTextContent("1");
     expect(within(health).getByText("Waiting for first execution")).toBeInTheDocument();
   });
@@ -382,7 +383,7 @@ describe("DashboardPage", () => {
     render(<DashboardPage />, { wrapper: createWrapper });
 
     expect(await screen.findByText("Financial data may be out of date.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gross gaming revenue today/ })).toHaveTextContent("ETB 60.00");
+    expect(screen.getByRole("link", { name: /Gaming result today/ })).toHaveTextContent("ETB 60.00");
   });
 
   it("keeps an unavailable financial trend distinct from zero sales", async () => {
@@ -411,7 +412,7 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByRole("link", { name: /Open deposit reviews/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Pending deposit reviews/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Open win claims/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Support tickets needing response/ })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Operations overview" }))
