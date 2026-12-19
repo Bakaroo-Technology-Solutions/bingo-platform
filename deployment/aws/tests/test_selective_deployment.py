@@ -28,7 +28,8 @@ class ChangeSelectionTest(unittest.TestCase):
             ('bingo-website', 'website'),
         ]:
             with self.subTest(folder=folder):
-                self.assertEqual(changes.affected([folder + '/src/app']), {expected})
+                path = folder + ('/src/main/java/com/example/App.java' if folder == 'bingo-backend' else '/src/app.tsx')
+                self.assertEqual(changes.affected([path]), {expected})
 
     def test_deployment_mechanics_do_not_deploy_application_payloads(self):
         self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), set())
@@ -56,13 +57,13 @@ class ChangeSelectionTest(unittest.TestCase):
             git('init')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'user.name', 'Test')
-            (root / 'bingo-admin').mkdir()
-            source = root / 'bingo-admin/old.ts'
+            (root / 'bingo-admin/src').mkdir(parents=True)
+            source = root / 'bingo-admin/src/old.tsx'
             source.write_text('old')
             git('add', '.')
             git('commit', '-m', 'Initial')
-            (root / 'bingo-backend').mkdir()
-            source.rename(root / 'bingo-backend/new.java')
+            (root / 'bingo-backend/src/main/java/com/example').mkdir(parents=True)
+            source.rename(root / 'bingo-backend/src/main/java/com/example/new.java')
             git('add', '-A')
             git('commit', '-m', 'Move')
             output = root / 'outputs'
@@ -84,12 +85,12 @@ class ChangeSelectionTest(unittest.TestCase):
             git('add', '.')
             git('commit', '-m', 'Initial')
             before = git('rev-parse', 'HEAD').stdout.strip()
-            (root / 'bingo-admin').mkdir()
-            (root / 'bingo-admin/app.ts').write_text('admin')
+            (root / 'bingo-admin/src').mkdir(parents=True)
+            (root / 'bingo-admin/src/app.tsx').write_text('admin')
             git('add', '.')
             git('commit', '-m', 'Admin')
-            (root / 'bingo-backend').mkdir()
-            (root / 'bingo-backend/App.java').write_text('backend')
+            (root / 'bingo-backend/src/main/java/com/example').mkdir(parents=True)
+            (root / 'bingo-backend/src/main/java/com/example/App.java').write_text('backend')
             git('add', '.')
             git('commit', '-m', 'Backend')
             head = git('rev-parse', 'HEAD').stdout.strip()
