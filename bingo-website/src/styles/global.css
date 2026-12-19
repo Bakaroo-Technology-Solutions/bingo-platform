@@ -779,6 +779,14 @@ canvas {
   fill: currentColor;
 }
 
+.platform-card__icon--android {
+  color: #3ddc84;
+}
+
+.platform-card__icon--iphone {
+  color: #f4f6fb;
+}
+
 .platform-card__body {
   display: grid;
   gap: 0.35rem;
@@ -798,14 +806,6 @@ canvas {
 
 .platform-link:hover {
   color: #111826;
-}
-
-.platform-card__label {
-  margin: 0;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.72rem;
 }
 
 .platform-card h3 {

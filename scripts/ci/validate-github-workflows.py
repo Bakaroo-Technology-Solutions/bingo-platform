@@ -37,6 +37,15 @@ def main():
             "automatic test and production deployments must be limited to develop and release")
     require(deploy.get("concurrency", {}).get("group") == "bingo-deploy-shared-host",
             "shared-host deployments must serialize across branches")
+    detect_job = deploy["jobs"]["detect-changes"]
+    require("environment" not in detect_job and "env" not in detect_job,
+            "change detection must run without deployment environments or secrets")
+    changes_step = next(step for step in detect_job["steps"] if step.get("name") == "Detect affected applications")
+    require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
+            "automatic deployments must detect the complete push range")
+    require(detect_job.get("outputs", {}).get("any") == "${{ steps.changes.outputs.any }}",
+            "change detection must expose whether any application needs deployment")
+
     deploy_job = deploy["jobs"]["build-and-deploy"]
     deploy_gate = deploy_job["if"]
     for required in ("Bakaroo-Technology-Solutions/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
@@ -44,6 +53,8 @@ def main():
         require(required in deploy_gate, f"deploy job gate is missing {required}")
     require("refs/heads/main" not in deploy_gate,
             "application deployment must promote production from release, not main")
+    require("needs.detect-changes.outputs.any == 'true'" in deploy_gate,
+            "deployment must be skipped when change detection finds no application changes")
     environment_expression = "${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}"
     require(deploy_job.get("environment") == environment_expression,
             "develop must use the test environment and release must use prod")
@@ -66,9 +77,6 @@ def main():
     ssh_step = next(step for step in deploy_job["steps"] if step.get("name") == "Configure SSH")
     require('ssh-keyscan -T 20 -H "$DEPLOY_HOST"' in ssh_step["run"],
             "deployment must obtain the SSH host key for the existing Lightsail host")
-    changes_step = next(step for step in deploy_job["steps"] if step.get("name") == "Detect affected applications")
-    require("github.event.before" in changes_step["env"]["GITHUB_EVENT_BEFORE"],
-            "automatic deployments must detect the complete push range")
     require("APP_GAME_PAYOUTS_ENABLED" not in deploy_job["env"]
             and not any(step.get("name") == "Require payouts enabled before production promotion"
                         for step in deploy_job["steps"]),
@@ -130,8 +138,16 @@ def main():
             "iOS TestFlight uploads must fail if the selected SDK is below iOS 27")
 
     publishing_workflows = {
-        "bingo-player-android-internal-testing.yml": "ANDROID_PACKAGE_NAME",
-        "bingo-player-ios-testflight.yml": "IOS_BUNDLE_ID",
+        "bingo-player-android-internal-testing.yml": (
+            "ANDROID_PACKAGE_NAME",
+            {"bingo-player/lib/**", "bingo-player/assets/**", "bingo-player/android/**",
+             "bingo-player/pubspec.yaml", "bingo-player/pubspec.lock", "bingo-player/l10n.yaml"},
+        ),
+        "bingo-player-ios-testflight.yml": (
+            "IOS_BUNDLE_ID",
+            {"bingo-player/lib/**", "bingo-player/assets/**", "bingo-player/ios/**",
+             "bingo-player/pubspec.yaml", "bingo-player/pubspec.lock", "bingo-player/l10n.yaml"},
+        ),
     }
     publishing_app_ids = {
         "bingo-player-android-internal-testing.yml": {
@@ -143,14 +159,14 @@ def main():
             "release": "com.bakaroo.bingo.bingoApp",
         },
     }
-    for name, app_id_variable in publishing_workflows.items():
+    for name, (app_id_variable, expected_paths) in publishing_workflows.items():
         workflow = workflows[name]
         require(set(workflow["on"]) == {"push", "workflow_dispatch"},
                 f"{name}: store uploads must run on branch pushes and manual dispatch")
         require(workflow["on"]["push"].get("branches") == ["develop", "release"],
                 f"{name}: uploads must be limited to develop and release")
-        require("bingo-player/**" in workflow["on"]["push"].get("paths", []),
-                f"{name}: mobile changes must trigger store uploads")
+        require(set(workflow["on"]["push"].get("paths", [])) == expected_paths,
+                f"{name}: only that platform's packaged app inputs should trigger store uploads")
         job = next(iter(workflow["jobs"].values()))
         for required in (
             "Bakaroo-Technology-Solutions/bingo-platform",

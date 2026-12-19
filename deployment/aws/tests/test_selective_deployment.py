@@ -28,15 +28,26 @@ class ChangeSelectionTest(unittest.TestCase):
             ('bingo-website', 'website'),
         ]:
             with self.subTest(folder=folder):
-                self.assertEqual(changes.affected([folder + '/src/app']), {expected})
+                path = folder + ('/src/main/java/com/example/App.java' if folder == 'bingo-backend' else '/src/app.tsx')
+                self.assertEqual(changes.affected([path]), {expected})
 
-    def test_shared_and_backend_deployment_changes(self):
-        self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), {'backend'})
-        self.assertEqual(changes.affected(['deployment/aws/deploy-frontend.sh']), {'admin', 'website'})
-        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), {'backend', 'admin', 'website'})
+    def test_deployment_mechanics_do_not_deploy_application_payloads(self):
+        self.assertEqual(changes.affected(['deployment/aws/deploy-backend.sh']), set())
+        self.assertEqual(changes.affected(['deployment/aws/deploy-frontend.sh']), set())
+        self.assertEqual(changes.affected(['.github/workflows/deploy.yml']), set())
 
     def test_docs_and_mobile_do_not_deploy(self):
-        self.assertEqual(changes.affected(['docs/setup.md', 'bingo-admin/README.md', 'bingo-player/lib/main.dart']), set())
+        self.assertEqual(changes.affected([
+            'docs/setup.md', 'bingo-admin/README.md', 'bingo-admin/src/components/StatusState.test.tsx',
+            'bingo-website/scripts/validate-links.ts', 'bingo-player/lib/main.dart',
+        ]), set())
+
+    def test_application_payload_changes_select_only_the_affected_app(self):
+        self.assertEqual(changes.affected([
+            'bingo-backend/src/main/java/com/example/Application.java',
+            'bingo-admin/src/features/games/GamePage.tsx',
+            'bingo-website/src/pages/download.astro',
+        ]), {'backend', 'admin', 'website'})
 
     def test_git_diff_includes_deleted_and_renamed_application_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -46,13 +57,13 @@ class ChangeSelectionTest(unittest.TestCase):
             git('init')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'user.name', 'Test')
-            (root / 'bingo-admin').mkdir()
-            source = root / 'bingo-admin/old.ts'
+            (root / 'bingo-admin/src').mkdir(parents=True)
+            source = root / 'bingo-admin/src/old.tsx'
             source.write_text('old')
             git('add', '.')
             git('commit', '-m', 'Initial')
-            (root / 'bingo-backend').mkdir()
-            source.rename(root / 'bingo-backend/new.java')
+            (root / 'bingo-backend/src/main/java/com/example').mkdir(parents=True)
+            source.rename(root / 'bingo-backend/src/main/java/com/example/new.java')
             git('add', '-A')
             git('commit', '-m', 'Move')
             output = root / 'outputs'
@@ -74,12 +85,12 @@ class ChangeSelectionTest(unittest.TestCase):
             git('add', '.')
             git('commit', '-m', 'Initial')
             before = git('rev-parse', 'HEAD').stdout.strip()
-            (root / 'bingo-admin').mkdir()
-            (root / 'bingo-admin/app.ts').write_text('admin')
+            (root / 'bingo-admin/src').mkdir(parents=True)
+            (root / 'bingo-admin/src/app.tsx').write_text('admin')
             git('add', '.')
             git('commit', '-m', 'Admin')
-            (root / 'bingo-backend').mkdir()
-            (root / 'bingo-backend/App.java').write_text('backend')
+            (root / 'bingo-backend/src/main/java/com/example').mkdir(parents=True)
+            (root / 'bingo-backend/src/main/java/com/example/App.java').write_text('backend')
             git('add', '.')
             git('commit', '-m', 'Backend')
             head = git('rev-parse', 'HEAD').stdout.strip()

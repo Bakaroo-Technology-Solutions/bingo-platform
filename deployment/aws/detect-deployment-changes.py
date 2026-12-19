@@ -1,31 +1,41 @@
 """Select independently deployable applications from a merged commit's diff."""
 import argparse
 import os
+import re
 import subprocess
-from pathlib import Path
 
 
 def affected(paths):
     selected = set()
     for path in paths:
-        if path.endswith('.md') or path.startswith('docs/'):
-            continue
-        for folder, target in [
-            ('bingo-backend/', 'backend'),
-            ('bingo-admin/', 'admin'),
-            ('bingo-website/', 'website'),
-        ]:
-            if path.startswith(folder):
-                selected.add(target)
-        if path == '.github/workflows/deploy.yml':
-            selected.update(('backend', 'admin', 'website'))
-        elif path.startswith('deployment/aws/'):
-            if Path(path).name in ('deploy-backend.sh', 'bingo-backend.service', 'setup-rds-truststore.sh'):
-                selected.add('backend')
-            elif Path(path).name == 'deploy-frontend.sh':
-                selected.update(('admin', 'website'))
-            else:
-                selected.update(('backend', 'admin', 'website'))
+        if path.startswith('bingo-backend/src/main/') or path in {
+            'bingo-backend/pom.xml', 'bingo-backend/openapi.json',
+        }:
+            selected.add('backend')
+        elif path.startswith('bingo-admin/'):
+            relative = path.removeprefix('bingo-admin/')
+            build_inputs = (
+                'src/', 'public/',
+            )
+            root_inputs = {
+                'index.html', 'package.json', 'package-lock.json', 'vite.config.ts',
+                'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'eslint.config.js',
+            }
+            is_test_path = (
+                relative.startswith(('src/test/', 'src/tests/', 'src/__tests__/'))
+                or '/__tests__/' in f'/{relative}/'
+            )
+            if (relative.startswith(build_inputs) and not is_test_path
+                    and not re.search(r'(^|/)([^/]*\.)?(test|spec)\.[^/]+$', relative)):
+                selected.add('admin')
+            elif relative in root_inputs:
+                selected.add('admin')
+        elif path.startswith('bingo-website/'):
+            relative = path.removeprefix('bingo-website/')
+            if relative.startswith(('src/', 'public/')):
+                selected.add('website')
+            elif relative in {'package.json', 'package-lock.json', 'astro.config.mjs', 'tsconfig.json'}:
+                selected.add('website')
     return selected
 
 

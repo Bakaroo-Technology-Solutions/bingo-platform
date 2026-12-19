@@ -15,10 +15,9 @@ for app in "${apps[@]}"; do
   [[ "$build_number" =~ ^[1-9][0-9]*$ ]] || { echo 'A positive BINGO_BUILD_NUMBER is required' >&2; exit 1; }
   if [[ "$PLATFORM" == android ]]; then
     python3 "$ROOT/deployment/mobile/prepare-android-signing.py" "$app"
-    purchase_defines=()
-    firebase_defines=()
+    build_args=(--release --build-number="$build_number" --target-platform=android-arm,android-arm64,android-x64 --target=lib/main.dart)
     if [[ "$app" == bingo-player ]]; then
-      purchase_defines+=(--dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true)
+      build_args+=(--dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true)
       if [[ -n "${FIREBASE_PROJECT_ID:-}${FIREBASE_API_KEY:-}${FIREBASE_APP_ID:-}${FIREBASE_MESSAGING_SENDER_ID:-}" ]]; then
         for key in FIREBASE_PROJECT_ID FIREBASE_API_KEY FIREBASE_APP_ID FIREBASE_MESSAGING_SENDER_ID; do
           [[ -n "${!key:-}" ]] || { echo "Missing Firebase Android setting: $key" >&2; exit 1; }
@@ -46,13 +45,13 @@ configuration = {
 with open('android/app/google-services.json', 'w', encoding='utf-8') as stream:
     json.dump(configuration, stream)
 PYFIREBASE
-        firebase_defines+=(--dart-define=FIREBASE_API_KEY="$FIREBASE_API_KEY")
-        firebase_defines+=(--dart-define=FIREBASE_APP_ID="$FIREBASE_APP_ID")
-        firebase_defines+=(--dart-define=FIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID")
-        firebase_defines+=(--dart-define=FIREBASE_MESSAGING_SENDER_ID="$FIREBASE_MESSAGING_SENDER_ID")
+        build_args+=(--dart-define=FIREBASE_API_KEY="$FIREBASE_API_KEY")
+        build_args+=(--dart-define=FIREBASE_APP_ID="$FIREBASE_APP_ID")
+        build_args+=(--dart-define=FIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID")
+        build_args+=(--dart-define=FIREBASE_MESSAGING_SENDER_ID="$FIREBASE_MESSAGING_SENDER_ID")
       fi
     fi
-    flutter build apk --release --build-number="$build_number" --target-platform=android-arm,android-arm64,android-x64 --target=lib/main.dart "${purchase_defines[@]}" "${firebase_defines[@]}" --dart-define-from-file="$ROOT/deployment/mobile/production.json"
+    flutter build apk "${build_args[@]}" --dart-define-from-file="$ROOT/deployment/mobile/production.json"
     python3 "$ROOT/deployment/mobile/verify-android-package.py" build/app/outputs/flutter-apk/app-release.apk "$app" --previous "$output/$app-android.apk" --report "$output/$app-android.compatibility.json"
     cp build/app/outputs/flutter-apk/app-release.apk "$output/$app-android.apk"
     (cd "$output" && shasum -a 256 "$app-android.apk" > "$app-android.apk.sha256")
