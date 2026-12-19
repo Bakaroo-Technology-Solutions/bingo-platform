@@ -62,7 +62,7 @@ const transitionActionLabels: Record<string, string> = {
 };
 
 function availableTransitions(session: GameSessionResponse) {
-  let transitions = allowedStates[session.state] ?? [];
+  const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
       state !== "CANCELLED" || canCancelSession(session),

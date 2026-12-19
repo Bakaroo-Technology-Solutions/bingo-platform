@@ -84,7 +84,7 @@ function availableTransitions(session: {
   ticketCount: number;
   drawCount: number;
 }) {
-  let transitions = allowedStates[session.state] ?? [];
+  const transitions = allowedStates[session.state] ?? [];
   return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 
