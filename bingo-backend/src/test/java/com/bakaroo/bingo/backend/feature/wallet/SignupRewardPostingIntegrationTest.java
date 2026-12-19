@@ -225,12 +225,15 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 .orElseThrow();
         User secondPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(SECOND_REGISTER_PHONE))
                 .orElseThrow();
-        assertEquals(new BigDecimal("25.00"), walletRepository.findByOwnerId(firstPlayer.getId()).orElseThrow()
+        assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(firstPlayer.getId()).orElseThrow()
                 .getPromotionalBalance());
         assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(secondPlayer.getId()).orElseThrow()
                 .getPromotionalBalance());
-        assertEquals(initialGrantCount + 1, grantRepository.count());
-        assertEquals(initialTransactionCount + 1, transactionRepository.count());
+        assertEquals(initialGrantCount, grantRepository.count());
+        assertEquals(initialTransactionCount, transactionRepository.count());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_eligibilities where player_id = ?", Integer.class,
+                firstPlayer.getId()));
         assertEquals(1, jdbcTemplate.queryForObject(
                 "select count(*) from signup_reward_device_registrations", Integer.class));
     }
@@ -249,6 +252,28 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         assertEquals(initialGrantCount, grantRepository.count());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "select count(*) from signup_reward_device_registrations", Integer.class));
+    }
+
+    @Test
+    void signupRewardCountsApprovedDepositsAndCompletedTransfersTogether() {
+        signupRewardService.grantForNewPlayer(player);
+        Wallet wallet = walletRepository.save(Wallet.create(player, "ETB"));
+        wallet = recordCredit(wallet, WalletTransactionType.WALLET_TRANSFER_CREDIT,
+                new BigDecimal("10.00"), Instant.now());
+        wallet = recordCredit(wallet, WalletTransactionType.DEPOSIT_CREDIT,
+                new BigDecimal("14.99"), Instant.now());
+
+        signupRewardService.releaseEligibleSignupRewards(player);
+        assertEquals(0, grantsFor(activePolicy, player));
+        assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(player.getId()).orElseThrow()
+                .getPromotionalBalance());
+
+        recordCredit(wallet, WalletTransactionType.DEPOSIT_CREDIT, new BigDecimal("0.01"), Instant.now());
+        signupRewardService.releaseEligibleSignupRewards(player);
+
+        assertEquals(1, grantsFor(activePolicy, player));
+        assertEquals(new BigDecimal("25.00"), walletRepository.findByOwnerId(player.getId()).orElseThrow()
+                .getPromotionalBalance());
     }
 
     @Test
@@ -289,15 +314,20 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         BigDecimal totalBonus = walletRepository.findByOwnerId(firstPlayer.getId()).orElseThrow()
                 .getPromotionalBalance().add(walletRepository.findByOwnerId(secondPlayer.getId()).orElseThrow()
                         .getPromotionalBalance());
-        assertEquals(new BigDecimal("25.00"), totalBonus);
-        assertEquals(initialGrantCount + 1, grantRepository.count());
-        assertEquals(initialTransactionCount + 1, transactionRepository.count());
+        assertEquals(new BigDecimal("0.00"), totalBonus);
+        assertEquals(initialGrantCount, grantRepository.count());
+        assertEquals(initialTransactionCount, transactionRepository.count());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_eligibilities where player_id in (?, ?)", Integer.class,
+                firstPlayer.getId(), secondPlayer.getId()));
         assertEquals(1, jdbcTemplate.queryForObject(
                 "select count(*) from signup_reward_device_registrations", Integer.class));
     }
 
     @Test
     void signupGrantUniquenessIsPerCampaignAndRegistrationRetrySafe() {
+        Wallet fundingWallet = walletRepository.save(Wallet.create(player, "ETB"));
+        recordCredit(fundingWallet, WalletTransactionType.DEPOSIT_CREDIT, new BigDecimal("25.00"), Instant.now());
         signupRewardService.grantForNewPlayer(player);
         signupRewardService.grantForNewPlayer(player);
         assertEquals(1, grantsFor(activePolicy, player));
@@ -651,7 +681,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         BigDecimal availableAfter = availableBefore;
         BigDecimal promotionalBefore = wallet.getPromotionalBalance();
         BigDecimal promotionalAfter = promotionalBefore;
-        if (type == WalletTransactionType.DEPOSIT_CREDIT) {
+        if (type == WalletTransactionType.DEPOSIT_CREDIT
+                || type == WalletTransactionType.WALLET_TRANSFER_CREDIT) {
             availableAfter = availableBefore.add(amount);
             wallet.setAvailableBalance(availableAfter);
         } else if (type == WalletTransactionType.PROMOTIONAL_REWARD_CREDIT) {
@@ -689,6 +720,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                           select id from users where normalized_phone in (?, ?, ?, ?)))
                 """, adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
         jdbcTemplate.update("delete from signup_reward_grants where player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
+                adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
+        jdbcTemplate.update("delete from signup_reward_eligibilities where player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
                 adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);
         jdbcTemplate.update("delete from signup_reward_device_registrations where first_player_id in (select id from users where normalized_phone in (?, ?, ?, ?))",
                 adminNormalized, playerNormalized, registerNormalized, secondRegisterNormalized);

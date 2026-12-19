@@ -50,6 +50,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CompletableFuture;
@@ -219,6 +220,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletTransactionRepository.deleteAll();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 jdbcTemplate.update("delete from signup_reward_grants");
                 jdbcTemplate.update("delete from wallet_transfers");
                 jdbcTemplate.update("delete from signup_reward_policies");
@@ -507,6 +509,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         void scheduledSessionStartIsIdempotentAcrossRepeatedRecoverySweeps() {
                 var room = bingoGameService.createRoom(roomRequest("Scheduled Start Room"));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                for (int sold = 0; sold < 8; sold++) {
+                        bingoGameService.purchaseTicket(session.id(), new BingoUserPrincipal(playerUser),
+                                        UUID.randomUUID().toString());
+                }
                 Instant scheduled = session.scheduledStartAt();
 
                 assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusSeconds(1)));
@@ -524,14 +530,19 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                for (int sold = 0; sold < 8; sold++) {
+                        bingoGameService.purchaseTicket(healthy.id(), new BingoUserPrincipal(playerUser),
+                                        UUID.randomUUID().toString());
+                }
                 assertFalse(bingoGameService.getSession(underfunded.id()).funding().funded());
 
                 Instant due = healthy.scheduledStartAt().plusSeconds(2);
-                assertEquals(2, bingoGameService.startDueScheduledSessions(due));
-                assertEquals(GameSessionState.STARTED,
+                assertEquals(1, bingoGameService.startDueScheduledSessions(due));
+                assertEquals(GameSessionState.OPEN,
                         gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
                 assertEquals(GameSessionState.STARTED,
                         gameSessionRepository.findById(healthy.id()).orElseThrow().getState());
+                assertEquals(2, gameSessionRepository.findByRoomIdOrderByScheduledStartAtDesc(room.id()).size());
 
                 GameSession active = startedSession("Draw Continues Room");
                 jdbcTemplate.update("update bingo_sessions set started_at=? where id=?",

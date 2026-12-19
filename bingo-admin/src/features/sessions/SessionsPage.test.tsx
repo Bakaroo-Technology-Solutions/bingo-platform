@@ -165,7 +165,7 @@ describe("SessionsPage", () => {
     await waitFor(() => expect(listSessionsMock).toHaveBeenLastCalledWith(0, 20, "Friday", "OPEN", 4, true));
   });
 
-  it("shows Edit and Cancel instead of Start when the scheduled start has passed", async () => {
+  it("keeps manual Start available when the scheduled start has passed", async () => {
     listSessionsMock.mockResolvedValue(
       sessionPage(
         sessionFixture({
@@ -181,8 +181,21 @@ describe("SessionsPage", () => {
       "href",
       "/sessions/15/edit",
     );
-    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("allows manual start before the scheduled start time", async () => {
+    listSessionsMock.mockResolvedValue(
+      sessionPage(sessionFixture({
+        scheduledStartAt: new Date(Date.now() + 60_000).toISOString(),
+      })),
+    );
+    render(<SessionsPage />, { wrapper: createWrapper });
+
+    await screen.findByRole("article", { name: "Friday Draw" });
+
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
   });
 
   it("does not offer a settlement action after a session is closed", async () => {

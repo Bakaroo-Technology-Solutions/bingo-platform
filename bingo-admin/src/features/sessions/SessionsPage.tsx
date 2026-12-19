@@ -81,17 +81,10 @@ const transitionActionLabels: Record<string, string> = {
 
 function availableTransitions(session: {
   state: string;
-  scheduledStartAt: string;
   ticketCount: number;
   drawCount: number;
 }) {
   let transitions = allowedStates[session.state] ?? [];
-  if (
-    session.state === "OPEN" &&
-    !isScheduledStartInFuture(session.scheduledStartAt)
-  ) {
-    transitions = transitions.filter((state) => state !== "STARTED");
-  }
   return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 

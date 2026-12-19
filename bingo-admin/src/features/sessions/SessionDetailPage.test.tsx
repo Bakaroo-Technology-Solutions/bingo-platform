@@ -128,7 +128,7 @@ describe("SessionDetailPage automatic draws", () => {
     expect(playerDetail).toHaveBeenCalledWith(25);
   });
 
-  it("shows Edit instead of Start when an open session's scheduled start has passed", async () => {
+  it("keeps manual Start available when an open session's scheduled start has passed", async () => {
     vi.mocked(sessionDetail).mockResolvedValue({
       ...sessionFixture("OPEN"),
       scheduledStartAt: new Date(Date.now() - 60_000).toISOString(),
@@ -151,8 +151,30 @@ describe("SessionDetailPage automatic draws", () => {
       "href",
       "/sessions/9/edit",
     );
-    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("allows manual start before an open session's scheduled start", async () => {
+    vi.mocked(sessionDetail).mockResolvedValue({
+      ...sessionFixture("OPEN"),
+      scheduledStartAt: "2099-10-25T10:00:00Z",
+      startedAt: null,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/9"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("session-transition-started")).toBeEnabled();
   });
 
   it("previews configured patterns from session details", async () => {

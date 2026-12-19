@@ -832,6 +832,7 @@ public class BingoGameService {
     /** Starts every due OPEN session under its row lock; repeat sweeps and manual start races are harmless. */
     public int startDueScheduledSessions(Instant now) {
         Instant graceCutoff = now.minus(Duration.ofMinutes(scheduledSessionStartPolicy.gracePeriodMinutes()));
+        int minimumTicketSalesPercentage = scheduledSessionStartPolicy.minimumTicketSalesPercentage();
         consecutiveScheduledStartFailures.entrySet().removeIf(
                 entry -> entry.getValue().scheduledStartAt().isBefore(graceCutoff));
         List<GameSession> dueSessions = gameSessionRepository
@@ -847,6 +848,23 @@ public class BingoGameService {
                     if (session == null || session.getState() != GameSessionState.OPEN
                             || session.getScheduledStartAt().isAfter(now)
                             || session.getScheduledStartAt().isBefore(graceCutoff)) return false;
+                    long ticketCount = ticketRepository.countBySessionId(sessionId);
+                    long requiredTicketCount = ((long) session.getSessionCapacitySnapshot()
+                            * minimumTicketSalesPercentage + 99L) / 100L;
+                    if (ticketCount < requiredTicketCount) {
+                        boolean deferred = roomSessionCadence.deferSessionToNextCadence(session, now);
+                        if (deferred) {
+                            log.atInfo().addKeyValue("operation", "scheduled_session_start")
+                                    .addKeyValue("outcome", "ticket_sales_below_threshold")
+                                    .addKeyValue("sessionId", sessionId)
+                                    .addKeyValue("ticketCount", ticketCount)
+                                    .addKeyValue("requiredTicketCount", requiredTicketCount)
+                                    .addKeyValue("minimumTicketSalesPercentage", minimumTicketSalesPercentage)
+                                    .addKeyValue("deferredToNextCadence", true)
+                                    .log("Scheduled session did not meet the minimum ticket sales threshold");
+                        }
+                        return false;
+                    }
                     preparePrivateGamePrizePool(session);
                     validateSessionPrizeConfiguration(session);
                     session.setState(GameSessionState.STARTED);

@@ -241,6 +241,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletTransactionRepository.deleteAll();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 signupRewardGrantRepository.deleteAll();
                 signupRewardPolicyRepository.deleteAll();
                 walletTransferRepository.deleteAll();

@@ -182,6 +182,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from financial_ledger_journals");
                 jdbcTemplate.update("delete from wallet_adjustment_requests");
                 walletTransactionRepository.deleteAll();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 jdbcTemplate.update("delete from signup_reward_grants");
                 jdbcTemplate.update("delete from wallet_transfers");
                 jdbcTemplate.update("delete from signup_reward_policies");

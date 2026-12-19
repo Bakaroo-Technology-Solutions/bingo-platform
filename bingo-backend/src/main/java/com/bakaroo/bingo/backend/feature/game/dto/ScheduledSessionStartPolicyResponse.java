@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record ScheduledSessionStartPolicyResponse(
         int gracePeriodMinutes,
+        int minimumTicketSalesPercentage,
         long version,
         String reason,
         Long changedByUserId,

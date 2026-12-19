@@ -15,6 +15,7 @@ const policyMock = vi.mocked(scheduledSessionStartPolicy);
 const updateMock = vi.mocked(updateScheduledSessionStartPolicy);
 const policy = {
   gracePeriodMinutes: 15,
+  minimumTicketSalesPercentage: 80,
   version: 3,
   reason: "Initial grace period",
   changedByUserId: null,
@@ -36,20 +37,31 @@ describe("ScheduledSessionStartPolicyPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     policyMock.mockResolvedValue(policy);
-    updateMock.mockResolvedValue({ ...policy, gracePeriodMinutes: 30, version: 4 });
+    updateMock.mockResolvedValue({
+      ...policy,
+      gracePeriodMinutes: 30,
+      minimumTicketSalesPercentage: 75,
+      version: 4,
+    });
   });
 
   it("shows the current grace period and saves a validated change with its version", async () => {
     renderPage();
     const gracePeriod = await screen.findByLabelText("Grace period in minutes");
-    expect(gracePeriod).toHaveValue(15);
+    const minimumSales = screen.getByLabelText("Minimum tickets sold (%)");
+    await waitFor(() => {
+      expect(gracePeriod).toHaveValue(15);
+      expect(minimumSales).toHaveValue(80);
+    });
 
     fireEvent.change(gracePeriod, { target: { value: "30" } });
+    fireEvent.change(minimumSales, { target: { value: "75" } });
     chooseReason("Allow more time for delayed game starts");
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
       30,
+      75,
       "Allow more time for delayed game starts",
       3,
       expect.any(String),
@@ -77,11 +89,11 @@ describe("ScheduledSessionStartPolicyPage", () => {
     chooseReason("Improve scheduler reliability");
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-    const firstKey = updateMock.mock.calls[0][3];
+    const firstKey = updateMock.mock.calls[0][4];
 
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
-    expect(updateMock.mock.calls[1][3]).toBe(firstKey);
+    expect(updateMock.mock.calls[1][4]).toBe(firstKey);
   });
 
   it("uses a fresh idempotency key after a definite client rejection", async () => {
@@ -92,10 +104,10 @@ describe("ScheduledSessionStartPolicyPage", () => {
     chooseReason("Align with operational requirements");
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-    const firstKey = updateMock.mock.calls[0][3];
+    const firstKey = updateMock.mock.calls[0][4];
 
     fireEvent.click(save);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
-    expect(updateMock.mock.calls[1][3]).not.toBe(firstKey);
+    expect(updateMock.mock.calls[1][4]).not.toBe(firstKey);
   });
 });

@@ -27,11 +27,15 @@ export function ScheduledSessionStartPolicyPage() {
     queryFn: scheduledSessionStartPolicy,
   });
   const [gracePeriod, setGracePeriod] = useState("");
+  const [minimumTicketSalesPercentage, setMinimumTicketSalesPercentage] = useState("");
   const [reason, setReason] = useState("");
   const policy = status.data;
 
   useEffect(() => {
-    if (policy) setGracePeriod(String(policy.gracePeriodMinutes));
+    if (policy) {
+      setGracePeriod(String(policy.gracePeriodMinutes));
+      setMinimumTicketSalesPercentage(String(policy.minimumTicketSalesPercentage));
+    }
   }, [policy]);
 
   const update = useMutation({
@@ -39,6 +43,7 @@ export function ScheduledSessionStartPolicyPage() {
       if (!policy) throw new Error(t("Unable to load scheduled start policy."));
       return updateScheduledSessionStartPolicy(
         Number(gracePeriod),
+        Number(minimumTicketSalesPercentage),
         reason.trim(),
         policy.version,
         key.getKey(),
@@ -58,25 +63,38 @@ export function ScheduledSessionStartPolicyPage() {
     },
   });
   const value = Number(gracePeriod);
-  const canSave = Number.isInteger(value) && value >= 1 && value <= 1440 && reason.trim().length > 0;
+  const minimumSalesValue = Number(minimumTicketSalesPercentage);
+  const canSave = Number.isInteger(value) && value >= 1 && value <= 1440
+    && Number.isInteger(minimumSalesValue) && minimumSalesValue >= 0 && minimumSalesValue <= 100
+    && reason.trim().length > 0;
   const isAdmin = session?.user.roles.includes("ADMIN") === true;
 
   return <Stack spacing={3}>
     <AdminPageHeader
       title={t("Scheduled start policy")}
-      description={t("Configure how long the scheduler will attempt to start a due game.")}
+      description={t("Configure the ticket-sales minimum for scheduled starts and the grace period for delayed starts.")}
     />
     {status.error && <Alert severity="error">
       {getUserFacingErrorMessage(status.error) ?? t("Unable to load scheduled start policy.")}
     </Alert>}
     {policy && <Card elevation={0} sx={{ maxWidth: 820, border: "1px solid", borderColor: "divider" }}>
       <CardContent><Stack spacing={2}>
-        <Typography variant="h6">{t("Scheduled start grace period")}</Typography>
+        <Typography variant="h6">{t("Scheduled start requirements")}</Typography>
         <Alert severity="info">
-          {t("Games more than {{minutes}} minutes past their scheduled start remain open for an admin to cancel or reschedule. No automatic cancellation or refund is performed.", {
+          {t("At the scheduled time, a game starts automatically only when ticket sales reach the configured percentage of capacity. Below that, the same session stays open and moves to the next room schedule when available; another game is not created. Admins can still start it immediately. Sessions past the {{minutes}}-minute grace period remain open for admin action.", {
             minutes: policy.gracePeriodMinutes,
           })}
         </Alert>
+        <TextField
+          type="number"
+          label={t("Minimum tickets sold (%)")}
+          value={minimumTicketSalesPercentage}
+          onChange={event => setMinimumTicketSalesPercentage(event.target.value)}
+          inputProps={{ min: 0, max: 100, step: 1 }}
+          helperText={t("Choose 1 to 100. Set 0 to disable the ticket-sales requirement.")}
+          sx={{ width: { xs: "100%", sm: 280 } }}
+        />
+        <Typography variant="h6">{t("Scheduled start grace period")}</Typography>
         <TextField
           type="number"
           label={t("Grace period in minutes")}

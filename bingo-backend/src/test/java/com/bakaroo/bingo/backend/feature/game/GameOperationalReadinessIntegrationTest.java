@@ -37,6 +37,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired GameWinnerService winners;
     @Autowired UserRepository users;
     @Autowired WalletRepository wallets;
+    @Autowired BingoRoomRepository rooms;
     @Autowired WalletTransactionRepository transactions;
     @Autowired TicketRepository tickets;
     @Autowired GameSessionRepository sessions;
@@ -117,6 +118,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void scheduledStartClosesTicketSales() {
+        for (int sold = 0; sold < 8; sold++) buy(one);
         Instant due = Instant.now().minusSeconds(2);
         jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
                 java.sql.Timestamp.from(due), session);
@@ -134,12 +136,15 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     void adminCanConfigureTheScheduledStartGracePeriod() {
         var current = scheduledStartPolicy.current();
         assertEquals(15, current.gracePeriodMinutes());
+        assertEquals(80, current.minimumTicketSalesPercentage());
 
         var updated = scheduledStartPolicy.update(new BingoUserPrincipal(admin),
-                new ScheduledSessionStartPolicyRequest(20, "Allow more time for delayed starts", current.version()),
+                new ScheduledSessionStartPolicyRequest(20, 75, "Allow more time for delayed starts",
+                        current.version()),
                 UUID.randomUUID().toString()).body();
 
         assertEquals(20, updated.gracePeriodMinutes());
+        assertEquals(75, updated.minimumTicketSalesPercentage());
         assertEquals(current.version() + 1, updated.version());
         assertEquals(admin.getId(), updated.changedByUserId());
     }
@@ -159,13 +164,34 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void sessionsWithinTheGracePeriodStillStartWhenFunded() {
-        buy(one);
+        for (int sold = 0; sold < 8; sold++) buy(one);
         Instant now = Instant.now();
         jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
                 java.sql.Timestamp.from(now.minusSeconds(14 * 60)), session);
 
         assertEquals(1, games.startDueScheduledSessions(now));
         assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void belowThresholdSessionMovesToNextRoomCadenceAndCanStillBeStartedManually() {
+        var roomEntity = rooms.findById(room).orElseThrow();
+        roomEntity.setScheduleRule("HOURLY");
+        rooms.saveAndFlush(roomEntity);
+        GameSession scheduledSession = sessions.findById(session).orElseThrow();
+        Instant originalStart = scheduledSession.getScheduledStartAt();
+
+        assertEquals(0, games.startDueScheduledSessions(originalStart.plusSeconds(1)));
+        GameSession deferred = sessions.findById(session).orElseThrow();
+        assertEquals(GameSessionState.OPEN, deferred.getState());
+        assertEquals(originalStart.plusSeconds(3600), deferred.getScheduledStartAt());
+        assertEquals(1, sessions.findByRoomIdOrderByScheduledStartAtDesc(room).size());
+
+        var manuallyStarted = games.updateSessionState(session,
+                new GameSessionStateUpdateRequest(GameSessionState.STARTED));
+        assertEquals(GameSessionState.STARTED, manuallyStarted.state());
+        assertTrue(manuallyStarted.startedAt().isBefore(deferred.getScheduledStartAt()));
     }
 
     @Test void createSessionHonorsCapacityOverrideWithinRoomLimitAndUsesRoomCutoffDefault() {
