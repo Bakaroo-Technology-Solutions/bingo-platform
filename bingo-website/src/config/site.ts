@@ -3,7 +3,6 @@ export type PlatformAvailability = "comingSoon" | "released";
 export interface PlatformMetadata {
   availability: PlatformAvailability;
   url: string | null;
-  label: string;
 }
 
 export interface SupportMetadata {
@@ -52,20 +51,34 @@ function readAvailability(value: string | undefined): PlatformAvailability {
   return normalized === "released" ? "released" : "comingSoon";
 }
 
+const siteUrl = readUrl(runtimeEnv.PUBLIC_SITE_URL) ?? "http://localhost:4321";
+let productionSite = false;
+try {
+  productionSite = new URL(siteUrl).hostname.toLowerCase() === "bingo.bakaroo.com";
+} catch {
+  productionSite = false;
+}
+
 export const siteConfig: SiteConfig = {
   brandName: "Sunset Bingo",
-  siteUrl: readUrl(runtimeEnv.PUBLIC_SITE_URL) ?? "http://localhost:4321",
+  siteUrl,
   indexable: runtimeEnv.PUBLIC_SITE_INDEXABLE === "true",
   platforms: {
     android: {
-      availability: readAvailability(runtimeEnv.PUBLIC_ANDROID_AVAILABILITY),
-      url: readUrl(runtimeEnv.PUBLIC_ANDROID_URL),
-      label: "Android",
+      availability: readAvailability(
+        runtimeEnv.PUBLIC_ANDROID_AVAILABILITY || (productionSite ? "released" : undefined),
+      ),
+      url:
+        readUrl(runtimeEnv.PUBLIC_ANDROID_URL) ??
+        (productionSite ? "https://bingo.bakaroo.com/download-apk" : null),
     },
     ios: {
-      availability: readAvailability(runtimeEnv.PUBLIC_IOS_AVAILABILITY),
-      url: readUrl(runtimeEnv.PUBLIC_IOS_URL),
-      label: "iPhone / iOS",
+      availability: readAvailability(
+        runtimeEnv.PUBLIC_IOS_AVAILABILITY || (productionSite ? "released" : undefined),
+      ),
+      url:
+        readUrl(runtimeEnv.PUBLIC_IOS_URL) ??
+        (productionSite ? "https://testflight.apple.com/join/uwgZa8WQ" : null),
     },
   },
   support: {

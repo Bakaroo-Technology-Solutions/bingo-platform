@@ -112,7 +112,13 @@ The workflow establishes strict SSH host checking from a runner-local
 `known_hosts` file, transfers artifacts into private temporary staging
 directories, and removes those artifacts during cleanup. The SSH deployment
 account requires passwordless `sudo`. The workflow does not alter Nginx or
-certificates, and it does not migrate database data or create DB users/grants.
+certificates or create DB users/grants. Before any production backend
+deployment can repair Flyway history or start the new backend, it creates a
+TLS-verified, compressed dump of the `bingo` database at
+`/var/backups/bingo/mysql/` and verifies the gzip stream and SHA-256 checksum.
+The dump and checksum are root-only; deployment stops if the backup cannot be
+created or verified. These host-local backups are not automatically pruned, so
+copy them to independently secured storage and manage retention there.
 For a manual backend rollout from a trusted host when production settings are
 already installed on the server, `DEPLOY_REUSE_REMOTE_ENV=true` preserves the
 remote environment file and updates only the deployment-managed APK settings;
@@ -148,7 +154,8 @@ for backend, batch, Admin, and website failures. Backend promotion is guarded
 by Flyway history checks. Failed application health checks may restore a
 previous backend artifact only when the prior artifact was healthy and the
 database schema did not advance; database migrations are never automatically
-rolled back. Take an appropriate database snapshot before risky migrations.
+rolled back. Restore a pre-migration database dump only through a deliberate
+recovery procedure after assessing writes made since the backup.
 Frontend backups are retained for recovery. Fix the cause and redeploy through
 the normal reviewed branch workflow rather than manually changing live files.
 

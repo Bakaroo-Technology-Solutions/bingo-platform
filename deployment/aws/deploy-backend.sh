@@ -162,6 +162,101 @@ bash "$incoming/setup-rds-truststore.sh"
 if [[ "$deployment_environment" == test ]]; then
   python3 "$incoming/verify-test-database.py" "$incoming/backend.env"
 fi
+backup_production_database() (
+  set -euo pipefail
+  umask 077
+  local env_file="$1"
+  local backup_directory=/var/backups/bingo/mysql
+  local config_file temporary_dump timestamp backup_file
+  command -v mysqldump >/dev/null 2>&1 || {
+    echo 'mysqldump is required; refusing production deployment without a database backup.' >&2
+    exit 1
+  }
+  [[ -f /etc/bingo/database-ca-bundle.pem ]] || {
+    echo 'RDS CA bundle is required for the production database backup.' >&2
+    exit 1
+  }
+  install -d -o root -g root -m 700 "$backup_directory"
+  config_file="$(mktemp /run/bingo-db-backup.XXXXXXXX.cnf)"
+  temporary_dump=""
+  cleanup_backup_files() {
+    rm -f -- "$config_file"
+    if [[ -n "$temporary_dump" ]]; then rm -f -- "$temporary_dump"; fi
+  }
+  trap cleanup_backup_files EXIT
+  python3 - "$env_file" "$config_file" <<'PY'
+import os
+import shlex
+import sys
+from pathlib import Path
+
+settings = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if '=' not in line or line.lstrip().startswith('#'):
+        continue
+    key, value = line.split('=', 1)
+    parsed = shlex.split(value)
+    if len(parsed) == 1:
+        settings[key] = parsed[0]
+
+required = ('MYSQL_HOST', 'MYSQL_PORT', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DATABASE')
+missing = [key for key in required if not settings.get(key)]
+if missing:
+    raise SystemExit('Production database backup settings are missing: ' + ', '.join(missing))
+if settings['MYSQL_DATABASE'] != 'bingo':
+    raise SystemExit('Refusing production database backup: MYSQL_DATABASE must be bingo.')
+if settings.get('MYSQL_SSL_MODE') != 'VERIFY_IDENTITY':
+    raise SystemExit('Production database backup requires MYSQL_SSL_MODE=VERIFY_IDENTITY.')
+if not settings['MYSQL_PORT'].isdigit():
+    raise SystemExit('MYSQL_PORT must be numeric for the production database backup.')
+
+def option_value(value):
+    if any(character in value for character in ('\n', '\r', '\0')):
+        raise SystemExit('Multiline database setting cannot be written to the MySQL client file.')
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"').replace('#', '\\#') + '"'
+
+options = {
+    'protocol': 'TCP',
+    'host': settings['MYSQL_HOST'],
+    'port': settings['MYSQL_PORT'],
+    'user': settings['MYSQL_USER'],
+    'password': settings['MYSQL_PASSWORD'],
+    'ssl-mode': 'VERIFY_IDENTITY',
+    'ssl-ca': '/etc/bingo/database-ca-bundle.pem',
+}
+with open(sys.argv[2], 'w', encoding='utf-8') as stream:
+    stream.write('[client]\n')
+    for key, value in options.items():
+        stream.write(f'{key}={option_value(value)}\n')
+os.chmod(sys.argv[2], 0o600)
+PY
+  timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  backup_file="$backup_directory/bingo-$timestamp.sql.gz"
+  [[ ! -e "$backup_file" ]] || {
+    echo "Production database backup already exists for $timestamp; refusing to overwrite it." >&2
+    exit 1
+  }
+  temporary_dump="$(mktemp "$backup_directory/.bingo-$timestamp.XXXXXXXX.sql.gz")"
+  mysqldump --defaults-extra-file="$config_file" \
+    --single-transaction --skip-lock-tables --triggers \
+    --hex-blob --no-tablespaces --set-gtid-purged=OFF --default-character-set=utf8mb4 \
+    --databases bingo | gzip -1 > "$temporary_dump"
+  gzip -t "$temporary_dump"
+  [[ -s "$temporary_dump" ]] || {
+    echo 'Production database backup is empty; refusing deployment.' >&2
+    exit 1
+  }
+  chmod 600 "$temporary_dump"
+  mv -- "$temporary_dump" "$backup_file"
+  temporary_dump=""
+  sha256sum "$backup_file" > "$backup_file.sha256"
+  chmod 600 "$backup_file.sha256"
+  sha256sum --check "$backup_file.sha256" >/dev/null
+  echo "Created verified pre-migration production database backup: $backup_file"
+)
+if [[ "$deployment_environment" == prod ]]; then
+  backup_production_database "$incoming/backend.env"
+fi
 id bingo >/dev/null 2>&1 || useradd --system --home /opt/bingo --shell /usr/sbin/nologin bingo
 python3 - "$incoming/backend.env" <<'PYFCM'
 import grp, os, shlex, stat, sys
