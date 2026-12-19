@@ -1,7 +1,6 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
-import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
@@ -38,9 +37,7 @@ class GameDrawCompletionTest {
         when(draws.save(any(DrawEvent.class))).thenAnswer(i -> i.getArgument(0));
         var manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        var properties = mock(GameProperties.class);
-        when(properties.drawInterval()).thenReturn(Duration.ofSeconds(10));
-        service = new GameLiveDrawService(sessions, draws, properties,
+        service = new GameLiveDrawService(sessions, draws,
                 events, mock(AuditLogService.class), manager, mock(RoomSessionCadenceService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
     }
@@ -115,5 +112,31 @@ class GameDrawCompletionTest {
         assertTrue(service.advanceSessionDrawIfDue(
                 42L, savedDraws.getLast().getDrawnAt().plusSeconds(10)).isPresent());
         assertEquals(12, savedDraws.getLast().getSequenceNo());
+    }
+
+    @Test
+    void usesTheSessionSnapshotForCustomIntervalsAndDisabledPauses() {
+        game.setStartedAt(now);
+        game.setDrawIntervalSeconds(5);
+        game.setPeriodicPauseEnabled(false);
+        game.setCallsBetweenPauses(2);
+        game.setPeriodicPauseIntervalSeconds(30);
+        List<DrawEvent> savedDraws = new ArrayList<>();
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L))
+                .thenAnswer(invocation -> savedDraws.isEmpty()
+                        ? Optional.empty()
+                        : Optional.of(savedDraws.getLast()));
+        when(draws.countBySessionId(42L)).thenAnswer(invocation -> (long) savedDraws.size());
+        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> {
+            DrawEvent draw = invocation.getArgument(0);
+            savedDraws.add(draw);
+            return draw;
+        });
+
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(5)).isPresent());
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(10)).isPresent());
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(14)).isEmpty());
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(15)).isPresent());
+        assertEquals(3, savedDraws.getLast().getSequenceNo());
     }
 }

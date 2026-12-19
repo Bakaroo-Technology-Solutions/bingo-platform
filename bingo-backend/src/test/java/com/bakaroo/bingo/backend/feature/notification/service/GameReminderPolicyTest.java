@@ -33,6 +33,18 @@ class GameReminderPolicyTest {
     }
 
     @Test
+    void audienceRulesAllowParticipantsButKeepPublicOptInAndPrivateMembershipSeparate() {
+        var start=Instant.parse("2026-06-01T12:00:00Z");
+        // Ticket holders and private members are represented by the registered/participant flag.
+        assertThat(eligible(start,true,true,false,false,false)).isTrue();
+        assertThat(eligible(start,false,false,true,true,true)).isTrue(); // public nonparticipant opted in
+        assertThat(eligible(start,false,false,true,false,true)).isFalse(); // public opt-out
+        assertThat(eligible(start,false,true,true,true,true)).isFalse(); // public opt-in grants no private access
+        assertThat(eligible(start,false,false,false,true,true)).isFalse(); // audience mode disabled
+        assertThat(GameReminderPolicy.isExpired(start.minusSeconds(601),start,10)).isTrue();
+    }
+
+    @Test
     void quietHoursUseConfiguredZoneAndHandleOvernightWindows() {
         // 03:00Z is 22:00 in New York during standard time.
         assertThat(GameReminderPolicy.isQuietNow(true,LocalTime.of(22,0),LocalTime.of(7,0),"America/New_York",

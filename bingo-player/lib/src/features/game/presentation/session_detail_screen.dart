@@ -458,6 +458,13 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                       if (!isPreGame)
                         LiveCallPanel(
                           draws: state.draws,
+                          drawIntervalSeconds: session.startedAt == null
+                              ? null
+                              : session.drawIntervalSeconds,
+                          periodicPauseEnabled: session.periodicPauseEnabled,
+                          callsBetweenPauses: session.callsBetweenPauses,
+                          periodicPauseIntervalSeconds:
+                              session.periodicPauseIntervalSeconds,
                           soundEnabled: ref
                               .watch(playerPreferencesProvider)
                               .soundEnabled,
@@ -669,6 +676,12 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         children: [
           LiveCallPanel(
             draws: state.draws,
+            drawIntervalSeconds: session?.startedAt == null
+                ? null
+                : session?.drawIntervalSeconds,
+            periodicPauseEnabled: session?.periodicPauseEnabled ?? false,
+            callsBetweenPauses: session?.callsBetweenPauses,
+            periodicPauseIntervalSeconds: session?.periodicPauseIntervalSeconds,
             eligibleWinCount: state.allTickets
                 .where((ticket) => ticket.eligibleClaimPatterns.isNotEmpty)
                 .length,

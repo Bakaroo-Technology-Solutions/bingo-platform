@@ -37,6 +37,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentSubmissionRe
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalRequestDto;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalReviewDto;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletWithdrawalPolicyRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PromotionalRewardGrantRequest;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
@@ -85,7 +86,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -252,6 +255,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();
                 idempotencyRecordRepository.deleteAll();
+                jdbcTemplate.update("update prize_settlement_control set updated_by_user_id = null where id = 1");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
@@ -782,6 +786,230 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 var accepted = withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("100.00"),
                                 "withdraw-policy-upper-bound");
                 assertEquals("PENDING", accepted.body().status());
+        }
+
+        @Test
+        void withdrawalReplayReturnsOriginalResponseAfterEveryPolicyLimitChanges() {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("1000.00"));
+                walletRepository.save(wallet);
+                Instant from = Instant.now().minusSeconds(10);
+                var originalPolicy = withdrawalService.savePolicy(new BingoUserPrincipal(adminUser),
+                        new WalletWithdrawalPolicyRequest(true, new BigDecimal("10.00"), new BigDecimal("100.00"),
+                                new BigDecimal("1000.00"), 10, "ETB", from, null,
+                                "Initial withdrawal policy"));
+
+                var belowNewMinimum = withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("20.00"), "withdraw-policy-replay-minimum");
+                var aboveNewDailyLimit = withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("35.00"), "withdraw-policy-replay-daily");
+                var aboveNewMaximum = withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("50.00"), "withdraw-policy-replay-maximum");
+
+                withdrawalService.setPolicyStatus(new BingoUserPrincipal(adminUser), originalPolicy.id(), false,
+                        "withdraw-policy-replay-disable");
+                withdrawalService.savePolicy(new BingoUserPrincipal(adminUser),
+                        new WalletWithdrawalPolicyRequest(true, new BigDecimal("30.00"), new BigDecimal("40.00"),
+                                new BigDecimal("1.00"), 1, "ETB", Instant.now().minusSeconds(5), null,
+                                "Tighter withdrawal policy"));
+
+                assertEquals(belowNewMinimum.body(), withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("20.00"), "withdraw-policy-replay-minimum").body());
+                assertEquals(aboveNewDailyLimit.body(), withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("35.00"), "withdraw-policy-replay-daily").body());
+                assertEquals(aboveNewMaximum.body(), withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("50.00"), "withdraw-policy-replay-maximum").body());
+
+                assertEquals(3L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(3L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(3L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL' and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class));
+                assertEquals(3, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
+                assertEquals(new BigDecimal("895.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void lostWithdrawalHttpResponseCanBeRetriedWithoutDuplicateFinancialEffects() throws Exception {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("100.00"));
+                walletRepository.save(wallet);
+                String playerToken = loginToken("0911000102", "123456");
+                String requestBody = objectMapper.writeValueAsString(withdrawalDto("40.00"));
+
+                mockMvc.perform(post("/api/v1/wallet/withdrawals")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "withdraw-lost-http-response")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(requestBody))
+                        .andExpect(status().isCreated());
+
+                var retry = mockMvc.perform(post("/api/v1/wallet/withdrawals")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "withdraw-lost-http-response")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(requestBody))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.status").value("PENDING"))
+                        .andReturn();
+                JsonNode response = objectMapper.readTree(retry.getResponse().getContentAsString());
+                Long withdrawalId = response.path("id").asLong();
+
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL' and source_id=?
+                          and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class, withdrawalId.toString()));
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
+                assertEquals(new BigDecimal("60.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void concurrentSameKeyWithdrawalSubmissionsCreateOneWithdrawalAndJournal() throws Exception {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("100.00"));
+                walletRepository.save(wallet);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                Callable<?> submit = () -> {
+                        ready.countDown();
+                        if (!start.await(10, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Timed out waiting to start concurrent withdrawals");
+                        }
+                        return withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                                withdrawalDto("40.00"), "withdraw-concurrent-same-key").body();
+                };
+                try {
+                        Future<?> first = executor.submit(submit);
+                        Future<?> second = executor.submit(submit);
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        assertEquals(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL' and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class));
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
+                assertEquals(1L, idempotencyRecordRepository.count());
+                assertEquals(new BigDecimal("60.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void withdrawalIdempotencyKeyRejectsDifferentRequestPayload() {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("100.00"));
+                walletRepository.save(wallet);
+
+                withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("20.00"),
+                        "withdraw-different-payload");
+                ConflictException exception = assertThrows(ConflictException.class,
+                        () -> withdrawalService.submit(new BingoUserPrincipal(playerUser), withdrawalDto("25.00"),
+                                "withdraw-different-payload"));
+
+                assertEquals("IDEMPOTENCY_KEY_REUSED", exception.getCode());
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL' and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class));
+                assertEquals(new BigDecimal("80.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void ledgerFailureRollsBackWithdrawalAndAllowsSameKeyRetry() {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("100.00"));
+                walletRepository.save(wallet);
+                assertEquals(1, jdbcTemplate.update(
+                        "update financial_ledger_accounts set active=false where account_code='WITHDRAWAL_PAYABLE'"));
+
+                try {
+                        ConflictException exception = assertThrows(ConflictException.class,
+                                () -> withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                                        withdrawalDto("40.00"), "withdraw-rollback-retry"));
+                        assertEquals("LEDGER_ACCOUNT_INACTIVE", exception.getCode());
+                } finally {
+                        jdbcTemplate.update(
+                                "update financial_ledger_accounts set active=true where account_code='WITHDRAWAL_PAYABLE'");
+                }
+
+                assertEquals(new BigDecimal("100.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+                assertEquals(0L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(0L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(0L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL' and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class));
+                assertEquals(0, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
+                assertEquals(0L, idempotencyRecordRepository.count());
+
+                var retry = withdrawalService.submit(new BingoUserPrincipal(playerUser),
+                        withdrawalDto("40.00"), "withdraw-rollback-retry");
+                assertEquals("PENDING", retry.body().status());
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                        "select count(*) from wallet_withdrawal_requests where player_id=?",
+                        Long.class, playerUser.getId()));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from wallet_transactions
+                        where reference_type='WALLET_WITHDRAWAL'
+                          and transaction_type='WALLET_WITHDRAWAL_DEBIT'
+                        """, Long.class));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                        select count(*) from financial_ledger_journals
+                        where source_type='WALLET_WITHDRAWAL'
+                          and source_id=? and event_type='WITHDRAWAL_REQUEST'
+                        """, Long.class, retry.body().id().toString()));
+                assertEquals(1, countPlayerNotifications("WITHDRAWAL_SUBMITTED", playerUser.getId()));
+                assertEquals(1L, idempotencyRecordRepository.count());
+                assertEquals(new BigDecimal("60.00"),
+                        walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
         }
 
         @Test
@@ -2063,6 +2291,115 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 SignupRewardPolicy.TriggerType.SIGNUP);
                 campaigns.forEach(campaign -> campaign.setEnabled(false));
                 signupRewardPolicyRepository.saveAll(campaigns);
+        }
+
+        @Test
+        void walletTransactionOperationTypeIsUniqueWhileTransferSidesMayShareOperationId() {
+                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                String operationId = "wallet-tx-unique-operation";
+                walletTransactionRepository.saveAndFlush(WalletTransaction.create(wallet, operationId,
+                                WalletTransactionType.WALLET_TRANSFER_DEBIT, BigDecimal.ONE,
+                                new BigDecimal("10.00"), new BigDecimal("9.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                                "ETB", "WALLET_TRANSFER", 1L, null, null, Instant.now()));
+                walletTransactionRepository.saveAndFlush(WalletTransaction.create(wallet, operationId,
+                                WalletTransactionType.WALLET_TRANSFER_CREDIT, BigDecimal.ONE,
+                                BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
+                                "ETB", "WALLET_TRANSFER", 1L, null, null, Instant.now()));
+
+                assertThrows(DataIntegrityViolationException.class,
+                                () -> walletTransactionRepository.saveAndFlush(WalletTransaction.create(wallet,
+                                                operationId, WalletTransactionType.WALLET_TRANSFER_DEBIT,
+                                                BigDecimal.ONE, new BigDecimal("9.00"), new BigDecimal("8.00"),
+                                                BigDecimal.ZERO, BigDecimal.ZERO, "ETB", "WALLET_TRANSFER",
+                                                1L, null, null, Instant.now())));
+        }
+
+        @Test
+        void successfulTransferReplayIgnoresLaterPolicyChanges() throws Exception {
+                String senderToken = loginToken("0911000102", "123456");
+                User recipient = userRepository.save(User.create(
+                                phoneNormalizer.normalize("0911000104"), "Replay Recipient",
+                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE,
+                                Set.of(UserRole.PLAYER), Instant.now()));
+                walletService.createWalletIfMissing(recipient);
+                Wallet senderWallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
+                senderWallet.setAvailableBalance(new BigDecimal("100.00"));
+                walletRepository.save(senderWallet);
+
+                var existingPolicies = walletTransferPolicyRepository.findAll();
+                existingPolicies.forEach(policy -> policy.setEnabled(false));
+                walletTransferPolicyRepository.saveAll(existingPolicies);
+                Instant now = Instant.now();
+                walletTransferPolicyRepository.save(WalletTransferPolicy.create(true,
+                                new BigDecimal("100.00"), new BigDecimal("500.00"), "ETB",
+                                now.minusSeconds(60), now.plusSeconds(3600), adminUser,
+                                "Idempotency replay policy", now));
+
+                String request = objectMapper.writeValueAsString(
+                                new com.bakaroo.bingo.backend.feature.wallet.dto.WalletTransferRequest(
+                                                "0911000104", new BigDecimal("10.00"), "ETB", "Replay transfer"));
+                String firstResponse = mockMvc.perform(post("/api/v1/wallet/transfers")
+                                .header("Authorization", "Bearer " + senderToken)
+                                .header("Idempotency-Key", "transfer-policy-replay")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request))
+                                .andExpect(status().isOk())
+                                .andReturn().getResponse().getContentAsString();
+                JsonNode first = objectMapper.readTree(firstResponse);
+
+                existingPolicies = walletTransferPolicyRepository.findAll();
+                existingPolicies.forEach(policy -> policy.setEnabled(false));
+                walletTransferPolicyRepository.saveAll(existingPolicies);
+                String replayResponse = mockMvc.perform(post("/api/v1/wallet/transfers")
+                                .header("Authorization", "Bearer " + senderToken)
+                                .header("Idempotency-Key", "transfer-policy-replay")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request))
+                                .andExpect(status().isOk())
+                                .andReturn().getResponse().getContentAsString();
+                JsonNode replay = objectMapper.readTree(replayResponse);
+
+                assertEquals(first.path("id").asLong(), replay.path("id").asLong());
+                assertEquals(first.path("operationId").asText(), replay.path("operationId").asText());
+                assertEquals(1L, walletTransferRepository.count());
+                assertEquals(2L, walletTransactionRepository.count());
+                assertEquals(1, jdbcTemplate.queryForObject(
+                                "select count(*) from financial_ledger_journals where source_type='WALLET_TRANSFER' "
+                                                + "and source_id=? and event_type='TRANSFER_COMPLETED'",
+                                Integer.class, first.path("id").asText()));
+        }
+
+        @Test
+        void manualPromotionalRewardReplaysAfterCampaignIsDisabled() {
+                Instant now = Instant.now();
+                SignupRewardPolicy campaign = signupRewardPolicyRepository.save(SignupRewardPolicy.create(
+                                "Manual campaign", SignupRewardPolicy.TriggerType.MANUAL, true,
+                                new BigDecimal("7.50"), "ETB", now.minusSeconds(60), now.plusSeconds(3600),
+                                adminUser, "Manual reward replay test", now));
+                var principal = new BingoUserPrincipal(adminUser);
+                var request = new PromotionalRewardGrantRequest(campaign.getId(), playerUser.getId());
+
+                var first = signupRewardService.awardManualCampaign(principal, request, "manual-reward-replay");
+                campaign.setEnabled(false);
+                signupRewardPolicyRepository.save(campaign);
+                var replay = signupRewardService.awardManualCampaign(principal, request, "manual-reward-replay");
+
+                assertEquals(HttpStatus.CREATED.value(), replay.statusCode());
+                assertEquals(first.body().id(), replay.body().id());
+                assertEquals(1L, signupRewardGrantRepository.count());
+                assertEquals(1L, walletTransactionRepository.count());
+                assertEquals(new BigDecimal("7.50"), walletRepository.findByOwnerId(playerUser.getId())
+                                .orElseThrow().getPromotionalBalance());
+                assertEquals(1, jdbcTemplate.queryForObject(
+                                "select count(*) from financial_ledger_journals "
+                                                + "where source_type='SIGNUP_REWARD_GRANT' and source_id=? "
+                                                + "and event_type='PROMOTIONAL_REWARD_GRANTED'",
+                                Integer.class, first.body().id().toString()));
+                assertEquals("IDEMPOTENCY_KEY_REUSED", assertThrows(ConflictException.class,
+                                () -> signupRewardService.awardManualCampaign(principal,
+                                                new PromotionalRewardGrantRequest(campaign.getId(),
+                                                                playerUser.getId() + 1),
+                                                "manual-reward-replay")).getCode());
         }
 
         @Test

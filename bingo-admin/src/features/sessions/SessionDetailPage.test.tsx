@@ -8,6 +8,7 @@ import {
   postDraw,
   sessionDetail,
   sessionDraws,
+  sessionSettlementReconciliation,
   sessionWinners,
   updateSessionState,
 } from "../../api/admin";
@@ -20,6 +21,7 @@ vi.mock("../../api/admin", () => ({
   playerDetail: vi.fn(),
   sessionDetail: vi.fn(),
   sessionDraws: vi.fn(),
+  sessionSettlementReconciliation: vi.fn(),
   sessionWinners: vi.fn(),
   updateSessionState: vi.fn(),
 }));
@@ -69,6 +71,11 @@ describe("SessionDetailPage automatic draws", () => {
     sessionState.roles = ["ADMIN"];
     vi.mocked(sessionDetail).mockResolvedValue(sessionFixture());
     vi.mocked(sessionDraws).mockResolvedValue([]);
+    vi.mocked(sessionSettlementReconciliation).mockResolvedValue({
+      sessionId: 9,
+      reconciled: true,
+      exceptions: {},
+    });
     vi.mocked(sessionWinners).mockResolvedValue([]);
     vi.mocked(postDraw).mockResolvedValue({
       id: 41,
@@ -128,6 +135,36 @@ describe("SessionDetailPage automatic draws", () => {
     expect(dialog).toHaveTextContent("Player ID");
     expect(dialog).toHaveTextContent("Account status");
     expect(playerDetail).toHaveBeenCalledWith(25);
+  });
+
+  it("shows session reconciliation exceptions without changing financial records", async () => {
+    vi.mocked(sessionDetail).mockResolvedValue(sessionFixture("CLOSED"));
+    vi.mocked(sessionSettlementReconciliation).mockResolvedValue({
+      sessionId: 9,
+      reconciled: false,
+      exceptions: { MISSING_TICKET_JOURNAL: 1, WALLET_LEDGER_DISCREPANCY: 2 },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/9"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", {
+      name: "Check settlement reconciliation",
+    }));
+
+    expect(await screen.findByText("MISSING_TICKET_JOURNAL: 1")).toBeInTheDocument();
+    expect(screen.getByText("WALLET_LEDGER_DISCREPANCY: 2")).toBeInTheDocument();
+    expect(screen.getByText(/no records were changed/i)).toBeInTheDocument();
+    expect(sessionSettlementReconciliation).toHaveBeenCalledWith(9);
   });
 
   it("keeps manual Start available when an open session's scheduled start has passed", async () => {

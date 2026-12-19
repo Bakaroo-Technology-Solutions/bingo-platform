@@ -137,18 +137,18 @@ public class WithdrawalService {
         if (amount.signum() <= 0) {
             throw new BadRequestException("WITHDRAWAL_AMOUNT_INVALID", "Withdrawal amount must be greater than zero");
         }
-        Instant now = Instant.now();
-        var limits = currentLimits(now);
-        if (amount.compareTo(limits.minimumAmount()) < 0 || amount.compareTo(limits.maximumAmount()) > 0) {
-            throw new BadRequestException("WITHDRAWAL_AMOUNT_OUT_OF_RANGE",
-                    "Withdrawal amount must be between " + limits.minimumAmount().toPlainString()
-                            + " and " + limits.maximumAmount().toPlainString() + " ETB");
-        }
-
         String hash = hashes.hash("POST", "/api/v1/wallet/withdrawals", dto);
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(player.getId(), idempotencyKey, hash, operationId,
                 HttpStatus.CREATED.value(), WithdrawalResponse.class, () -> {
+                    Instant now = Instant.now();
+                    var limits = currentLimits(now);
+                    if (amount.compareTo(limits.minimumAmount()) < 0
+                            || amount.compareTo(limits.maximumAmount()) > 0) {
+                        throw new BadRequestException("WITHDRAWAL_AMOUNT_OUT_OF_RANGE",
+                                "Withdrawal amount must be between " + limits.minimumAmount().toPlainString()
+                                        + " and " + limits.maximumAmount().toPlainString() + " ETB");
+                    }
                     Wallet wallet = wallets.findByOwnerIdForUpdate(player.getId())
                             .orElseThrow(() -> new NotFoundException("WALLET_NOT_FOUND", "Wallet not found"));
                     enforceDailyLimits(player.getId(), amount, limits, now);

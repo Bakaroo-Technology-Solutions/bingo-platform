@@ -25,6 +25,10 @@ class LiveCallPanel extends StatefulWidget {
     this.missedCallCount = 0,
     this.eligibleWinCount = 0,
     this.onMarkMissedCalls,
+    this.drawIntervalSeconds,
+    this.periodicPauseEnabled = false,
+    this.callsBetweenPauses,
+    this.periodicPauseIntervalSeconds,
   });
 
   final List<LiveDrawEvent> draws;
@@ -41,6 +45,10 @@ class LiveCallPanel extends StatefulWidget {
   final int missedCallCount;
   final int eligibleWinCount;
   final VoidCallback? onMarkMissedCalls;
+  final int? drawIntervalSeconds;
+  final bool periodicPauseEnabled;
+  final int? callsBetweenPauses;
+  final int? periodicPauseIntervalSeconds;
 
   @override
   State<LiveCallPanel> createState() => _LiveCallPanelState();
@@ -290,6 +298,24 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                   child: Text(l.markCalledNumbers),
                 ),
               ],
+            ),
+          ),
+        if (widget.isLive && widget.drawIntervalSeconds != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              widget.periodicPauseEnabled &&
+                      widget.callsBetweenPauses != null &&
+                      widget.periodicPauseIntervalSeconds != null
+                  ? l.liveGameTimingPeriodic(
+                      widget.drawIntervalSeconds!,
+                      widget.callsBetweenPauses!,
+                      widget.periodicPauseIntervalSeconds!,
+                    )
+                  : l.liveGameTimingStandard(widget.drawIntervalSeconds!),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
             ),
           ),
       ],

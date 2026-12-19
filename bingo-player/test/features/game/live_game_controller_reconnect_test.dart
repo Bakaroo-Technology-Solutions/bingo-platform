@@ -656,11 +656,10 @@ class FakeLiveGameRepository implements LiveGameRepository {
   }) async => TicketBulkPurchaseResponse(tickets: const []);
 
   @override
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,

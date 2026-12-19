@@ -5,6 +5,7 @@ export type NotificationOverview = {
   totals: Record<string, number>;
   byCategory: Array<{ name: string; value: number }>;
   byChannel: Array<{ name: string; value: number }>;
+  globalDeliveryEnabled: boolean;
   health: { scheduler: string; pushProvider: string };
   deliverySemantics: { providerAccepted: string; readStatus: string };
 };
@@ -38,9 +39,15 @@ export async function notificationRules() {
 export async function updateNotificationRule(category: string, channel: string, enabled: boolean) {
   return (await http.put(`/api/v1/admin/notifications/rules/${category}/${channel}`, { enabled })).data;
 }
-export async function failedNotificationDeliveries(page = 0, size = 25) {
-  return (await http.get<NotificationPage<Record<string, unknown>>>("/api/v1/admin/notifications/failed-deliveries", { params: { page, size } })).data;
+export async function notificationEventDefaults() {
+  return (await http.get<Record<string, unknown>[]>("/api/v1/admin/notifications/event-defaults")).data;
 }
-export async function retryNotificationDelivery(id: number) {
-  return (await http.post(`/api/v1/admin/notifications/deliveries/${id}/retry`)).data;
+export async function updateNotificationEventDefault(eventType: string, channel: string, enabled: boolean) {
+  return (await http.put(`/api/v1/admin/notifications/event-defaults/${encodeURIComponent(eventType)}/${channel}`, { enabled })).data;
+}
+export async function failedNotificationDeliveries(params: Record<string, unknown>) {
+  return (await http.get<NotificationPage<Record<string, unknown>>>("/api/v1/admin/notifications/failed-deliveries", { params })).data;
+}
+export async function retryNotificationDelivery(id: number, reason: string) {
+  return (await http.post(`/api/v1/admin/notifications/deliveries/${id}/retry`, { reason })).data;
 }

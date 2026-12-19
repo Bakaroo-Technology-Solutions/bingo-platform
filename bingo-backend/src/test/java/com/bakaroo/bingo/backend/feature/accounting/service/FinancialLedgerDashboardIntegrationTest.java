@@ -5,10 +5,12 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalApprovalReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRejectionReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalRequestRepository;
+import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -30,6 +32,26 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
     @Autowired FinancialLedgerQueryService query;
     @Autowired UserRepository users;
     @Autowired WithdrawalRequestRepository withdrawals;
+    @Autowired WalletRepository wallets;
+
+    @Test
+    void countsWalletBalancesThatDifferFromTheirLedgerLiabilities() {
+        Instant now = Instant.parse("2037-01-01T21:00:00Z");
+        long baseline = query.walletReconciliationExceptionCount();
+        User player = createUser("Wallet reconciliation player", UserRole.PLAYER, now);
+        Wallet wallet = Wallet.create(player, "ETB");
+        wallet.setAvailableBalance(new BigDecimal("100.00"));
+        wallet = wallets.saveAndFlush(wallet);
+
+        assertThat(query.walletReconciliationExceptionCount()).isEqualTo(baseline + 1);
+
+        postWalletJournal(player.getId(), UUID.randomUUID().toString(), now, "100.00");
+        assertThat(query.walletReconciliationExceptionCount()).isEqualTo(baseline);
+
+        wallet.setAvailableBalance(new BigDecimal("110.00"));
+        wallets.saveAndFlush(wallet);
+        assertThat(query.walletReconciliationExceptionCount()).isEqualTo(baseline + 1);
+    }
 
     @Test
     void reconcilesDailyFlowsWithRefundsReversalsPromotionsAndAddisBoundary() {
@@ -145,5 +167,27 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
                 values (?, 1, ?, ?, 0.00, 'ETB'), (?, 2, ?, 0.00, ?, 'ETB')
                 """, id, debitAccount, value, id, creditAccount, value);
         return id;
+    }
+
+    private void postWalletJournal(long ownerId, String sourceId, Instant at, String amount) {
+        jdbc.update("""
+                insert into financial_ledger_journals
+                  (source_type, source_id, event_type, currency, description, synthetic, posted_at, created_at)
+                values ('WALLET_RECONCILIATION_TEST', ?, 'WALLET_CREDIT', 'ETB',
+                        'wallet reconciliation integration test', false, ?, ?)
+                """, sourceId, Timestamp.from(at), Timestamp.from(at));
+        Long id = jdbc.queryForObject("select last_insert_id()", Long.class);
+        if (id == null) throw new IllegalStateException("Test journal ID unavailable");
+        BigDecimal value = new BigDecimal(amount);
+        jdbc.update("""
+                insert into financial_ledger_journal_lines
+                  (journal_id, line_number, account_code, debit_amount, credit_amount, currency)
+                values (?, 1, 'BANK_CASH_ASSET', ?, 0.00, 'ETB')
+                """, id, value);
+        jdbc.update("""
+                insert into financial_ledger_journal_lines
+                  (journal_id, line_number, account_code, wallet_owner_id, debit_amount, credit_amount, currency)
+                values (?, 2, 'PLAYER_WALLET_LIABILITY', ?, 0.00, ?, 'ETB')
+                """, id, ownerId, value);
     }
 }

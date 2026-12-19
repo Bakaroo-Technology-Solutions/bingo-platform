@@ -19,7 +19,7 @@ public class GameReminderScheduledJobs {
     private final ThreadPoolTaskExecutor executor;
 
     public GameReminderScheduledJobs(GameReminderScheduler scheduler,ScheduledProcessHealthRegistry health,
-            @Qualifier("notificationExecutor") ThreadPoolTaskExecutor executor) {
+            @Qualifier("gameReminderExecutor") ThreadPoolTaskExecutor executor) {
         this.scheduler=scheduler; this.health=health; this.executor=executor;
     }
 
@@ -33,8 +33,12 @@ public class GameReminderScheduledJobs {
 
     private void runCycle() {
         Instant started=Instant.now(); health.started(GameReminderScheduler.HEALTH_KEY,started);
-        try { scheduler.materialize(); scheduler.dispatchDue(); health.succeeded(GameReminderScheduler.HEALTH_KEY,Instant.now()); }
-        catch(RuntimeException failure) { health.failed(GameReminderScheduler.HEALTH_KEY,Instant.now());
+        try {
+            scheduler.materialize();
+            int processed = scheduler.dispatchDue();
+            health.succeeded(GameReminderScheduler.HEALTH_KEY,Instant.now(),(long)processed,null);
+        }
+        catch(RuntimeException failure) { health.failed(GameReminderScheduler.HEALTH_KEY,Instant.now(),failure);
             log.error("Game reminder cycle failed; persistent schedules will be retried",failure); }
     }
 }

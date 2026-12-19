@@ -8,9 +8,12 @@ public record AdminDashboardMetricsResponse(
         String businessTimezone,
         long activePlayers,
         long openDepositReviews,
+        long pendingDepositReviews,
+        long depositsAwaitingConfirmation,
         long openWinClaims,
         long activeSessions,
         BigDecimal playerWalletBalanceTotal,
         long pendingWithdrawals,
+        long withdrawalsAwaitingConfirmation,
         long supportTicketsNeedingResponse) {
 }

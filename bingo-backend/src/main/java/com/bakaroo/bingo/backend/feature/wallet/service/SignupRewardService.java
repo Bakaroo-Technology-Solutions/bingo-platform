@@ -3,7 +3,10 @@ package com.bakaroo.bingo.backend.feature.wallet.service;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
+import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
@@ -44,6 +47,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +65,8 @@ public class SignupRewardService {
     private final UserRepository userRepository;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final IdempotencyService idempotencyService;
+    private final RequestHashService requestHashService;
 
     public SignupRewardService(SignupRewardPolicyRepository policyRepository,
             SignupRewardGrantRepository grantRepository,
@@ -70,7 +76,9 @@ public class SignupRewardService {
             WalletProperties walletProperties,
             UserRepository userRepository,
             FinancialLedgerService financialLedgerService,
-            NotificationEventService notificationEvents) {
+            NotificationEventService notificationEvents,
+            IdempotencyService idempotencyService,
+            RequestHashService requestHashService) {
         this.policyRepository = policyRepository;
         this.grantRepository = grantRepository;
         this.eligibilityRepository = eligibilityRepository;
@@ -80,6 +88,8 @@ public class SignupRewardService {
         this.userRepository = userRepository;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.idempotencyService = idempotencyService;
+        this.requestHashService = requestHashService;
     }
 
     @Transactional
@@ -349,9 +359,19 @@ public class SignupRewardService {
     }
 
     @Transactional
-    public PromotionalRewardGrantResponse awardManualCampaign(BingoUserPrincipal principal,
-            PromotionalRewardGrantRequest request) {
+    public IdempotentResult<PromotionalRewardGrantResponse> awardManualCampaign(BingoUserPrincipal principal,
+            PromotionalRewardGrantRequest request, String idempotencyKey) {
         requireAdminOrSupport(principal);
+        String path = "/api/v1/admin/wallet/signup-rewards/grants";
+        String requestHash = requestHashService.hash("POST", path, request);
+        String operationId = UUID.randomUUID().toString();
+        return idempotencyService.execute(principal.getUser().getId(), idempotencyKey, requestHash, operationId,
+                HttpStatus.CREATED.value(), PromotionalRewardGrantResponse.class,
+                () -> awardManualCampaignOnce(principal, request, operationId));
+    }
+
+    private PromotionalRewardGrantResponse awardManualCampaignOnce(BingoUserPrincipal principal,
+            PromotionalRewardGrantRequest request, String operationId) {
         SignupRewardPolicy campaign = policyRepository.findById(request.campaignId())
                 .orElseThrow(() -> new NotFoundException("PROMOTIONAL_REWARD_CAMPAIGN_NOT_FOUND", "Reward campaign not found"));
         if (campaign.getTriggerType() != SignupRewardPolicy.TriggerType.MANUAL)
@@ -374,7 +394,6 @@ public class SignupRewardService {
         BigDecimal after = MoneyValues.money(before.add(amount));
         wallet.setPromotionalBalance(after);
         walletRepository.save(wallet);
-        String operationId = UUID.randomUUID().toString();
         SignupRewardGrant grant = grantRepository.save(SignupRewardGrant.create(player, campaign, operationId,
                 amount, campaign.getCurrency(), now, principal.getUser()));
         walletTransactionRepository.save(WalletTransaction.create(wallet, operationId,

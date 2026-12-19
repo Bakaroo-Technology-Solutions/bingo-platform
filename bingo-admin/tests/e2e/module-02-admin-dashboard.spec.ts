@@ -40,10 +40,12 @@ test('dashboard metrics match the live API, refresh, and fit a mobile viewport',
   const metricLabels: Record<string, string> = {
     activePlayers: 'Active players',
     activeSessions: 'Active sessions',
-    openDepositReviews: 'Open deposit reviews',
+    pendingDepositReviews: 'Pending deposit reviews',
+    depositsAwaitingConfirmation: 'Deposits awaiting confirmation',
     openWinClaims: 'Open win claims',
     supportTicketsNeedingResponse: 'Support tickets needing response',
     pendingWithdrawals: 'Pending withdrawals',
+    withdrawalsAwaitingConfirmation: 'Withdrawals awaiting confirmation',
     playerWalletBalanceTotal: 'Player wallet total',
   };
   for (const [field, label] of Object.entries(metricLabels)) {

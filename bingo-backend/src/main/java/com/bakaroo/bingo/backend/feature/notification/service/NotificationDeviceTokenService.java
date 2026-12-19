@@ -74,6 +74,16 @@ public class NotificationDeviceTokenService {
                 (rs, row) -> new DeviceToken(rs.getLong(1), decrypt(rs.getString(2))), userId);
     }
 
+    /** Revalidates a previously loaded token immediately before handing it to FCM. */
+    public boolean isActive(long userId, long tokenId) {
+        return !jdbc.query("""
+                select id from notification_device_tokens t join users u on u.id=t.user_id
+                where t.id=? and t.user_id=? and t.active=true and t.platform='ANDROID'
+                  and u.status='ACTIVE' and u.active_player_session_id=t.session_id
+                  and u.active_player_session_expires_at>current_timestamp(6)
+                """, (rs, row) -> rs.getLong(1), tokenId, userId).isEmpty();
+    }
+
     private String fingerprint(String value) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

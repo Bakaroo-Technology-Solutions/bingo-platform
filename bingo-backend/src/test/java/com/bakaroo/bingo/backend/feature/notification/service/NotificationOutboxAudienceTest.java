@@ -21,25 +21,28 @@ import org.springframework.jdbc.core.RowMapper;
 class NotificationOutboxAudienceTest {
     @SuppressWarnings({"rawtypes", "unchecked"})
     @Test
-    void expandsParticipatingPlayersOnTheIsolatedOutboxWorker() {
+    void completesAnEmptyAudienceWithBoundedKeysetRecipientRead() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         NotificationEventRepository events = mock(NotificationEventRepository.class);
         NotificationOutboxWorker worker = new NotificationOutboxWorker(jdbc, events, false);
         NotificationEvent event = new NotificationEvent(25L, "game-started:session:81", "GAME_STARTED",
                 NotificationCategory.GAME, NotificationPriority.HIGH, NotificationEventStatus.PROCESSING,
-                1, Instant.now(), Instant.now());
-
-        when(jdbc.queryForObject(eq("select id, expires_at from notifications where event_id = ?"),
-                any(RowMapper.class), eq(25L))).thenReturn(new NotificationOutboxWorker.Notice(42L, null));
-        when(jdbc.queryForObject(contains("$.audience"), eq(String.class), eq(25L)))
-                .thenReturn("SESSION_TICKET_HOLDERS");
-        when(jdbc.queryForObject(contains("$.sessionId"), eq(Long.class), eq(25L))).thenReturn(81L);
-        when(jdbc.query(eq("select id, user_id from notification_recipients where notification_id = ? order by id"),
-                any(RowMapper.class), eq(42L))).thenReturn(List.of());
+                1, Instant.now(), Instant.now(), "claim-25");
+        when(events.lockOwnedEvent(25L, "claim-25")).thenReturn(true);
+        when(events.renew(25L, "claim-25", 60)).thenReturn(true);
+        when(events.markSent(25L, "claim-25")).thenReturn(true);
+        when(jdbc.query(contains("select n.id,n.expires_at"), any(RowMapper.class), eq(25L)))
+                .thenReturn(List.of(new NotificationOutboxWorker.Notice(42L, null, false, "GAME", "GAME_STARTED",
+                        "{}", 0L, null, 0L, false)));
+        when(jdbc.query(contains("json_extract"), any(org.springframework.jdbc.core.ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(null);
+        when(jdbc.update(contains("broadcast_fanout_complete=1"), eq(25L), eq("claim-25"))).thenReturn(1);
+        when(jdbc.query(contains("select nr.id,nr.user_id"), any(RowMapper.class), eq(42L), eq(0L), eq(500)))
+                .thenReturn(List.of());
 
         worker.dispatch(event);
 
-        verify(jdbc).update(contains("insert ignore into notification_recipients"), eq(42L), eq(81L));
-        verify(events).markSent(25L);
+        verify(jdbc).query(contains("order by nr.id limit ?"), any(RowMapper.class), eq(42L), eq(0L), eq(500));
+        verify(events).markSent(25L, "claim-25");
     }
 }

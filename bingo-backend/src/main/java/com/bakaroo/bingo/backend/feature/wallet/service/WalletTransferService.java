@@ -125,20 +125,6 @@ public class WalletTransferService {
             String idempotencyKey) {
         User sender = requirePlayer(principal);
         String normalizedRecipientPhone = phoneNormalizer.normalize(request.recipientPhoneNumber());
-        User recipient = findPlayerByPhone(normalizedRecipientPhone);
-        if (recipient.getId().equals(sender.getId())) {
-            throw new BadRequestException("SELF_TRANSFER_NOT_ALLOWED", "You cannot transfer to yourself");
-        }
-
-        List<WalletTransferPolicy> policies = policyRepository.findAllByEnabledTrueOrderByCreatedAtDescIdDesc();
-        if (policies.isEmpty()) {
-            throw new BadRequestException("TRANSFERS_DISABLED", "Wallet transfers are currently disabled");
-        }
-        if (!walletProperties.currency().equalsIgnoreCase(request.currency())
-                || policies.stream().anyMatch(policy -> !policy.getCurrency().equalsIgnoreCase(request.currency()))) {
-            throw new BadRequestException("UNSUPPORTED_CURRENCY", "Currency does not match wallet transfer policy");
-        }
-
         BigDecimal amount;
         try {
             amount = MoneyValues.requireMoneyPrecision(request.amount());
@@ -148,16 +134,37 @@ public class WalletTransferService {
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException("INVALID_AMOUNT", "Transfer amount must be greater than zero");
         }
-        if (policies.stream().anyMatch(policy -> amount.compareTo(policy.getMaxSingleTransferAmount()) > 0)) {
-            throw new BadRequestException("TRANSFER_LIMIT_EXCEEDED", "Transfer amount exceeds the configured limit");
-        }
 
         String requestHash = requestHashService.hash("POST", "/api/v1/wallet/transfers", request);
         String operationId = UUID.randomUUID().toString();
 
         return idempotencyService.execute(sender.getId(), idempotencyKey, requestHash, operationId,
-                200, WalletTransferResponse.class, () -> executeTransfer(sender, recipient, amount, request, policies,
-                        operationId));
+                200, WalletTransferResponse.class, () -> {
+                    User recipient = findPlayerByPhone(normalizedRecipientPhone);
+                    if (recipient.getId().equals(sender.getId())) {
+                        throw new BadRequestException("SELF_TRANSFER_NOT_ALLOWED",
+                                "You cannot transfer to yourself");
+                    }
+
+                    List<WalletTransferPolicy> policies = policyRepository
+                            .findAllByEnabledTrueOrderByCreatedAtDescIdDesc();
+                    if (policies.isEmpty()) {
+                        throw new BadRequestException("TRANSFERS_DISABLED",
+                                "Wallet transfers are currently disabled");
+                    }
+                    if (!walletProperties.currency().equalsIgnoreCase(request.currency())
+                            || policies.stream().anyMatch(
+                                    policy -> !policy.getCurrency().equalsIgnoreCase(request.currency()))) {
+                        throw new BadRequestException("UNSUPPORTED_CURRENCY",
+                                "Currency does not match wallet transfer policy");
+                    }
+                    if (policies.stream()
+                            .anyMatch(policy -> amount.compareTo(policy.getMaxSingleTransferAmount()) > 0)) {
+                        throw new BadRequestException("TRANSFER_LIMIT_EXCEEDED",
+                                "Transfer amount exceeds the configured limit");
+                    }
+                    return executeTransfer(sender, recipient, amount, request, policies, operationId);
+                });
     }
 
     @Transactional(readOnly = true)

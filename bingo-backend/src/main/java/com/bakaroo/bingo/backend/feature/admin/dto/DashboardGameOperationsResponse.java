@@ -8,6 +8,7 @@ public record DashboardGameOperationsResponse(
         String businessTimezone,
         long activeSessions,
         long upcomingSessions,
+        long sessionsAwaitingSettlement,
         long sessionsWithOpenTicketSales,
         long sessionsCompletedToday,
         long sessionsCancelledToday,

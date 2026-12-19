@@ -105,6 +105,11 @@ app:
     batch-size: ${APP_NOTIFICATIONS_BATCH_SIZE:20}
     lease-seconds: ${APP_NOTIFICATIONS_LEASE_SECONDS:60}
     max-attempts: ${APP_NOTIFICATIONS_MAX_ATTEMPTS:6}
+    broadcast:
+      page-size: ${APP_NOTIFICATIONS_BROADCAST_PAGE_SIZE:500}
+    metrics-poll-delay: ${APP_NOTIFICATIONS_METRICS_POLL_DELAY:15000}
+    retry-base-delay-seconds: ${APP_NOTIFICATIONS_RETRY_BASE_DELAY_SECONDS:5}
+    retry-max-delay-seconds: ${APP_NOTIFICATIONS_RETRY_MAX_DELAY_SECONDS:3600}
     fcm:
       enabled: ${APP_NOTIFICATIONS_FCM_ENABLED:false}
       project-id: ${APP_NOTIFICATIONS_FCM_PROJECT_ID:}
@@ -115,7 +120,10 @@ app:
     executor:
       core-size: ${APP_NOTIFICATIONS_EXECUTOR_CORE_SIZE:2}
       max-size: ${APP_NOTIFICATIONS_EXECUTOR_MAX_SIZE:2}
-      queue-capacity: ${APP_NOTIFICATIONS_EXECUTOR_QUEUE_CAPACITY:100}
+    game-reminder:
+      executor:
+        core-size: ${APP_NOTIFICATIONS_GAME_REMINDER_EXECUTOR_CORE_SIZE:1}
+        max-size: ${APP_NOTIFICATIONS_GAME_REMINDER_EXECUTOR_MAX_SIZE:1}
   security:
     jwt:
       secret: ${JWT_SECRET:}
@@ -142,7 +150,15 @@ app:
       minimum-house-margin-bps: ${APP_GAME_MINIMUM_HOUSE_MARGIN_BPS:1000}
       session-cost-reserve: ${APP_GAME_SESSION_COST_RESERVE:0.00}
       claim-window: ${APP_GAME_CLAIM_WINDOW:PT24H}
+    prize-settlement-scheduled-enabled: ${APP_GAME_PRIZE_SETTLEMENT_SCHEDULED_ENABLED:true}
     max-tickets-per-player: ${APP_GAME_MAX_TICKETS_PER_PLAYER:10}
     session-capacity: ${APP_GAME_SESSION_CAPACITY:1000}
     ticket-sales-close-on-session-start: ${APP_GAME_TICKET_SALES_CLOSE_ON_SESSION_START:true}
-    draw-interval: ${APP_GAME_DRAW_INTERVAL:PT10S}
+    draw-policy:
+      validation:
+        minimum-standard-interval-seconds: ${APP_GAME_DRAW_POLICY_MIN_STANDARD_INTERVAL_SECONDS:1}
+        maximum-standard-interval-seconds: ${APP_GAME_DRAW_POLICY_MAX_STANDARD_INTERVAL_SECONDS:300}
+        minimum-calls-between-pauses: ${APP_GAME_DRAW_POLICY_MIN_CALLS_BETWEEN_PAUSES:1}
+        maximum-calls-between-pauses: ${APP_GAME_DRAW_POLICY_MAX_CALLS_BETWEEN_PAUSES:75}
+        minimum-pause-interval-seconds: ${APP_GAME_DRAW_POLICY_MIN_PAUSE_INTERVAL_SECONDS:1}
+        maximum-pause-interval-seconds: ${APP_GAME_DRAW_POLICY_MAX_PAUSE_INTERVAL_SECONDS:3600}

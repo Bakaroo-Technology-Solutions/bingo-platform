@@ -98,6 +98,21 @@ public class GameSession {
     @Column(name = "claim_window_seconds")
     private Long claimWindowSeconds;
 
+    @Column(name = "draw_policy_version", nullable = false)
+    private long drawPolicyVersion = 1;
+
+    @Column(name = "draw_interval_seconds", nullable = false)
+    private int drawIntervalSeconds = 10;
+
+    @Column(name = "periodic_pause_enabled", nullable = false)
+    private boolean periodicPauseEnabled = true;
+
+    @Column(name = "calls_between_pauses", nullable = false)
+    private int callsBetweenPauses = 10;
+
+    @Column(name = "periodic_pause_interval_seconds", nullable = false)
+    private int periodicPauseIntervalSeconds = 20;
+
     public Integer getMinimumHouseMarginBps() { return minimumHouseMarginBps; }
     public void setMinimumHouseMarginBps(Integer value) { minimumHouseMarginBps = value; }
     public BigDecimal getSessionCostReserve() { return sessionCostReserve; }
@@ -108,6 +123,16 @@ public class GameSession {
     public void setHostManualStart(boolean value) { hostManualStart = value; }
     public Long getClaimWindowSeconds() { return claimWindowSeconds; }
     public void setClaimWindowSeconds(Long value) { claimWindowSeconds = value; }
+    public long getDrawPolicyVersion() { return drawPolicyVersion; }
+    public void setDrawPolicyVersion(long value) { drawPolicyVersion = value; }
+    public int getDrawIntervalSeconds() { return drawIntervalSeconds; }
+    public void setDrawIntervalSeconds(int value) { drawIntervalSeconds = value; }
+    public boolean isPeriodicPauseEnabled() { return periodicPauseEnabled; }
+    public void setPeriodicPauseEnabled(boolean value) { periodicPauseEnabled = value; }
+    public int getCallsBetweenPauses() { return callsBetweenPauses; }
+    public void setCallsBetweenPauses(int value) { callsBetweenPauses = value; }
+    public int getPeriodicPauseIntervalSeconds() { return periodicPauseIntervalSeconds; }
+    public void setPeriodicPauseIntervalSeconds(int value) { periodicPauseIntervalSeconds = value; }
 
     @Version
     @Column(name = "version", nullable = false)

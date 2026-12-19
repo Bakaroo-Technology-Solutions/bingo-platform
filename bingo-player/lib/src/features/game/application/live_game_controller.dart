@@ -393,81 +393,69 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         error: ApiError(code: 'PURCHASE_IN_PROGRESS'),
       );
     }
-    await _restorePurchaseForCurrentAccount();
-    if (_purchaseFlowInProgress || state.isPurchasingTicket) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error: ApiError(code: 'PURCHASE_IN_PROGRESS'),
-      );
-    }
-    if (state.purchaseOutcomeUncertain) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error:
-            state.apiError ??
-            ApiError(code: 'PURCHASE_OUTCOME_UNCERTAIN', outcomeUnknown: true),
-      );
-    }
-    if (state.purchaseRecoveryBlocked) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error: ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true),
-      );
-    }
-    if (count < 1 || _disposed || state.isTerminalSession) {
-      return const PurchaseFlowResult(purchasedCount: 0);
-    }
     _purchaseFlowInProgress = true;
-    _lastConfirmedPurchaseTicketIds = const [];
-    _lastConfirmedPurchaseChargeMinor = null;
-    _lastConfirmedPurchaseCurrency = null;
-    state = state.copyWith(isPurchasingTicket: true, apiError: null);
-    var purchasedCount = 0;
-    var ticketIds = <int>[];
-    ApiError? error;
     try {
-      error = await _purchaseBulk(
+      await _restorePurchaseForCurrentAccount();
+      if (state.purchaseOutcomeUncertain) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          error:
+              state.apiError ??
+              ApiError(
+                code: 'PURCHASE_OUTCOME_UNCERTAIN',
+                outcomeUnknown: true,
+              ),
+        );
+      }
+      if (state.purchaseRecoveryBlocked) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          error: ApiError(
+            code: 'PURCHASE_OUTCOME_UNKNOWN',
+            outcomeUnknown: true,
+          ),
+        );
+      }
+      if (count < 1 || _disposed || state.isTerminalSession) {
+        return const PurchaseFlowResult(purchasedCount: 0);
+      }
+      _lastConfirmedPurchaseTicketIds = const [];
+      _lastConfirmedPurchaseChargeMinor = null;
+      _lastConfirmedPurchaseCurrency = null;
+      state = state.copyWith(isPurchasingTicket: true, apiError: null);
+      final error = await _purchaseBulk(
         count,
         expectedTicketPrice: quotePrice,
         expectedCurrency: quoteCurrency,
       );
-      ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
-      purchasedCount = ticketIds.length;
+      final ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
+      final purchasedCount = ticketIds.length;
+      final priceMinor =
+          ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
+                  100)
+              .round();
+      return PurchaseFlowResult(
+        purchasedCount: purchasedCount,
+        error: error,
+        ticketIds: List.unmodifiable(ticketIds),
+        remainingCount: count - purchasedCount,
+        chargedAmountMinor:
+            _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
+        currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
+      );
     } finally {
       _purchaseFlowInProgress = false;
-      if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
+      if (!_disposed && state.isPurchasingTicket) {
+        state = state.copyWith(isPurchasingTicket: false);
+      }
     }
-    final priceMinor =
-        ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
-                100)
-            .round();
-    return PurchaseFlowResult(
-      purchasedCount: purchasedCount,
-      error: error,
-      ticketIds: List.unmodifiable(ticketIds),
-      remainingCount: count - purchasedCount,
-      chargedAmountMinor:
-          _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
-      currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
-    );
   }
 
   /// Replays the original key only after an ownership refresh. The backend's
   /// idempotency record returns the original committed purchase without a
   /// second debit; if it never committed, this is the user's explicit retry.
   Future<PurchaseFlowResult> resolvePendingPurchase() async {
-    await _restorePurchaseForCurrentAccount();
-    if (!state.purchaseOutcomeUncertain ||
-        _purchaseFlowInProgress ||
-        state.isPurchasingTicket) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        remainingCount: 1,
-        error: ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true),
-      );
-    }
-    if (state.purchaseRecoveryBlocked ||
-        state.pendingPurchaseIdempotencyKey == null) {
+    if (_purchaseFlowInProgress || state.isPurchasingTicket) {
       return PurchaseFlowResult(
         purchasedCount: 0,
         remainingCount: 1,
@@ -475,8 +463,21 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
     }
     _purchaseFlowInProgress = true;
-    state = state.copyWith(isPurchasingTicket: true, apiError: null);
     try {
+      await _restorePurchaseForCurrentAccount();
+      if (!state.purchaseOutcomeUncertain ||
+          state.purchaseRecoveryBlocked ||
+          state.pendingPurchaseIdempotencyKey == null) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          remainingCount: 1,
+          error: ApiError(
+            code: 'PURCHASE_OUTCOME_UNKNOWN',
+            outcomeUnknown: true,
+          ),
+        );
+      }
+      state = state.copyWith(isPurchasingTicket: true, apiError: null);
       await _loadSnapshotAndHistory();
       if (_disposed) {
         return PurchaseFlowResult(
@@ -519,7 +520,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
     } finally {
       _purchaseFlowInProgress = false;
-      if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
+      if (!_disposed && state.isPurchasingTicket) {
+        state = state.copyWith(isPurchasingTicket: false);
+      }
     }
   }
 
@@ -589,16 +592,13 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         purchaseExpectedPrice,
         purchaseExpectedCurrency,
       );
-      final purchase = await _repository.purchaseTicketsWithFallback(
+      final purchase = await _repository.purchaseTicketsWithStrategy(
         sessionId,
         count,
         idempotencyKey,
         strategy: strategy,
         expectedTicketPrice: expectedPriceValue,
         expectedCurrency: purchaseExpectedCurrency,
-        onSequentialFallback: () async {
-          await prefs.setString('$storageKey.strategy', 'sequential');
-        },
       );
       _lastConfirmedPurchaseTicketIds = purchase.tickets
           .map((ticket) => ticket.id)
@@ -878,16 +878,23 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
       return ClaimSubmissionOutcome.alreadySubmitted;
     }
-    final idempotencyKey = state.pendingClaimIdempotencyKey ?? _uuid.v4();
+    final accountId = _readAuthSession().session?.user.id;
+    String? idempotencyKey = state.pendingClaimIdempotencyKey;
     state = state.copyWith(
       isSubmittingClaim: true,
-      pendingClaimIdempotencyKey: idempotencyKey,
       infoMessage: null,
       errorMessage: null,
       apiError: null,
     );
 
     try {
+      idempotencyKey = await _pendingClaimKey(
+        accountId: accountId,
+        ticketId: selectedTicket.id,
+        pattern: selectedPattern,
+        currentKey: accountId == null ? idempotencyKey : null,
+      );
+      state = state.copyWith(pendingClaimIdempotencyKey: idempotencyKey);
       final claim = await _repository.submitWinClaim(
         selectedTicket.id,
         selectedPattern,
@@ -898,6 +905,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           await _loadSnapshotAndHistory();
           await _refreshClaims();
         } catch (_) {}
+        await _removePendingClaimKey(
+          accountId: accountId,
+          ticketId: selectedTicket.id,
+          pattern: selectedPattern,
+        );
         state = state.copyWith(
           isSubmittingClaim: false,
           pendingClaimIdempotencyKey: null,
@@ -910,6 +922,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         return ClaimSubmissionOutcome.notSubmitted;
       }
       _submittedClaims[claimKey] = claim;
+      await _removePendingClaimKey(
+        accountId: accountId,
+        ticketId: selectedTicket.id,
+        pattern: selectedPattern,
+      );
       // Refresh both ticket eligibility and claim status after the accepted
       // response. The accepted response remains authoritative if refresh fails.
       try {
@@ -936,6 +953,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           apiError.code == 'TICKET_PRIZE_ALREADY_AWARDED';
       if (alreadySubmitted) {
         _alreadySubmittedClaimKeys.add(claimKey);
+        await _removePendingClaimKey(
+          accountId: accountId,
+          ticketId: selectedTicket.id,
+          pattern: selectedPattern,
+        );
       }
       if (alreadySubmitted || apiError.outcomeUnknown) {
         try {
@@ -955,6 +977,38 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           ? ClaimSubmissionOutcome.alreadySubmitted
           : ClaimSubmissionOutcome.notSubmitted;
     }
+  }
+
+  String _claimStorageKey(int accountId, int ticketId, String pattern) =>
+      'player.pendingWinClaim.$accountId.$sessionId.$ticketId.$pattern';
+
+  Future<String> _pendingClaimKey({
+    required int? accountId,
+    required int ticketId,
+    required String pattern,
+    required String? currentKey,
+  }) async {
+    if (accountId == null) return currentKey ?? _uuid.v4();
+    final prefs = await SharedPreferences.getInstance();
+    final storageKey = _claimStorageKey(accountId, ticketId, pattern);
+    final storedKey = prefs.getString(storageKey);
+    final key = storedKey == null || storedKey.isEmpty ? _uuid.v4() : storedKey;
+    if (!await prefs.setString(storageKey, key)) {
+      throw StateError('Unable to save the pending win claim key.');
+    }
+    return key;
+  }
+
+  Future<void> _removePendingClaimKey({
+    required int? accountId,
+    required int ticketId,
+    required String pattern,
+  }) async {
+    if (accountId == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_claimStorageKey(accountId, ticketId, pattern));
+    } catch (_) {}
   }
 
   @override
