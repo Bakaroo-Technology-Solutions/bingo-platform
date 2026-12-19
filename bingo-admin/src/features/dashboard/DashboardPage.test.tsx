@@ -418,8 +418,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("link", { name: /Open win claims/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Pending withdrawals/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Withdrawals awaiting confirmation/ })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Operations overview" }))
-      .getByRole("link", { name: /Player wallet total/ })).toHaveAttribute("href", "/players");
+    expect(screen.queryByRole("link", { name: /Player wallet total/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Financial overview" })).not.toBeInTheDocument();
     expect(financeMock).not.toHaveBeenCalled();
     expect(financeTrendsMock).not.toHaveBeenCalled();

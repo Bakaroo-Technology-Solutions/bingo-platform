@@ -36,12 +36,12 @@ public class GameSettlementReconciliationService {
                     left join wallet_transactions w
                       on w.reference_type = 'BINGO_TICKET' and w.reference_id = t.id
                      and w.transaction_type = 'TICKET_PURCHASE_DEBIT'
-                    left join wallets wallet on wallet.id = w.wallet_id
+                    left join wallets wa on wa.id = w.wallet_id
                     where t.session_id = ?
                     group by t.id
                     having count(w.id) <> 1
                         or max(w.amount) <> max(s.ticket_price_snapshot)
-                        or max(wallet.owner_id) <> max(t.owner_id)
+                        or max(wa.owner_id) <> max(t.owner_id)
                         or max(w.currency) <> max(s.currency_snapshot)
                 ) missing_transactions
                 """, sessionId));
@@ -81,11 +81,11 @@ public class GameSettlementReconciliationService {
                     left join wallet_transactions w
                       on w.reference_type = 'BINGO_PRIZE' and w.reference_id = p.id
                      and w.transaction_type = 'PRIZE_CREDIT'
-                    left join wallets wallet on wallet.id = w.wallet_id
+                    left join wallets wa on wa.id = w.wallet_id
                     where p.session_id = ? and p.status = 'SETTLED'
                     group by p.id
-                    having count(w.id) <> 1 or max(w.amount) <> p.prize_amount
-                        or max(wallet.owner_id) <> max(p.claimant_id)
+                    having count(w.id) <> 1 or max(w.amount) <> max(p.prize_amount)
+                        or max(wa.owner_id) <> max(p.claimant_id)
                         or max(w.currency) <> max(p.currency)
                 ) mismatched_prize_transactions
                 """, sessionId));

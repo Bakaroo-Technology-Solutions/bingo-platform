@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { failedNotificationDeliveries, notificationOverview, notificationRules } from "../../api/notifications";
+import { failedNotificationDeliveries, notificationEventDefaults, notificationOverview, notificationRules } from "../../api/notifications";
 import { NotificationsPage } from "./NotificationsPage";
 
 vi.mock("../../api/notifications", () => ({
@@ -28,6 +28,7 @@ describe("NotificationsPage", () => {
     health: { scheduler: "UNKNOWN", pushProvider: "UNKNOWN" },
     deliverySemantics: { providerAccepted: "SENT means provider accepted the request.", readStatus: "Player read status is separate." },
   }));
+  beforeEach(() => vi.mocked(notificationEventDefaults).mockResolvedValue([]));
   afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
   it("shows backend metrics and discloses provider acceptance semantics", async () => {
@@ -77,7 +78,7 @@ describe("NotificationsPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     const queue=screen.getByRole("button",{name:"Queue retry"});
     expect(queue).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Administrative retry reason"),{target:{value:"Provider recovered; approved by operations"}});
+    fireEvent.change(await screen.findByLabelText("Administrative retry reason"),{target:{value:"Provider recovered; approved by operations"}});
     expect(queue).toBeEnabled();
   });
 });
