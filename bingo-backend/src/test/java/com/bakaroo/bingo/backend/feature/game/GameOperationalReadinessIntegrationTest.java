@@ -200,7 +200,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.STARTED);
         Instant anchor = Instant.now();
         for (int n = 1; n <= 75; n++) {
-            liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(n * 11L));
+            liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(n * 21L));
             if (sessions.findById(session).orElseThrow().getState() == GameSessionState.CLOSED) break;
         }
         GameSession game = sessions.findById(session).orElseThrow();
