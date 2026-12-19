@@ -9,6 +9,7 @@ import {
   financialLedgerJournal,
   financialLedgerJournals,
   financialLedgerTrialBalance,
+  financialLedgerUnbalancedJournals,
   financialLedgerWalletReconciliation,
 } from "../../api/admin";
 import i18n from "../../i18n";
@@ -19,6 +20,7 @@ vi.mock("../../api/admin", () => ({
   financialLedgerJournal: vi.fn(),
   financialLedgerJournals: vi.fn(),
   financialLedgerTrialBalance: vi.fn(),
+  financialLedgerUnbalancedJournals: vi.fn(),
   financialLedgerWalletReconciliation: vi.fn(),
 }));
 
@@ -26,6 +28,7 @@ const journalMock = vi.mocked(financialLedgerJournal);
 const backfillMock = vi.mocked(financialLedgerBackfillReport);
 const journalsMock = vi.mocked(financialLedgerJournals);
 const trialBalanceMock = vi.mocked(financialLedgerTrialBalance);
+const integrityMock = vi.mocked(financialLedgerUnbalancedJournals);
 const reconciliationMock = vi.mocked(financialLedgerWalletReconciliation);
 
 function createWrapper({ children }: PropsWithChildren) {
@@ -87,11 +90,22 @@ describe("FinancialLedgerPage", () => {
         balance: "10.00",
       }],
     });
+    integrityMock.mockReset().mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+      first: true,
+      last: true,
+    });
     reconciliationMock.mockReset().mockResolvedValue({
       content: [{
         playerId: 7,
         playerName: "Test Player",
         currency: "ETB",
+        walletExists: true,
+        ledgerEntriesExist: true,
         walletTransferableBalance: "50.00",
         ledgerTransferableBalance: "48.00",
         transferableDifference: "2.00",
@@ -164,6 +178,18 @@ describe("FinancialLedgerPage", () => {
       walletsOutOfBalance: 2,
       exceptions: ["wallet transaction #5: missing transfer evidence"],
       exceptionsTruncated: false,
+      journalCandidatesAssessed: 1,
+      journalsMatched: 0,
+      journalConflicts: 0,
+      candidatesWithInsufficientEvidence: 0,
+      journalAssessments: [{
+        sourceType: "WALLET_TRANSACTION",
+        sourceId: "5",
+        eventType: "DEPOSIT_CREDIT",
+        status: "MISSING",
+        reason: "No journal exists for this committed credit",
+      }],
+      assessmentsTruncated: false,
     });
     render(<FinancialLedgerPage />, { wrapper: createWrapper });
 
@@ -174,6 +200,9 @@ describe("FinancialLedgerPage", () => {
     expect(await screen.findByText(/12 wallet transactions scanned/)).toBeInTheDocument();
     expect(screen.getByText("Read-only preview; no journals were written.")).toBeInTheDocument();
     expect(screen.getByText(/0 journals posted/)).toBeInTheDocument();
+    expect(screen.getByText(/1 journal candidate\(s\) require investigation/)).toBeInTheDocument();
+    expect(screen.getByText("WALLET_TRANSACTION #5")).toBeInTheDocument();
+    expect(screen.getByText("No journal exists for this committed credit")).toBeInTheDocument();
     const previewHeading = screen.getByRole("heading", { name: "Historical backfill preview" });
     expect(journalsTab.compareDocumentPosition(previewHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const exceptionSummary = screen.getByText("Unresolved source evidence (1)");
@@ -234,7 +263,42 @@ describe("FinancialLedgerPage", () => {
     render(<FinancialLedgerPage />, { wrapper: createWrapper });
     await userEvent.click(screen.getByRole("tab", { name: "Wallet reconciliation" }));
 
-    expect(await screen.findByTestId("wallet-reconciliation-7")).toBeInTheDocument();
+    expect(await screen.findByTestId("wallet-reconciliation-7-ETB")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("2.00 ETB")).toBeInTheDocument());
+  });
+
+  it("shows unbalanced journals and requests the selected real or synthetic scope", async () => {
+    integrityMock.mockResolvedValue({
+      content: [{
+        journalId: 42,
+        sourceType: "WALLET_WITHDRAWAL",
+        sourceId: "17",
+        eventType: "WITHDRAWAL_REQUEST",
+        operationId: "withdrawal-operation",
+        currency: "ETB",
+        synthetic: false,
+        postedAt: "2026-10-20T15:07:22Z",
+        lineCount: 1,
+        totalDebits: "5.00",
+        totalCredits: "0.00",
+        difference: "5.00",
+        exceptionReason: "DEBITS_DO_NOT_EQUAL_CREDITS",
+      }],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    render(<FinancialLedgerPage />, { wrapper: createWrapper });
+    await userEvent.click(screen.getByRole("tab", { name: "Journal integrity" }));
+
+    expect(await screen.findByTestId("journal-integrity-42")).toBeInTheDocument();
+    expect(screen.getByText("WITHDRAWAL_REQUEST")).toBeInTheDocument();
+    expect(integrityMock).toHaveBeenCalledWith("ETB", false, 0, 25);
+    await userEvent.click(screen.getByRole("combobox", { name: "Journal source" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Synthetic-only view" }));
+    await waitFor(() => expect(integrityMock).toHaveBeenLastCalledWith("ETB", true, 0, 25));
   });
 });

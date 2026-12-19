@@ -197,7 +197,11 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
         SecurityContextHolder.clearContext();
         SecurityContextHolder.getContext().setAuthentication(authentication(1));
-        backfill.approvePlan(planId, user(1), "recon-evidence-" + fixtureTag);
+        String evidenceReference = "recon-evidence-" + fixtureTag;
+        backfill.approvePlan(planId, user(1), evidenceReference);
+        ConflictException changedApproval = assertThrows(ConflictException.class,
+                () -> backfill.approvePlan(planId, user(1), "different-evidence"));
+        assertEquals("LEDGER_BACKFILL_APPROVAL_CONFLICT", changedApproval.getCode());
         jdbc.update("update wallet_transactions set amount=amount+0.01 where id=?", transactionIds.getFirst());
         SecurityContextHolder.getContext().setAuthentication(authentication(2));
         ConflictException stale = assertThrows(ConflictException.class,

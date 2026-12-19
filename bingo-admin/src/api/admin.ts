@@ -1021,12 +1021,38 @@ export interface WalletLedgerReconciliationItem {
   playerId: number;
   playerName: string;
   currency: string;
+  walletExists: boolean;
+  ledgerEntriesExist: boolean;
   walletTransferableBalance: number | string;
   ledgerTransferableBalance: number | string;
   transferableDifference: number | string;
   walletPromotionalBalance: number | string;
   ledgerPromotionalBalance: number | string;
   promotionalDifference: number | string;
+}
+
+export interface FinancialLedgerIntegrityItem {
+  journalId: number;
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  operationId: string | null;
+  currency: string;
+  synthetic: boolean;
+  postedAt: string;
+  lineCount: number;
+  totalDebits: number | string;
+  totalCredits: number | string;
+  difference: number | string;
+  exceptionReason: string;
+}
+
+export interface FinancialLedgerBackfillAssessment {
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  status: string;
+  reason: string | null;
 }
 
 export interface FinancialLedgerBackfillReport {
@@ -1038,6 +1064,12 @@ export interface FinancialLedgerBackfillReport {
   walletsOutOfBalance: number;
   exceptions: string[];
   exceptionsTruncated: boolean;
+  journalCandidatesAssessed: number;
+  journalsMatched: number;
+  journalConflicts: number;
+  candidatesWithInsufficientEvidence: number;
+  journalAssessments: FinancialLedgerBackfillAssessment[];
+  assessmentsTruncated: boolean;
 }
 
 export interface SignupRewardSettingsResponse {
@@ -2020,6 +2052,19 @@ export async function financialLedgerWalletReconciliation(
   const { data } = await http.get<PageResponse<WalletLedgerReconciliationItem>>(
     "/api/v1/admin/finance/ledger/wallet-reconciliation",
     { params: { currency, page, size } },
+  );
+  return data;
+}
+
+export async function financialLedgerUnbalancedJournals(
+  currency?: string,
+  syntheticOnly = false,
+  page = 0,
+  size = 25,
+) {
+  const { data } = await http.get<PageResponse<FinancialLedgerIntegrityItem>>(
+    "/api/v1/admin/finance/ledger/integrity/unbalanced-journals",
+    { params: { currency, syntheticOnly, page, size } },
   );
   return data;
 }

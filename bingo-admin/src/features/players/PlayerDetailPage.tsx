@@ -130,8 +130,12 @@ export function PlayerDetailPage() {
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
   const queryClient = useQueryClient();
-  const adjustmentIdempotency = useIdempotencyKey();
-  const reviewIdempotency = useIdempotencyKey();
+  const adjustmentIdempotency = useIdempotencyKey(
+    validPlayerId ? `wallet-adjustment-submit:${id}` : undefined,
+  );
+  const reviewIdempotency = useIdempotencyKey(
+    validPlayerId ? `wallet-adjustment-review:${id}` : undefined,
+  );
   const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activity, setActivity] = useState<PlayerActivityType | null>(null);
@@ -158,15 +162,19 @@ export function PlayerDetailPage() {
     enabled: validPlayerId,
   });
   const adjustmentMutation = useMutation({
-    mutationFn: async (body: AdjustmentDraft) =>
-      submitWalletAdjustmentRequest(id, {
+    mutationFn: async (body: AdjustmentDraft) => {
+      const request = {
         amount:
           Math.abs(Number(body.amount)) * (body.direction === "DEBIT" ? -1 : 1),
         currency: player?.walletCurrency ?? body.currency,
         reason: body.reason.trim(),
         supportingReference: body.reference.trim(),
-        idempotencyKey: adjustmentIdempotency.getKey(),
-      }),
+      };
+      return submitWalletAdjustmentRequest(id, {
+        ...request,
+        idempotencyKey: adjustmentIdempotency.getKey(JSON.stringify(request)),
+      });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ["wallet-adjustment-history", id],
@@ -193,7 +201,13 @@ export function PlayerDetailPage() {
         reviewRequestId,
         reviewDecision,
         reviewNote.trim(),
-        reviewIdempotency.getKey(),
+        reviewIdempotency.getKey(
+          JSON.stringify({
+            requestId: reviewRequestId,
+            decision: reviewDecision,
+            reviewNote: reviewNote.trim(),
+          }),
+        ),
       );
     },
     onSuccess: async () => {

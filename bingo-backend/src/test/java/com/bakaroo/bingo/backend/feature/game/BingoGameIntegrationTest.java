@@ -1358,6 +1358,41 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
         }
 
+        @Test
+        void ticketPurchaseFingerprintsIncludeExpectedQuoteHeaders() {
+                var room = bingoGameService.createRoom(roomRequest("Quote fingerprint", 4, 4, true));
+                var singleSession = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                var player = new BingoUserPrincipal(playerOne);
+                var firstSingle = bingoGameService.purchaseTicket(singleSession.id(), player, "single-quote-key",
+                                new BigDecimal("4.00"), "ETB");
+                var singleReplay = bingoGameService.purchaseTicket(singleSession.id(), player, "single-quote-key",
+                                new BigDecimal("4.00"), "ETB");
+                assertEquals(firstSingle.body().ticket().id(), singleReplay.body().ticket().id());
+                assertEquals("IDEMPOTENCY_KEY_REUSED", assertThrows(ConflictException.class,
+                                () -> bingoGameService.purchaseTicket(singleSession.id(), player, "single-quote-key",
+                                                new BigDecimal("5.00"), "ETB")).getCode());
+                assertEquals("IDEMPOTENCY_KEY_REUSED", assertThrows(ConflictException.class,
+                                () -> bingoGameService.purchaseTicket(singleSession.id(), player, "single-quote-key",
+                                                new BigDecimal("4.00"), "USD")).getCode());
+                assertEquals(1, ticketRepository.countBySessionId(singleSession.id()));
+
+                var bulkSession = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                var bulkRequest = new com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest(2);
+                var firstBulk = bingoGameService.purchaseTickets(bulkSession.id(), player, bulkRequest,
+                                "bulk-quote-key", new BigDecimal("4.00"), "ETB");
+                var bulkReplay = bingoGameService.purchaseTickets(bulkSession.id(), player, bulkRequest,
+                                "bulk-quote-key", new BigDecimal("4.00"), "ETB");
+                assertEquals(firstBulk.body().tickets().stream().map(ticket -> ticket.id()).toList(),
+                                bulkReplay.body().tickets().stream().map(ticket -> ticket.id()).toList());
+                assertEquals("IDEMPOTENCY_KEY_REUSED", assertThrows(ConflictException.class,
+                                () -> bingoGameService.purchaseTickets(bulkSession.id(), player, bulkRequest,
+                                                "bulk-quote-key", new BigDecimal("5.00"), "ETB")).getCode());
+                assertEquals("IDEMPOTENCY_KEY_REUSED", assertThrows(ConflictException.class,
+                                () -> bingoGameService.purchaseTickets(bulkSession.id(), player, bulkRequest,
+                                                "bulk-quote-key", new BigDecimal("4.00"), "USD")).getCode());
+                assertEquals(2, ticketRepository.countBySessionId(bulkSession.id()));
+        }
+
         private int notificationCount(String eventType, Long playerId) {
                 Integer count = jdbcTemplate.queryForObject("""
                         select count(*) from notification_events e

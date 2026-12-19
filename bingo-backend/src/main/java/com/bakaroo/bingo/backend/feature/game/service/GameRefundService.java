@@ -12,6 +12,7 @@ import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventS
 import com.bakaroo.bingo.backend.feature.wallet.entity.*;
 import com.bakaroo.bingo.backend.feature.wallet.repository.*;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -73,7 +74,9 @@ public class GameRefundService {
             wallet.setAvailableBalance(MoneyValues.money(beforeCash.add(cash)));
             wallet.setPromotionalBalance(MoneyValues.money(beforePromo.add(promotional)));
             wallets.save(wallet);
-            transactions.save(WalletTransaction.create(wallet, UUID.randomUUID().toString(), WalletTransactionType.TICKET_REFUND_CREDIT,
+            String operationId = UUID.nameUUIDFromBytes(
+                    ("CANCELLED-TICKET-REFUND-" + ticket.getId()).getBytes(StandardCharsets.UTF_8)).toString();
+            transactions.save(WalletTransaction.create(wallet, operationId, WalletTransactionType.TICKET_REFUND_CREDIT,
                     cash.add(promotional), beforeCash, wallet.getAvailableBalance(), beforePromo, wallet.getPromotionalBalance(),
                     wallet.getCurrency(), "CANCELLED_TICKET", ticket.getId(),
                     "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",

@@ -878,16 +878,23 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
       return ClaimSubmissionOutcome.alreadySubmitted;
     }
-    final idempotencyKey = state.pendingClaimIdempotencyKey ?? _uuid.v4();
+    final accountId = _readAuthSession().session?.user.id;
+    String? idempotencyKey = state.pendingClaimIdempotencyKey;
     state = state.copyWith(
       isSubmittingClaim: true,
-      pendingClaimIdempotencyKey: idempotencyKey,
       infoMessage: null,
       errorMessage: null,
       apiError: null,
     );
 
     try {
+      idempotencyKey = await _pendingClaimKey(
+        accountId: accountId,
+        ticketId: selectedTicket.id,
+        pattern: selectedPattern,
+        currentKey: accountId == null ? idempotencyKey : null,
+      );
+      state = state.copyWith(pendingClaimIdempotencyKey: idempotencyKey);
       final claim = await _repository.submitWinClaim(
         selectedTicket.id,
         selectedPattern,
@@ -898,6 +905,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           await _loadSnapshotAndHistory();
           await _refreshClaims();
         } catch (_) {}
+        await _removePendingClaimKey(
+          accountId: accountId,
+          ticketId: selectedTicket.id,
+          pattern: selectedPattern,
+        );
         state = state.copyWith(
           isSubmittingClaim: false,
           pendingClaimIdempotencyKey: null,
@@ -910,6 +922,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         return ClaimSubmissionOutcome.notSubmitted;
       }
       _submittedClaims[claimKey] = claim;
+      await _removePendingClaimKey(
+        accountId: accountId,
+        ticketId: selectedTicket.id,
+        pattern: selectedPattern,
+      );
       // Refresh both ticket eligibility and claim status after the accepted
       // response. The accepted response remains authoritative if refresh fails.
       try {
@@ -936,6 +953,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           apiError.code == 'TICKET_PRIZE_ALREADY_AWARDED';
       if (alreadySubmitted) {
         _alreadySubmittedClaimKeys.add(claimKey);
+        await _removePendingClaimKey(
+          accountId: accountId,
+          ticketId: selectedTicket.id,
+          pattern: selectedPattern,
+        );
       }
       if (alreadySubmitted || apiError.outcomeUnknown) {
         try {
@@ -955,6 +977,38 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           ? ClaimSubmissionOutcome.alreadySubmitted
           : ClaimSubmissionOutcome.notSubmitted;
     }
+  }
+
+  String _claimStorageKey(int accountId, int ticketId, String pattern) =>
+      'player.pendingWinClaim.$accountId.$sessionId.$ticketId.$pattern';
+
+  Future<String> _pendingClaimKey({
+    required int? accountId,
+    required int ticketId,
+    required String pattern,
+    required String? currentKey,
+  }) async {
+    if (accountId == null) return currentKey ?? _uuid.v4();
+    final prefs = await SharedPreferences.getInstance();
+    final storageKey = _claimStorageKey(accountId, ticketId, pattern);
+    final storedKey = prefs.getString(storageKey);
+    final key = storedKey == null || storedKey.isEmpty ? _uuid.v4() : storedKey;
+    if (!await prefs.setString(storageKey, key)) {
+      throw StateError('Unable to save the pending win claim key.');
+    }
+    return key;
+  }
+
+  Future<void> _removePendingClaimKey({
+    required int? accountId,
+    required int ticketId,
+    required String pattern,
+  }) async {
+    if (accountId == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_claimStorageKey(accountId, ticketId, pattern));
+    } catch (_) {}
   }
 
   @override

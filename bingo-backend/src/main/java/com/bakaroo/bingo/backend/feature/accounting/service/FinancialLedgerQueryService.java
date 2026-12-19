@@ -36,6 +36,33 @@ import org.springframework.transaction.annotation.Transactional;
 public class FinancialLedgerQueryService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final ZoneId DASHBOARD_BUSINESS_ZONE = ZoneId.of("Africa/Addis_Ababa");
+    private static final String WALLET_RECONCILIATION_CTES = """
+            with wallet_balances as (
+                select owner_id, currency, available_balance, promotional_balance
+                from wallets
+                where (:currency is null or currency=:currency)
+            ),
+            ledger_balances as (
+                select l.wallet_owner_id as owner_id, l.currency,
+                       sum(case when l.account_code='PLAYER_WALLET_LIABILITY'
+                           then l.credit_amount-l.debit_amount else 0 end) as transferable,
+                       sum(case when l.account_code='PLAYER_PROMOTIONAL_WALLET_LIABILITY'
+                           then l.credit_amount-l.debit_amount else 0 end) as promotional,
+                       count(*) as ledger_line_count
+                from financial_ledger_journal_lines l
+                join financial_ledger_journals j on j.id=l.journal_id
+                where l.wallet_owner_id is not null
+                  and l.account_code in ('PLAYER_WALLET_LIABILITY', 'PLAYER_PROMOTIONAL_WALLET_LIABILITY')
+                  and j.synthetic=false
+                  and (:currency is null or l.currency=:currency)
+                group by l.wallet_owner_id, l.currency
+            ),
+            reconciliation_keys as (
+                select owner_id, currency from wallet_balances
+                union
+                select owner_id, currency from ledger_balances
+            )
+            """;
 
     // Shared with the daily series so financial charts and KPI totals use identical posting rules.
     private static final String FLOW_COLUMNS = """
@@ -332,25 +359,22 @@ public class FinancialLedgerQueryService {
                 .addValue("currency", normalizedCurrency)
                 .addValue("limit", page.getPageSize())
                 .addValue("offset", page.getOffset());
-        Long total = jdbc.queryForObject("""
-                select count(*) from wallets w
-                where (:currency is null or w.currency=:currency)
+        Long total = jdbc.queryForObject(WALLET_RECONCILIATION_CTES + """
+                select count(*) from reconciliation_keys
                 """, parameters, Long.class);
-        List<WalletLedgerReconciliationItem> rows = jdbc.query("""
-                select w.owner_id, u.display_name, w.currency,
-                       w.available_balance as wallet_transferable,
-                       coalesce(sum(case when l.account_code='PLAYER_WALLET_LIABILITY'
-                           then l.credit_amount-l.debit_amount else 0 end), 0.00) as ledger_transferable,
-                       w.promotional_balance as wallet_promotional,
-                       coalesce(sum(case when l.account_code='PLAYER_PROMOTIONAL_WALLET_LIABILITY'
-                           then l.credit_amount-l.debit_amount else 0 end), 0.00) as ledger_promotional
-                from wallets w
-                join users u on u.id=w.owner_id
-                left join financial_ledger_journal_lines l
-                  on l.wallet_owner_id=w.owner_id and l.currency=w.currency
-                where (:currency is null or w.currency=:currency)
-                group by w.owner_id, u.display_name, w.currency, w.available_balance, w.promotional_balance
-                order by w.owner_id
+        List<WalletLedgerReconciliationItem> rows = jdbc.query(WALLET_RECONCILIATION_CTES + """
+                select k.owner_id, coalesce(u.display_name, concat('[missing user #', k.owner_id, ']')) as display_name,
+                       k.currency, w.owner_id is not null as wallet_exists,
+                       coalesce(l.ledger_line_count, 0)>0 as ledger_entries_exist,
+                       coalesce(w.available_balance, 0.00) as wallet_transferable,
+                       coalesce(l.transferable, 0.00) as ledger_transferable,
+                       coalesce(w.promotional_balance, 0.00) as wallet_promotional,
+                       coalesce(l.promotional, 0.00) as ledger_promotional
+                from reconciliation_keys k
+                left join wallet_balances w on w.owner_id=k.owner_id and w.currency=k.currency
+                left join ledger_balances l on l.owner_id=k.owner_id and l.currency=k.currency
+                left join users u on u.id=k.owner_id
+                order by k.owner_id, k.currency
                 limit :limit offset :offset
                 """, parameters, (result, rowNumber) -> {
                     BigDecimal walletTransferable = result.getBigDecimal("wallet_transferable");
@@ -359,6 +383,7 @@ public class FinancialLedgerQueryService {
                     BigDecimal ledgerPromotional = result.getBigDecimal("ledger_promotional");
                     return new WalletLedgerReconciliationItem(
                             result.getLong("owner_id"), result.getString("display_name"), result.getString("currency"),
+                            result.getBoolean("wallet_exists"), result.getBoolean("ledger_entries_exist"),
                             walletTransferable, ledgerTransferable, walletTransferable.subtract(ledgerTransferable),
                             walletPromotional, ledgerPromotional, walletPromotional.subtract(ledgerPromotional));
                 });
@@ -368,16 +393,24 @@ public class FinancialLedgerQueryService {
     /** Reports posted journal headers that have no lines or whose debit and credit totals differ. */
     @Transactional(readOnly = true)
     public Page<FinancialLedgerIntegrityItem> unbalancedJournals(String currency, Pageable pageable) {
+        return unbalancedJournals(currency, false, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<FinancialLedgerIntegrityItem> unbalancedJournals(String currency, boolean syntheticOnly,
+            Pageable pageable) {
         PageRequest page = boundedPage(pageable);
         String normalizedCurrency = normalizeCurrency(currency, true);
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("currency", normalizedCurrency)
+                .addValue("syntheticOnly", syntheticOnly)
                 .addValue("limit", page.getPageSize())
                 .addValue("offset", page.getOffset());
         String exceptions = """
                 from financial_ledger_journals j
                 left join financial_ledger_journal_lines l on l.journal_id=j.id
                 where (:currency is null or j.currency=:currency)
+                  and j.synthetic=:syntheticOnly
                 group by j.id, j.source_type, j.source_id, j.event_type, j.operation_id,
                          j.posting_reference, j.currency, j.description, j.synthetic, j.posted_at
                 having count(l.id)=0 or coalesce(sum(l.debit_amount),0)<>coalesce(sum(l.credit_amount),0)

@@ -129,6 +129,10 @@ public class BingoGameService {
     private record ScheduledStartFailure(Instant scheduledStartAt, AtomicInteger count) {
     }
 
+    private record TicketPurchaseFingerprint(
+            int count, BigDecimal expectedTicketPrice, String expectedCurrency) {
+    }
+
     private final com.bakaroo.bingo.backend.feature.community.service.GameAccessService gameAccess;
     private final BingoRoomRepository bingoRoomRepository;
     private final GameSessionRepository gameSessionRepository;
@@ -1008,7 +1012,7 @@ public class BingoGameService {
         BingoRoom room = session.getRoom();
         gameAccess.requireRoomAccess(room.getId(), principal);
         String requestHash = requestHashService.hash("POST", "/api/v1/sessions/" + sessionId + "/tickets",
-                player.getId());
+                new TicketPurchaseFingerprint(1, expectedTicketPrice, expectedCurrency));
         String operationId = UUID.randomUUID().toString();
 
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, operationId,
@@ -1108,7 +1112,8 @@ public class BingoGameService {
         BingoRoom room = session.getRoom();
         gameAccess.requireRoomAccess(room.getId(), principal);
         String path = "/api/v1/sessions/" + sessionId + "/tickets/bulk";
-        String requestHash = requestHashService.hash("POST", path, request);
+        String requestHash = requestHashService.hash("POST", path,
+                new TicketPurchaseFingerprint(count, expectedTicketPrice, expectedCurrency));
         String idempotencyOperation = UUID.randomUUID().toString();
         return idempotencyService.execute(player.getId(), idempotencyKey, requestHash, idempotencyOperation,
                 HttpStatus.CREATED.value(), TicketBulkPurchaseResponse.class, () -> {

@@ -32,13 +32,14 @@ import {
   financialLedgerJournals,
   financialLedgerBackfillReport,
   financialLedgerTrialBalance,
+  financialLedgerUnbalancedJournals,
   financialLedgerWalletReconciliation,
 } from "../../api/admin";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
-type LedgerTab = "journals" | "trial-balance" | "wallet-reconciliation";
+type LedgerTab = "journals" | "trial-balance" | "wallet-reconciliation" | "journal-integrity";
 
 function money(value: number | string, currency: string) {
   const raw = String(value);
@@ -78,6 +79,12 @@ export function FinancialLedgerPage() {
     enabled: tab === "wallet-reconciliation",
     placeholderData: keepPreviousData,
   });
+  const integrityQuery = useQuery({
+    queryKey: ["financial-ledger-journal-integrity", currency, syntheticOnly, page, pageSize],
+    queryFn: () => financialLedgerUnbalancedJournals(currency.trim() || undefined, syntheticOnly, page, pageSize),
+    enabled: tab === "journal-integrity",
+    placeholderData: keepPreviousData,
+  });
   const detailQuery = useQuery({
     queryKey: ["financial-ledger-journal", selectedJournalId],
     queryFn: () => financialLedgerJournal(selectedJournalId as number),
@@ -91,13 +98,17 @@ export function FinancialLedgerPage() {
 
   const activeQuery = tab === "journals"
     ? journalsQuery
-    : tab === "trial-balance" ? trialBalanceQuery : reconciliationQuery;
+    : tab === "trial-balance" ? trialBalanceQuery
+      : tab === "wallet-reconciliation" ? reconciliationQuery : integrityQuery;
 
   const journalPage = journalsQuery.data;
   const reconciliationPage = reconciliationQuery.data;
+  const integrityPage = integrityQuery.data;
   const mismatches = reconciliationPage?.content.filter((row) =>
-    Number(row.transferableDifference) !== 0 || Number(row.promotionalDifference) !== 0,
+    !row.walletExists || Number(row.transferableDifference) !== 0 || Number(row.promotionalDifference) !== 0,
   ).length ?? 0;
+  const unresolvedJournalAssessments = backfillQuery.data?.journalAssessments
+    .filter((assessment) => assessment.status !== "MATCHED") ?? [];
 
   return (
     <AdminTablePage>
@@ -138,6 +149,7 @@ export function FinancialLedgerPage() {
                 <Tab value="journals" label={t("Journals")} />
                 <Tab value="trial-balance" label={t("Trial balance")} />
                 <Tab value="wallet-reconciliation" label={t("Wallet reconciliation")} />
+                <Tab value="journal-integrity" label={t("Journal integrity")} />
               </Tabs>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
                 <TextField
@@ -161,7 +173,7 @@ export function FinancialLedgerPage() {
                     fullWidth
                   />
                 ) : null}
-                {tab === "trial-balance" ? (
+                {tab === "trial-balance" || tab === "journal-integrity" ? (
                   <>
                     <FormControl sx={{ minWidth: 190 }}>
                       <InputLabel id="ledger-balance-source-label">{t("Journal source")}</InputLabel>
@@ -206,14 +218,52 @@ export function FinancialLedgerPage() {
                     : t("This report indicates an applied backfill; verify the posted journal count and audit records.")}
                 </Alert>
                 <Typography variant="body2">
-                  {t("{{scanned}} wallet transactions scanned; {{planned}} journals planned; {{posted}} journals posted; {{existing}} already posted; {{mismatches}} wallets currently out of balance.", {
+                  {t("{{scanned}} wallet transactions scanned; {{assessed}} journal candidates assessed; {{planned}} journals missing; {{matched}} already matched; {{conflicts}} conflicts; {{insufficient}} with insufficient evidence; {{posted}} journals posted; {{existing}} already posted; {{mismatches}} wallet discrepancies.", {
                     scanned: backfillQuery.data.walletTransactionsScanned,
+                    assessed: backfillQuery.data.journalCandidatesAssessed,
                     planned: backfillQuery.data.journalsPlanned,
+                    matched: backfillQuery.data.journalsMatched,
+                    conflicts: backfillQuery.data.journalConflicts,
+                    insufficient: backfillQuery.data.candidatesWithInsufficientEvidence,
                     posted: backfillQuery.data.journalsPosted,
                     existing: backfillQuery.data.journalsAlreadyPosted,
                     mismatches: backfillQuery.data.walletsOutOfBalance,
                   })}
                 </Typography>
+                {unresolvedJournalAssessments.length ? (
+                  <>
+                    <Alert severity="warning">
+                      {t("{{count}} journal candidate(s) require investigation. This read-only report did not repair or post them.", {
+                        count: unresolvedJournalAssessments.length,
+                      })}
+                    </Alert>
+                    <Box sx={{ overflowX: "auto" }}>
+                      <Table size="small" aria-label={t("Unresolved journal candidates")}>
+                        <TableHead><TableRow>
+                          <TableCell>{t("Source")}</TableCell>
+                          <TableCell>{t("Event")}</TableCell>
+                          <TableCell>{t("Status")}</TableCell>
+                          <TableCell>{t("Reason")}</TableCell>
+                        </TableRow></TableHead>
+                        <TableBody>
+                          {unresolvedJournalAssessments.map((assessment) => (
+                            <TableRow key={`${assessment.sourceType}:${assessment.sourceId}:${assessment.eventType}`}>
+                              <TableCell>{assessment.sourceType} #{assessment.sourceId}</TableCell>
+                              <TableCell>{assessment.eventType}</TableCell>
+                              <TableCell>{assessment.status}</TableCell>
+                              <TableCell>{assessment.reason ?? "—"}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </Box>
+                  </>
+                ) : null}
+                {backfillQuery.data.assessmentsTruncated ? (
+                  <Alert severity="warning">
+                    {t("Only the first 100 journal candidates are listed; totals above cover all assessed candidates.")}
+                  </Alert>
+                ) : null}
                 {backfillQuery.data.exceptions.length ? (
                   <Alert severity="error">
                     <details>
@@ -334,6 +384,9 @@ export function FinancialLedgerPage() {
         {tab === "wallet-reconciliation" ? (
           <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
             <CardContent sx={{ p: 0 }}>
+              <Alert severity="info">
+                {t("Reconciliation compares wallet balances with real journal liabilities; synthetic QA journals are excluded.")}
+              </Alert>
               {mismatches > 0 ? <Alert severity="error">{t("{{count}} wallet(s) on this page do not reconcile.", { count: mismatches })}</Alert> : null}
               {reconciliationQuery.isRefetchError ? <Alert severity="error">{t("Wallet reconciliation could not be refreshed.")}</Alert> : null}
               <Box sx={{ overflowX: "auto" }}>
@@ -344,8 +397,15 @@ export function FinancialLedgerPage() {
                   </TableRow></TableHead>
                   <TableBody>
                     {(reconciliationPage?.content ?? []).map((row) => (
-                      <TableRow key={row.playerId} data-testid={`wallet-reconciliation-${row.playerId}`}>
-                        <TableCell>{row.playerName} · #{row.playerId}</TableCell>
+                      <TableRow key={`${row.playerId}:${row.currency}`} data-testid={`wallet-reconciliation-${row.playerId}-${row.currency}`}>
+                        <TableCell>
+                          {row.playerName} · #{row.playerId}
+                          {!row.walletExists ? <Chip label={t("Wallet missing")} color="error" size="small" sx={{ ml: 1 }} /> : null}
+                          {!row.ledgerEntriesExist
+                            && (Number(row.walletTransferableBalance) !== 0 || Number(row.walletPromotionalBalance) !== 0)
+                            ? <Chip label={t("No real journal lines")} color="warning" size="small" sx={{ ml: 1 }} />
+                            : null}
+                        </TableCell>
                         <TableCell>
                           {money(row.walletTransferableBalance, row.currency)} / {money(row.ledgerTransferableBalance, row.currency)} /{" "}
                           <Typography component="span" color={Number(row.transferableDifference) === 0 ? "success.main" : "error.main"}>
@@ -367,6 +427,57 @@ export function FinancialLedgerPage() {
               <TablePagination
                 component="div"
                 count={reconciliationPage?.totalElements ?? 0}
+                page={page}
+                onPageChange={(_, nextPage) => setPage(nextPage)}
+                rowsPerPage={pageSize}
+                onRowsPerPageChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setPage(0);
+                }}
+                rowsPerPageOptions={[25, 50, 100]}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+        {tab === "journal-integrity" ? (
+          <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+            <CardContent sx={{ p: 0 }}>
+              {integrityPage?.totalElements ? (
+                <Alert severity="error">
+                  {t("{{count}} unbalanced or line-less real journal(s) require investigation.", {
+                    count: integrityPage.totalElements,
+                  })}
+                </Alert>
+              ) : null}
+              {integrityQuery.isRefetchError ? <Alert severity="error">{t("Journal integrity could not be refreshed.")}</Alert> : null}
+              <Box sx={{ overflowX: "auto" }}>
+                <Table size="small" aria-label={t("Journal integrity exceptions")}>
+                  <TableHead><TableRow>
+                    <TableCell>{t("Journal")}</TableCell>
+                    <TableCell>{t("Source / event")}</TableCell>
+                    <TableCell>{t("Lines")}</TableCell>
+                    <TableCell align="right">{t("Debits")}</TableCell>
+                    <TableCell align="right">{t("Credits")}</TableCell>
+                    <TableCell>{t("Exception")}</TableCell>
+                  </TableRow></TableHead>
+                  <TableBody>
+                    {(integrityPage?.content ?? []).map((item) => (
+                      <TableRow key={item.journalId} data-testid={`journal-integrity-${item.journalId}`}>
+                        <TableCell>#{item.journalId}</TableCell>
+                        <TableCell>{item.sourceType} #{item.sourceId}<Typography variant="caption" display="block">{item.eventType}</Typography></TableCell>
+                        <TableCell>{item.lineCount}</TableCell>
+                        <TableCell align="right">{money(item.totalDebits, item.currency)}</TableCell>
+                        <TableCell align="right">{money(item.totalCredits, item.currency)}</TableCell>
+                        <TableCell>{item.exceptionReason}{item.synthetic ? <Chip label={t("Synthetic QA")} color="warning" size="small" sx={{ ml: 1 }} /> : null}</TableCell>
+                      </TableRow>
+                    ))}
+                    {!integrityPage?.content.length ? <TableRow><TableCell colSpan={6} align="center">{t("No journal integrity exceptions found.")}</TableCell></TableRow> : null}
+                  </TableBody>
+                </Table>
+              </Box>
+              <TablePagination
+                component="div"
+                count={integrityPage?.totalElements ?? 0}
                 page={page}
                 onPageChange={(_, nextPage) => setPage(nextPage)}
                 rowsPerPage={pageSize}

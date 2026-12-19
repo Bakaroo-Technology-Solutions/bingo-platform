@@ -328,6 +328,75 @@ void main() {
     },
   );
 
+  test(
+    'restores an uncertain win claim key after controller recreation',
+    () async {
+      final repo = _FakeRepo()
+        ..forcedError = ApiError(code: 'NETWORK_ERROR', outcomeUnknown: true);
+      LiveGameController buildController() {
+        final controller = LiveGameController(
+          sessionId: 42,
+          repository: repo,
+          readAuthSession: () => _authState(),
+          clearAuthSession: ({String? reason}) async {},
+          appConfig: const AppConfig(
+            apiBaseUrl: 'https://example.com',
+            apiBaseUrlLabel: 'API_BASE_URL',
+          ),
+          transport: _NoopTransport(),
+        );
+        controller.state = LiveGameState(
+          isLoading: false,
+          connectionState: LiveGameConnectionState.connected,
+          session: _session(),
+          ticketPageIndex: 0,
+          selectedTicketIndex: 0,
+          ticketPage: PageResult<TicketResponse>(
+            content: [_ticket()],
+            page: 0,
+            size: 10,
+            totalElements: 1,
+            totalPages: 1,
+            first: true,
+            last: true,
+          ),
+          selectedClaimPattern: 'LINE',
+        );
+        return controller;
+      }
+
+      final firstController = buildController();
+      addTearDown(firstController.dispose);
+      await firstController.submitClaim();
+      final pendingKey = firstController.state.pendingClaimIdempotencyKey;
+      expect(pendingKey, isNotNull);
+      expect(
+        SharedPreferences.getInstance().then(
+          (prefs) => prefs.getString('player.pendingWinClaim.7.42.101.LINE'),
+        ),
+        completion(pendingKey),
+      );
+
+      repo
+        ..forcedError = null
+        .._failNext = false;
+      final retryController = buildController();
+      addTearDown(retryController.dispose);
+      expect(
+        await retryController.submitClaim(),
+        ClaimSubmissionOutcome.submitted,
+      );
+      expect(repo.submittedKeys, hasLength(2));
+      expect(repo.submittedKeys.last, pendingKey);
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'player.pendingWinClaim.7.42.101.LINE',
+        ),
+        isNull,
+      );
+    },
+  );
+
   test('returns the ticket-limit error for the purchase dialog', () async {
     final repo = _FakeRepo()
       ..purchaseError = ApiError(
