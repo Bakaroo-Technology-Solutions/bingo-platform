@@ -14,7 +14,10 @@ import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementRespons
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsRequest;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerBannerImageResponse;
+import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerSessionDurationRequest;
+import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerSessionDurationResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerAppContentService;
+import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerSessionDurationService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import java.time.Instant;
 import java.util.List;
@@ -24,8 +27,9 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class PlayerAppControllersTest {
     private final PlayerAppContentService service = mock(PlayerAppContentService.class);
+    private final PlayerSessionDurationService sessionDurationService = mock(PlayerSessionDurationService.class);
     private final PlayerAppController playerController = new PlayerAppController(service);
-    private final AdminPlayerAppController adminController = new AdminPlayerAppController(service);
+    private final AdminPlayerAppController adminController = new AdminPlayerAppController(service, sessionDurationService);
     private final BingoUserPrincipal principal = mock(BingoUserPrincipal.class);
     private final User user = mock(User.class);
 
@@ -59,9 +63,13 @@ class PlayerAppControllersTest {
         var announcement = announcement();
         var settingsRequest = new PlayerAppSettingsRequest(
                 "Title", null, "Body", null, null, null, null, null, null);
+        var sessionDuration = new PlayerSessionDurationResponse(72, Instant.EPOCH);
+        var sessionDurationRequest = new PlayerSessionDurationRequest(72);
         var announcementRequest = new PlayerAnnouncementRequest(
                 "Title", null, "Body", null, null, true, true, 3);
         when(service.getSettings()).thenReturn(settings);
+        when(sessionDurationService.get()).thenReturn(sessionDuration);
+        when(sessionDurationService.update(sessionDurationRequest, principal)).thenReturn(sessionDuration);
         when(service.updateSettings(settingsRequest, principal)).thenReturn(settings);
         when(service.listAnnouncements(true, null)).thenReturn(List.of(announcement));
         when(service.listBannerSlides(true)).thenReturn(List.of(announcement));
@@ -72,6 +80,8 @@ class PlayerAppControllersTest {
 
         assertEquals(settings, adminController.content());
         assertEquals(settings, adminController.updateContent(settingsRequest, principal));
+        assertEquals(sessionDuration, adminController.sessionDuration());
+        assertEquals(sessionDuration, adminController.updateSessionDuration(sessionDurationRequest, principal));
         assertEquals(List.of(announcement), adminController.messages());
         assertEquals(List.of(announcement), adminController.banners());
         var file = new MockMultipartFile("file", "banner.png", "image/png", new byte[] {1, 2, 3});

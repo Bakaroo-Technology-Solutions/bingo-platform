@@ -1344,4 +1344,10 @@ export const adminUiTigrinya = {
   "Available after session closure": "ክፍለ ግዜ ምስ ተዓጽወ ይርከብ",
   "Blocked (claim deadline unavailable)": "ተኣጊዱ (ግዜ መወዳእታ ጥርዓን የለን)",
   "Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.": "ኣብ እዋን ጻውዒት ዝርኣዩ ዓወታት ግዝያውያን እዮም። ዝተዓጽዉ ክፍለ ግዜታት ዓወታት ክሳብ ዝሕተቱ ወይ ድሕሪ ምውዳእ ግዜ ሰራሕተኛ ውሳነ ምውዳእ ክሳብ ዝምዝግብ ግዴታ ኮይኖም ይቕጽሉ።",
+  "Player sign-in duration": "ግዜ ምእታው ተጫዋቲ",
+  "New sign-ins use this duration before players need to sign in again.": "ሓደስቲ መእተዊታት ተጫወትቲ እንደገና ክኣትዉ ቅድሚ ምሕታት ነዚ ግዜ ይጥቀሙ።",
+  "Session duration (hours)": "ግዜ ክፍለ ግዜ (ሰዓታት)",
+  "Choose from 1 to 720 hours.": "ካብ 1 ክሳብ 720 ሰዓታት ምረጽ።",
+  "Save sign-in duration": "ግዜ ምእታው ኣቐምጥ",
+  "Player sign-in duration saved.": "ግዜ ምእታው ተጫዋቲ ተቐሚጡ።",
 } as const;

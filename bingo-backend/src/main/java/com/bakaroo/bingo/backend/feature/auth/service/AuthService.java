@@ -108,10 +108,11 @@ public class AuthService {
         signupRewardService.grantForNewPlayer(saved, signupRewardEligible);
         if (referrer != null) signupRewardService.grantReferralReward(referrer, saved);
         String sessionId = jwtService.newPlayerSessionId();
-        saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
+        saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt(playerTokenTtl));
         userRepository.save(saved);
-        String token = jwtService.generateToken(saved, sessionId);
-        return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(saved));
+        String token = jwtService.generateToken(saved, sessionId, playerTokenTtl);
+        return new AuthResponse(token, "Bearer", playerTokenTtl, toProfile(saved));
     }
 
     @Transactional
@@ -162,11 +163,12 @@ public class AuthService {
                     "This player account is already logged in on another device. Log out there first, then try again.");
         }
         String sessionId = jwtService.newPlayerSessionId();
-        user.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
+        user.startPlayerSession(sessionId, jwtService.tokenExpiresAt(playerTokenTtl));
         userRepository.save(user);
         throttleService.clearAccountAttempts("player", normalizedPhone);
-        String token = jwtService.generateToken(user, sessionId);
-        return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(user));
+        String token = jwtService.generateToken(user, sessionId, playerTokenTtl);
+        return new AuthResponse(token, "Bearer", playerTokenTtl, toProfile(user));
     }
 
     @Transactional
@@ -240,8 +242,9 @@ public class AuthService {
         }
         user.setDisplayName(displayName);
         user.setNormalizedPhone(normalizedPhone);
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
         if (user.getActivePlayerSessionId() != null) {
-            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt());
+            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt(playerTokenTtl));
         }
         User saved;
         try {
@@ -252,7 +255,7 @@ public class AuthService {
             }
             throw exception;
         }
-        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId()), "Bearer", jwtService.getExpirationSeconds(),
+        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId(), playerTokenTtl), "Bearer", playerTokenTtl,
                 toProfile(saved));
     }
 

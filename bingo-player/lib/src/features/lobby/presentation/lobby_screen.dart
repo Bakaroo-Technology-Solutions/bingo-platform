@@ -233,6 +233,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   late final LobbySessionUpdatesTransport _sessionUpdatesTransport;
   ProviderSubscription<AuthSessionState>? _authSessionSubscription;
   Timer? _reconnectTimer;
+  Timer? _clockTimer;
   bool _isLobbyVisible = false;
   bool _isAppActive = true;
   bool _connecting = false;
@@ -242,6 +243,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && _isAppActive && _isLobbyVisible) setState(() {});
+    });
     _sessionUpdatesTransport = ref.read(lobbySessionUpdatesTransportProvider);
     _authSessionSubscription = ref.listenManual(authSessionControllerProvider, (
       _,
@@ -387,6 +391,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clockTimer?.cancel();
     _authSessionSubscription?.close();
     unawaited(_disconnectSessionUpdates());
     super.dispose();
@@ -1096,6 +1101,28 @@ class _SessionList extends StatelessWidget {
                 'STARTED',
                 'DRAWING',
               }.contains(session.state.toUpperCase());
+              final now = DateTime.now();
+              final prizeIsFinal = session.startedAt != null ||
+                  !now.isBefore(
+                    session.scheduledStartAt.subtract(const Duration(minutes: 1)),
+                  ) ||
+                  const {'STARTED', 'DRAWING', 'CLOSED', 'SETTLED'}
+                      .contains(session.state.toUpperCase());
+              final prizeTicketCount = prizeIsFinal
+                  ? session.ticketCount
+                  : session.sessionCapacity;
+              final configuredPrizePool = session.configuredPrizes.fold<num>(
+                0,
+                (total, prize) => total + prize.amount,
+              );
+              final capacitySales = session.sessionCapacity * session.ticketPrice;
+              final prizePercentage = session.prizePercentage > 0
+                  ? session.prizePercentage
+                  : capacitySales > 0 && configuredPrizePool > 0
+                  ? configuredPrizePool / capacitySales * 100
+                  : 0;
+              final prizeAmount =
+                  prizeTicketCount * session.ticketPrice * prizePercentage / 100;
               final ownedTicketCount = ownedTicketCounts?[session.id];
               final salesCutoff =
                   session.ticketSalesCutoffAt ??
@@ -1110,7 +1137,7 @@ class _SessionList extends StatelessWidget {
                   session.availableSeats > 0 &&
                   (session.maxTicketsPerPlayer == null ||
                       ownedTicketCount < session.maxTicketsPerPlayer!) &&
-                  (salesCutoff == null || DateTime.now().isBefore(salesCutoff));
+                  (salesCutoff == null || now.isBefore(salesCutoff));
               if (embedded) {
                 return Card(
                   margin: const EdgeInsets.only(bottom: 8),
@@ -1210,20 +1237,16 @@ class _SessionList extends StatelessWidget {
                             '${localizations.roomPriceLabel}: ${formatCurrencyAmount(session.ticketPrice, session.currency, localizations.localeName)}',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          if (onBuy != null) ...[
-                            Text(
-                              '${localizations.availableSeatsLabel}: ${session.availableSeats}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
+                          if (onBuy != null)
                             Text(
                               '${localizations.gamePatterns}: ${session.configuredPatterns.isEmpty ? localizations.ticketPatternsUnavailable : session.configuredPatterns.map((pattern) => pattern.replaceAll('_', ' ')).join(', ')}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
+                          if (prizeAmount > 0)
                             Text(
-                              '${localizations.prizeLabel}: ${session.configuredPrizes.isEmpty ? '—' : session.configuredPrizes.map((prize) => '${prize.prizeType.replaceAll('_', ' ')} ${formatCurrencyAmount(prize.amount, session.currency, localizations.localeName)}').join(' · ')}',
+                              '${prizeIsFinal ? localizations.prizeIsLabel : '${localizations.prizeLabel}: ${localizations.prizeUpToLabel}'} ${formatCurrencyAmount(prizeAmount, session.currency, localizations.localeName)}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 10),

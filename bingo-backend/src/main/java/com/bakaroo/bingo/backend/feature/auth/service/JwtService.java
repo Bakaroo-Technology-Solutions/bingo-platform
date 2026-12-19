@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.config.JwtProperties;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerSessionDurationService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -11,15 +12,31 @@ import java.util.Date;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class JwtService {
 
+    private static final long DEFAULT_PLAYER_SESSION_TTL_SECONDS = 72L * 60 * 60;
+
     private final JwtProperties jwtProperties;
+    private final PlayerSessionDurationService playerSessionDurationService;
     private final SecretKey secretKey;
+
+    @Autowired
+    public JwtService(JwtProperties jwtProperties, PlayerSessionDurationService playerSessionDurationService) {
+        this.jwtProperties = jwtProperties;
+        this.playerSessionDurationService = playerSessionDurationService;
+        byte[] secretBytes = jwtProperties.secret().getBytes(StandardCharsets.UTF_8);
+        if (secretBytes.length < 32) {
+            throw new IllegalArgumentException("JWT signing secret must contain at least 32 UTF-8 bytes");
+        }
+        this.secretKey = Keys.hmacShaKeyFor(secretBytes);
+    }
 
     public JwtService(JwtProperties jwtProperties) {
         this.jwtProperties = jwtProperties;
+        this.playerSessionDurationService = null;
         byte[] secretBytes = jwtProperties.secret().getBytes(StandardCharsets.UTF_8);
         if (secretBytes.length < 32) {
             throw new IllegalArgumentException("JWT signing secret must contain at least 32 UTF-8 bytes");
@@ -32,8 +49,15 @@ public class JwtService {
     }
 
     public String generateToken(User user, String playerSessionId) {
+        long ttlSeconds = playerSessionId == null
+                ? jwtProperties.accessTokenTtlSeconds()
+                : getPlayerExpirationSeconds();
+        return generateToken(user, playerSessionId, ttlSeconds);
+    }
+
+    public String generateToken(User user, String playerSessionId, long ttlSeconds) {
         Instant issuedAt = Instant.now();
-        Instant expiresAt = issuedAt.plusSeconds(jwtProperties.accessTokenTtlSeconds());
+        Instant expiresAt = issuedAt.plusSeconds(ttlSeconds);
 
         var builder = Jwts.builder()
                 .subject(user.getNormalizedPhone() != null ? user.getNormalizedPhone() : user.getEmail())
@@ -69,7 +93,11 @@ public class JwtService {
     public String newPlayerSessionId() { return UUID.randomUUID().toString(); }
 
     public Instant tokenExpiresAt() {
-        return Instant.now().plusSeconds(jwtProperties.accessTokenTtlSeconds());
+        return tokenExpiresAt(getPlayerExpirationSeconds());
+    }
+
+    public Instant tokenExpiresAt(long ttlSeconds) {
+        return Instant.now().plusSeconds(ttlSeconds);
     }
 
     public String extractSubject(String token) {
@@ -97,6 +125,12 @@ public class JwtService {
 
     public long getExpirationSeconds() {
         return jwtProperties.accessTokenTtlSeconds();
+    }
+
+    public long getPlayerExpirationSeconds() {
+        return playerSessionDurationService == null
+                ? DEFAULT_PLAYER_SESSION_TTL_SECONDS
+                : playerSessionDurationService.getDurationSeconds();
     }
 
     private Claims parseClaims(String token) {

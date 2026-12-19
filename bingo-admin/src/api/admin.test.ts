@@ -13,6 +13,7 @@ import {
   login,
   playerWalletTransactions,
   playerApkRelease,
+  playerSessionDuration,
   playerVerificationHistory,
   recordPlayerVerificationReview,
   searchPlayerVerifications,
@@ -44,6 +45,7 @@ import {
   currentWalletWithdrawalPolicy,
   saveWalletWithdrawalPolicy,
   setWalletWithdrawalPolicyStatus,
+  savePlayerSessionDuration,
   walletWithdrawalPolicyHistory,
   activatePrivateGamePolicy,
   createPrivateGamePolicy,
@@ -103,6 +105,17 @@ describe("admin API client", () => {
       "/api/v1/admin/game-policy/private-games/policies/42/deactivate",
       { version: 1 },
       { headers: { "Idempotency-Key": "deactivate-key" } },
+    );
+  });
+
+  it("loads and updates the player sign-in duration", async () => {
+    await playerSessionDuration();
+    await savePlayerSessionDuration(48);
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/player-app/session-duration");
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/player-app/session-duration",
+      { durationHours: 48 },
     );
   });
 

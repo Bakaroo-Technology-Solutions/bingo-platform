@@ -649,7 +649,14 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         : session.configuredPrizes
               .map(
                 (prize) => formatCurrencyAmount(
-                  prize.amount,
+                  session.sessionCapacity > 0
+                      ? prize.amount *
+                            session.ticketCount.clamp(
+                              0,
+                              session.sessionCapacity,
+                            ) /
+                            session.sessionCapacity
+                      : prize.amount,
                   session.currency,
                   localizations.localeName,
                 ),
@@ -1465,9 +1472,7 @@ class _SessionSummaryCard extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Game details & rules'),
-            subtitle: const Text(
-              'Ticket limits, winning patterns, and prizes',
-            ),
+            subtitle: const Text('Ticket limits, winning patterns, and prizes'),
             trailing: const Icon(Icons.chevron_right),
             onTap: openRules,
           );
@@ -1501,10 +1506,6 @@ class _SessionSummaryCard extends ConsumerWidget {
               children: [
                 Text(
                   '${localizations.myTicketsTitle}: $ownedTicketCount',
-                  style: theme.textTheme.bodySmall,
-                ),
-                Text(
-                  '${localizations.availableSeatsLabel}: ${session.availableSeats}',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -1566,10 +1567,6 @@ class _SessionSummaryCard extends ConsumerWidget {
               _InfoChip(
                 label: localizations.roomCapacityLabel,
                 value: session.sessionCapacity.toString(),
-              ),
-              _InfoChip(
-                label: localizations.availableSeatsLabel,
-                value: session.availableSeats.toString(),
               ),
             ],
           ),

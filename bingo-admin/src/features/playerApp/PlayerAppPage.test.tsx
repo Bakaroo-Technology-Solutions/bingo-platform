@@ -9,8 +9,10 @@ import {
   playerAnnouncements,
   playerApkRelease,
   playerAppSettings,
+  playerSessionDuration,
   playerBannerSlides,
   savePlayerAppSettings,
+  savePlayerSessionDuration,
   setTelebirrDepositAccountActive,
   telebirrDepositAccounts,
   updatePlayerAnnouncement,
@@ -28,7 +30,9 @@ vi.mock("../../api/admin", () => ({
   playerApkRelease: vi.fn(),
   playerBannerSlides: vi.fn(),
   playerAppSettings: vi.fn(),
+  playerSessionDuration: vi.fn(),
   savePlayerAppSettings: vi.fn(),
+  savePlayerSessionDuration: vi.fn(),
   setTelebirrDepositAccountActive: vi.fn(),
   telebirrDepositAccounts: vi.fn(),
   updatePlayerAnnouncement: vi.fn(),
@@ -47,6 +51,8 @@ function renderPage() {
 
 describe("PlayerAppPage", () => {
   beforeEach(() => {
+    vi.mocked(playerSessionDuration).mockResolvedValue({ durationHours: 72, updatedAt: "2026-12-06T12:00:00Z" });
+    vi.mocked(savePlayerSessionDuration).mockResolvedValue({ durationHours: 48, updatedAt: "2026-12-06T12:00:00Z" });
     vi.mocked(playerAppSettings).mockResolvedValue({
       bannerTitleEn: "Welcome", bannerTitleAm: "", bannerBodyEn: "", bannerBodyAm: "",
       bannerImageUrl: "", termsUrl: "", telegramUrl: "", tiktokUrl: "", supportPhoneNumbers: "",
@@ -196,6 +202,20 @@ describe("PlayerAppPage", () => {
         expect.objectContaining({ bannerTitleEn: "Updated welcome" }),
       );
     });
+  });
+
+  it("saves a configured player sign-in duration", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const duration = await screen.findByRole("spinbutton", { name: "Session duration (hours)" });
+    expect(duration).toHaveValue(72);
+    await user.clear(duration);
+    await user.type(duration, "48");
+    await user.click(screen.getByRole("button", { name: "Save sign-in duration" }));
+
+    await waitFor(() => expect(savePlayerSessionDuration).toHaveBeenCalledWith(48));
+    expect(await screen.findByText("Player sign-in duration saved.")).toBeInTheDocument();
   });
 
   it("creates, edits, and deletes player messages", async () => {
