@@ -122,6 +122,11 @@ class GameSession {
     this.payoutsEnabled = false,
     this.configuredPatterns = const [],
     this.configuredPrizes = const [],
+    this.drawPolicyVersion = 1,
+    this.drawIntervalSeconds = 10,
+    this.periodicPauseEnabled = true,
+    this.callsBetweenPauses = 10,
+    this.periodicPauseIntervalSeconds = 20,
   });
 
   final int? claimWindowSeconds;
@@ -144,6 +149,11 @@ class GameSession {
   final bool? allowMultipleWinnersPerPrize;
   final List<String> configuredPatterns;
   final List<BingoPrizeConfig> configuredPrizes;
+  final int drawPolicyVersion;
+  final int drawIntervalSeconds;
+  final bool periodicPauseEnabled;
+  final int callsBetweenPauses;
+  final int periodicPauseIntervalSeconds;
   final int ticketCount;
   final int drawCount;
   final DateTime createdAt;
@@ -156,6 +166,14 @@ class GameSession {
     return GameSession(
       claimWindowSeconds: (json['claimWindowSeconds'] as num?)?.toInt(),
       payoutsEnabled: jsonBool(json['payoutsEnabled']),
+      drawPolicyVersion: (json['drawPolicyVersion'] as num?)?.toInt() ?? 1,
+      drawIntervalSeconds: (json['drawIntervalSeconds'] as num?)?.toInt() ?? 10,
+      periodicPauseEnabled: json['periodicPauseEnabled'] == null
+          ? true
+          : jsonBool(json['periodicPauseEnabled']),
+      callsBetweenPauses: (json['callsBetweenPauses'] as num?)?.toInt() ?? 10,
+      periodicPauseIntervalSeconds:
+          (json['periodicPauseIntervalSeconds'] as num?)?.toInt() ?? 20,
       id: (json['id'] as num?)?.toInt() ?? 0,
       roomId: (json['roomId'] as num?)?.toInt() ?? 0,
       roomName: json['roomName']?.toString() ?? '',

@@ -738,6 +738,28 @@
   "closeCallHistory": "የጥሪ ታሪክን ዝጋ",
   "waitingForFirstCall": "የመጀመሪያውን ጥሪ በመጠባበቅ ላይ",
   "waitingForNextCall": "ቀጣዩን ጥሪ በመጠባበቅ ላይ",
+  "liveGameTimingStandard": "ቁጥሮች በየ {seconds} ሰከንድ ይጠራሉ።",
+  "@liveGameTimingStandard": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "liveGameTimingPeriodic": "ቁጥሮች በየ {seconds} ሰከንድ ይጠራሉ፤ በየ {calls} ጥሪ የ {pauseSeconds} ሰከንድ እረፍት ይኖራል።",
+  "@liveGameTimingPeriodic": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "calls": {
+        "type": "int"
+      },
+      "pauseSeconds": {
+        "type": "int"
+      }
+    }
+  },
   "nextCallEstimate": "ጥሪ በ{seconds} ሰከንድ ውስጥ",
   "ticketPosition": "{current} ከ {total}",
   "@viewAllCalls": {
@@ -947,7 +969,7 @@
     }
   },
   "notificationPreferencesTitle": "የግፊት ማሳወቂያዎች",
-  "notificationPreferencesDescription": "ከቀጥታ ጨዋታ ውጭ ወደ መሣሪያዎ የሚላኩ ማሳወቂያዎችን ይምረጡ። አስፈላጊ የገንዘብና የደህንነት መዝገቦች ሁልጊዜ በመተግበሪያው ውስጥ ይቀመጣሉ።",
+  "notificationPreferencesDescription": "ይህ ምርጫ አማራጭ የግፊት ማሳወቂያዎችን ብቻ ይቆጣጠራል፤ የአስተዳዳሪ ህጎችም ሊያግዷቸው ይችላሉ። የገንዘብ፣ የትኬት፣ የይገባኛል ጥያቄ፣ የሽልማት፣ የመለያና የደህንነት ታሪክ በመተግበሪያው ሳጥን ውስጥ ይቀመጣል።",
   "notificationPreferencesLoadFailed": "የማሳወቂያ ምርጫዎችን መጫን አልተቻለም።",
   "notificationPreferencesSaveFailed": "ለውጦችዎን ማስቀመጥ አልተቻለም። እንደገና ይሞክሩ።",
   "notificationPushTitle": "የግፊት ማሳወቂያዎችን ተቀበል",
@@ -985,8 +1007,8 @@
   "@notificationQuietHoursDescription": {"placeholders": {"timezone": {}}},
   "notificationQuietStart": "ከ",
   "notificationQuietEnd": "እስከ",
-  "notificationFrequencyLimitTitle": "የማሳወቂያ ድግግሞሽ ገደብ",
-  "notificationFrequencyLimitDescription": "አማራጭ የግፊት ማሳወቂያዎችን ድግግሞሽ ይገድቡ።",
+  "notificationFrequencyLimitTitle": "የማሳወቂያ ምድብ ድግግሞሽ ገደብ",
+  "notificationFrequencyLimitDescription": "በእያንዳንዱ ምድብ ያሉ አማራጭ ማሳወቂያዎችን ድግግሞሽ ይገድቡ። አስፈላጊ የፋይናንስ፣ የደህንነት እና ከፍተኛ ቅድሚያ ማሳወቂያዎች አይዘገዩም።",
   "notificationFrequencyLimitOff": "ገደብ የለም",
   "notificationFrequencyLimitHours": "ቢበዛ በየ{hours} ሰዓቱ አንድ ጊዜ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}

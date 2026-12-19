@@ -49,6 +49,14 @@ export interface ScheduledSessionStartPolicyResponse {
   changedAt: string;
 }
 
+export interface PrizeSettlementPolicyResponse {
+  enabled: boolean;
+  version: number;
+  updatedBy: number | null;
+  updatedAt: string;
+  updateReason: string | null;
+}
+
 export interface PrivateGamePolicyResponse {
   winnerPayoutPercentage: number | string;
   minimumPlatformFee: number | string;
@@ -67,6 +75,82 @@ export interface PrivateGamePolicyItemResponse {
   reason: string;
   createdAt: string;
   activatedAt: string | null;
+}
+
+export interface GameDrawPolicyRequest {
+  standardIntervalSeconds: number;
+  periodicPauseEnabled: boolean;
+  callsBetweenPauses: number;
+  periodicPauseIntervalSeconds: number;
+  effectiveAt: string;
+  reason: string;
+}
+
+export interface GameDrawPolicyValidationResponse {
+  valid: boolean;
+  errors: string[];
+  estimatedDurationSeconds: number;
+}
+
+export interface GameDrawPolicyVersionResponse {
+  version: number;
+  standardIntervalSeconds: number;
+  periodicPauseEnabled: boolean;
+  callsBetweenPauses: number;
+  periodicPauseIntervalSeconds: number;
+  effectiveAt: string;
+  status: "DRAFT" | "SCHEDULED" | "ACTIVE" | "INACTIVE";
+  reason: string;
+  createdByUserId: number | null;
+  createdByDisplayName: string | null;
+  createdAt: string;
+  activatedByUserId: number | null;
+  activatedByDisplayName: string | null;
+  activatedAt: string | null;
+  statusChangedByUserId: number | null;
+  statusChangedByDisplayName: string | null;
+  statusChangedAt: string;
+}
+
+export interface GameDrawPolicyOverviewResponse {
+  current: GameDrawPolicyVersionResponse;
+  scheduled: GameDrawPolicyVersionResponse | null;
+}
+
+export async function gameDrawPolicy() {
+  const { data } = await http.get<GameDrawPolicyOverviewResponse>("/api/v1/admin/game-policy/draw");
+  return data;
+}
+
+export async function gameDrawPolicyHistory() {
+  const { data } = await http.get<GameDrawPolicyVersionResponse[]>("/api/v1/admin/game-policy/draw/history");
+  return data;
+}
+
+export async function validateGameDrawPolicy(request: GameDrawPolicyRequest) {
+  const { data } = await http.post<GameDrawPolicyValidationResponse>(
+    "/api/v1/admin/game-policy/draw/validate",
+    request,
+  );
+  return data;
+}
+
+export async function createGameDrawPolicy(request: GameDrawPolicyRequest, idempotencyKey: string) {
+  const { data } = await http.post<GameDrawPolicyVersionResponse>(
+    "/api/v1/admin/game-policy/draw/versions",
+    request,
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function activateGameDrawPolicy(version: number, idempotencyKey: string) {
+  const { data } = await http.post<GameDrawPolicyVersionResponse>(
+    `/api/v1/admin/game-policy/draw/versions/${version}/activate`,
+    null,
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
 }
 
 export async function privateGamePolicy() {
@@ -138,6 +222,21 @@ export async function updateScheduledSessionStartPolicy(
     "/api/v1/admin/game-policy/scheduled-start",
     { gracePeriodMinutes, minimumTicketSalesPercentage, reason, version },
     { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function prizeSettlementPolicy() {
+  const { data } = await http.get<PrizeSettlementPolicyResponse>(
+    "/api/v1/admin/game-policy/prize-settlement",
+  );
+  return data;
+}
+
+export async function updatePrizeSettlementPolicy(enabled: boolean, reason: string) {
+  const { data } = await http.put<PrizeSettlementPolicyResponse>(
+    "/api/v1/admin/game-policy/prize-settlement",
+    { enabled, reason },
   );
   return data;
 }
@@ -275,10 +374,13 @@ export interface AdminDashboardMetricsResponse {
   businessTimezone: string;
   activePlayers: number;
   openDepositReviews: number;
+  pendingDepositReviews: number;
+  depositsAwaitingConfirmation: number;
   openWinClaims: number;
   activeSessions: number;
   playerWalletBalanceTotal: number | string | null;
   pendingWithdrawals: number;
+  withdrawalsAwaitingConfirmation: number;
   supportTicketsNeedingResponse: number;
 }
 
@@ -349,6 +451,7 @@ export interface DashboardGameOperationsResponse {
   businessTimezone: string;
   activeSessions: number;
   upcomingSessions: number;
+  sessionsAwaitingSettlement: number;
   sessionsWithOpenTicketSales: number;
   sessionsCompletedToday: number;
   sessionsCancelledToday: number;
@@ -393,6 +496,47 @@ export interface DashboardSystemHealthIndicator {
 export interface DashboardSystemHealthResponse {
   generatedAt: string;
   indicators: DashboardSystemHealthIndicator[];
+}
+
+export interface ScheduledProcessItemResponse {
+  id: string;
+  name: string;
+  enabled: boolean;
+  adminControllable: boolean;
+  status: "DISABLED" | "RUNNING" | "FAILED" | "WAITING" | "OVERDUE" | "STALE" | "HEALTHY";
+  intervalMillis: number;
+  nextExpectedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  lastSucceededAt: string | null;
+  lastFailedAt: string | null;
+  lastFailure: string | null;
+  durationMillis: number | null;
+  recordsProcessed: number | null;
+  backlog: number | null;
+  consecutiveFailures: number;
+  updatedByUserId: number | null;
+  configurationUpdatedAt: string | null;
+  configurationReason: string | null;
+}
+
+export interface ScheduledProcessesResponse {
+  generatedAt: string;
+  processes: ScheduledProcessItemResponse[];
+}
+
+export interface ScheduledProcessControlRequest {
+  enabled: boolean;
+  reason: string;
+}
+
+export interface ScheduledProcessControlResponse {
+  processId: string;
+  enabled: boolean;
+  version: number;
+  updatedByUserId: number | null;
+  updatedAt: string;
+  reason: string;
 }
 
 export interface AdminPlayerSummaryResponse {
@@ -736,6 +880,19 @@ export interface GameSessionResponse {
   drawCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GameSettlementReconciliationResponse {
+  sessionId: number;
+  reconciled: boolean;
+  exceptions: Record<string, number>;
+}
+
+export async function sessionSettlementReconciliation(sessionId: number) {
+  const { data } = await http.get<GameSettlementReconciliationResponse>(
+    `/api/v1/admin/sessions/${sessionId}/settlement-reconciliation`,
+  );
+  return data;
 }
 
 export interface SessionWinnerResponse {
@@ -1432,6 +1589,22 @@ export async function dashboardFinancialOverview() {
 
 export async function dashboardSystemHealth() {
   const { data } = await http.get<DashboardSystemHealthResponse>("/api/v1/admin/dashboard/system-health");
+  return data;
+}
+
+export async function scheduledProcesses() {
+  const { data } = await http.get<ScheduledProcessesResponse>("/api/v1/admin/scheduled-processes");
+  return data;
+}
+
+export async function updateScheduledProcess(
+  processId: string,
+  request: ScheduledProcessControlRequest,
+) {
+  const { data } = await http.patch<ScheduledProcessControlResponse>(
+    `/api/v1/admin/scheduled-processes/${encodeURIComponent(processId)}`,
+    request,
+  );
   return data;
 }
 

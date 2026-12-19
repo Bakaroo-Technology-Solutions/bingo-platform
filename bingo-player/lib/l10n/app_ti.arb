@@ -712,6 +712,28 @@
   "closeCallHistory": "ታሪኽ ጻውዒት ዕጸ",
   "waitingForFirstCall": "ቀዳማይ ጻውዒት ይጽበ ኣሎ",
   "waitingForNextCall": "ዝቕጽል ጻውዒት ይጽበ ኣሎ",
+  "liveGameTimingStandard": "ቁጽርታት ኣብ ነፍሲ ወከፍ {seconds} ካልኢት ይጽውዑ።",
+  "@liveGameTimingStandard": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "liveGameTimingPeriodic": "ቁጽርታት ኣብ ነፍሲ ወከፍ {seconds} ካልኢት ይጽውዑ፤ ኣብ ነፍሲ ወከፍ {calls} ጻውዒት {pauseSeconds} ካልኢት ዕረፍቲ ይህሉ።",
+  "@liveGameTimingPeriodic": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "calls": {
+        "type": "int"
+      },
+      "pauseSeconds": {
+        "type": "int"
+      }
+    }
+  },
   "nextCallEstimate": "ጻውዒት ኣብ {seconds} ሰከንድ",
   "@nextCallEstimate": {
     "placeholders": {
@@ -947,7 +969,7 @@
     }
   },
   "notificationPreferencesTitle": "ሓበሬታታት ግፊት",
-  "notificationPreferencesDescription": "ካብ ቀጥታዊ ጸወታ ወጻኢ ናብ መሳርሒኻ ዝለኣኹ ሓበሬታታት ምረጽ። ኣገደስቲ መዝገባት ገንዘብን ድሕነትን ኩሉ ግዜ ኣብ ውሽጢ መተግበሪ ይቕመጡ።",
+  "notificationPreferencesDescription": "እዚ ምርጫ ኣማራጺ ሓበሬታታት ግፊት ጥራይ ይቆጻጸር፤ ሕግታት ኣማሓዳሪ እውን ክኽልክልዎም ይኽእሉ። ታሪኽ ገንዘብ፣ ትኬት፣ ሕቶ ጥርዓን፣ ሽልማት፣ ኣካውንትን ድሕነትን ኩሉ ግዜ ኣብ ናይ መተግበሪ መልእኽቲ ሳጹን ይቕመጥ።",
   "notificationPreferencesLoadFailed": "ምርጫታት መልእኽታት ምጽዓን ኣይተኻእለን።",
   "notificationPreferencesSaveFailed": "ለውጥታትካ ምዕቃብ ኣይተኻእለን። እንደገና ፈትን።",
   "notificationPushTitle": "ሓበሬታታት ግፊት ተቐበል",
@@ -985,8 +1007,8 @@
   "@notificationQuietHoursDescription": {"placeholders": {"timezone": {}}},
   "notificationQuietStart": "ካብ",
   "notificationQuietEnd": "ክሳብ",
-  "notificationFrequencyLimitTitle": "ደረት ተደጋጋምነት ሓበሬታ",
-  "notificationFrequencyLimitDescription": "ተደጋጋምነት ኣማራጺ ሓበሬታታት ግፊት ደርት።",
+  "notificationFrequencyLimitTitle": "ደረት ተደጋጋምነት ብምድብ ሓበሬታ",
+  "notificationFrequencyLimitDescription": "ብነፍሲ ወከፍ ምድብ ዘለዉ ኣማራጺ ሓበሬታታት ደረት ግበር። ኣገደስቲ ፋይናንሳዊ፣ ድሕነትን ልዑል ቅድሚያን ሓበሬታታት ኣይድንጉዩን።",
   "notificationFrequencyLimitOff": "ደረት የለን",
   "notificationFrequencyLimitHours": "ኣብ ነፍሲ ወከፍ {hours} ሰዓታት ሓደ ግዜ ጥራይ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}

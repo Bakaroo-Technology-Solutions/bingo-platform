@@ -37,11 +37,10 @@ abstract class LiveGameRepository {
     String? expectedCurrency,
   });
 
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -113,11 +112,10 @@ class GameRepository implements LiveGameRepository {
   }
 
   @override
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -125,7 +123,6 @@ class GameRepository implements LiveGameRepository {
     sessionId,
     count,
     idempotencyKey,
-    onSequentialFallback: onSequentialFallback,
     strategy: strategy,
     expectedTicketPrice: expectedTicketPrice,
     expectedCurrency: expectedCurrency,

@@ -92,6 +92,34 @@ void main() {
     },
   );
 
+  testWidgets('shows the server-configured call and pause timing', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: LiveCallPanel(
+            draws: const [],
+            isLive: true,
+            connected: true,
+            finished: false,
+            drawIntervalSeconds: 10,
+            periodicPauseEnabled: true,
+            callsBetweenPauses: 10,
+            periodicPauseIntervalSeconds: 20,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.text(
+        'Numbers are called every 10 seconds, with a 20-second pause every 10 calls.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('alerts only on new connected calls after reconnection', (
     tester,
   ) async {

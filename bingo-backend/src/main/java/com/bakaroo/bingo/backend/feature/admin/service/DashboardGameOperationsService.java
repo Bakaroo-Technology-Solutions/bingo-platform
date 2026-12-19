@@ -58,6 +58,7 @@ public class DashboardGameOperationsService {
         return new DashboardGameOperationsResponse(now, BUSINESS_ZONE.getId(),
                 sessions.countByStateIn(ACTIVE_STATES),
                 sessions.countByStateInAndScheduledStartAtGreaterThan(UPCOMING_STATES, now),
+                sessions.countByState(GameSessionState.CLOSED),
                 sessions.countSessionsWithOpenTicketSales(now),
                 sessions.countByStateInAndEndedAtGreaterThanEqualAndEndedAtLessThan(COMPLETED_STATES, from, to),
                 sessions.countByStateInAndEndedAtGreaterThanEqualAndEndedAtLessThan(

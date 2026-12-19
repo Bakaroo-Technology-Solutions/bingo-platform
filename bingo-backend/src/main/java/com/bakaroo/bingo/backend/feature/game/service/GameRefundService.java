@@ -14,7 +14,9 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.*;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -42,7 +44,21 @@ public class GameRefundService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void refund(GameSession session) {
         java.util.Map<Long, BigDecimal> refundedByPlayer = new java.util.LinkedHashMap<>();
-        for (Ticket ticket : tickets.findBySessionIdOrderByIdAsc(session.getId())) {
+        List<Ticket> sessionTickets = tickets.findBySessionIdOrderByIdAsc(session.getId());
+        Map<Long, Ticket> ticketByOwner = new HashMap<>();
+        for (Ticket ticket : sessionTickets) {
+            ticketByOwner.putIfAbsent(ticket.getOwner().getId(), ticket);
+        }
+        Map<Long, Wallet> lockedWallets = new HashMap<>();
+        for (Long ownerId : ticketByOwner.keySet().stream().sorted().toList()) {
+            Ticket ticket = ticketByOwner.get(ownerId);
+            wallets.findByOwnerId(ownerId).orElseGet(() ->
+                    wallets.save(Wallet.create(ticket.getOwner(), session.getCurrencySnapshot())));
+            Wallet wallet = wallets.findByOwnerIdForUpdate(ownerId).orElseThrow();
+            lockedWallets.put(ownerId, wallet);
+        }
+
+        for (Ticket ticket : sessionTickets) {
             List<WalletTransaction> purchases = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_TICKET", ticket.getId())
                     .stream().filter(tx -> tx.getTransactionType() == WalletTransactionType.TICKET_PURCHASE_DEBIT).toList();
             BigDecimal cash;
@@ -66,8 +82,7 @@ public class GameRefundService {
                     || cash.add(promotional).compareTo(session.getTicketPriceSnapshot()) != 0) {
                 throw new ConflictException("TICKET_REFUND_EVIDENCE_INVALID", "Refund must equal the original ticket price");
             }
-            wallets.findByOwnerId(ticket.getOwner().getId()).orElseGet(() -> wallets.save(Wallet.create(ticket.getOwner(), session.getCurrencySnapshot())));
-            Wallet wallet = wallets.findByOwnerIdForUpdate(ticket.getOwner().getId()).orElseThrow();
+            Wallet wallet = lockedWallets.get(ticket.getOwner().getId());
             if (!wallet.getCurrency().equals(session.getCurrencySnapshot())) throw new ConflictException("CURRENCY_MISMATCH", "Refund currency must match player wallet");
             BigDecimal beforeCash = wallet.getAvailableBalance();
             BigDecimal beforePromo = wallet.getPromotionalBalance();

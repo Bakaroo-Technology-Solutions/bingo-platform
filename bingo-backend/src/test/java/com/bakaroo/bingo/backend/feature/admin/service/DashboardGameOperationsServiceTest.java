@@ -43,6 +43,7 @@ class DashboardGameOperationsServiceTest {
         when(draws.countBySessionIds(List.of(1L, 2L))).thenReturn(List.<Object[]>of(new Object[] {1L, 8L}));
         when(sessions.countByStateIn(List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(1L);
         when(sessions.countByStateInAndScheduledStartAtGreaterThan(any(), eq(now))).thenReturn(1L);
+        when(sessions.countByState(GameSessionState.CLOSED)).thenReturn(3L);
         when(sessions.countSessionsWithOpenTicketSales(now)).thenReturn(1L);
         when(sessions.countByStateInAndEndedAtGreaterThanEqualAndEndedAtLessThan(any(), any(), any())).thenReturn(2L);
         when(tickets.countByPurchasedAtGreaterThanEqualAndPurchasedAtLessThan(any(), any())).thenReturn(45L);
@@ -53,6 +54,7 @@ class DashboardGameOperationsServiceTest {
         Instant to = Instant.parse("2026-12-16T21:00:00Z");
         assertEquals("Africa/Addis_Ababa", result.businessTimezone());
         assertEquals(1L, result.activeSessions());
+        assertEquals(3L, result.sessionsAwaitingSettlement());
         assertEquals(45L, result.ticketsSoldToday());
         assertEquals(GameSessionState.DRAWING, result.liveSessions().getFirst().state());
         assertEquals(24L, result.liveSessions().getFirst().ticketCount());

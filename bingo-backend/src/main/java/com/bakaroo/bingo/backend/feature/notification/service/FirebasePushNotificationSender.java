@@ -37,18 +37,23 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
 
     @Override
     public void send(long notificationId, long recipientUserId) {
-        Boolean optedOut = jdbc.queryForObject("""
-                select not coalesce((select s.push_enabled from player_notification_settings s where s.user_id=?),0)
-                    or exists(select 1 from notifications n join notification_recipients r on r.notification_id=n.id
-                join notification_preferences p on p.user_id=r.user_id and p.category=n.category and p.channel='PUSH'
-                where n.id=? and r.user_id=? and p.enabled=false and not (
-                    exists(select 1 from notification_events ne where ne.id=n.event_id and ne.event_type in
-                        ('GAME_UPCOMING_REMINDER','NEXT_GAME_AVAILABLE','GAME_AVAILABLE','GAME_REGISTRATION_OPENED'))
-                    and exists(select 1 from player_game_reminder_preferences gp where gp.user_id=r.user_id and gp.enabled=1)
-                    and not exists(select 1 from bingo_tickets t where t.owner_id=r.user_id
-                        and t.session_id=cast(substring(n.deep_link,8) as unsigned))))
-                """, Boolean.class, recipientUserId, notificationId, recipientUserId);
-        if (Boolean.TRUE.equals(optedOut)) throw new NotificationDeliverySkippedException("PLAYER_OPTED_OUT");
+        send(notificationId, recipientUserId, () -> { });
+    }
+
+    @Override
+    public void send(long notificationId, long recipientUserId, Runnable beforeProviderAttempt) {
+        var eligibility = jdbc.query("""
+                select n.category,e.event_type from notifications n
+                left join notification_events e on e.id=n.event_id
+                join notification_recipients r on r.notification_id=n.id
+                where n.id=? and r.user_id=?
+                """, (rs, row) -> new Eligibility(rs.getString(1), rs.getString(2)), notificationId,
+                recipientUserId).stream().findFirst().orElse(null);
+        if (eligibility == null) throw new PermanentNotificationDeliveryException("RECIPIENT_UNAVAILABLE");
+        if (!new NotificationEligibilityPolicy(jdbc).externalNotification(notificationId, recipientUserId,
+                com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory.valueOf(eligibility.category()),
+                eligibility.eventType(), NotificationChannel.PUSH, true))
+            throw new NotificationDeliverySkippedException("CHANNEL_DISABLED");
         Push payload = jdbc.query("""
                 select n.category,n.priority,n.deep_link,n.expires_at,n.push_title_en,n.push_title_am,n.push_title_ti,
                        n.push_body_en,n.push_body_am,n.push_body_ti,u.preferred_language
@@ -70,7 +75,13 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
         var devices = tokens.activeTokens(recipientUserId);
         if (devices.isEmpty()) throw new NotificationDeliverySkippedException("NO_REGISTERED_DEVICE");
         boolean sent = false;
+        boolean hadInvalidDestination = false;
         for (var device : devices) {
+            if (!tokens.isActive(recipientUserId, device.id())) continue;
+            if (!new NotificationEligibilityPolicy(jdbc).externalNotification(notificationId, recipientUserId,
+                    com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory.valueOf(eligibility.category()),
+                    eligibility.eventType(), NotificationChannel.PUSH, true))
+                throw new NotificationDeliverySkippedException("CHANNEL_DISABLED");
             Message message = Message.builder().setToken(device.token())
                     .setNotification(com.google.firebase.messaging.Notification.builder().setTitle(payload.title()).setBody(payload.body()).build())
                     .putAllData(Map.of("notificationId", Long.toString(notificationId), "deepLink", payload.deepLink(), "category", payload.category()))
@@ -84,7 +95,7 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
             Future<String> request = null;
             try {
                 request = CompletableFuture.supplyAsync(() -> {
-                    try { return messaging.send(message); }
+                    try { beforeProviderAttempt.run(); return messaging.send(message); }
                     catch (FirebaseMessagingException failure) { throw new java.util.concurrent.CompletionException(failure); }
                 }, executor);
                 request.get(timeoutMillis, TimeUnit.MILLISECONDS);
@@ -100,6 +111,7 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
                     String code = fcm.getMessagingErrorCode() == null ? "UNKNOWN" : fcm.getMessagingErrorCode().name();
                     if (code.equals("UNREGISTERED") || code.equals("SENDER_ID_MISMATCH")) {
                         tokens.removeInvalidToken(device.id());
+                        hadInvalidDestination = true;
                         continue;
                     }
                     if (code.equals("INVALID_ARGUMENT")) {
@@ -112,6 +124,7 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
                 throw new TransientNotificationDeliveryException("FCM_CAPACITY");
             }
         }
+        if (!sent && hadInvalidDestination) throw new PermanentNotificationDeliveryException("FCM_NO_VALID_DEVICE");
         if (!sent) throw new NotificationDeliverySkippedException("NO_VALID_DEVICE");
     }
 
@@ -136,4 +149,5 @@ public class FirebasePushNotificationSender implements NotificationDeliverySende
         };
     }
     private record Push(String category, String priority, String title, String body, String deepLink, java.time.Instant expiresAt) { }
+    private record Eligibility(String category, String eventType) { }
 }

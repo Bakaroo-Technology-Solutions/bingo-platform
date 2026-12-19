@@ -14,12 +14,10 @@ import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerIntegrity
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerQueryService;
 import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthCategory;
 import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthIndicator;
-import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.lang.reflect.Constructor;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.function.Function;
@@ -43,7 +41,6 @@ class DashboardSystemHealthServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final FinancialLedgerQueryService ledger = mock(FinancialLedgerQueryService.class);
     private final ScheduledSessionStartPolicyService startPolicy = mock(ScheduledSessionStartPolicyService.class);
-    private final GameProperties gameProperties = new GameProperties(100, 100, true, Duration.ofSeconds(10));
     private final ScheduledProcessHealthRegistry processHealth = new ScheduledProcessHealthRegistry();
     private final MockEnvironment environment = new MockEnvironment();
     private DashboardSystemHealthService service;
@@ -54,7 +51,7 @@ class DashboardSystemHealthServiceTest {
         when(healthEndpoint.healthForPath("db")).thenReturn(health(Status.UP));
         when(startPolicy.gracePeriodMinutes()).thenReturn(5);
         service = new DashboardSystemHealthService(
-                healthEndpoint, jdbc, ledger, startPolicy, gameProperties, processHealth, environment);
+                healthEndpoint, jdbc, ledger, startPolicy, processHealth, environment);
     }
 
     @Test
@@ -64,10 +61,15 @@ class DashboardSystemHealthServiceTest {
         Page<FinancialLedgerIntegrityItem> integrityPage = mock(Page.class);
         when(integrityPage.getTotalElements()).thenReturn(1L);
         when(ledger.unbalancedJournals(isNull(), any(PageRequest.class))).thenReturn(integrityPage);
+        when(ledger.walletReconciliationExceptionCount()).thenReturn(2L);
         Instant observedAt = Instant.now();
         processHealth.started(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, observedAt.minusSeconds(1));
         processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, observedAt);
         processHealth.recordOverdueWins(3, 0, observedAt);
+        processHealth.register(new ScheduledProcessHealthRegistry.ProcessDefinition(
+                "test-process", "Test process", 1_000, 0, true, false, observedAt));
+        processHealth.started("test-process", observedAt.minusSeconds(1));
+        processHealth.failed("test-process", observedAt, new IllegalStateException("private failure detail"));
 
         Map<String, DashboardSystemHealthIndicator> indicators = service.get().indicators().stream()
                 .collect(Collectors.toMap(DashboardSystemHealthIndicator::id, Function.identity()));
@@ -75,7 +77,9 @@ class DashboardSystemHealthServiceTest {
         assertThat(indicators).containsKeys(
                 "BACKEND_API", "DATABASE", "GAME_DRAW_SCHEDULER", "GAME_REMINDER_SCHEDULER", "OVERDUE_SESSIONS",
                 "STALLED_LIVE_SESSIONS", "FAILED_SCHEDULED_OPERATIONS", "OVERDUE_WIN_CLAIMS",
-                "DELAYED_PRIZE_SETTLEMENTS", "FINANCIAL_RECONCILIATION", "NOTIFICATION_DELIVERY");
+                "DELAYED_PRIZE_SETTLEMENTS", "FINANCIAL_RECONCILIATION", "WALLET_LEDGER_RECONCILIATION",
+                "SOURCE_JOURNAL_COMPLETENESS", "NOTIFICATION_BACKLOG", "FAILED_NOTIFICATIONS",
+                "SCHEDULED_PROCESS_FAILURES");
         assertThat(indicators.get("BACKEND_API").category()).isEqualTo(DashboardSystemHealthCategory.HEALTHY);
         assertThat(indicators.get("GAME_DRAW_SCHEDULER").category()).isEqualTo(DashboardSystemHealthCategory.HEALTHY);
         assertThat(indicators.get("OVERDUE_SESSIONS").category()).isEqualTo(DashboardSystemHealthCategory.WARNING);
@@ -85,8 +89,13 @@ class DashboardSystemHealthServiceTest {
         assertThat(indicators.get("OVERDUE_WIN_CLAIMS").count()).isEqualTo(3L);
         assertThat(indicators.get("DELAYED_PRIZE_SETTLEMENTS").category()).isEqualTo(DashboardSystemHealthCategory.WARNING);
         assertThat(indicators.get("FINANCIAL_RECONCILIATION").category()).isEqualTo(DashboardSystemHealthCategory.CRITICAL);
-        assertThat(indicators.get("NOTIFICATION_DELIVERY").count()).isEqualTo(1L);
-        assertThat(indicators.get("NOTIFICATION_DELIVERY").href()).isEqualTo("/admin-users");
+        assertThat(indicators.get("FINANCIAL_RECONCILIATION").href())
+                .isEqualTo("/finance/ledger?tab=journal-integrity&currency=ALL");
+        assertThat(indicators.get("WALLET_LEDGER_RECONCILIATION").count()).isEqualTo(2L);
+        assertThat(indicators.get("SOURCE_JOURNAL_COMPLETENESS").state()).isEqualTo("CHECK_ON_DEMAND");
+        assertThat(indicators.get("FAILED_NOTIFICATIONS").count()).isEqualTo(1L);
+        assertThat(indicators.get("FAILED_NOTIFICATIONS").href()).isEqualTo("/notifications");
+        assertThat(indicators.get("SCHEDULED_PROCESS_FAILURES").count()).isEqualTo(1L);
         assertThat(indicators.values()).allSatisfy(indicator -> {
             assertThat(indicator).hasNoNullFieldsOrPropertiesExcept("state", "count", "lastObservedAt", "href");
         });
@@ -105,6 +114,7 @@ class DashboardSystemHealthServiceTest {
         assertThat(indicators.get("FINANCIAL_RECONCILIATION").count()).isNull();
         verify(jdbc, never()).query(anyString(), any(ResultSetExtractor.class), any(Object[].class));
         verify(ledger, never()).unbalancedJournals(any(), any());
+        verify(ledger, never()).walletReconciliationExceptionCount();
     }
 
     @Test
@@ -143,6 +153,7 @@ class DashboardSystemHealthServiceTest {
         assertThat(indicators.get("OVERDUE_SESSIONS").count()).isNull();
         assertThat(response.toString()).doesNotContain("database secret detail");
         verify(ledger, never()).unbalancedJournals(any(), any());
+        verify(ledger, never()).walletReconciliationExceptionCount();
     }
 
     @Test

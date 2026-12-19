@@ -73,8 +73,12 @@ function systemHealthResponse(overrides: Partial<Awaited<ReturnType<typeof dashb
       { id: "FAILED_SCHEDULED_OPERATIONS", category: "HEALTHY", state: null, count: 0, lastObservedAt: new Date().toISOString(), href: "/reports/scheduled" },
       { id: "OVERDUE_WIN_CLAIMS", category: "WARNING", state: null, count: 2, lastObservedAt: new Date().toISOString(), href: "/claims" },
       { id: "DELAYED_PRIZE_SETTLEMENTS", category: "HEALTHY", state: null, count: 0, lastObservedAt: new Date().toISOString(), href: "/reports?report=prize-credit-activity" },
-      { id: "FINANCIAL_RECONCILIATION", category: "CRITICAL", state: null, count: 1, lastObservedAt: new Date().toISOString(), href: "/reports?report=financial-journal-integrity" },
-      { id: "NOTIFICATION_DELIVERY", category: "UNKNOWN", state: "NO_RECENT_DELIVERY_EVIDENCE", count: null, lastObservedAt: null, href: "/admin-users" },
+      { id: "FINANCIAL_RECONCILIATION", category: "CRITICAL", state: null, count: 1, lastObservedAt: new Date().toISOString(), href: "/finance/ledger?tab=journal-integrity&currency=ALL" },
+      { id: "WALLET_LEDGER_RECONCILIATION", category: "WARNING", state: null, count: 2, lastObservedAt: new Date().toISOString(), href: "/finance/ledger?tab=wallet-reconciliation&currency=ALL" },
+      { id: "SOURCE_JOURNAL_COMPLETENESS", category: "UNKNOWN", state: "CHECK_ON_DEMAND", count: null, lastObservedAt: null, href: "/finance/ledger?source-check=run" },
+      { id: "SCHEDULED_PROCESS_FAILURES", category: "HEALTHY", state: "HEALTHY", count: 0, lastObservedAt: new Date().toISOString(), href: "/scheduled-processes" },
+      { id: "NOTIFICATION_BACKLOG", category: "WARNING", state: "QUEUED", count: 3, lastObservedAt: new Date().toISOString(), href: "/notifications" },
+      { id: "FAILED_NOTIFICATIONS", category: "HEALTHY", state: "NONE", count: 0, lastObservedAt: new Date().toISOString(), href: "/notifications" },
     ],
     ...overrides,
   } satisfies Awaited<ReturnType<typeof dashboardSystemHealth>>;
@@ -83,7 +87,7 @@ function systemHealthResponse(overrides: Partial<Awaited<ReturnType<typeof dashb
 function operationsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboardGameOperations>>> = {}) {
   return {
     generatedAt: new Date().toISOString(), businessTimezone: "Africa/Addis_Ababa",
-    activeSessions: 2, upcomingSessions: 3, sessionsWithOpenTicketSales: 1,
+    activeSessions: 2, upcomingSessions: 3, sessionsAwaitingSettlement: 1, sessionsWithOpenTicketSales: 1,
     sessionsCompletedToday: 4, sessionsCancelledToday: 1, ticketsSoldToday: 45,
     liveSessions: [], upcomingSessionList: [], ...overrides,
   } satisfies Awaited<ReturnType<typeof dashboardGameOperations>>;
@@ -95,10 +99,13 @@ function metricsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboardM
     businessTimezone: "Africa/Addis_Ababa",
     activePlayers: 18,
     openDepositReviews: 2,
+    pendingDepositReviews: 2,
+    depositsAwaitingConfirmation: 1,
     openWinClaims: 1,
     activeSessions: 2,
     playerWalletBalanceTotal: "1234.50",
     pendingWithdrawals: 5,
+    withdrawalsAwaitingConfirmation: 2,
     supportTicketsNeedingResponse: 2,
     ...overrides,
   } satisfies Awaited<ReturnType<typeof dashboardMetrics>>;
@@ -147,9 +154,13 @@ describe("DashboardPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Needs attention" })).toBeInTheDocument();
     expect(screen.queryByText("A clear view of today’s operations.")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open deposit reviews/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Pending deposit reviews/ })).toHaveAttribute(
       "href",
       "/deposits?status=PENDING",
+    );
+    expect(screen.getByRole("link", { name: /Deposits awaiting confirmation/ })).toHaveAttribute(
+      "href",
+      "/deposits?status=COMPLETION_PENDING",
     );
     expect(screen.getByRole("link", { name: /Active sessions/ })).toHaveAttribute(
       "href",
@@ -167,6 +178,10 @@ describe("DashboardPage", () => {
       "href",
       "/wallet/withdrawals?status=PENDING",
     );
+    expect(screen.getByRole("link", { name: /Withdrawals awaiting confirmation/ })).toHaveAttribute(
+      "href",
+      "/wallet/withdrawals?status=COMPLETION_PENDING",
+    );
     expect(screen.getByRole("link", { name: /Pending withdrawals/ })).toHaveTextContent("5");
     expect(
       screen.getByRole("link", { name: /Support tickets needing response/ }),
@@ -179,19 +194,27 @@ describe("DashboardPage", () => {
     expect(within(operationsOverview).getByRole("link", { name: /Player wallet total/ }))
       .toHaveAttribute("href", "/finance/ledger");
     expect(screen.getByRole("region", { name: "Financial overview" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gross gaming revenue today/ })).toHaveTextContent("ETB 60.00");
+    expect(screen.getByRole("link", { name: /Gaming result today/ })).toHaveTextContent("ETB 60.00");
+    expect(screen.getByRole("link", { name: /Sessions awaiting settlement/ }))
+      .toHaveAttribute("href", "/sessions?status=CLOSED");
     expect(screen.getByText("Business timezone: Africa/Addis_Ababa")).toBeInTheDocument();
     const systemHealth = await screen.findByRole("region", { name: "System health and operational alerts" });
     expect(within(systemHealth).getByRole("link", { name: /Overdue win claims: Warning/ }))
       .toHaveAttribute("href", "/claims");
-    expect(within(systemHealth).getByRole("link", { name: /Financial reconciliation discrepancies: Critical/ }))
+    expect(within(systemHealth).getByRole("link", { name: /Unbalanced or line-less journals: Critical/ }))
       .toHaveTextContent("1");
+    expect(within(systemHealth).getByRole("link", { name: /Wallet-to-ledger discrepancies: Warning/ }))
+      .toHaveAttribute("href", "/finance/ledger?tab=wallet-reconciliation&currency=ALL");
+    expect(within(systemHealth).getByRole("link", { name: /Historical journal source completeness: Unknown/ }))
+      .toHaveAttribute("href", "/finance/ledger?source-check=run");
+    expect(within(systemHealth).getByRole("link", { name: /Failed notifications: Healthy/ }))
+      .toHaveAttribute("href", "/notifications");
     expect(within(systemHealth).getByText("Waiting for first execution")).toBeInTheDocument();
     expect(screen.getByText("No active sessions right now.")).toBeInTheDocument();
     expect(within(operationsOverview).getByRole("link", { name: /Active sessions/ })).toHaveTextContent("2");
     expect(screen.getByRole("link", { name: /Tickets sold today/ })).toHaveTextContent("45");
     expect(screen.getByText("No upcoming sessions scheduled.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Needs attention" }).querySelectorAll("a")).toHaveLength(4);
+    expect(screen.getByRole("region", { name: "Needs attention" }).querySelectorAll("a")).toHaveLength(6);
     expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Player overview" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Active player accounts/ })).toHaveTextContent("100");
@@ -221,13 +244,36 @@ describe("DashboardPage", () => {
   it("keeps zero queues neutral and unavailable values distinct from zero", async () => {
     dashboardMetricsMock.mockResolvedValue(metricsResponse({
       openDepositReviews: 0,
+      pendingDepositReviews: 0,
       pendingWithdrawals: Number.NaN,
     }));
     render(<DashboardPage />, { wrapper: createWrapper });
 
-    const deposits = await screen.findByRole("link", { name: /Open deposit reviews/ });
+    const deposits = await screen.findByRole("link", { name: /Pending deposit reviews/ });
     expect(deposits).toHaveTextContent("0");
     expect(screen.getByRole("link", { name: /Pending withdrawals/ })).toHaveTextContent("Unavailable");
+  });
+
+  it("does not expose financial queues or wallet balances to support users", async () => {
+    writeSession({
+      accessToken: "support-token",
+      tokenType: "Bearer",
+      user: {
+        id: 2,
+        displayName: "Support",
+        phoneNumber: "251911000002",
+        roles: ["SUPPORT"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByRole("region", { name: "Needs attention" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Pending deposit reviews/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Pending withdrawals/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Player wallet total/ })).not.toBeInTheDocument();
   });
 
   it("shows live session details and links to the session", async () => {

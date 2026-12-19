@@ -105,7 +105,8 @@ class WinClaimSessionSecurityTest {
                 mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,
                 mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class),
                 mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class),
-                notificationEvents);
+                notificationEvents, mock(GameDrawPolicyService.class),
+                mock(PrizeSettlementPolicyService.class), mock(GameSettlementReconciliationService.class));
 
     }
 

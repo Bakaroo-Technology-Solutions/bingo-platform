@@ -390,6 +390,20 @@ public class FinancialLedgerQueryService {
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }
 
+    @Transactional(readOnly = true)
+    public long walletReconciliationExceptionCount() {
+        Long count = jdbc.queryForObject(WALLET_RECONCILIATION_CTES + """
+                select count(*)
+                from reconciliation_keys k
+                left join wallets w on w.owner_id=k.owner_id and w.currency=k.currency
+                left join ledger_balances l on l.owner_id=k.owner_id and l.currency=k.currency
+                where w.owner_id is null
+                   or coalesce(w.available_balance, 0.00) <> coalesce(l.transferable, 0.00)
+                   or coalesce(w.promotional_balance, 0.00) <> coalesce(l.promotional, 0.00)
+                """, new MapSqlParameterSource().addValue("currency", null, java.sql.Types.VARCHAR), Long.class);
+        return count == null ? 0 : count;
+    }
+
     /** Reports posted journal headers that have no lines or whose debit and credit totals differ. */
     @Transactional(readOnly = true)
     public Page<FinancialLedgerIntegrityItem> unbalancedJournals(String currency, Pageable pageable) {

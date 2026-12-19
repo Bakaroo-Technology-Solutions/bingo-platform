@@ -26,6 +26,7 @@ import {
   postDraw,
   sessionDetail,
   sessionDraws,
+  sessionSettlementReconciliation,
   sessionWinners,
   type AdminPlayerDetailResponse,
   updateSessionState,
@@ -198,6 +199,11 @@ export function SessionDetailPage() {
     enabled:
       Number.isFinite(id) &&
       ["CLOSED", "SETTLED"].includes(sessionQuery.data?.state ?? ""),
+  });
+  const settlementReconciliationQuery = useQuery({
+    queryKey: ["session-settlement-reconciliation", id],
+    queryFn: () => sessionSettlementReconciliation(id),
+    enabled: false,
   });
 
   useEffect(() => {
@@ -463,6 +469,44 @@ export function SessionDetailPage() {
                       <Typography variant="body2" color="text.secondary">
                         {t("No winners found.")}
                       </Typography>
+                    ) : null}
+                  </Box>
+                ) : null}
+                {session.state === "CLOSED" && roles.includes("ADMIN") ? (
+                  <Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={settlementReconciliationQuery.isFetching}
+                      onClick={() => void settlementReconciliationQuery.refetch()}
+                    >
+                      {settlementReconciliationQuery.isFetching
+                        ? t("Checking reconciliation...")
+                        : t("Check settlement reconciliation")}
+                    </Button>
+                    {settlementReconciliationQuery.data ? (
+                      settlementReconciliationQuery.data.reconciled ? (
+                        <Alert severity="success" sx={{ mt: 1 }}>
+                          {t("Session journals and involved wallet balances reconcile. No records were changed.")}
+                        </Alert>
+                      ) : (
+                        <Alert severity="error" sx={{ mt: 1 }}>
+                          <Stack spacing={0.5}>
+                            <Typography variant="body2">
+                              {t("Settlement is blocked. Review these financial reconciliation exceptions; no records were changed.")}
+                            </Typography>
+                            {Object.entries(settlementReconciliationQuery.data.exceptions).map(([code, count]) => (
+                              <Typography key={code} variant="body2">{code}: {count}</Typography>
+                            ))}
+                          </Stack>
+                        </Alert>
+                      )
+                    ) : null}
+                    {settlementReconciliationQuery.error ? (
+                      <Alert severity="error" sx={{ mt: 1 }}>
+                        {getUserFacingErrorMessage(settlementReconciliationQuery.error)
+                          ?? t("Unable to check settlement reconciliation.")}
+                      </Alert>
                     ) : null}
                   </Box>
                 ) : null}

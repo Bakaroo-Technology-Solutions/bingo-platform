@@ -393,81 +393,69 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         error: ApiError(code: 'PURCHASE_IN_PROGRESS'),
       );
     }
-    await _restorePurchaseForCurrentAccount();
-    if (_purchaseFlowInProgress || state.isPurchasingTicket) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error: ApiError(code: 'PURCHASE_IN_PROGRESS'),
-      );
-    }
-    if (state.purchaseOutcomeUncertain) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error:
-            state.apiError ??
-            ApiError(code: 'PURCHASE_OUTCOME_UNCERTAIN', outcomeUnknown: true),
-      );
-    }
-    if (state.purchaseRecoveryBlocked) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        error: ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true),
-      );
-    }
-    if (count < 1 || _disposed || state.isTerminalSession) {
-      return const PurchaseFlowResult(purchasedCount: 0);
-    }
     _purchaseFlowInProgress = true;
-    _lastConfirmedPurchaseTicketIds = const [];
-    _lastConfirmedPurchaseChargeMinor = null;
-    _lastConfirmedPurchaseCurrency = null;
-    state = state.copyWith(isPurchasingTicket: true, apiError: null);
-    var purchasedCount = 0;
-    var ticketIds = <int>[];
-    ApiError? error;
     try {
-      error = await _purchaseBulk(
+      await _restorePurchaseForCurrentAccount();
+      if (state.purchaseOutcomeUncertain) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          error:
+              state.apiError ??
+              ApiError(
+                code: 'PURCHASE_OUTCOME_UNCERTAIN',
+                outcomeUnknown: true,
+              ),
+        );
+      }
+      if (state.purchaseRecoveryBlocked) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          error: ApiError(
+            code: 'PURCHASE_OUTCOME_UNKNOWN',
+            outcomeUnknown: true,
+          ),
+        );
+      }
+      if (count < 1 || _disposed || state.isTerminalSession) {
+        return const PurchaseFlowResult(purchasedCount: 0);
+      }
+      _lastConfirmedPurchaseTicketIds = const [];
+      _lastConfirmedPurchaseChargeMinor = null;
+      _lastConfirmedPurchaseCurrency = null;
+      state = state.copyWith(isPurchasingTicket: true, apiError: null);
+      final error = await _purchaseBulk(
         count,
         expectedTicketPrice: quotePrice,
         expectedCurrency: quoteCurrency,
       );
-      ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
-      purchasedCount = ticketIds.length;
+      final ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
+      final purchasedCount = ticketIds.length;
+      final priceMinor =
+          ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
+                  100)
+              .round();
+      return PurchaseFlowResult(
+        purchasedCount: purchasedCount,
+        error: error,
+        ticketIds: List.unmodifiable(ticketIds),
+        remainingCount: count - purchasedCount,
+        chargedAmountMinor:
+            _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
+        currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
+      );
     } finally {
       _purchaseFlowInProgress = false;
-      if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
+      if (!_disposed && state.isPurchasingTicket) {
+        state = state.copyWith(isPurchasingTicket: false);
+      }
     }
-    final priceMinor =
-        ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
-                100)
-            .round();
-    return PurchaseFlowResult(
-      purchasedCount: purchasedCount,
-      error: error,
-      ticketIds: List.unmodifiable(ticketIds),
-      remainingCount: count - purchasedCount,
-      chargedAmountMinor:
-          _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
-      currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
-    );
   }
 
   /// Replays the original key only after an ownership refresh. The backend's
   /// idempotency record returns the original committed purchase without a
   /// second debit; if it never committed, this is the user's explicit retry.
   Future<PurchaseFlowResult> resolvePendingPurchase() async {
-    await _restorePurchaseForCurrentAccount();
-    if (!state.purchaseOutcomeUncertain ||
-        _purchaseFlowInProgress ||
-        state.isPurchasingTicket) {
-      return PurchaseFlowResult(
-        purchasedCount: 0,
-        remainingCount: 1,
-        error: ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true),
-      );
-    }
-    if (state.purchaseRecoveryBlocked ||
-        state.pendingPurchaseIdempotencyKey == null) {
+    if (_purchaseFlowInProgress || state.isPurchasingTicket) {
       return PurchaseFlowResult(
         purchasedCount: 0,
         remainingCount: 1,
@@ -475,8 +463,21 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
     }
     _purchaseFlowInProgress = true;
-    state = state.copyWith(isPurchasingTicket: true, apiError: null);
     try {
+      await _restorePurchaseForCurrentAccount();
+      if (!state.purchaseOutcomeUncertain ||
+          state.purchaseRecoveryBlocked ||
+          state.pendingPurchaseIdempotencyKey == null) {
+        return PurchaseFlowResult(
+          purchasedCount: 0,
+          remainingCount: 1,
+          error: ApiError(
+            code: 'PURCHASE_OUTCOME_UNKNOWN',
+            outcomeUnknown: true,
+          ),
+        );
+      }
+      state = state.copyWith(isPurchasingTicket: true, apiError: null);
       await _loadSnapshotAndHistory();
       if (_disposed) {
         return PurchaseFlowResult(
@@ -519,7 +520,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
     } finally {
       _purchaseFlowInProgress = false;
-      if (!_disposed) state = state.copyWith(isPurchasingTicket: false);
+      if (!_disposed && state.isPurchasingTicket) {
+        state = state.copyWith(isPurchasingTicket: false);
+      }
     }
   }
 
@@ -589,16 +592,13 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         purchaseExpectedPrice,
         purchaseExpectedCurrency,
       );
-      final purchase = await _repository.purchaseTicketsWithFallback(
+      final purchase = await _repository.purchaseTicketsWithStrategy(
         sessionId,
         count,
         idempotencyKey,
         strategy: strategy,
         expectedTicketPrice: expectedPriceValue,
         expectedCurrency: purchaseExpectedCurrency,
-        onSequentialFallback: () async {
-          await prefs.setString('$storageKey.strategy', 'sequential');
-        },
       );
       _lastConfirmedPurchaseTicketIds = purchase.tickets
           .map((ticket) => ticket.id)

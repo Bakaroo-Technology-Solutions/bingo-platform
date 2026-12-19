@@ -129,6 +129,8 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
 
     long countByStateIn(List<GameSessionState> states);
 
+    long countByState(GameSessionState state);
+
     long countByStateInAndScheduledStartAtGreaterThan(List<GameSessionState> states, Instant now);
 
     long countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(List<GameSessionState> states);

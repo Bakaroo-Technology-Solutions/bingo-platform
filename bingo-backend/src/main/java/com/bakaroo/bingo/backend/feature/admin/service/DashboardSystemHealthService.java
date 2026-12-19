@@ -5,7 +5,6 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerQuery
 import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthCategory;
 import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthIndicator;
 import com.bakaroo.bingo.backend.feature.admin.dto.DashboardSystemHealthResponse;
-import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -31,24 +30,20 @@ public class DashboardSystemHealthService {
     private static final Duration DRAW_PACE_GRACE_MULTIPLIER = Duration.ofSeconds(3);
     private static final Duration CLAIM_SWEEP_STALE_MULTIPLIER = Duration.ofSeconds(3);
     private static final Duration FAILED_OPERATION_WINDOW = Duration.ofHours(24);
-    private static final Duration RECENT_NOTIFICATION_WINDOW = Duration.ofHours(24);
-
     private final HealthEndpoint healthEndpoint;
     private final JdbcTemplate jdbc;
     private final FinancialLedgerQueryService ledger;
     private final ScheduledSessionStartPolicyService startPolicy;
-    private final GameProperties gameProperties;
     private final ScheduledProcessHealthRegistry processHealth;
     private final Environment environment;
 
     public DashboardSystemHealthService(HealthEndpoint healthEndpoint, JdbcTemplate jdbc,
             FinancialLedgerQueryService ledger, ScheduledSessionStartPolicyService startPolicy,
-            GameProperties gameProperties, ScheduledProcessHealthRegistry processHealth, Environment environment) {
+            ScheduledProcessHealthRegistry processHealth, Environment environment) {
         this.healthEndpoint = healthEndpoint;
         this.jdbc = jdbc;
         this.ledger = ledger;
         this.startPolicy = startPolicy;
-        this.gameProperties = gameProperties;
         this.processHealth = processHealth;
         this.environment = environment;
     }
@@ -72,6 +67,7 @@ public class DashboardSystemHealthService {
         indicators.add(gameDrawScheduler(now, gameJobsEnabled));
         indicators.add(gameReminderScheduler(now, enabled("app.notifications.scheduled-dispatch-enabled")
                 && enabled("spring.task.scheduling.enabled")));
+        indicators.add(scheduledProcessFailures(now));
         if (databaseAvailable) {
             int databaseIndicatorStart = indicators.size();
             try {
@@ -100,8 +96,6 @@ public class DashboardSystemHealthService {
                         """, Timestamp.from(now.minus(Duration.ofMinutes(graceMinutes))));
                 indicators.add(countIndicator("OVERDUE_SESSIONS", overdueSessions, now,
                         DashboardSystemHealthCategory.WARNING, "/sessions?status=OPEN"));
-                Duration maxDrawInterval = gameProperties.drawInterval().compareTo(Duration.ofSeconds(20)) >= 0
-                        ? gameProperties.drawInterval() : Duration.ofSeconds(20);
                 Observation stalledSessions = observation("""
                         select count(*) as item_count,
                                min(coalesce(last_draw.drawn_at, s.started_at)) as observed_at
@@ -111,8 +105,15 @@ public class DashboardSystemHealthService {
                                 select max(d.sequence_no) from bingo_draw_events d where d.session_id=s.id
                             )
                         where s.state in ('STARTED','DRAWING') and s.ended_at is null
-                          and coalesce(last_draw.drawn_at, s.started_at) < ?
-                        """, Timestamp.from(now.minus(maxDrawInterval.multipliedBy(3))));
+                          and timestampadd(second, ? * (
+                              s.draw_interval_seconds + case
+                                  when s.periodic_pause_enabled and last_draw.sequence_no is not null
+                                       and mod(last_draw.sequence_no, s.calls_between_pauses)=0
+                                  then s.periodic_pause_interval_seconds - s.draw_interval_seconds
+                                  else 0
+                              end
+                          ), coalesce(last_draw.drawn_at, s.started_at)) < ?
+                        """, DRAW_PACE_GRACE_MULTIPLIER.toSeconds(), Timestamp.from(now));
                 indicators.add(countIndicator("STALLED_LIVE_SESSIONS", stalledSessions, now,
                         DashboardSystemHealthCategory.CRITICAL, "/sessions"));
             } catch (NotFoundException missingPolicy) {
@@ -145,7 +146,14 @@ public class DashboardSystemHealthService {
                 DashboardSystemHealthCategory.WARNING, "/reports?report=prize-credit-activity"));
         long integrityExceptions = ledger.unbalancedJournals(null, PageRequest.of(0, 1)).getTotalElements();
         indicators.add(countIndicator("FINANCIAL_RECONCILIATION", new Observation(integrityExceptions, now),
-                now, DashboardSystemHealthCategory.CRITICAL, "/reports?report=financial-journal-integrity"));
+                now, DashboardSystemHealthCategory.CRITICAL,
+                "/finance/ledger?tab=journal-integrity&currency=ALL"));
+        long walletDiscrepancies = ledger.walletReconciliationExceptionCount();
+        indicators.add(countIndicator("WALLET_LEDGER_RECONCILIATION", new Observation(walletDiscrepancies, now),
+                now, DashboardSystemHealthCategory.CRITICAL,
+                "/finance/ledger?tab=wallet-reconciliation&currency=ALL"));
+        indicators.add(unknown("SOURCE_JOURNAL_COMPLETENESS", "CHECK_ON_DEMAND", null,
+                "/finance/ledger?source-check=run"));
         addNotificationIndicator(indicators, now);
     }
 
@@ -161,8 +169,13 @@ public class DashboardSystemHealthService {
         indicators.add(unknown("DELAYED_PRIZE_SETTLEMENTS", "DATABASE_UNAVAILABLE", now,
                 "/reports?report=prize-credit-activity"));
         indicators.add(unknown("FINANCIAL_RECONCILIATION", "DATABASE_UNAVAILABLE", now,
-                "/reports?report=financial-journal-integrity"));
-        indicators.add(unknown("NOTIFICATION_DELIVERY", "DATABASE_UNAVAILABLE", now, "/admin-users"));
+                "/finance/ledger?tab=journal-integrity&currency=ALL"));
+        indicators.add(unknown("WALLET_LEDGER_RECONCILIATION", "DATABASE_UNAVAILABLE", now,
+                "/finance/ledger?tab=wallet-reconciliation&currency=ALL"));
+        indicators.add(unknown("SOURCE_JOURNAL_COMPLETENESS", "DATABASE_UNAVAILABLE", now,
+                "/finance/ledger?source-check=run"));
+        indicators.add(unknown("NOTIFICATION_BACKLOG", "DATABASE_UNAVAILABLE", now, "/notifications"));
+        indicators.add(unknown("FAILED_NOTIFICATIONS", "DATABASE_UNAVAILABLE", now, "/notifications"));
     }
 
     private void addOverdueWinIndicator(List<DashboardSystemHealthIndicator> indicators, Instant now,
@@ -190,35 +203,47 @@ public class DashboardSystemHealthService {
 
     private void addNotificationIndicator(List<DashboardSystemHealthIndicator> indicators, Instant now) {
         NotificationObservation notification = jdbc.query("""
-                select coalesce(sum(case when status='FAILED' then 1 else 0 end), 0) as failures,
-                       coalesce(sum(case when status='SENT' then 1 else 0 end), 0) as successes,
-                       max(status_updated_at) as observed_at
-                from (
-                    select u.activation_email_status as status, u.activation_email_status_updated_at as status_updated_at
-                    from users u join user_roles r on r.user_id=u.id and r.role='ADMIN'
-                    union all
-                    select u.password_reset_email_status as status, u.password_reset_email_status_updated_at as status_updated_at
-                    from users u join user_roles r on r.user_id=u.id and r.role='ADMIN'
-                ) attempts
-                where status in ('FAILED','SENT')
+                select
+                    (select count(*) from notification_events
+                        where status='PENDING' or (status='FAILED' and processing_claim_count<6))
+                        + (select count(*) from notification_deliveries
+                            where status in ('PENDING','DEFERRED','RETRYING')) as backlog,
+                    (select count(*) from notification_events
+                        where status='FAILED' and processing_claim_count>=6)
+                        + (select count(*) from notification_deliveries where status='FAILED') as failures
                 """, (ResultSetExtractor<NotificationObservation>) rs -> {
-                    if (!rs.next()) return new NotificationObservation(0, 0, null);
-                    Timestamp timestamp = rs.getTimestamp("observed_at");
-                    return new NotificationObservation(rs.getLong("failures"), rs.getLong("successes"),
-                            timestamp == null ? null : timestamp.toInstant());
+                    if (!rs.next()) return new NotificationObservation(0, 0);
+                    return new NotificationObservation(rs.getLong("backlog"), rs.getLong("failures"));
                 });
-        if (notification.failures() > 0) {
-            indicators.add(new DashboardSystemHealthIndicator("NOTIFICATION_DELIVERY",
-                    DashboardSystemHealthCategory.WARNING, "FAILED", notification.failures(),
-                    notification.observedAt(), "/admin-users"));
-        } else if (notification.successes() > 0 && notification.observedAt() != null
-                && !notification.observedAt().plus(RECENT_NOTIFICATION_WINDOW).isBefore(now)) {
-            indicators.add(new DashboardSystemHealthIndicator("NOTIFICATION_DELIVERY",
-                    DashboardSystemHealthCategory.HEALTHY, "SENT", 0L, notification.observedAt(), "/admin-users"));
-        } else {
-            indicators.add(unknown("NOTIFICATION_DELIVERY", "NO_RECENT_DELIVERY_EVIDENCE",
-                    notification.observedAt(), "/admin-users"));
-        }
+        indicators.add(new DashboardSystemHealthIndicator("NOTIFICATION_BACKLOG",
+                notification.backlog() > 0 ? DashboardSystemHealthCategory.WARNING
+                        : DashboardSystemHealthCategory.HEALTHY,
+                notification.backlog() > 0 ? "QUEUED" : "EMPTY",
+                notification.backlog(), now, "/notifications"));
+        indicators.add(new DashboardSystemHealthIndicator("FAILED_NOTIFICATIONS",
+                notification.failures() > 0 ? DashboardSystemHealthCategory.WARNING
+                        : DashboardSystemHealthCategory.HEALTHY,
+                notification.failures() > 0 ? "FAILED" : "NONE",
+                notification.failures(), now, "/notifications"));
+    }
+
+    private DashboardSystemHealthIndicator scheduledProcessFailures(Instant now) {
+        List<ScheduledProcessHealthRegistry.Heartbeat> failures = processHealth.definitions().stream()
+                .filter(ScheduledProcessHealthRegistry.ProcessDefinition::enabled)
+                .map(definition -> processHealth.heartbeat(definition.id()))
+                .filter(heartbeat -> heartbeat.consecutiveFailures() > 0)
+                .toList();
+        Instant lastFailedAt = failures.stream()
+                .map(ScheduledProcessHealthRegistry.Heartbeat::lastFailedAt)
+                .filter(java.util.Objects::nonNull)
+                .max(Instant::compareTo)
+                .orElse(null);
+        return new DashboardSystemHealthIndicator("SCHEDULED_PROCESS_FAILURES",
+                failures.isEmpty() ? DashboardSystemHealthCategory.HEALTHY
+                        : DashboardSystemHealthCategory.WARNING,
+                failures.isEmpty() ? "HEALTHY" : "FAILED",
+                (long) failures.size(), lastFailedAt == null ? now : lastFailedAt,
+                "/scheduled-processes");
     }
 
     private DashboardSystemHealthIndicator gameDrawScheduler(Instant now, boolean enabled) {
@@ -313,5 +338,5 @@ public class DashboardSystemHealthService {
     }
 
     private record Observation(long count, Instant observedAt) { }
-    private record NotificationObservation(long failures, long successes, Instant observedAt) { }
+    private record NotificationObservation(long backlog, long failures) { }
 }

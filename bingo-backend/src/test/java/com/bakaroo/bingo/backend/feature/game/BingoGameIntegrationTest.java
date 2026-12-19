@@ -167,6 +167,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         @BeforeEach
         void setUp() {
+                jdbcTemplate.update("update prize_settlement_control set enabled = false, updated_by_user_id = null where id = 1");
                 jdbcTemplate.update("delete from notification_events");
                 jdbcTemplate.update("delete from audit_log_entries");
                 jdbcTemplate.update("delete from deposit_verification_attempts");
@@ -205,6 +206,11 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN),
                                 now));
+                jdbcTemplate.update("""
+                        update prize_settlement_control
+                        set enabled = true, updated_by_user_id = ?, update_reason = 'Integration test fixture'
+                        where id = 1
+                        """, adminUser.getId());
                 playerOne = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player One",
@@ -962,6 +968,302 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1, ticketRepository.countByOwnerId(playerOne.getId()));
                 assertEquals(1, walletTransactionRepository.findAll().stream().filter(transaction ->
                                 transaction.getTransactionType() == WalletTransactionType.TICKET_PURCHASE_DEBIT).count());
+                assertEquals(1, ticketSaleJournalSummaryForOwner(playerOne.getId()).journalCount());
+                assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+        }
+
+        @Test
+        void singleTicketPurchaseSchedulesParticipantReminderAfterCommit() {
+                enableGameReminders();
+                var room = bingoGameService.createRoom(roomRequest("Single purchase reminder", 4, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+
+                bingoGameService.purchaseTicket(session.id(), player, "single-reminder");
+
+                assertEquals(1, reminderScheduleCount(session.id(), playerOne.getId()));
+        }
+
+        @Test
+        void concurrentSingleAndBulkPurchasesCannotSellTheFinalTicketTwice() throws Exception {
+                var room = bingoGameService.createRoom(roomRequest("Final ticket concurrency", 1, 1, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 1));
+                enableGameReminders();
+                BigDecimal playerOneBefore = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance();
+                BigDecimal playerTwoBefore = walletRepository.findByOwnerId(playerTwo.getId()).orElseThrow().getTotalBalance();
+                var singlePlayer = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                var bulkPlayer = new BingoUserPrincipal(userRepository.findById(playerTwo.getId()).orElseThrow());
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                try {
+                        Future<PurchaseOutcome> single = executor.submit(() -> purchaseSingleAttempt(
+                                        session.id(), singlePlayer, "final-single", ready, start));
+                        Future<PurchaseOutcome> bulk = executor.submit(() -> purchaseBulkAttempt(
+                                        session.id(), bulkPlayer, "final-bulk", 1, ready, start));
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        List<PurchaseOutcome> outcomes = List.of(
+                                        single.get(20, TimeUnit.SECONDS), bulk.get(20, TimeUnit.SECONDS));
+
+                        assertEquals(1, outcomes.stream().filter(PurchaseOutcome::succeeded).count());
+                        assertEquals(1, outcomes.stream().filter(outcome -> !outcome.succeeded()).count());
+                        assertEquals("SESSION_CAPACITY_REACHED",
+                                        outcomes.stream().filter(outcome -> !outcome.succeeded()).findFirst()
+                                                        .orElseThrow().errorCode());
+                        assertEquals(1, ticketRepository.countBySessionId(session.id()));
+                        Ticket sold = ticketRepository.findBySessionIdOrderByIdAsc(session.id()).getFirst();
+                        assertEquals(1, ticketPurchaseTransactionCount(session.id()));
+                        TicketLedgerSummary ledger = ticketSaleJournalSummary(session.id());
+                        assertEquals(1, ledger.journalCount());
+                        assertEquals(new BigDecimal("4.00"), ledger.debits());
+                        assertEquals(new BigDecimal("4.00"), ledger.credits());
+                        assertEquals(1, notificationEventCount("TICKET_PURCHASED"));
+                        assertEquals(1, notificationCount("TICKET_PURCHASED", sold.getOwner().getId()));
+                        assertEquals(1, reminderScheduleCount(session.id(), sold.getOwner().getId()));
+                        assertEquals(
+                                        playerOneBefore.subtract(sold.getOwner().getId().equals(playerOne.getId())
+                                                        ? new BigDecimal("4.00") : BigDecimal.ZERO),
+                                        walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
+                        assertEquals(
+                                        playerTwoBefore.subtract(sold.getOwner().getId().equals(playerTwo.getId())
+                                                        ? new BigDecimal("4.00") : BigDecimal.ZERO),
+                                        walletRepository.findByOwnerId(playerTwo.getId()).orElseThrow().getTotalBalance());
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+        }
+
+        @Test
+        void concurrentSamePlayerSingleAndBulkPurchasesRespectThePlayerLimit() throws Exception {
+                enableGameReminders();
+                var room = bingoGameService.createRoom(roomRequest("Player limit concurrency", 4, 2, true));
+                Instant scheduledStart = Instant.now().plusSeconds(3600);
+                var request = new GameSessionRequest("Limited session", scheduledStart, GameSessionState.OPEN,
+                                new BigDecimal("4.00"), "ETB", 4, 2, true, true,
+                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
+                                List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE, new BigDecimal("0.10"),
+                                                PrizeSettlementPath.PLAYER_WALLET)));
+                var session = bingoGameService.createSession(room.id(), request);
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                try {
+                        Future<PurchaseOutcome> single = executor.submit(() -> purchaseSingleAttempt(
+                                        session.id(), player, "player-limit-single", ready, start));
+                        Future<PurchaseOutcome> bulk = executor.submit(() -> purchaseBulkAttempt(
+                                        session.id(), player, "player-limit-bulk", 2, ready, start));
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        List<PurchaseOutcome> outcomes = List.of(
+                                        single.get(20, TimeUnit.SECONDS), bulk.get(20, TimeUnit.SECONDS));
+
+                        assertEquals(1, outcomes.stream().filter(PurchaseOutcome::succeeded).count());
+                        assertEquals(1, outcomes.stream().filter(outcome -> !outcome.succeeded()).count());
+                        assertEquals("PLAYER_TICKET_LIMIT_REACHED",
+                                        outcomes.stream().filter(outcome -> !outcome.succeeded()).findFirst()
+                                                        .orElseThrow().errorCode());
+                        long ticketCount = ticketRepository.countBySessionIdAndOwnerId(session.id(), playerOne.getId());
+                        assertTrue(ticketCount >= 1 && ticketCount <= 2);
+                        assertEquals(ticketCount, ticketPurchaseTransactionCount(session.id()));
+                        TicketLedgerSummary ledger = ticketSaleJournalSummary(session.id());
+                        assertEquals(ticketCount, ledger.journalCount());
+                        assertEquals(new BigDecimal("4.00").multiply(BigDecimal.valueOf(ticketCount)), ledger.debits());
+                        assertEquals(ledger.debits(), ledger.credits());
+                        assertEquals(1, notificationEventCount("TICKET_PURCHASED"));
+                        assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                        assertEquals(1, reminderScheduleCount(session.id(), playerOne.getId()));
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+        }
+
+        @Test
+        void concurrentReplayWithTheSameKeyProducesOnePurchaseAndOneJournal() throws Exception {
+                var room = bingoGameService.createRoom(roomRequest("Concurrent idempotent purchase", 4, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                try {
+                        Future<Long> first = executor.submit(() -> purchaseSingleReplay(
+                                        session.id(), player, "same-concurrent-key", ready, start));
+                        Future<Long> second = executor.submit(() -> purchaseSingleReplay(
+                                        session.id(), player, "same-concurrent-key", ready, start));
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        assertEquals(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+
+                        assertEquals(1, ticketRepository.countBySessionIdAndOwnerId(session.id(), playerOne.getId()));
+                        assertEquals(1, ticketPurchaseTransactionCount(session.id()));
+                        assertEquals(1, ticketSaleJournalSummary(session.id()).journalCount());
+                        assertEquals(1, notificationEventCount("TICKET_PURCHASED"));
+                        assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+        }
+
+        @Test
+        void bulkPurchaseRollbackLeavesNoFinancialEffectsAndAllowsRetry() {
+                enableGameReminders();
+                var room = bingoGameService.createRoom(roomRequest("Atomic bulk purchase", 4, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                Wallet wallet = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
+                wallet.setAvailableBalance(new BigDecimal("3.00"));
+                wallet.setPromotionalBalance(new BigDecimal("5.00"));
+                walletRepository.saveAndFlush(wallet);
+                BigDecimal initialBalance = wallet.getTotalBalance();
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                var request = new com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest(2);
+                long idempotencyCountBefore = idempotencyRecordRepository.count();
+                TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+                assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
+                        bingoGameService.purchaseTickets(session.id(), player, request, "atomic-bulk-retry",
+                                        new BigDecimal("4.00"), "ETB");
+                        entityManager.flush();
+                        throw new IllegalStateException("Force transaction rollback after bulk ticket writes");
+                }));
+
+                assertEquals(0, ticketRepository.countBySessionId(session.id()));
+                assertEquals(0, ticketPurchaseTransactionCount(session.id()));
+                assertEquals(0, ticketSaleJournalSummary(session.id()).journalCount());
+                assertEquals(0, notificationEventCount("TICKET_PURCHASED"));
+                assertEquals(0, reminderScheduleCount(session.id(), playerOne.getId()));
+                assertEquals(idempotencyCountBefore, idempotencyRecordRepository.count());
+                assertEquals(initialBalance,
+                                walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
+
+                var retried = bingoGameService.purchaseTickets(session.id(), player, request, "atomic-bulk-retry",
+                                new BigDecimal("4.00"), "ETB");
+
+                assertEquals(2, retried.body().tickets().size());
+                assertEquals(2, ticketRepository.countBySessionIdAndOwnerId(session.id(), playerOne.getId()));
+                assertEquals(2, ticketPurchaseTransactionCount(session.id()));
+                TicketLedgerSummary ledger = ticketSaleJournalSummary(session.id());
+                assertEquals(2, ledger.journalCount());
+                assertEquals(new BigDecimal("8.00"), ledger.debits());
+                assertEquals(new BigDecimal("8.00"), ledger.credits());
+                assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(playerOne.getId())
+                                .orElseThrow().getTotalBalance());
+                List<WalletTransaction> transactions = retried.body().tickets().stream()
+                                .map(ticket -> walletTransactionRepository
+                                                .findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
+                                                                "BINGO_TICKET", ticket.id())
+                                                .getFirst())
+                                .toList();
+                assertEquals(new BigDecimal("4.00"), transactions.get(0).getPromotionalBalanceBefore()
+                                .subtract(transactions.get(0).getPromotionalBalanceAfter()));
+                assertEquals(new BigDecimal("1.00"), transactions.get(1).getPromotionalBalanceBefore()
+                                .subtract(transactions.get(1).getPromotionalBalanceAfter()));
+                assertEquals(new BigDecimal("3.00"), transactions.get(1).getTransferableBalanceBefore()
+                                .subtract(transactions.get(1).getTransferableBalanceAfter()));
+                assertEquals(1, notificationEventCount("TICKET_PURCHASED"));
+                assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                assertEquals(1, reminderScheduleCount(session.id(), playerOne.getId()));
+        }
+
+        @Test
+        void purchaseAndCancellationRaceCannotLeaveAnUnrefundedTicket() throws Exception {
+                var room = bingoGameService.createRoom(roomRequest("Purchase cancel race", 4, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                BigDecimal initialBalance = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow()
+                                .getTotalBalance();
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                try {
+                        Future<PurchaseOutcome> purchase = executor.submit(() -> purchaseSingleAttempt(
+                                        session.id(), player, "purchase-cancel-race", ready, start));
+                        Future<?> cancel = executor.submit(() -> {
+                                ready.countDown();
+                                if (!start.await(10, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Cancellation race did not start");
+                                }
+                                bingoGameService.updateSessionState(
+                                                session.id(),
+                                                new GameSessionStateUpdateRequest(GameSessionState.CANCELLED));
+                                return null;
+                        });
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        PurchaseOutcome outcome = purchase.get(20, TimeUnit.SECONDS);
+                        cancel.get(20, TimeUnit.SECONDS);
+
+                        assertEquals(GameSessionState.CANCELLED,
+                                        gameSessionRepository.findById(session.id()).orElseThrow().getState());
+                        long ticketCount = ticketRepository.countBySessionId(session.id());
+                        assertTrue(ticketCount == 0 || ticketCount == 1);
+                        assertEquals(initialBalance,
+                                        walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
+                        assertEquals(ticketCount == 0 ? 0 : 1,
+                                        notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                        assertEquals(ticketCount == 0 ? 0 : 2, ticketPurchaseTransactionCount(session.id())
+                                        + ticketRefundTransactionCount(session.id()));
+                        TicketLedgerSummary ledger = ticketLifecycleJournalSummary(session.id());
+                        assertEquals(ticketCount == 0 ? 0 : 2, ledger.journalCount());
+                        assertEquals(ledger.debits(), ledger.credits());
+                        assertEquals(outcome.succeeded(), ticketCount == 1);
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
+        }
+
+        @Test
+        void purchaseAndGameStartRaceCannotAdmitTicketsAfterTheStartTransition() throws Exception {
+                var room = bingoGameService.createRoom(roomRequest("Purchase start race", 4, 4, true));
+                var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                BigDecimal initialBalance = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow()
+                                .getTotalBalance();
+                var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                try {
+                        Future<PurchaseOutcome> purchase = executor.submit(() -> purchaseSingleAttempt(
+                                        session.id(), player, "purchase-start-race", ready, start));
+                        Future<?> gameStart = executor.submit(() -> {
+                                ready.countDown();
+                                if (!start.await(10, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Start race did not begin");
+                                }
+                                bingoGameService.updateSessionState(
+                                                session.id(),
+                                                new GameSessionStateUpdateRequest(GameSessionState.STARTED));
+                                return null;
+                        });
+                        assertTrue(ready.await(10, TimeUnit.SECONDS));
+                        start.countDown();
+                        PurchaseOutcome outcome = purchase.get(20, TimeUnit.SECONDS);
+                        gameStart.get(20, TimeUnit.SECONDS);
+
+                        var started = gameSessionRepository.findById(session.id()).orElseThrow();
+                        assertEquals(GameSessionState.STARTED, started.getState());
+                        long ticketCount = ticketRepository.countBySessionId(session.id());
+                        assertTrue(ticketCount == 0 || ticketCount == 1);
+                        assertEquals(outcome.succeeded(), ticketCount == 1);
+                        assertEquals(initialBalance.subtract(ticketCount == 1
+                                        ? new BigDecimal("4.00") : BigDecimal.ZERO),
+                                        walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
+                        assertEquals(ticketCount, ticketPurchaseTransactionCount(session.id()));
+                        assertEquals(ticketCount, ticketSaleJournalSummary(session.id()).journalCount());
+                        assertEquals(ticketCount, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                        if (ticketCount == 1) {
+                                assertTrue(ticketRepository.findBySessionIdOrderByIdAsc(session.id()).getFirst()
+                                                .getPurchasedAt().isBefore(started.getStartedAt()));
+                        }
+                } finally {
+                        start.countDown();
+                        executor.shutdownNow();
+                }
         }
 
         @Test
@@ -1296,6 +1598,140 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 }
         }
 
+        private PurchaseOutcome purchaseSingleAttempt(Long sessionId, BingoUserPrincipal principal, String key,
+                        CountDownLatch ready, CountDownLatch start) throws Exception {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Purchase race did not begin");
+                }
+                try {
+                        var result = bingoGameService.purchaseTicket(
+                                        sessionId, principal, key, new BigDecimal("4.00"), "ETB");
+                        return new PurchaseOutcome(true, List.of(result.body().ticket().id()), null);
+                } catch (ConflictException failure) {
+                        return new PurchaseOutcome(false, List.of(), failure.getCode());
+                }
+        }
+
+        private PurchaseOutcome purchaseBulkAttempt(Long sessionId, BingoUserPrincipal principal, String key,
+                        int count, CountDownLatch ready, CountDownLatch start) throws Exception {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Purchase race did not begin");
+                }
+                try {
+                        var result = bingoGameService.purchaseTickets(
+                                        sessionId,
+                                        principal,
+                                        new com.bakaroo.bingo.backend.feature.game.dto.TicketBulkPurchaseRequest(count),
+                                        key,
+                                        new BigDecimal("4.00"),
+                                        "ETB");
+                        return new PurchaseOutcome(true,
+                                        result.body().tickets().stream().map(ticket -> ticket.id()).toList(), null);
+                } catch (ConflictException failure) {
+                        return new PurchaseOutcome(false, List.of(), failure.getCode());
+                }
+        }
+
+        private Long purchaseSingleReplay(Long sessionId, BingoUserPrincipal principal, String key,
+                        CountDownLatch ready, CountDownLatch start) throws Exception {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Idempotency race did not begin");
+                }
+                return bingoGameService.purchaseTicket(
+                                sessionId, principal, key, new BigDecimal("4.00"), "ETB")
+                                .body().ticket().id();
+        }
+
+        private long ticketPurchaseTransactionCount(Long sessionId) {
+                Long count = jdbcTemplate.queryForObject("""
+                        select count(*)
+                        from wallet_transactions w
+                        join bingo_tickets t on t.id=w.reference_id
+                        where w.reference_type='BINGO_TICKET'
+                          and w.transaction_type='TICKET_PURCHASE_DEBIT'
+                          and t.session_id=?
+                        """, Long.class, sessionId);
+                return count == null ? 0 : count;
+        }
+
+        private long ticketRefundTransactionCount(Long sessionId) {
+                Long count = jdbcTemplate.queryForObject("""
+                        select count(*)
+                        from wallet_transactions w
+                        join bingo_tickets t on t.id=w.reference_id
+                        where w.reference_type='CANCELLED_TICKET'
+                          and w.transaction_type='TICKET_REFUND_CREDIT'
+                          and t.session_id=?
+                        """, Long.class, sessionId);
+                return count == null ? 0 : count;
+        }
+
+        private TicketLedgerSummary ticketSaleJournalSummary(Long sessionId) {
+                return jdbcTemplate.queryForObject("""
+                        select count(distinct j.id), coalesce(sum(l.debit_amount),0.00),
+                               coalesce(sum(l.credit_amount),0.00)
+                        from financial_ledger_journals j
+                        join financial_ledger_journal_lines l on l.journal_id=j.id
+                        where j.source_type='BINGO_TICKET' and j.event_type='TICKET_SALE'
+                          and j.source_id in (select cast(t.id as char) from bingo_tickets t where t.session_id=?)
+                        """, (rs, row) -> new TicketLedgerSummary(
+                                rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3)), sessionId);
+        }
+
+        private TicketLedgerSummary ticketSaleJournalSummaryForOwner(Long ownerId) {
+                return jdbcTemplate.queryForObject("""
+                        select count(distinct j.id), coalesce(sum(l.debit_amount),0.00),
+                               coalesce(sum(l.credit_amount),0.00)
+                        from financial_ledger_journals j
+                        join financial_ledger_journal_lines l on l.journal_id=j.id
+                        where j.source_type='BINGO_TICKET' and j.event_type='TICKET_SALE'
+                          and j.source_id in (select cast(t.id as char) from bingo_tickets t where t.owner_id=?)
+                        """, (rs, row) -> new TicketLedgerSummary(
+                                rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3)), ownerId);
+        }
+
+        private TicketLedgerSummary ticketLifecycleJournalSummary(Long sessionId) {
+                return jdbcTemplate.queryForObject("""
+                        select count(distinct j.id), coalesce(sum(l.debit_amount),0.00),
+                               coalesce(sum(l.credit_amount),0.00)
+                        from financial_ledger_journals j
+                        join financial_ledger_journal_lines l on l.journal_id=j.id
+                        where (j.source_type='BINGO_TICKET' and j.event_type='TICKET_SALE'
+                               and j.source_id in
+                                   (select cast(t.id as char) from bingo_tickets t where t.session_id=?))
+                           or (j.source_type='LEDGER_REVERSAL' and j.event_type='FULL_REVERSAL'
+                               and j.reversal_of_journal_id in
+                                   (select original.id from financial_ledger_journals original
+                                    where original.source_type='BINGO_TICKET' and original.event_type='TICKET_SALE'
+                                      and original.source_id in
+                                          (select cast(t.id as char) from bingo_tickets t where t.session_id=?)))
+                        """, (rs, row) -> new TicketLedgerSummary(
+                                rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3)), sessionId, sessionId);
+        }
+
+        private long notificationEventCount(String eventType) {
+                Long count = jdbcTemplate.queryForObject(
+                                "select count(*) from notification_events where event_type=?",
+                                Long.class, eventType);
+                return count == null ? 0 : count;
+        }
+
+        private long reminderScheduleCount(Long sessionId, Long playerId) {
+                Long count = jdbcTemplate.queryForObject("""
+                        select count(*) from game_notification_schedules
+                        where game_session_id=? and user_id=? and notification_type='GAME_UPCOMING_REMINDER'
+                        """, Long.class, sessionId, playerId);
+                return count == null ? 0 : count;
+        }
+
+        private void enableGameReminders() {
+                jdbcTemplate.update("update game_reminder_settings set enabled=1,scheduling_range_days=30 where id=1");
+                jdbcTemplate.update("update game_reminder_intervals set enabled=1 where minutes_before=10");
+        }
+
         private String loginToken(String phoneNumber, String password) throws Exception {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phoneNumber)).orElseThrow();
                 if (!user.hasRole(UserRole.PLAYER)) {
@@ -1467,4 +1903,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 List.of(grid.get(0).get(0), grid.get(0).get(1), grid.get(0).get(2), grid.get(0).get(3),
                                                 grid.get(0).get(4)));
         }
+
+        private record PurchaseOutcome(boolean succeeded, List<Long> ticketIds, String errorCode) { }
+
+        private record TicketLedgerSummary(long journalCount, BigDecimal debits, BigDecimal credits) { }
 }

@@ -36,11 +36,33 @@ class AdminNotificationControllerTest {
     }
 
     @Test
+    void everyMandatoryHistoryCategoryRejectsAnAdminInAppOptOut() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        AdminNotificationController controller=new AdminNotificationController(jdbc,mock(AuditLogService.class));
+        for (String category : List.of("DEPOSIT", "WITHDRAWAL", "WIN_CLAIM", "PRIZE", "WALLET", "TICKET", "ACCOUNT", "SECURITY")) {
+            ResponseStatusException error=assertThrows(ResponseStatusException.class,
+                    ()->controller.updateRule(category,"IN_APP",Map.of("enabled",false),null));
+            assertEquals(HttpStatus.BAD_REQUEST,error.getStatusCode());
+        }
+        verify(jdbc,never()).update(anyString(),org.mockito.ArgumentMatchers.<Object[]>any());
+    }
+
+    @Test
     void notificationDetailQueryScopesTheRecipientToRequestedPlayer() {
         JdbcTemplate jdbc=mock(JdbcTemplate.class); AdminNotificationController controller=new AdminNotificationController(jdbc,mock(AuditLogService.class));
         when(jdbc.queryForList(anyString(),eq(31L),eq(9001L))).thenReturn(List.of());
         ResponseStatusException error=assertThrows(ResponseStatusException.class,()->controller.notificationDetail(31,9001));
         assertEquals(HttpStatus.NOT_FOUND,error.getStatusCode());
         verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("where n.id=? and nr.user_id=?"),eq(31L),eq(9001L));
+    }
+
+    @Test
+    void administrativeRetryRequiresAnAuditableReason() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        AdminNotificationController controller=new AdminNotificationController(jdbc,mock(AuditLogService.class));
+        ResponseStatusException error=assertThrows(ResponseStatusException.class,
+                ()->controller.retry(7,new AdminNotificationController.RetryRequest("  "),null));
+        assertEquals(HttpStatus.BAD_REQUEST,error.getStatusCode());
+        verify(jdbc,never()).update(anyString(),org.mockito.ArgumentMatchers.<Object[]>any());
     }
 }

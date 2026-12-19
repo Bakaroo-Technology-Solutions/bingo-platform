@@ -22,6 +22,8 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
 
     long countByStatusIn(Collection<DepositClaimStatus> statuses);
 
+    long countByStatus(DepositClaimStatus status);
+
     @Query("select d from DepositClaim d order by d.submittedAt desc, d.id desc")
     Page<DepositClaim> findAllOrderBySubmittedAt(Pageable pageable);
 

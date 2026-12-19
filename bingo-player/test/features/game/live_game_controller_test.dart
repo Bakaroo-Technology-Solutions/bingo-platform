@@ -662,6 +662,43 @@ void main() {
     },
   );
 
+  test('duplicate purchase taps do not start a second request', () async {
+    final repo = _FakeRepo()
+      ..purchaseGate = Completer<void>()
+      ..purchaseStarted = Completer<void>();
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: _NoopTransport(),
+    );
+    addTearDown(controller.dispose);
+    controller.state = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      session: _session(),
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+    );
+
+    final firstRequest = controller.purchaseTickets(2);
+    await repo.purchaseStarted!.future;
+    final duplicateRequest = await controller.purchaseTickets(2);
+
+    expect(duplicateRequest.error?.code, 'PURCHASE_IN_PROGRESS');
+    expect(repo.purchaseKeys, hasLength(1));
+    repo.purchaseGate!.complete();
+    final result = await firstRequest;
+
+    expect(result.purchasedCount, 2);
+    expect(repo.purchaseKeys, hasLength(1));
+  });
+
   test(
     'network timeout keeps the key and duplicate response confirms the batch once',
     () async {
@@ -889,6 +926,8 @@ class _FakeRepo implements LiveGameRepository {
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
   final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
   Completer<void>? claimGate;
+  Completer<void>? purchaseGate;
+  Completer<void>? purchaseStarted;
   GameSession? sessionOverride;
   int? maxTicketPageSize;
   final List<int> ticketPageSizes = [];
@@ -1000,6 +1039,8 @@ class _FakeRepo implements LiveGameRepository {
     ));
     purchaseKeys.add(idempotencyKey);
     _purchaseCalls++;
+    purchaseStarted?.complete();
+    await purchaseGate?.future;
     final saved = bulkPurchaseResponses[idempotencyKey];
     if (saved != null) return saved;
     final shouldFail =
@@ -1035,11 +1076,10 @@ class _FakeRepo implements LiveGameRepository {
   }
 
   @override
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,

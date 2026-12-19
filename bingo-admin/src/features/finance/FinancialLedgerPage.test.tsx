@@ -40,6 +40,17 @@ function createWrapper({ children }: PropsWithChildren) {
   );
 }
 
+function createWrapperAt(initialEntry: string) {
+  return function Wrapper({ children }: PropsWithChildren) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialEntry]}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+  };
+}
+
 describe("FinancialLedgerPage", () => {
   afterEach(cleanup);
 
@@ -222,6 +233,42 @@ describe("FinancialLedgerPage", () => {
     );
     expect(await screen.findByText("Total debits: 10.00 ETB")).toBeInTheDocument();
     expect(screen.getByText("Difference (debits − credits): 0.00 ETB")).toBeInTheDocument();
+  });
+
+  it("opens wallet reconciliation from a dashboard drill-down link", async () => {
+    render(<FinancialLedgerPage />, {
+      wrapper: createWrapperAt("/finance/ledger?tab=wallet-reconciliation&currency=ALL"),
+    });
+
+    expect(await screen.findByTestId("wallet-reconciliation-7-ETB")).toBeInTheDocument();
+    expect(reconciliationMock).toHaveBeenCalledWith(undefined, 0, 25);
+    expect(screen.getByRole("tab", { name: "Wallet reconciliation" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("runs the historical source completeness preview only from its explicit drill-down link", async () => {
+    backfillMock.mockResolvedValue({
+      dryRun: true,
+      walletTransactionsScanned: 0,
+      journalsPlanned: 1,
+      journalsPosted: 0,
+      journalsAlreadyPosted: 0,
+      walletsOutOfBalance: 0,
+      exceptions: [],
+      exceptionsTruncated: false,
+      journalCandidatesAssessed: 1,
+      journalsMatched: 0,
+      journalConflicts: 0,
+      candidatesWithInsufficientEvidence: 0,
+      journalAssessments: [],
+      assessmentsTruncated: false,
+    });
+    render(<FinancialLedgerPage />, {
+      wrapper: createWrapperAt("/finance/ledger?source-check=run"),
+    });
+
+    expect(await screen.findByRole("heading", { name: "Historical backfill preview" })).toBeInTheDocument();
+    expect(backfillMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("tab", { name: "Journal integrity" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("shows the clearly labeled synthetic-only view and its imbalance", async () => {

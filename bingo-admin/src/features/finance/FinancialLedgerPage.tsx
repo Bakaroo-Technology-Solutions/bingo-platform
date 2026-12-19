@@ -27,6 +27,7 @@ import {
 } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import {
   financialLedgerJournal,
   financialLedgerJournals,
@@ -41,6 +42,11 @@ import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
 type LedgerTab = "journals" | "trial-balance" | "wallet-reconciliation" | "journal-integrity";
 
+function isLedgerTab(value: string | null): value is LedgerTab {
+  return value === "journals" || value === "trial-balance"
+    || value === "wallet-reconciliation" || value === "journal-integrity";
+}
+
 function money(value: number | string, currency: string) {
   const raw = String(value);
   const negative = raw.startsWith("-");
@@ -52,8 +58,15 @@ function money(value: number | string, currency: string) {
 
 export function FinancialLedgerPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<LedgerTab>("journals");
-  const [currency, setCurrency] = useState("ETB");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sourceCheckRequested = searchParams.get("source-check") === "run";
+  const [tab, setTab] = useState<LedgerTab>(() => {
+    const requestedTab = searchParams.get("tab");
+    return isLedgerTab(requestedTab) ? requestedTab
+      : sourceCheckRequested ? "journal-integrity" : "journals";
+  });
+  const [currency, setCurrency] = useState(() => searchParams.get("currency") === "ALL"
+    ? "" : searchParams.get("currency") ?? "ETB");
   const [syntheticOnly, setSyntheticOnly] = useState(false);
   const [asOf, setAsOf] = useState("");
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
@@ -93,7 +106,7 @@ export function FinancialLedgerPage() {
   const backfillQuery = useQuery({
     queryKey: ["financial-ledger-backfill-report"],
     queryFn: financialLedgerBackfillReport,
-    enabled: false,
+    enabled: sourceCheckRequested,
   });
 
   const activeQuery = tab === "journals"
@@ -141,6 +154,10 @@ export function FinancialLedgerPage() {
                 onChange={(_, value: LedgerTab) => {
                   setTab(value);
                   setPage(0);
+                  const next = new URLSearchParams(searchParams);
+                  if (value === "journals") next.delete("tab");
+                  else next.set("tab", value);
+                  setSearchParams(next, { replace: true });
                 }}
                 aria-label={t("Financial ledger views")}
                 variant="scrollable"
