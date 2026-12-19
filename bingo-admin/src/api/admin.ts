@@ -183,6 +183,10 @@ export interface PlayerAnnouncementResponse {
 }
 
 export type PlayerAppSettingsRequest = Omit<PlayerAppSettingsResponse, "updatedAt">;
+export interface PlayerSessionDurationResponse {
+  durationHours: number;
+  updatedAt: string;
+}
 export type PlayerAnnouncementRequest = Pick<PlayerAnnouncementResponse,
   "titleEn" | "titleAm" | "bodyEn" | "bodyAm" | "imageUrl" | "published" | "showInCarousel" | "displayOrder">;
 
@@ -193,6 +197,19 @@ export async function playerAppSettings() {
 
 export async function savePlayerAppSettings(body: PlayerAppSettingsRequest) {
   const { data } = await http.put<PlayerAppSettingsResponse>("/api/v1/admin/player-app/content", body);
+  return data;
+}
+
+export async function playerSessionDuration() {
+  const { data } = await http.get<PlayerSessionDurationResponse>("/api/v1/admin/player-app/session-duration");
+  return data;
+}
+
+export async function savePlayerSessionDuration(durationHours: number) {
+  const { data } = await http.put<PlayerSessionDurationResponse>(
+    "/api/v1/admin/player-app/session-duration",
+    { durationHours },
+  );
   return data;
 }
 

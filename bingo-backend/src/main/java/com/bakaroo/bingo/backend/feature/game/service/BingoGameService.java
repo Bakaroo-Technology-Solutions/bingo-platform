@@ -737,6 +737,10 @@ public class BingoGameService {
             notificationEvents.invalidateGameReminderSchedules(sessionId);
         }
         if (next == GameSessionState.CLOSED) {
+            if (drawEventRepository.countBySessionId(sessionId) < 75) {
+                throw new ConflictException("SESSION_DRAWS_INCOMPLETE",
+                        "All 75 numbers must be drawn before closing the game");
+            }
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
                 GameWinnerService.Winners identified = winners.winners(
                         sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
@@ -2269,9 +2273,9 @@ public class BingoGameService {
                 session.getStartedAt(),
                 session.getEndedAt(),
                 session.getTicketPriceSnapshot(),
-                session.getPrizePercentageSnapshot(),
+                effectivePrizePercentage(session),
                 session.getCurrencySnapshot(),
-                session.getSessionCapacitySnapshot(),
+                effectiveSessionCapacity(session),
                 session.getMaxTicketsPerPlayerSnapshot(),
                 session.isTicketSalesCloseOnSessionStart(),
                 session.isAllowMultipleWinnersPerPrize(),
@@ -2297,6 +2301,7 @@ public class BingoGameService {
                 session.getStartedAt(),
                 session.getEndedAt(),
                 session.getTicketPriceSnapshot(),
+                session.getPrizePercentageSnapshot(),
                 session.getCurrencySnapshot(),
                 session.getSessionCapacitySnapshot(),
                 session.getMaxTicketsPerPlayerSnapshot(),
@@ -2306,6 +2311,18 @@ public class BingoGameService {
                 session.getCreatedAt(),
                 session.getUpdatedAt(), session.getClaimWindowSeconds(),
                 readPrizes(session.getPrizesSnapshotJson()), true);
+    }
+
+    private BigDecimal effectivePrizePercentage(GameSession session) {
+        BigDecimal snapshot = session.getPrizePercentageSnapshot();
+        return snapshot != null && snapshot.signum() > 0 ? snapshot : session.getRoom().getPrizePercentage();
+    }
+
+    private int effectiveSessionCapacity(GameSession session) {
+        int snapshot = session.getSessionCapacitySnapshot();
+        if (snapshot > 0) return snapshot;
+        int roomCapacity = session.getRoom().getSessionCapacity();
+        return roomCapacity > 0 ? roomCapacity : gameProperties.sessionCapacity();
     }
 
     private Instant salesCutoffAt(GameSession session) {

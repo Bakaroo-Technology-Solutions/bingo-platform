@@ -30,6 +30,9 @@ GameSession game({
   String status = 'DRAWING',
   String name = 'Evening Bingo',
   int? maxTicketsPerPlayer,
+  int ticketCount = 1,
+  int sessionCapacity = 50,
+  List<BingoPrizeConfig>? configuredPrizes,
 }) => GameSession(
   id: 42,
   roomId: 8,
@@ -43,19 +46,25 @@ GameSession game({
   claimWindowSeconds: 3600,
   ticketPrice: 5,
   currency: 'ETB',
-  sessionCapacity: 50,
+  sessionCapacity: sessionCapacity,
   maxTicketsPerPlayer: maxTicketsPerPlayer,
-  ticketCount: 1,
+  ticketCount: ticketCount,
   drawCount: 21,
   configuredPatterns: const ['LINE'],
-  configuredPrizes: const [
-    BingoPrizeConfig(prizeType: 'LINE', amount: 100, settlementPath: 'WALLET'),
-    BingoPrizeConfig(
-      prizeType: 'FULL_HOUSE',
-      amount: 1600,
-      settlementPath: 'WALLET',
-    ),
-  ],
+  configuredPrizes:
+      configuredPrizes ??
+      const [
+        BingoPrizeConfig(
+          prizeType: 'LINE',
+          amount: 100,
+          settlementPath: 'WALLET',
+        ),
+        BingoPrizeConfig(
+          prizeType: 'FULL_HOUSE',
+          amount: 1600,
+          settlementPath: 'WALLET',
+        ),
+      ],
   createdAt: DateTime.utc(2026, 11, 11),
   updatedAt: DateTime.utc(2026, 11, 11),
 );
@@ -99,12 +108,20 @@ LiveGameState state(
   int count, {
   int ownedCount = 1,
   String status = 'DRAWING',
+  int soldTicketCount = 1,
+  int sessionCapacity = 50,
+  List<BingoPrizeConfig>? configuredPrizes,
 }) => LiveGameState(
   isLoading: false,
   connectionState: LiveGameConnectionState.connected,
   ticketPageIndex: 0,
   selectedTicketIndex: 0,
-  session: game(status: status),
+  session: game(
+    status: status,
+    ticketCount: soldTicketCount,
+    sessionCapacity: sessionCapacity,
+    configuredPrizes: configuredPrizes,
+  ),
   draws: calls(count),
   allTickets: [for (var id = 0; id < ownedCount; id++) ticket(id: 101 + id)],
   ticketPage: PageResult(
@@ -146,6 +163,9 @@ Future<LiveGameController> mount(
   bool disableAnimations = false,
   ValueChanged<bool>? onActiveGameChanged,
   String initialStatus = 'DRAWING',
+  int soldTicketCount = 1,
+  int sessionCapacity = 50,
+  List<BingoPrizeConfig>? configuredPrizes,
   bool initialLoading = false,
   List<TicketResponse> initialWinningTickets = const [],
   List<SpectatorWinningTicket>? spectatorWinningTickets,
@@ -159,6 +179,9 @@ Future<LiveGameController> mount(
     count,
     ownedCount: ownedCount,
     status: initialStatus,
+    soldTicketCount: soldTicketCount,
+    sessionCapacity: sessionCapacity,
+    configuredPrizes: configuredPrizes,
   ).copyWith(winningTickets: initialWinningTickets);
   final controller =
       LiveGameController(
@@ -560,7 +583,7 @@ void main() {
     final ticketCount = find.byKey(const ValueKey('live-game-ticket-count'));
     final prize = find.byKey(const ValueKey('live-game-prize'));
     expect(find.textContaining('Tickets: 1/1'), findsOneWidget);
-    expect(find.textContaining('Prize: 100 ETB · 1,600 ETB'), findsOneWidget);
+    expect(find.textContaining('Prize: 2 ETB · 32 ETB'), findsOneWidget);
     expect(
       find.descendant(of: title, matching: find.textContaining('FULL HOUSE')),
       findsNothing,
@@ -619,6 +642,26 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(board.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('live prize scales to the number of tickets sold', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      soldTicketCount: 15,
+      sessionCapacity: 20,
+      configuredPrizes: const [
+        BingoPrizeConfig(
+          prizeType: 'BIG_Z',
+          amount: 800,
+          settlementPath: 'WALLET',
+        ),
+      ],
+    );
+
+    expect(find.text('Prize: 600 ETB'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

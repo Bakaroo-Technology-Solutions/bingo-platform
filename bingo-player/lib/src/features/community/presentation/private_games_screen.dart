@@ -565,10 +565,6 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                             Localizations.localeOf(context).toLanguageTag(),
                           ),
                         ),
-                        _PrivateGameDetail(
-                          label: l.availableSeatsLabel,
-                          value: session.availableSeats.toString(),
-                        ),
                         if (game.startMode.toUpperCase() == 'SCHEDULED' &&
                             scheduledStart != null)
                           _PrivateGameDetail(

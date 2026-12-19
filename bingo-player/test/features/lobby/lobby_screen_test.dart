@@ -87,7 +87,7 @@ void main() {
     expect(find.text('Game 3'), findsOneWidget);
     expect(find.text('Game 6'), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
-    expect(find.textContaining('Available seats: 29'), findsWidgets);
+    expect(find.textContaining('Available seats:'), findsNothing);
   });
 
   testWidgets(
@@ -422,9 +422,106 @@ void main() {
     expect(find.byKey(const ValueKey('session-details-12')), findsOneWidget);
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
-    expect(find.textContaining('Available seats: 30'), findsOneWidget);
+    expect(find.textContaining('Available seats:'), findsNothing);
     expect(find.text('Game patterns: LINE'), findsOneWidget);
-    expect(find.text('Prize: LINE 100 ETB'), findsOneWidget);
+    expect(find.text('Prize: Up to 78 ETB'), findsOneWidget);
+  });
+
+  testWidgets('upcoming prize estimate switches to the sold-ticket amount at start', (tester) async {
+    final repository = _LobbyRepository(
+      sessions: [
+        _session(
+          12,
+          'OPEN',
+          1,
+          sessionName: 'Started on schedule',
+          ticketCount: 2,
+          ticketPrice: 3,
+          prizePercentage: 50,
+          scheduledStartAt: DateTime.now().add(const Duration(seconds: 30)),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    expect(find.text('Prize is 3 ETB'), findsOneWidget);
+    expect(find.textContaining('Available seats:'), findsNothing);
+  });
+
+  testWidgets('upcoming prize estimate uses full session ticket capacity', (tester) async {
+    final repository = _LobbyRepository(
+      sessions: [
+        _session(
+          901,
+          'OPEN',
+          1,
+          sessionName: 'Full capacity prize',
+          ticketCount: 0,
+          ticketPrice: 50,
+          prizePercentage: 20,
+          sessionCapacity: 1000,
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    expect(find.text('Prize: Up to 10,000 ETB'), findsOneWidget);
+  });
+
+  testWidgets('upcoming prize uses configured prize pool when percentage is zero', (tester) async {
+    final repository = _LobbyRepository(
+      sessions: [
+        _session(
+          902,
+          'OPEN',
+          1,
+          sessionName: 'Configured prize pool',
+          ticketPrice: 50,
+          prizePercentage: 0,
+          sessionCapacity: 20,
+          configuredPrizes: const [
+            BingoPrizeConfig(
+              prizeType: 'BIG_Z',
+              amount: 800,
+              settlementPath: 'PLAYER_WALLET',
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await _openUpcomingGames(tester);
+
+    expect(find.text('Prize: Up to 800 ETB'), findsOneWidget);
+  });
+
+  testWidgets('manually started games show the prize from sold tickets', (tester) async {
+    final repository = _LobbyRepository(
+      sessions: [
+        _session(
+          12,
+          'STARTED',
+          1,
+          sessionName: 'Manually started',
+          ticketCount: 2,
+          ticketPrice: 3,
+          prizePercentage: 50,
+          startedAt: DateTime.now(),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Live games'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prize is 3 ETB'), findsOneWidget);
+    expect(find.textContaining('Available seats:'), findsNothing);
   });
 
   testWidgets('upcoming game purchase labels reflect owned tickets', (
@@ -821,7 +918,7 @@ void main() {
   });
 
   testWidgets(
-    'ticket information shows server snapshot and keeps purchase disabled',
+    'ticket information shows server snapshot without seat availability',
     (tester) async {
       final repository = _LobbyRepository();
       await tester.pumpWidget(
@@ -833,7 +930,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('3.25 ETB'), findsOneWidget);
-      expect(find.textContaining('30 / 30'), findsOneWidget);
+      expect(find.textContaining('30 / 30'), findsNothing);
+      expect(find.textContaining('seats available'), findsNothing);
       expect(find.text('Single Line'), findsOneWidget);
       expect(find.text('Prize up to 100.00 ETB'), findsOneWidget);
       expect(
@@ -1147,6 +1245,7 @@ class _LobbyRepository extends LobbyRepository {
       endedAt: endedAt,
       claimWindowSeconds: claimWindowSeconds,
       ticketPrice: 3.25,
+      prizePercentage: 80,
       currency: 'ETB',
       sessionCapacity: 30,
       ticketCount: 0,
@@ -1172,6 +1271,12 @@ GameSession _session(
   int day, {
   int? maxTicketsPerPlayer,
   String? sessionName,
+  int ticketCount = 1,
+  num ticketPrice = 1,
+  num prizePercentage = 0,
+  int sessionCapacity = 30,
+  DateTime? scheduledStartAt,
+  DateTime? startedAt,
   List<String> configuredPatterns = const [],
   List<BingoPrizeConfig> configuredPrizes = const [],
 }) => GameSession(
@@ -1180,13 +1285,15 @@ GameSession _session(
   roomName: 'Room',
   sessionName: sessionName ?? 'Game $id',
   state: state,
-  scheduledStartAt: DateTime.utc(2030, 1, day + 1),
+  scheduledStartAt: scheduledStartAt ?? DateTime.utc(2030, 1, day + 1),
   ticketSalesCutoffAt: DateTime.utc(2030, 1, day),
-  ticketPrice: 1,
+  ticketPrice: ticketPrice,
+  prizePercentage: prizePercentage,
   currency: 'ETB',
   maxTicketsPerPlayer: maxTicketsPerPlayer,
-  sessionCapacity: 30,
-  ticketCount: 1,
+  sessionCapacity: sessionCapacity,
+  ticketCount: ticketCount,
+  startedAt: startedAt,
   drawCount: 0,
   createdAt: DateTime.utc(2029),
   updatedAt: DateTime.utc(2029),

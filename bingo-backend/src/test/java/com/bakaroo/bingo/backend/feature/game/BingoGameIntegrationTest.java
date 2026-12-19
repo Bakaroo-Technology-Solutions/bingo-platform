@@ -271,6 +271,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$[0].scheduledStartAt").isNotEmpty())
                                 .andExpect(jsonPath("$[0].maxTicketsPerPlayer").value(10))
                                 .andExpect(jsonPath("$[0].configuredPrizes").isArray())
+                                .andExpect(jsonPath("$[0].prizePercentage").value(0.0))
                                 .andExpect(jsonPath("$[0].ticketSalesCloseOnSessionStart").doesNotExist());
 
                 mockMvc.perform(get("/api/v1/sessions/" + session.id())

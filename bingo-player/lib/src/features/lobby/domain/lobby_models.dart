@@ -106,6 +106,7 @@ class GameSession {
     required this.scheduledStartAt,
     this.ticketSalesCutoffAt,
     required this.ticketPrice,
+    this.prizePercentage = 0,
     required this.currency,
     required this.sessionCapacity,
     required this.ticketCount,
@@ -135,6 +136,7 @@ class GameSession {
   final DateTime? startedAt;
   final DateTime? endedAt;
   final num ticketPrice;
+  final num prizePercentage;
   final String currency;
   final int sessionCapacity;
   final int? maxTicketsPerPlayer;
@@ -168,6 +170,7 @@ class GameSession {
       startedAt: tryParseApiInstant(json['startedAt']?.toString() ?? ''),
       endedAt: tryParseApiInstant(json['endedAt']?.toString() ?? ''),
       ticketPrice: json['ticketPrice'] as num? ?? 0,
+      prizePercentage: json['prizePercentage'] as num? ?? 0,
       currency: json['currency']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt(),

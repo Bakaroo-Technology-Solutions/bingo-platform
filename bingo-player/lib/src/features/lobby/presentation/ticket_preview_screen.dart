@@ -112,12 +112,6 @@ class TicketPreviewScreen extends ConsumerWidget {
                           label: l10n.sessionStatusLabel,
                           value: session.state,
                         ),
-                        _PreviewLine(
-                          label: l10n.ticketAvailabilityLabel,
-                          value:
-                              '${session.availableSeats} / ${session.sessionCapacity}',
-                          key: const ValueKey('ticket-preview-availability'),
-                        ),
                         if ((data.room.description ?? '').isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Text(

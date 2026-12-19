@@ -6,7 +6,10 @@ import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementRespons
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerBannerImageResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsRequest;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAppSettingsResponse;
+import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerSessionDurationRequest;
+import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerSessionDurationResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerAppContentService;
+import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerSessionDurationService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,9 +30,12 @@ import org.springframework.web.multipart.MultipartFile;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminPlayerAppController {
     private final PlayerAppContentService service;
+    private final PlayerSessionDurationService sessionDurationService;
 
-    public AdminPlayerAppController(PlayerAppContentService service) {
+    public AdminPlayerAppController(
+            PlayerAppContentService service, PlayerSessionDurationService sessionDurationService) {
         this.service = service;
+        this.sessionDurationService = sessionDurationService;
     }
 
     @GetMapping("/content")
@@ -41,6 +47,18 @@ public class AdminPlayerAppController {
     public PlayerAppSettingsResponse updateContent(@Valid @RequestBody PlayerAppSettingsRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return service.updateSettings(request, principal);
+    }
+
+    @GetMapping("/session-duration")
+    public PlayerSessionDurationResponse sessionDuration() {
+        return sessionDurationService.get();
+    }
+
+    @PutMapping("/session-duration")
+    public PlayerSessionDurationResponse updateSessionDuration(
+            @Valid @RequestBody PlayerSessionDurationRequest request,
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return sessionDurationService.update(request, principal);
     }
 
     @GetMapping("/messages")
