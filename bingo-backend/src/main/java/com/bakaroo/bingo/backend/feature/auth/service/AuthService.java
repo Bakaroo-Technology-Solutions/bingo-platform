@@ -120,11 +120,12 @@ public class AuthService {
         signupRewardService.grantForNewPlayer(saved, signupRewardEligible);
         if (referrer != null) signupRewardService.grantReferralReward(referrer, saved);
         String sessionId = jwtService.newPlayerSessionId();
-        saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
+        saved.startPlayerSession(sessionId, jwtService.tokenExpiresAt(playerTokenTtl));
         userRepository.save(saved);
         notify(saved.getId(), "ACCOUNT_REGISTERED", "registration", null);
-        String token = jwtService.generateToken(saved, sessionId);
-        return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(saved));
+        String token = jwtService.generateToken(saved, sessionId, playerTokenTtl);
+        return new AuthResponse(token, "Bearer", playerTokenTtl, toProfile(saved));
     }
 
     @Transactional
@@ -181,12 +182,13 @@ public class AuthService {
             deviceTokens.disassociateSession(user.getId(), user.getActivePlayerSessionId());
         }
         String sessionId = jwtService.newPlayerSessionId();
-        user.startPlayerSession(sessionId, jwtService.tokenExpiresAt());
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
+        user.startPlayerSession(sessionId, jwtService.tokenExpiresAt(playerTokenTtl));
         userRepository.save(user);
         if (replacing) notify(user.getId(), "PLAYER_SESSION_REPLACED", "session:" + sessionId, null);
         throttleService.clearAccountAttempts("player", normalizedPhone);
-        String token = jwtService.generateToken(user, sessionId);
-        return new AuthResponse(token, "Bearer", jwtService.getExpirationSeconds(), toProfile(user));
+        String token = jwtService.generateToken(user, sessionId, playerTokenTtl);
+        return new AuthResponse(token, "Bearer", playerTokenTtl, toProfile(user));
     }
 
     @Transactional
@@ -263,8 +265,9 @@ public class AuthService {
         }
         user.setDisplayName(displayName);
         user.setNormalizedPhone(normalizedPhone);
+        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
         if (user.getActivePlayerSessionId() != null) {
-            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt());
+            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt(playerTokenTtl));
         }
         User saved;
         try {
@@ -276,7 +279,7 @@ public class AuthService {
             throw exception;
         }
         notify(saved.getId(), "PROFILE_UPDATED", "profile:" + saved.getUpdatedAt(), null);
-        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId()), "Bearer", jwtService.getExpirationSeconds(),
+        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId(), playerTokenTtl), "Bearer", playerTokenTtl,
                 toProfile(saved));
     }
 

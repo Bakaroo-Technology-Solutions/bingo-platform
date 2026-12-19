@@ -9,7 +9,9 @@ import {
   playerAnnouncements,
   playerBannerSlides,
   playerAppSettings,
+  playerSessionDuration,
   playerApkRelease,
+  savePlayerSessionDuration,
   savePlayerAppSettings,
   updatePlayerAnnouncement,
   uploadPlayerBannerImage,
@@ -37,10 +39,13 @@ export function PlayerAppPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const settingsQuery = useQuery({ queryKey: ["player-app-settings"], queryFn: playerAppSettings });
+  const sessionDurationQuery = useQuery({ queryKey: ["player-app-session-duration"], queryFn: playerSessionDuration });
   const messagesQuery = useQuery({ queryKey: ["player-app-messages"], queryFn: playerAnnouncements });
   const bannersQuery = useQuery({ queryKey: ["player-app-banners"], queryFn: playerBannerSlides });
   const apkQuery = useQuery({ queryKey: ["player-app-apk"], queryFn: playerApkRelease });
   const [settings, setSettings] = useState(emptySettings);
+  const [sessionDurationHours, setSessionDurationHours] = useState(72);
+  const [sessionDurationNotice, setSessionDurationNotice] = useState(false);
   const [message, setMessage] = useState(emptyAnnouncement);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [banner, setBanner] = useState<PlayerAnnouncementRequest>({ ...emptyAnnouncement, showInCarousel: true });
@@ -73,6 +78,16 @@ export function PlayerAppPage() {
   const saveSettings = useMutation({
     mutationFn: () => savePlayerAppSettings(settings),
     onSuccess: async () => client.invalidateQueries({ queryKey: ["player-app-settings"] }),
+  });
+  useEffect(() => {
+    if (sessionDurationQuery.data) setSessionDurationHours(sessionDurationQuery.data.durationHours);
+  }, [sessionDurationQuery.data]);
+  const saveSessionDuration = useMutation({
+    mutationFn: () => savePlayerSessionDuration(sessionDurationHours),
+    onSuccess: async () => {
+      setSessionDurationNotice(true);
+      await client.invalidateQueries({ queryKey: ["player-app-session-duration"] });
+    },
   });
   const saveMessage = useMutation({
     mutationFn: () => editingId === null ? createPlayerAnnouncement(message) : updatePlayerAnnouncement(editingId, message),
@@ -133,7 +148,7 @@ export function PlayerAppPage() {
     setBanner({ titleEn: item.titleEn, titleAm: item.titleAm ?? "", bodyEn: item.bodyEn, bodyAm: item.bodyAm ?? "", imageUrl: item.imageUrl?.startsWith("/") ? "" : item.imageUrl ?? "", published: item.published, showInCarousel: true, displayOrder: item.displayOrder });
     setBannerImageFile(null);
   };
-  const errors = [settingsQuery.error, messagesQuery.error, bannersQuery.error, saveSettings.error, saveMessage.error, saveBanner.error, removeMessage.error]
+  const errors = [settingsQuery.error, sessionDurationQuery.error, messagesQuery.error, bannersQuery.error, saveSettings.error, saveSessionDuration.error, saveMessage.error, saveBanner.error, removeMessage.error]
     .filter(Boolean)
     .map(error => getUserFacingErrorMessage(error) ?? t("Something went wrong. Please try again."));
 
@@ -172,6 +187,31 @@ export function PlayerAppPage() {
           <TextField label={t("TikTok URL")} value={settings.tiktokUrl} onChange={event => updateSettingsField("tiktokUrl", event.target.value)} />
           <TextField label={t("Support phone numbers")} helperText={t("Separate multiple numbers with commas.")} value={settings.supportPhoneNumbers} onChange={event => updateSettingsField("supportPhoneNumbers", event.target.value)} />
           <Box><Button variant="contained" disabled={saveSettings.isPending} onClick={() => saveSettings.mutate()}>{t("Save player app information")}</Button></Box>
+        </Stack>
+      </CardContent>
+    </Card>
+    <Card sx={{ mb: 3 }}>
+      <CardContent>
+        <Typography variant="h6" gutterBottom>{t("Player sign-in duration")}</Typography>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>{t("New sign-ins use this duration before players need to sign in again.")}</Typography>
+        {sessionDurationNotice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSessionDurationNotice(false)}>
+          {t("Player sign-in duration saved.")}
+        </Alert>}
+        <Stack spacing={2}>
+          <TextField
+            type="number"
+            label={t("Session duration (hours)")}
+            value={sessionDurationHours}
+            onChange={event => setSessionDurationHours(Number(event.target.value))}
+            inputProps={{ min: 1, max: 720, step: 1 }}
+            helperText={t("Choose from 1 to 720 hours.")}
+            disabled={sessionDurationQuery.isPending}
+          />
+          <Box><Button
+            variant="contained"
+            disabled={saveSessionDuration.isPending || !Number.isInteger(sessionDurationHours) || sessionDurationHours < 1 || sessionDurationHours > 720}
+            onClick={() => saveSessionDuration.mutate()}
+          >{t("Save sign-in duration")}</Button></Box>
         </Stack>
       </CardContent>
     </Card>

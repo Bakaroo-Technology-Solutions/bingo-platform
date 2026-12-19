@@ -58,6 +58,13 @@ class JwtServiceConfigurationTest {
                             Base64.getUrlDecoder().decode(token.split("\\.")[0]),
                             StandardCharsets.UTF_8);
                     assertThat(header).contains("\"alg\":\"HS256\"");
+
+                    String playerToken = jwtService.generateToken(user, "player-session");
+                    assertThat(jwtService.getPlayerExpirationSeconds()).isEqualTo(259200);
+                    assertThat(jwtService.extractExpiration(playerToken))
+                            .isBetween(Instant.now().plusSeconds(259199), Instant.now().plusSeconds(259201));
+                    assertThat(jwtService.extractExpiration(token))
+                            .isBetween(Instant.now().plusSeconds(3599), Instant.now().plusSeconds(3601));
                 });
     }
 
