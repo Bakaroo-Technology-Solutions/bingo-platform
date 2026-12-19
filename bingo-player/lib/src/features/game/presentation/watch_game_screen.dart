@@ -52,6 +52,12 @@ class WatchGameScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             LiveCallPanel(
               draws: live.draws,
+              drawIntervalSeconds: current.startedAt == null
+                  ? null
+                  : current.drawIntervalSeconds,
+              periodicPauseEnabled: current.periodicPauseEnabled,
+              callsBetweenPauses: current.callsBetweenPauses,
+              periodicPauseIntervalSeconds: current.periodicPauseIntervalSeconds,
               soundEnabled: false,
               isLive: !isTerminal,
               connected:

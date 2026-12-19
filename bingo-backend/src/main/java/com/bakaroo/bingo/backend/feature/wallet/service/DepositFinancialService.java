@@ -580,6 +580,7 @@ public class DepositFinancialService {
                                     + paymentProvider.currentInstructions().providerName(),
                             "{\"journalId\":" + journalId + ",\"simulated\":false}", now));
                     signupRewardService.grantWalletCreditReward(claim.getPlayer());
+                    signupRewardService.releaseEligibleSignupRewards(claim.getPlayer());
                     claim.confirmApproval(checker, now);
                     claims.save(claim);
                     auditLogService.record(checker, "PLAYER_DEPOSIT_APPROVED", "DEPOSIT_CLAIM", depositId,

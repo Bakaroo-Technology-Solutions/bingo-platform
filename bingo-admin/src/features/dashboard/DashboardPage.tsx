@@ -47,9 +47,13 @@ const systemHealthLabels: Record<string, string> = {
   STALLED_LIVE_SESSIONS: "Stalled live sessions",
   FAILED_SCHEDULED_OPERATIONS: "Failed scheduled operations",
   OVERDUE_WIN_CLAIMS: "Overdue win claims",
-  DELAYED_PRIZE_SETTLEMENTS: "Delayed prize settlements",
-  FINANCIAL_RECONCILIATION: "Financial reconciliation discrepancies",
-  NOTIFICATION_DELIVERY: "Admin account email delivery",
+  DELAYED_PRIZE_SETTLEMENTS: "Approved but unpaid prizes",
+  FINANCIAL_RECONCILIATION: "Unbalanced or line-less journals",
+  WALLET_LEDGER_RECONCILIATION: "Wallet-to-ledger discrepancies",
+  SOURCE_JOURNAL_COMPLETENESS: "Historical journal source completeness",
+  SCHEDULED_PROCESS_FAILURES: "Scheduled process failures",
+  NOTIFICATION_BACKLOG: "Notification backlog",
+  FAILED_NOTIFICATIONS: "Failed notifications",
 };
 
 const systemHealthCategoryLabels: Record<string, string> = {
@@ -73,32 +77,54 @@ const systemHealthStateLabels: Record<string, string> = {
   NO_DELIVERY_EVIDENCE: "No delivery evidence",
   DATABASE_UNAVAILABLE: "Database unavailable",
   POLICY_NOT_INITIALIZED: "Policy not initialized",
+  CHECK_ON_DEMAND: "Run on-demand source check",
+  QUEUED: "Queued",
+  EMPTY: "No backlog",
+  NONE: "None",
 };
 
 const attentionItems = [
   {
-    label: "Open deposit reviews",
+    label: "Pending deposit reviews",
     to: "/deposits?status=PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
-      metrics.openDepositReviews,
+      metrics.pendingDepositReviews,
+    adminOnly: true,
+  },
+  {
+    label: "Deposits awaiting confirmation",
+    to: "/deposits?status=COMPLETION_PENDING",
+    value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
+      metrics.depositsAwaitingConfirmation,
+    adminOnly: true,
   },
   {
     label: "Open win claims",
     to: "/claims?status=PENDING_REVIEW",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.openWinClaims,
+    adminOnly: true,
   },
   {
     label: "Support tickets needing response",
     to: "/support/tickets?status=OPEN",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.supportTicketsNeedingResponse,
+    adminOnly: false,
   },
   {
     label: "Pending withdrawals",
     to: "/wallet/withdrawals?status=PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.pendingWithdrawals,
+    adminOnly: true,
+  },
+  {
+    label: "Withdrawals awaiting confirmation",
+    to: "/wallet/withdrawals?status=COMPLETION_PENDING",
+    value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
+      metrics.withdrawalsAwaitingConfirmation,
+    adminOnly: true,
   },
 ] as const;
 
@@ -406,9 +432,7 @@ export function DashboardPage() {
     : formatAmount(metrics.playerWalletBalanceTotal, locale, unavailable);
   const visibleAttentionItems = isAdmin
     ? attentionItems
-    : attentionItems.filter(
-        (item) => item.to !== "/claims?status=PENDING_REVIEW",
-      );
+    : attentionItems.filter((item) => !item.adminOnly);
 
   return (
     <Stack
@@ -476,7 +500,7 @@ export function DashboardPage() {
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
             <MetricCard label={t("Active sessions")} value={formatCount(gameOperations?.activeSessions, locale, unavailable)} to="/sessions" icon="sessions" />
             <MetricCard label={t("Active players")} value={formatCount(metrics.activePlayers, locale, unavailable)} to="/players?status=ACTIVE" icon="players" />
-            <MetricCard label={t("Player wallet total")} value={walletTotal} to={isAdmin ? "/finance/ledger" : "/players"} icon="wallet" />
+            {isAdmin ? <MetricCard label={t("Player wallet total")} value={walletTotal} to="/finance/ledger" icon="wallet" /> : null}
           </Box>
         </Stack>
       </Box>
@@ -604,7 +628,7 @@ export function DashboardPage() {
                   <FinancialMetricCard label={t("Refunds today")} amount={financial.refundsToday.amount} count={financial.refundsToday.count} note={t("Reversed ticket sales credited back to wallets")} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
                   <FinancialMetricCard label={t("Pending withdrawal amount")} amount={financial.pendingWithdrawals.amount} count={financial.pendingWithdrawals.count} note={t("Requested or awaiting payment confirmation")} to="/wallet/withdrawals?status=ALL" locale={locale} unavailable={unavailable} t={t} />
                   <FinancialMetricCard label={t("Total player wallet balance")} amount={financial.playerWalletBalance} note={t("Player liability, including {{amount}} promotional balance", { amount: formatAmount(financial.promotionalWalletBalance, locale, unavailable) })} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
-                  <FinancialMetricCard label={t("Gross gaming revenue today")} amount={financial.grossGamingRevenue} note={t("Net ticket revenue less accrued prize expense; includes promotional-funded wagers")} to="/finance/ledger" locale={locale} unavailable={unavailable} t={t} />
+                  <FinancialMetricCard label={t("Gaming result today")} amount={financial.grossGamingRevenue} note={t("Net ticket revenue less accrued prize expense; not gross revenue or accounting profit.")} to="/reports?report=game-financial-performance" locale={locale} unavailable={unavailable} t={t} />
                 </Box>
               </>
             ) : null}
@@ -762,6 +786,7 @@ export function DashboardPage() {
           {gameOperations ? (
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
               <MetricCard label={t("Upcoming sessions")} value={formatCount(gameOperations.upcomingSessions, locale, unavailable)} to="/sessions?start=UPCOMING" icon="sessions" />
+              {isAdmin ? <MetricCard label={t("Sessions awaiting settlement")} value={formatCount(gameOperations.sessionsAwaitingSettlement, locale, unavailable)} to="/sessions?status=CLOSED" icon="sessions" /> : null}
               <MetricCard label={t("Sessions with open ticket sales")} value={formatCount(gameOperations.sessionsWithOpenTicketSales, locale, unavailable)} to="/sessions?status=OPEN" icon="sessions" />
               <MetricCard label={t("Sessions completed today")} value={formatCount(gameOperations.sessionsCompletedToday, locale, unavailable)} to="/sessions" icon="sessions" />
               <MetricCard label={t("Sessions cancelled today")} value={formatCount(gameOperations.sessionsCancelledToday, locale, unavailable)} to="/sessions?status=CANCELLED" icon="sessions" />

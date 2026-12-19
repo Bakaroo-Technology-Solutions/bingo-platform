@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -107,5 +108,25 @@ class RoomSessionCadenceNotificationTest {
         verify(notifications).enqueueTemplatedForActivePlayers(request.capture());
         assertEquals("NEXT_GAME_AVAILABLE", request.getValue().eventType());
         assertEquals("next-game-available:session:81", request.getValue().eventKey());
+    }
+
+    @Test
+    void defersTheSameOpenSessionWithoutCreatingTheNextGame() {
+        Instant scheduled = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+        GameSession deferred = new GameSession();
+        ReflectionTestUtils.setField(deferred, "id", 90L);
+        deferred.setRoom(room);
+        deferred.setAutoScheduled(true);
+        deferred.setState(com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.OPEN);
+        deferred.setScheduledStartAt(scheduled);
+        when(sessions.findByRoomIdAndScheduledStartAt(eq(12L), any(Instant.class)))
+                .thenReturn(Optional.empty());
+
+        assertTrue(cadence.deferSessionToNextCadence(deferred, scheduled.plusSeconds(1)));
+
+        assertEquals(scheduled.plus(Duration.ofHours(1)), deferred.getScheduledStartAt());
+        assertTrue(deferred.getSessionName().startsWith("Evening Room - "));
+        verify(sessions, never()).saveAndFlush(any(GameSession.class));
+        verify(notifications, never()).enqueueTemplatedForActivePlayers(any());
     }
 }

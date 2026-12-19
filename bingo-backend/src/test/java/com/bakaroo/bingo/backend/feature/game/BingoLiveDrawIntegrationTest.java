@@ -50,6 +50,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CompletableFuture;
@@ -186,8 +187,6 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         RecordingSimpMessagingTemplate recordingSimpMessagingTemplate;
 
         @Autowired
-        com.bakaroo.bingo.backend.feature.game.config.GameProperties gameProperties;
-        @Autowired
         org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
         private User adminUser;
@@ -219,6 +218,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletTransactionRepository.deleteAll();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 jdbcTemplate.update("delete from signup_reward_grants");
                 jdbcTemplate.update("delete from wallet_transfers");
                 jdbcTemplate.update("delete from signup_reward_policies");
@@ -226,6 +226,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 depositClaimRepository.deleteAll();
                 walletRepository.deleteAll();
                 idempotencyRecordRepository.deleteAll();
+                jdbcTemplate.update("update prize_settlement_control set updated_by_user_id = null where id = 1");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
@@ -276,7 +277,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Test
         void competingWorkersPersistOnlyOneDraw() {
                 GameSession session = startedSession("Concurrency Room");
-                Instant dueTime = session.getStartedAt().plus(gameProperties.drawInterval()).plusSeconds(1);
+                Instant dueTime = session.getStartedAt()
+                                .plusSeconds(session.getDrawIntervalSeconds()).plusSeconds(1);
 
                 var first = CompletableFuture
                                 .supplyAsync(() -> gameLiveDrawService.advanceSessionDrawIfDue(session.getId(),
@@ -299,7 +301,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Test
         void competingAdminAutomaticTriggersPersistOnlyOneDueDraw() {
                 GameSession session = startedSession("Concurrent Admin Draw Room");
-                Instant dueStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
+                Instant dueStart = Instant.now().minusSeconds(session.getDrawIntervalSeconds()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(dueStart), session.getId());
                 Instant requestTime = Instant.now();
@@ -449,7 +451,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 "select count(*) from audit_log_entries where actor_user_id = ? and target_id = ? and action = 'UPDATE_SESSION_STATE' and json_unquote(json_extract(metadata_json, '$.outcome')) = 'SUCCESS'",
                                 Long.class, adminUser.getId(), session.id()));
 
-                Instant dueStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
+                Instant dueStart = Instant.now().minusSeconds(session.drawIntervalSeconds()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(dueStart), session.id());
                 String drawResponseJson = mockMvc.perform(post(drawPath)
@@ -472,7 +474,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Test
         void drawAndSessionTransitionRollbackTogether() {
                 GameSession session = startedSession("Draw Rollback Room");
-                Instant dueTime = session.getStartedAt().plus(gameProperties.drawInterval()).plusSeconds(1);
+                Instant dueTime = session.getStartedAt()
+                                .plusSeconds(session.getDrawIntervalSeconds()).plusSeconds(1);
                 TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
                 assertThrows(IllegalStateException.class, () -> transaction.execute(status -> {
@@ -494,7 +497,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 bingoGameService.updateSessionState(session.id(),
                                 new GameSessionStateUpdateRequest(GameSessionState.CANCELLED));
-                Instant dueTime = Instant.now().plus(gameProperties.drawInterval()).plusSeconds(1);
+                Instant dueTime = Instant.now().plusSeconds(session.drawIntervalSeconds()).plusSeconds(1);
 
                 assertTrue(gameLiveDrawService.advanceSessionDrawIfDue(session.id(), dueTime).isEmpty());
                 assertTrue(gameLiveDrawService.advanceSessionDrawIfDue(Long.MAX_VALUE, dueTime).isEmpty());
@@ -507,6 +510,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         void scheduledSessionStartIsIdempotentAcrossRepeatedRecoverySweeps() {
                 var room = bingoGameService.createRoom(roomRequest("Scheduled Start Room"));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                for (int sold = 0; sold < 8; sold++) {
+                        bingoGameService.purchaseTicket(session.id(), new BingoUserPrincipal(playerUser),
+                                        UUID.randomUUID().toString());
+                }
                 Instant scheduled = session.scheduledStartAt();
 
                 assertEquals(0, bingoGameService.startDueScheduledSessions(scheduled.minusSeconds(1)));
@@ -524,35 +531,41 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
+                for (int sold = 0; sold < 8; sold++) {
+                        bingoGameService.purchaseTicket(healthy.id(), new BingoUserPrincipal(playerUser),
+                                        UUID.randomUUID().toString());
+                }
                 assertFalse(bingoGameService.getSession(underfunded.id()).funding().funded());
 
                 Instant due = healthy.scheduledStartAt().plusSeconds(2);
-                assertEquals(2, bingoGameService.startDueScheduledSessions(due));
-                assertEquals(GameSessionState.STARTED,
+                assertEquals(1, bingoGameService.startDueScheduledSessions(due));
+                assertEquals(GameSessionState.OPEN,
                         gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
                 assertEquals(GameSessionState.STARTED,
                         gameSessionRepository.findById(healthy.id()).orElseThrow().getState());
+                assertEquals(2, gameSessionRepository.findByRoomIdOrderByScheduledStartAtDesc(room.id()).size());
 
                 GameSession active = startedSession("Draw Continues Room");
                 jdbcTemplate.update("update bingo_sessions set started_at=? where id=?",
                         Timestamp.from(Instant.now().minusSeconds(120)), active.getId());
                 var draws = gameLiveDrawService.advanceDueDraws(Instant.now());
                 assertTrue(draws.stream().anyMatch(draw -> draw.sessionId().equals(active.getId())));
-                assertEquals(GameSessionState.STARTED,
+                assertEquals(GameSessionState.OPEN,
                         gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
         }
 
         @Test
         void restartRecoveryReplayAndExhaustionAreHandled() throws Exception {
                 GameSession session = startedSession("Replay Room");
-                Instant recoveredStart = Instant.now().minus(gameProperties.drawInterval()).minusSeconds(1);
+                Instant recoveredStart = Instant.now().minusSeconds(session.getDrawIntervalSeconds()).minusSeconds(1);
                 jdbcTemplate.update("update bingo_sessions set started_at = ? where id = ?",
                                 Timestamp.from(recoveredStart), session.getId());
                 gameLiveDrawService.advanceDueDraws(Instant.now());
                 var recoveredDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
                                 .orElseThrow();
                 assertEquals(1, recoveredDraw.getSequenceNo());
-                Instant nextDueAt = recoveredDraw.getDrawnAt().plus(gameProperties.drawInterval()).plusSeconds(1);
+                Instant nextDueAt = recoveredDraw.getDrawnAt()
+                                .plusSeconds(session.getDrawIntervalSeconds()).plusSeconds(1);
 
                 List<Integer> numbers = new ArrayList<>();
                 Set<Integer> uniqueNumbers = new HashSet<>();
@@ -564,9 +577,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                         .orElseThrow();
                         numbers.add(draw.numberDrawn());
                         uniqueNumbers.add(draw.numberDrawn());
-                        Duration interval = draw.sequenceNo() % 10 == 0
-                                        ? Duration.ofSeconds(20)
-                                        : gameProperties.drawInterval();
+                        Duration interval = session.isPeriodicPauseEnabled()
+                                        && draw.sequenceNo() % session.getCallsBetweenPauses() == 0
+                                                        ? Duration.ofSeconds(session.getPeriodicPauseIntervalSeconds())
+                                                        : Duration.ofSeconds(session.getDrawIntervalSeconds());
                         nextDueAt = draw.drawnAt().plus(interval).plusSeconds(1);
                 }
 
@@ -603,7 +617,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 GameSession session = startedSession("Socket Room");
                 String token = loginToken("0911000202", "123456");
                 assertTrue(token.startsWith("eyJ"));
-                Instant dueTime = session.getStartedAt().plus(gameProperties.drawInterval()).plusSeconds(1);
+                Instant dueTime = session.getStartedAt()
+                                .plusSeconds(session.getDrawIntervalSeconds()).plusSeconds(1);
                 gameLiveDrawService.advanceSessionDrawIfDue(session.getId(), dueTime);
 
                 assertFalse(recordingSimpMessagingTemplate.getRecordedMessages().isEmpty());

@@ -712,6 +712,28 @@
   "closeCallHistory": "ታሪኽ ጻውዒት ዕጸ",
   "waitingForFirstCall": "ቀዳማይ ጻውዒት ይጽበ ኣሎ",
   "waitingForNextCall": "ዝቕጽል ጻውዒት ይጽበ ኣሎ",
+  "liveGameTimingStandard": "ቁጽርታት ኣብ ነፍሲ ወከፍ {seconds} ካልኢት ይጽውዑ።",
+  "@liveGameTimingStandard": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "liveGameTimingPeriodic": "ቁጽርታት ኣብ ነፍሲ ወከፍ {seconds} ካልኢት ይጽውዑ፤ ኣብ ነፍሲ ወከፍ {calls} ጻውዒት {pauseSeconds} ካልኢት ዕረፍቲ ይህሉ።",
+  "@liveGameTimingPeriodic": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "calls": {
+        "type": "int"
+      },
+      "pauseSeconds": {
+        "type": "int"
+      }
+    }
+  },
   "nextCallEstimate": "ጻውዒት ኣብ {seconds} ሰከንድ",
   "@nextCallEstimate": {
     "placeholders": {
@@ -809,13 +831,13 @@
   "themeSystem": "ስርዓት",
   "soundTitle": "ድምጺ",
   "soundDescription": "ቁጽሪ ክጽዋዕ ከሎ ሓጺር ድምጺ ኣጽምዕ።",
-  "notificationsTitle": "ምልክታታት",
-  "notificationsDescription": "ኣብዚ መሳርሒ ብዛዕባ ኣየኖት ቀጥታ ፍጻመታት ጸወታ መዘኻኸሪ ክመጸካ ምረጽ።",
-  "notificationFrequencyTitle": "መዘኻኸሪ ስደደለይ",
-  "notificationFrequencyDescription": "እቲ ኣፕ ክፉት ኣብ ዝኾነሉ እዋን ጥራይ መዘኻኸሪታት ይመጹ።",
-  "notificationEveryCall": "ኣብ ነፍሲ ወከፍ ዝተጸውዐ ቁጽሪ",
-  "notificationMyCard": "ቁጽሪ ኣብ ካርደይ ኣብ ዝርከበሉ ግዜ",
-  "notificationWin": "ካርድ ሽልማት ክሓትት ኣብ ዝኽእለሉ ግዜ",
+  "notificationsTitle": "ኣብ ውሽጢ ጸወታ ዝመጹ ሓበሬታታት",
+  "notificationsDescription": "እዞም ሓበሬታታት ኣብ ቀጥታዊ ጸወታ ኣብ ዘለኻሉ ጥራይ ይርኣዩ፤ ሓበሬታታት ግፊት ኣይኮኑን።",
+  "notificationFrequencyTitle": "ድግግሞሽ ሓበሬታ ጸወታ",
+  "notificationFrequencyDescription": "ኣየኖት ኣብ ቀጥታዊ ጸወታ ዘጋጥሙ ክስተታት ሓበሬታ ከም ዝሰዱ ምረጽ።",
+  "notificationEveryCall": "ኩሉ ዝተጸውዐ ቁጽሪ",
+  "notificationMyCard": "ኣብ ካርደይ ዘለዉ ቁጽርታት",
+  "notificationWin": "ዓወት ጥራይ",
   "winningNotificationAlert": "ሓደ ካብ ካርድታትካ ሽልማት ክሓትት ድሉው እዩ።",
   "newCalledNumberAlert": "ቁጽሪ ቢንጎ {number} ተጸዊዑ።",
   "@newCalledNumberAlert": {
@@ -946,13 +968,21 @@
       }
     }
   },
-  "notificationPreferencesTitle": "ምርጫታት መልእኽታት",
-  "notificationPreferencesDescription": "ኣማራጺ ሓበሬታታት ይምረጹ። ኣገደስቲ መዝገባት ገንዘብን ድሕነትን ኣብ ውሽጢ መተግበሪ ይቕመጡ።",
+  "notificationPreferencesTitle": "ሓበሬታታት ግፊት",
+  "notificationPreferencesDescription": "እዚ ምርጫ ኣማራጺ ሓበሬታታት ግፊት ጥራይ ይቆጻጸር፤ ሕግታት ኣማሓዳሪ እውን ክኽልክልዎም ይኽእሉ። ታሪኽ ገንዘብ፣ ትኬት፣ ሕቶ ጥርዓን፣ ሽልማት፣ ኣካውንትን ድሕነትን ኩሉ ግዜ ኣብ ናይ መተግበሪ መልእኽቲ ሳጹን ይቕመጥ።",
   "notificationPreferencesLoadFailed": "ምርጫታት መልእኽታት ምጽዓን ኣይተኻእለን።",
   "notificationPreferencesSaveFailed": "ለውጥታትካ ምዕቃብ ኣይተኻእለን። እንደገና ፈትን።",
-  "notificationPushTitle": "ኣማራጺ ሓበሬታታት ግፊት",
+  "notificationPushTitle": "ሓበሬታታት ግፊት ተቐበል",
   "notificationPushPermissionGranted": "ብAndroid ተፈቒዱ። ኣብ ቅንብራት ስርዓት እውን ክትቆጻጸሮ ትኽእል።",
   "notificationPushPermissionRequired": "ፍቓድ Android ዝተዓጽወ እዩ። ሓበሬታ ንምቕባል ፍቐድ።",
+  "notificationManagePreferences": "ዓይነታት ሓበሬታ ግፊት ምረጽ",
+  "notificationManagePreferencesDescription": "ክትቅበሎም እትደሊ ሓበሬታታት ግፊት ምረጽ።",
+  "notificationPushDisabledDescription": "ዓይነታት ሓበሬታ ንምቁጽጻር ኣብ ፕሮፋይል ሓበሬታታት ግፊት ኣብርህ።",
+  "notificationPreferenceGroupFinancial": "ዋሌት",
+  "notificationPreferenceGroupGames": "ጸወታታት",
+  "notificationPreferenceGroupRewards": "ሽልማታትን ረብሓታትን",
+  "notificationPreferenceGroupAccount": "ሕሳብን ደገፍን",
+  "notificationPreferenceGroupNews": "ዜናን ሓበሬታታትን",
   "notificationPreferenceFinancial": "ግብይታት ገንዘብ",
   "notificationPreferenceClaimsPrizes": "ሕቶታት ዓወትን ሽልማታትን",
   "notificationPreferenceAccountSecurity": "ሕሳብን ድሕነትን",
@@ -977,8 +1007,8 @@
   "@notificationQuietHoursDescription": {"placeholders": {"timezone": {}}},
   "notificationQuietStart": "ካብ",
   "notificationQuietEnd": "ክሳብ",
-  "notificationFrequencyLimitTitle": "ደረት ተደጋጋምነት ሓበሬታ",
-  "notificationFrequencyLimitDescription": "ተደጋጋምነት ኣማራጺ ሓበሬታታት ግፊት ደርት።",
+  "notificationFrequencyLimitTitle": "ደረት ተደጋጋምነት ብምድብ ሓበሬታ",
+  "notificationFrequencyLimitDescription": "ብነፍሲ ወከፍ ምድብ ዘለዉ ኣማራጺ ሓበሬታታት ደረት ግበር። ኣገደስቲ ፋይናንሳዊ፣ ድሕነትን ልዑል ቅድሚያን ሓበሬታታት ኣይድንጉዩን።",
   "notificationFrequencyLimitOff": "ደረት የለን",
   "notificationFrequencyLimitHours": "ኣብ ነፍሲ ወከፍ {hours} ሰዓታት ሓደ ግዜ ጥራይ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}

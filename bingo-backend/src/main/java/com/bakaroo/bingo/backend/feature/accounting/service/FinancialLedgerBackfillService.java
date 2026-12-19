@@ -96,7 +96,14 @@ public class FinancialLedgerBackfillService {
     public FinancialLedgerBackfillPlanResponse approvePlan(String planId, User approver, String evidenceReference) {
         requireAuthorizedFinanceUser(approver);
         BackfillPlan plan = readPlanForUpdate(planId);
-        if (plan.status().equals("APPROVED") || plan.status().equals("APPLIED")) return toResponse(plan);
+        if (plan.status().equals("APPROVED") || plan.status().equals("APPLIED")) {
+            if (evidenceReference == null
+                    || !plan.evidenceReference().equals(evidenceReference.trim())) {
+                throw new ConflictException("LEDGER_BACKFILL_APPROVAL_CONFLICT",
+                        "This backfill plan was already approved with different reconciliation evidence");
+            }
+            return toResponse(plan);
+        }
         if (!"PREVIEWED".equals(plan.status())) {
             throw new ConflictException("LEDGER_BACKFILL_PLAN_NOT_APPROVABLE", "Only a previewed backfill plan can be approved");
         }
@@ -922,20 +929,34 @@ public class FinancialLedgerBackfillService {
 
     private long countWalletMismatches() {
         Long count = jdbc.queryForObject("""
-                select count(*) from wallets w
-                left join (
-                    select wallet_owner_id, currency,
-                           sum(case when account_code='PLAYER_WALLET_LIABILITY'
-                               then credit_amount-debit_amount else 0 end) as transferable,
-                           sum(case when account_code='PLAYER_PROMOTIONAL_WALLET_LIABILITY'
-                               then credit_amount-debit_amount else 0 end) as promotional
-                    from financial_ledger_journal_lines
-                    where wallet_owner_id is not null
-                    group by wallet_owner_id, currency
-                ) ledger_balance on ledger_balance.wallet_owner_id=w.owner_id
-                    and ledger_balance.currency=w.currency
-                where w.available_balance<>coalesce(ledger_balance.transferable, 0.00)
-                   or w.promotional_balance<>coalesce(ledger_balance.promotional, 0.00)
+                with wallet_balances as (
+                    select owner_id, currency, available_balance, promotional_balance from wallets
+                ),
+                ledger_balances as (
+                    select l.wallet_owner_id as owner_id, l.currency,
+                           sum(case when l.account_code='PLAYER_WALLET_LIABILITY'
+                               then l.credit_amount-l.debit_amount else 0 end) as transferable,
+                           sum(case when l.account_code='PLAYER_PROMOTIONAL_WALLET_LIABILITY'
+                               then l.credit_amount-l.debit_amount else 0 end) as promotional
+                    from financial_ledger_journal_lines l
+                    join financial_ledger_journals j on j.id=l.journal_id
+                    where l.wallet_owner_id is not null
+                      and l.account_code in ('PLAYER_WALLET_LIABILITY', 'PLAYER_PROMOTIONAL_WALLET_LIABILITY')
+                      and j.synthetic=false
+                    group by l.wallet_owner_id, l.currency
+                ),
+                reconciliation_keys as (
+                    select owner_id, currency from wallet_balances
+                    union
+                    select owner_id, currency from ledger_balances
+                )
+                select count(*)
+                from reconciliation_keys k
+                left join wallet_balances w on w.owner_id=k.owner_id and w.currency=k.currency
+                left join ledger_balances l on l.owner_id=k.owner_id and l.currency=k.currency
+                where w.owner_id is null
+                   or w.available_balance<>coalesce(l.transferable, 0.00)
+                   or w.promotional_balance<>coalesce(l.promotional, 0.00)
                 """, Long.class);
         return count == null ? 0 : count;
     }

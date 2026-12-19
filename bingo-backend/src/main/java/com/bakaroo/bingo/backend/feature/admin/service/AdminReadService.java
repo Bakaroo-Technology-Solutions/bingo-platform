@@ -15,6 +15,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementReposit
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
+import com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService;
 import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicketStatus;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicket;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +63,7 @@ public class AdminReadService {
         private final BusinessProperties businessProperties;
         private final GameSnapshotMapper gameSnapshotMapper;
         private final GamePolicyProperties gamePolicyProperties;
+        private PrizeSettlementPolicyService prizeSettlementPolicy;
 
         public AdminReadService(UserRepository userRepository,
                         WalletRepository walletRepository,
@@ -94,23 +97,35 @@ public class AdminReadService {
                 this.gamePolicyProperties = gamePolicyProperties;
         }
 
+        @Autowired(required = false)
+        public void setPrizeSettlementPolicy(PrizeSettlementPolicyService prizeSettlementPolicy) {
+                this.prizeSettlementPolicy = prizeSettlementPolicy;
+        }
+
         public AdminDashboardMetricsResponse dashboardMetrics(boolean includeFinancialBalance) {
                 BigDecimal playerBalance = includeFinancialBalance
                                 ? walletRepository.sumPlayerBalanceByCurrency("ETB")
                                 : null;
+                long pendingDepositReviews = depositClaimRepository.countByStatus(DepositClaimStatus.PENDING);
+                long depositsAwaitingConfirmation = depositClaimRepository.countByStatus(
+                                DepositClaimStatus.COMPLETION_PENDING);
+                long pendingWithdrawals = withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING);
+                long withdrawalsAwaitingConfirmation = withdrawalRequestRepository.countByStatus(
+                                WithdrawalStatus.COMPLETION_PENDING);
                 long supportTicketsNeedingResponse = supportTicketRepository.countByStatusIn(List.of(
                                 SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS));
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
                                 userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE),
-                                depositClaimRepository.countByStatusIn(List.of(
-                                                DepositClaimStatus.PENDING,
-                                                DepositClaimStatus.COMPLETION_PENDING)),
+                                pendingDepositReviews + depositsAwaitingConfirmation,
+                                pendingDepositReviews,
+                                depositsAwaitingConfirmation,
                                 winClaimRepository.countByStatus(
                                                 com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW),
                                 gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
                                                 List.of(GameSessionState.STARTED, GameSessionState.DRAWING)),
                                 playerBalance,
-                                withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING),
+                                pendingWithdrawals,
+                                withdrawalsAwaitingConfirmation,
                                 supportTicketsNeedingResponse);
         }
 
@@ -318,7 +333,7 @@ public class AdminReadService {
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),
-                                true,
+                                prizeSettlementPolicy != null && prizeSettlementPolicy.isEnabled(),
                                 winClaimRepository.countBySessionId(session.getId()),
                                 supportTicketRepository.countByLinkedEntityTypeAndLinkedEntityId(
                                                 SupportLinkedEntityType.GAME_SESSION, session.getId()),

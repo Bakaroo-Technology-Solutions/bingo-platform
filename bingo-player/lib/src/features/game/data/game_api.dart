@@ -45,7 +45,6 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey, {
-    Future<void> Function()? onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -92,25 +91,13 @@ class GameApi {
         expectedCurrency,
       );
     }
-    try {
-      return await _purchaseBulkRequest(
-        sessionId,
-        count,
-        idempotencyKey,
-        expectedTicketPrice,
-        expectedCurrency,
-      );
-    } on ApiError catch (error) {
-      if (error.statusCode != 404) rethrow;
-      await onSequentialFallback?.call();
-      return _purchaseSequentially(
-        sessionId,
-        count,
-        idempotencyKey,
-        expectedTicketPrice,
-        expectedCurrency,
-      );
-    }
+    return _purchaseBulkRequest(
+      sessionId,
+      count,
+      idempotencyKey,
+      expectedTicketPrice,
+      expectedCurrency,
+    );
   }
 
   Future<TicketBulkPurchaseResponse> _purchaseBulkRequest(

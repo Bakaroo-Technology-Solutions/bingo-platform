@@ -81,17 +81,10 @@ const transitionActionLabels: Record<string, string> = {
 
 function availableTransitions(session: {
   state: string;
-  scheduledStartAt: string;
   ticketCount: number;
   drawCount: number;
 }) {
-  let transitions = allowedStates[session.state] ?? [];
-  if (
-    session.state === "OPEN" &&
-    !isScheduledStartInFuture(session.scheduledStartAt)
-  ) {
-    transitions = transitions.filter((state) => state !== "STARTED");
-  }
+  const transitions = allowedStates[session.state] ?? [];
   return canCancelSession(session) ? transitions : transitions.filter((state) => state !== "CANCELLED");
 }
 
@@ -186,11 +179,15 @@ export function SessionsPage() {
       setPendingTransition(null);
       setConfirmOpen(false);
     },
-    onError: (error) =>
+    onError: (error, variables) => {
       setTransitionError(
         getUserFacingErrorMessage(error) ??
           "Something went wrong. Please try again.",
-      ),
+      );
+      if (variables.nextState === "STARTED") {
+        setConfirmOpen(true);
+      }
+    },
   });
 
   const rooms = roomsQuery.data ?? [];
@@ -262,14 +259,20 @@ export function SessionsPage() {
           >
             <AdminActionButton
               action={({ STARTED: "start", DRAWING: "start", CANCELLED: "cancel", CLOSED: "close", OPEN: "open" } as Record<string, AdminAction>)[nextState] ?? "review"}
+              disabled={nextState === "STARTED" && transitionMutation.isPending}
               onClick={() => {
                 setTransitionError(null);
-                setPendingTransition({
+                const transition = {
                   sessionId: session.id,
                   nextState,
                   version: session.version,
-                });
-                setConfirmOpen(true);
+                };
+                setPendingTransition(transition);
+                if (nextState === "STARTED") {
+                  transitionMutation.mutate(transition);
+                } else {
+                  setConfirmOpen(true);
+                }
               }}
             >
               {actionLabel ? t(actionLabel) : translateAdminStatus(nextState, t)}

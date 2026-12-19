@@ -18,12 +18,14 @@ public class GameScheduledJobs {
 
     private final BingoGameService bingoGameService;
     private final GameLiveDrawService liveDrawService;
+    private final GameDrawPolicyService drawPolicyService;
     private final ScheduledProcessHealthRegistry processHealth;
 
     public GameScheduledJobs(BingoGameService bingoGameService, GameLiveDrawService liveDrawService,
-            ScheduledProcessHealthRegistry processHealth) {
+            GameDrawPolicyService drawPolicyService, ScheduledProcessHealthRegistry processHealth) {
         this.bingoGameService = bingoGameService;
         this.liveDrawService = liveDrawService;
+        this.drawPolicyService = drawPolicyService;
         this.processHealth = processHealth;
     }
 
@@ -34,6 +36,7 @@ public class GameScheduledJobs {
         Instant executionAt = Instant.now();
         processHealth.started(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, executionAt);
         try {
+            drawPolicyService.activateDuePolicies(executionAt);
             int sessionsStarted = bingoGameService.startDueScheduledSessions(executionAt);
             int drawsAdvanced = liveDrawService.advanceDueDraws(executionAt).size();
             int automaticClaims = bingoGameService.submitAutomaticWinClaimsForSweep();
@@ -44,9 +47,10 @@ public class GameScheduledJobs {
                         drawsAdvanced,
                         automaticClaims);
             }
-            processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now());
+            processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(),
+                    (long) sessionsStarted + drawsAdvanced + automaticClaims, null);
         } catch (RuntimeException | Error failure) {
-            processHealth.failed(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now());
+            processHealth.failed(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(), failure);
             throw failure;
         }
     }
@@ -61,13 +65,14 @@ public class GameScheduledJobs {
             var counts = bingoGameService.countOverdueUnclaimedWinsForSweep();
             Instant observedAt = Instant.now();
             processHealth.recordOverdueWins(counts.overdueWins(), counts.stuckClosedSessions(), observedAt);
-            processHealth.succeeded(ScheduledProcessHealthRegistry.OVERDUE_WIN_SWEEP, observedAt);
+            processHealth.succeeded(ScheduledProcessHealthRegistry.OVERDUE_WIN_SWEEP, observedAt,
+                    (long) counts.overdueWins() + counts.stuckClosedSessions(), null);
             log.info(
                     "Overdue unclaimed win report: overdueWins={}, stuckClosedSessions={}",
                     counts.overdueWins(),
                     counts.stuckClosedSessions());
         } catch (RuntimeException | Error failure) {
-            processHealth.failed(ScheduledProcessHealthRegistry.OVERDUE_WIN_SWEEP, Instant.now());
+            processHealth.failed(ScheduledProcessHealthRegistry.OVERDUE_WIN_SWEEP, Instant.now(), failure);
             throw failure;
         }
     }

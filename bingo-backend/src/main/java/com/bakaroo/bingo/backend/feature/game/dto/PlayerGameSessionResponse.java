@@ -28,5 +28,10 @@ public record PlayerGameSessionResponse(
         Instant updatedAt,
         Long claimWindowSeconds,
         List<com.bakaroo.bingo.backend.feature.game.model.BingoPrizeConfig> configuredPrizes,
-        boolean payoutsEnabled) {
+        boolean payoutsEnabled,
+        long drawPolicyVersion,
+        int drawIntervalSeconds,
+        boolean periodicPauseEnabled,
+        int callsBetweenPauses,
+        int periodicPauseIntervalSeconds) {
 }

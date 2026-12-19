@@ -34,5 +34,10 @@ public record GameSessionResponse(
         Long claimWindowSeconds,
         boolean payoutsEnabled,
         com.bakaroo.bingo.backend.feature.game.service.GameFundingService.FundingSummary funding,
-        long version) {
+        long version,
+        long drawPolicyVersion,
+        int drawIntervalSeconds,
+        boolean periodicPauseEnabled,
+        int callsBetweenPauses,
+        int periodicPauseIntervalSeconds) {
 }

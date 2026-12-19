@@ -3,7 +3,6 @@ package com.bakaroo.bingo.backend.feature.game.websocket;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
-import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
 import com.bakaroo.bingo.backend.feature.game.service.RoomSessionCadenceService;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.DrawEvent;
@@ -44,7 +43,6 @@ public class GameLiveDrawService {
 
     private final GameSessionRepository gameSessionRepository;
     private final DrawEventRepository drawEventRepository;
-    private final GameProperties gameProperties;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
@@ -55,7 +53,6 @@ public class GameLiveDrawService {
 
     public GameLiveDrawService(GameSessionRepository gameSessionRepository,
             DrawEventRepository drawEventRepository,
-            GameProperties gameProperties,
             ApplicationEventPublisher applicationEventPublisher,
             AuditLogService auditLogService,
             PlatformTransactionManager transactionManager, RoomSessionCadenceService roomSessionCadence,
@@ -64,7 +61,6 @@ public class GameLiveDrawService {
         this.notifications = notifications;
         this.gameSessionRepository = gameSessionRepository;
         this.drawEventRepository = drawEventRepository;
-        this.gameProperties = gameProperties;
         this.applicationEventPublisher = applicationEventPublisher;
         this.auditLogService = auditLogService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -144,9 +140,10 @@ public class GameLiveDrawService {
 
         Optional<DrawEvent> lastDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(sessionId);
         Instant anchor = lastDraw.map(DrawEvent::getDrawnAt).orElse(session.getStartedAt());
-        Duration drawInterval = gameProperties.drawInterval();
-        if (lastDraw.filter(draw -> draw.getSequenceNo() % 10 == 0).isPresent()) {
-            drawInterval = Duration.ofSeconds(20);
+        Duration drawInterval = Duration.ofSeconds(session.getDrawIntervalSeconds());
+        if (session.isPeriodicPauseEnabled()
+                && lastDraw.filter(draw -> draw.getSequenceNo() % session.getCallsBetweenPauses() == 0).isPresent()) {
+            drawInterval = Duration.ofSeconds(session.getPeriodicPauseIntervalSeconds());
         }
         if (anchor != null && anchor.plus(drawInterval).isAfter(now)) {
             return Optional.empty();

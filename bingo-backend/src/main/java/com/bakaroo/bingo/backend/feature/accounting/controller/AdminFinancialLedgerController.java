@@ -95,11 +95,12 @@ public class AdminFinancialLedgerController {
     @GetMapping("/integrity/unbalanced-journals")
     public PageResponse<FinancialLedgerIntegrityItem> unbalancedJournals(
             @RequestParam(required = false) String currency,
+            @RequestParam(defaultValue = "false") boolean syntheticOnly,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 25) Pageable pageable) {
-        var result = queryService.unbalancedJournals(currency, pageable);
+        var result = queryService.unbalancedJournals(currency, syntheticOnly, pageable);
         recordReportExecution(principal, "financial-journal-integrity", Map.of(
-                "currency", nullToMarker(currency), "page", result.getNumber(),
+                "currency", nullToMarker(currency), "syntheticOnly", syntheticOnly, "page", result.getNumber(),
                 "pageSize", result.getSize(), "totalRows", result.getTotalElements()));
         return PageResponse.from(result);
     }

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
+import com.bakaroo.bingo.backend.feature.game.service.GameDrawPolicyService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,8 @@ class GameScheduledJobsTest {
         GameLiveDrawService liveDrawService = mock(GameLiveDrawService.class);
         ScheduledProcessHealthRegistry processHealth = new ScheduledProcessHealthRegistry();
         when(liveDrawService.advanceDueDraws(any())).thenReturn(List.of());
-        GameScheduledJobs jobs = new GameScheduledJobs(bingoGameService, liveDrawService, processHealth);
+        GameScheduledJobs jobs = new GameScheduledJobs(
+                bingoGameService, liveDrawService, mock(GameDrawPolicyService.class), processHealth);
 
         jobs.runLiveDrawSweep();
 
@@ -33,7 +35,8 @@ class GameScheduledJobsTest {
         GameLiveDrawService liveDrawService = mock(GameLiveDrawService.class);
         ScheduledProcessHealthRegistry processHealth = new ScheduledProcessHealthRegistry();
         when(bingoGameService.startDueScheduledSessions(any())).thenThrow(new IllegalStateException("draw failure"));
-        GameScheduledJobs jobs = new GameScheduledJobs(bingoGameService, liveDrawService, processHealth);
+        GameScheduledJobs jobs = new GameScheduledJobs(
+                bingoGameService, liveDrawService, mock(GameDrawPolicyService.class), processHealth);
 
         assertThatThrownBy(jobs::runLiveDrawSweep)
                 .isInstanceOf(IllegalStateException.class)

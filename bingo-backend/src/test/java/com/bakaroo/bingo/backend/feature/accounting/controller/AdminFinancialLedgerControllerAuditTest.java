@@ -25,16 +25,17 @@ class AdminFinancialLedgerControllerAuditTest {
         BingoUserPrincipal principal = mock(BingoUserPrincipal.class);
         User actor = mock(User.class);
         when(principal.getUser()).thenReturn(actor);
-        when(query.unbalancedJournals("ETB", PageRequest.of(0, 25)))
+        when(query.unbalancedJournals("ETB", false, PageRequest.of(0, 25)))
                 .thenReturn(new PageImpl<>(java.util.List.of(), PageRequest.of(0, 25), 0));
         AdminFinancialLedgerController controller = new AdminFinancialLedgerController(
                 query, mock(FinancialLedgerBackfillService.class), audit);
 
-        controller.unbalancedJournals("ETB", principal, PageRequest.of(0, 25));
+        controller.unbalancedJournals("ETB", false, principal, PageRequest.of(0, 25));
 
         verify(audit).record(eq(actor), eq("FINANCIAL_REPORT_EXECUTED"), eq("FINANCIAL_REPORT"),
                 isNull(), isNull(), isNull(), eq(Map.of("currency", "ETB", "page", 0,
-                        "pageSize", 25, "totalRows", 0L, "reportId", "financial-journal-integrity",
+                        "syntheticOnly", false, "pageSize", 25, "totalRows", 0L,
+                        "reportId", "financial-journal-integrity",
                         "outcome", "SUCCESS")));
     }
 

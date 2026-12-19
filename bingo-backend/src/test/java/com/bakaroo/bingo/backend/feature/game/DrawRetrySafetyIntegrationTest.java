@@ -58,7 +58,6 @@ import org.springframework.test.web.servlet.MvcResult;
  * alongside the broad destructive integration suites. Select this class alone with Surefire.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "app.game.draw-interval=PT10S",
         "app.wallet.deposit-simulation-enabled=false",
         "app.wallet.adjustment-simulation-enabled=false"
 })

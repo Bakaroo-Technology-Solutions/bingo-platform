@@ -6,6 +6,8 @@ public record WalletLedgerReconciliationItem(
         Long playerId,
         String playerName,
         String currency,
+        boolean walletExists,
+        boolean ledgerEntriesExist,
         BigDecimal walletTransferableBalance,
         BigDecimal ledgerTransferableBalance,
         BigDecimal transferableDifference,

@@ -738,6 +738,28 @@
   "closeCallHistory": "Close call history",
   "waitingForFirstCall": "Waiting for the first call",
   "waitingForNextCall": "Waiting for the next call",
+  "liveGameTimingStandard": "Numbers are called every {seconds} seconds.",
+  "@liveGameTimingStandard": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "liveGameTimingPeriodic": "Numbers are called every {seconds} seconds, with a {pauseSeconds}-second pause every {calls} calls.",
+  "@liveGameTimingPeriodic": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "calls": {
+        "type": "int"
+      },
+      "pauseSeconds": {
+        "type": "int"
+      }
+    }
+  },
   "nextCallEstimate": "Call in {seconds} seconds",
   "ticketPosition": "{current} of {total}",
   "@viewAllCalls": {
@@ -842,13 +864,13 @@
   "themeSystem": "System",
   "soundTitle": "Sound",
   "soundDescription": "Play a short sound when a number is called.",
-  "notificationsTitle": "Notifications",
-  "notificationsDescription": "Choose which live game events should alert you on this device.",
-  "notificationFrequencyTitle": "Notify me",
-  "notificationFrequencyDescription": "Alerts appear only while the app is open.",
-  "notificationEveryCall": "On every called number",
-  "notificationMyCard": "When a number is on my cards",
-  "notificationWin": "When a card is ready to claim",
+  "notificationsTitle": "In-game alerts",
+  "notificationsDescription": "These alerts appear only while you are viewing a live game, not as push notifications.",
+  "notificationFrequencyTitle": "In-game alert frequency",
+  "notificationFrequencyDescription": "Choose which live-game events trigger an alert.",
+  "notificationEveryCall": "Every number called",
+  "notificationMyCard": "Numbers on my card",
+  "notificationWin": "Wins only",
   "winningNotificationAlert": "One of your cards is ready to claim a prize.",
   "newCalledNumberAlert": "Bingo number {number} was called.",
   "@newCalledNumberAlert": {
@@ -946,13 +968,21 @@
       }
     }
   },
-  "notificationPreferencesTitle": "Notification preferences",
-  "notificationPreferencesDescription": "Choose optional push alerts. Important financial and security records always remain in your in-app inbox.",
+  "notificationPreferencesTitle": "Push notifications",
+  "notificationPreferencesDescription": "These choices control optional push alerts; admin rules may also disable them. Financial, ticket, claim, prize, account and security history always remains in your in-app inbox.",
   "notificationPreferencesLoadFailed": "Notification preferences could not be loaded.",
   "notificationPreferencesSaveFailed": "Your changes could not be saved. Try again.",
-  "notificationPushTitle": "Optional push notifications",
+  "notificationPushTitle": "Receive push notifications",
   "notificationPushPermissionGranted": "Allowed by Android. You can also manage alerts in system settings.",
   "notificationPushPermissionRequired": "Android permission is off. Allow it to receive push alerts.",
+  "notificationManagePreferences": "Choose push alert types",
+  "notificationManagePreferencesDescription": "Choose which push alerts you want to receive.",
+  "notificationPushDisabledDescription": "Turn on push notifications in Profile to manage alert types.",
+  "notificationPreferenceGroupFinancial": "Wallet",
+  "notificationPreferenceGroupGames": "Games",
+  "notificationPreferenceGroupRewards": "Prizes and rewards",
+  "notificationPreferenceGroupAccount": "Account and support",
+  "notificationPreferenceGroupNews": "News and announcements",
   "notificationPreferenceFinancial": "Financial transactions",
   "notificationPreferenceClaimsPrizes": "Win claims and prizes",
   "notificationPreferenceAccountSecurity": "Account and security",
@@ -977,8 +1007,8 @@
   "@notificationQuietHoursDescription": {"placeholders": {"timezone": {}}},
   "notificationQuietStart": "From",
   "notificationQuietEnd": "Until",
-  "notificationFrequencyLimitTitle": "Optional alert frequency limit",
-  "notificationFrequencyLimitDescription": "Limit how often optional push alerts are delivered.",
+  "notificationFrequencyLimitTitle": "Frequency limit per notification category",
+  "notificationFrequencyLimitDescription": "Limit how often optional alerts in each category are delivered. Important financial, security, and high-priority alerts are not delayed.",
   "notificationFrequencyLimitOff": "No limit",
   "notificationFrequencyLimitHours": "At most once every {hours} hours",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}
