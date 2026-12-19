@@ -737,6 +737,10 @@ public class BingoGameService {
             notificationEvents.invalidateGameReminderSchedules(sessionId);
         }
         if (next == GameSessionState.CLOSED) {
+            if (drawEventRepository.countBySessionId(sessionId) < 75) {
+                throw new ConflictException("SESSION_DRAWS_INCOMPLETE",
+                        "All 75 numbers must be drawn before closing the game");
+            }
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
                 GameWinnerService.Winners identified = winners.winners(
                         sessionId, pattern, session.isAllowMultipleWinnersPerPrize());

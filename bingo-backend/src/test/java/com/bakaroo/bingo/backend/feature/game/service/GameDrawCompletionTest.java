@@ -6,7 +6,6 @@ import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameSessionStateChangedEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
@@ -20,7 +19,6 @@ import static org.mockito.ArgumentMatchers.*;
 class GameDrawCompletionTest {
     GameSessionRepository sessions = mock(GameSessionRepository.class);
     DrawEventRepository draws = mock(DrawEventRepository.class);
-    GameWinnerService winners = mock(GameWinnerService.class);
     GameSession game = new GameSession();
     ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     Instant now = Instant.parse("2026-11-12T05:00:00Z");
@@ -38,50 +36,53 @@ class GameDrawCompletionTest {
         when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.empty());
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(List.of());
         when(draws.save(any(DrawEvent.class))).thenAnswer(i -> i.getArgument(0));
-        when(winners.winners(anyLong(), any(), anyBoolean())).thenReturn(new GameWinnerService.Winners(0,List.of()));
         var manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         var properties = mock(GameProperties.class);
         when(properties.drawInterval()).thenReturn(Duration.ofSeconds(10));
         service = new GameLiveDrawService(sessions, draws, properties,
-                events, mock(AuditLogService.class), manager,
-                winners, new GameSnapshotMapper(new ObjectMapper()), mock(RoomSessionCadenceService.class),
+                events, mock(AuditLogService.class), manager, mock(RoomSessionCadenceService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
     }
-    @Test void lineOnlyClosesOnWinningCallAndDoesNotDrawAgain() {
-        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(
-            new GameWinnerService.Winners(0,List.of()), new GameWinnerService.Winners(1,List.of(10L,11L)));
+    @Test void drawingContinuesEvenAfterAWinningPatternIsComplete() {
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
-        assertEquals(GameSessionState.CLOSED,game.getState()); assertEquals(now,game.getEndedAt());
-        assertTrue(service.advanceSessionDrawIfDue(42L,now.plusSeconds(10)).isEmpty());
-        verify(draws,times(1)).save(any());
+        assertEquals(GameSessionState.DRAWING,game.getState()); assertNull(game.getEndedAt());
+        assertTrue(service.advanceSessionDrawIfDue(42L,now.plusSeconds(10)).isPresent());
+        verify(draws,times(2)).save(any());
     }
-    @Test void lineAndFullHouseContinueUntilBothAreComplete() {
+    @Test void configuredPatternsDoNotStopTheDrawBeforeAllNumbersAreCalled() {
         game.setPatternsSnapshotJson("[\"LINE\",\"FULL_HOUSE\"]");
-        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(new GameWinnerService.Winners(1,List.of(10L)));
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
         assertEquals(GameSessionState.DRAWING,game.getState()); assertNull(game.getEndedAt());
     }
-    @Test void restartedSchedulerClosesCompletedGameWithoutExtraCall() {
-        when(winners.winners(42L,BingoPatternType.LINE, false)).thenReturn(new GameWinnerService.Winners(20,List.of(10L)));
-        assertTrue(service.advanceSessionDrawIfDue(42L,now).isEmpty());
-        assertEquals(GameSessionState.CLOSED,game.getState()); verify(draws,never()).save(any());
-    }
-    @Test void noWinnerKeepsDrawing() {
+    @Test void restartedSchedulerKeepsDrawingBeforeThePoolIsExhausted() {
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
-        assertEquals(GameSessionState.DRAWING,game.getState());
+        assertEquals(GameSessionState.DRAWING,game.getState()); verify(draws).save(any());
     }
-
     @Test void firstDrawPublishesTheDrawingStateChange() {
         game.setState(GameSessionState.STARTED);
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.DRAWING));
     }
 
-    @Test void completionPublishesTheClosedStateChange() {
-        when(winners.winners(42L, BingoPatternType.LINE, false)).thenReturn(
-                new GameWinnerService.Winners(1, List.of(10L)));
-        assertTrue(service.advanceSessionDrawIfDue(42L,now).isEmpty());
+    @Test void theSeventyFifthNumberClosesAndPublishesTheSession() {
+        List<DrawEvent> previousDraws = new ArrayList<>();
+        for (int number = 1; number <= 74; number++) {
+            DrawEvent previous = new DrawEvent();
+            previous.setSession(game);
+            previous.setSequenceNo(number);
+            previous.setNumberDrawn(number);
+            previous.setDrawnAt(now.minusSeconds((75 - number) * 10L));
+            previousDraws.add(previous);
+        }
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(previousDraws);
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.of(previousDraws.getLast()));
+        when(draws.countBySessionId(42L)).thenReturn(74L);
+        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
+        assertEquals(GameSessionState.CLOSED,game.getState());
+        assertEquals(now,game.getEndedAt());
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.CLOSED));
     }
 
