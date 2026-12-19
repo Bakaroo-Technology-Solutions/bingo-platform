@@ -4,8 +4,6 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.game.config.GameProperties;
-import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
-import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
 import com.bakaroo.bingo.backend.feature.game.service.RoomSessionCadenceService;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.DrawEvent;
@@ -50,8 +48,6 @@ public class GameLiveDrawService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
-    private final GameWinnerService winners;
-    private final GameSnapshotMapper snapshots;
     private final RoomSessionCadenceService roomSessionCadence;
     private final NotificationEventService notifications;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -62,10 +58,8 @@ public class GameLiveDrawService {
             GameProperties gameProperties,
             ApplicationEventPublisher applicationEventPublisher,
             AuditLogService auditLogService,
-            PlatformTransactionManager transactionManager, GameWinnerService winners, GameSnapshotMapper snapshots,
-            RoomSessionCadenceService roomSessionCadence, NotificationEventService notifications) {
-        this.winners = winners;
-        this.snapshots = snapshots;
+            PlatformTransactionManager transactionManager, RoomSessionCadenceService roomSessionCadence,
+            NotificationEventService notifications) {
         this.roomSessionCadence = roomSessionCadence;
         this.notifications = notifications;
         this.gameSessionRepository = gameSessionRepository;
@@ -148,14 +142,6 @@ public class GameLiveDrawService {
         }
         GameSessionState initialState = session.getState();
 
-        // The session lock serializes completion with claims and further draws.
-        // Also catches a previously completed game after a scheduler restart.
-        if (configuredPatternsComplete(session)) {
-            closeFinishedSession(session, now);
-            publishStateChangeIfNeeded(session, initialState);
-            return Optional.empty();
-        }
-
         Optional<DrawEvent> lastDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(sessionId);
         Instant anchor = lastDraw.map(DrawEvent::getDrawnAt).orElse(session.getStartedAt());
         Duration drawInterval = gameProperties.drawInterval();
@@ -186,7 +172,7 @@ public class GameLiveDrawService {
         draw.setDrawnAt(now.truncatedTo(ChronoUnit.MICROS));
         draw = drawEventRepository.save(draw);
 
-        if (remainingNumbers.size() == 1 || configuredPatternsComplete(session)) {
+        if (remainingNumbers.size() == 1) {
             closeFinishedSession(session, now);
         }
 
@@ -207,13 +193,6 @@ public class GameLiveDrawService {
             applicationEventPublisher.publishEvent(
                     new GameSessionStateChangedEvent(session.getId(), session.getState()));
         }
-    }
-
-    private boolean configuredPatternsComplete(GameSession session) {
-        var patterns = snapshots.readPatterns(session.getPatternsSnapshotJson());
-        return !patterns.isEmpty() && patterns.stream()
-                .allMatch(pattern -> !winners.winners(session.getId(), pattern,
-                        session.isAllowMultipleWinnersPerPrize()).ticketIds().isEmpty());
     }
 
     private List<Integer> remainingNumbers(Long sessionId) {

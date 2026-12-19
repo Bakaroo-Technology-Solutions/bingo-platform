@@ -193,21 +193,21 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
     }
 
-    @Test void automaticLineOnlyGameStopsAtFirstWinningCallAndAllowsClosedClaim() throws Exception {
+    @Test void automaticLineOnlyGameDrawsAllBallsAndAllowsClosedClaim() throws Exception {
         Long first = buy(one), second = buy(two);
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(second).orElseThrow();
         a.setGridJson(grid(1)); b.setGridJson(grid(6)); tickets.saveAndFlush(a); tickets.saveAndFlush(b);
         state(GameSessionState.STARTED);
         Instant anchor = Instant.now();
         for (int n = 1; n <= 75; n++) {
-            liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(n * 11L));
+            liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(n * 21L));
             if (sessions.findById(session).orElseThrow().getState() == GameSessionState.CLOSED) break;
         }
         GameSession game = sessions.findById(session).orElseThrow();
         assertEquals(GameSessionState.CLOSED, game.getState());
         long count = draws.countBySessionId(session);
-        assertTrue(count < 75);
-        assertEquals(winners.winners(session,BingoPatternType.LINE).sequence(),count);
+        assertEquals(75, count);
+        assertTrue(winners.winners(session,BingoPatternType.LINE).sequence() < count);
         assertTrue(liveDraws.advanceSessionDrawIfDue(session,anchor.plusSeconds(1000)).isEmpty());
         assertEquals(count,draws.countBySessionId(session));
         Long winner = winners.winners(session,BingoPatternType.LINE).ticketIds().getFirst();
