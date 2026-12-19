@@ -6,9 +6,13 @@ import { failedNotificationDeliveries, notificationOverview, notificationRules }
 import { NotificationsPage } from "./NotificationsPage";
 
 vi.mock("../../api/notifications", () => ({
+  createNotificationTemplateVersion: vi.fn(),
+  notificationDetail: vi.fn(),
+  notificationEventDefaults: vi.fn(),
   notificationOverview: vi.fn(), notificationHistory: vi.fn(), notificationRules: vi.fn(),
   notificationTemplates: vi.fn(), failedNotificationDeliveries: vi.fn(),
-  retryNotificationDelivery: vi.fn(), setNotificationTemplateActive: vi.fn(), updateNotificationRule: vi.fn(),
+  retryNotificationDelivery: vi.fn(), setNotificationTemplateActive: vi.fn(), updateNotificationEventDefault: vi.fn(),
+  updateNotificationRule: vi.fn(),
 }));
 
 function renderPage(path = "/notifications") {
