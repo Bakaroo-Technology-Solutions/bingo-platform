@@ -116,6 +116,7 @@ class RoomSessionCadenceNotificationTest {
         GameSession deferred = new GameSession();
         ReflectionTestUtils.setField(deferred, "id", 90L);
         deferred.setRoom(room);
+        deferred.setAutoScheduled(true);
         deferred.setState(com.bakaroo.bingo.backend.feature.game.entity.GameSessionState.OPEN);
         deferred.setScheduledStartAt(scheduled);
         when(sessions.findByRoomIdAndScheduledStartAt(eq(12L), any(Instant.class)))
@@ -124,6 +125,7 @@ class RoomSessionCadenceNotificationTest {
         assertTrue(cadence.deferSessionToNextCadence(deferred, scheduled.plusSeconds(1)));
 
         assertEquals(scheduled.plus(Duration.ofHours(1)), deferred.getScheduledStartAt());
+        assertTrue(deferred.getSessionName().startsWith("Evening Room - "));
         verify(sessions, never()).saveAndFlush(any(GameSession.class));
         verify(notifications, never()).enqueueTemplatedForActivePlayers(any());
     }

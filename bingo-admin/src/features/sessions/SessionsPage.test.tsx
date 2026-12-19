@@ -8,6 +8,7 @@ import {
   type AdminSessionSummaryResponse,
   listRooms,
   listSessions,
+  updateSessionState,
 } from "../../api/admin";
 import type { PageResponse } from "../../api/types";
 import i18n from "../../i18n";
@@ -186,6 +187,7 @@ describe("SessionsPage", () => {
   });
 
   it("allows manual start before the scheduled start time", async () => {
+    const user = userEvent.setup();
     listSessionsMock.mockResolvedValue(
       sessionPage(sessionFixture({
         scheduledStartAt: new Date(Date.now() + 60_000).toISOString(),
@@ -195,7 +197,15 @@ describe("SessionsPage", () => {
 
     await screen.findByRole("article", { name: "Friday Draw" });
 
-    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+
+    expect(updateSessionState).toHaveBeenCalledWith(
+      15,
+      "STARTED",
+      0,
+      expect.any(String),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("does not offer a settlement action after a session is closed", async () => {

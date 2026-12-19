@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
   sessionDetail,
   sessionDraws,
   sessionWinners,
+  updateSessionState,
 } from "../../api/admin";
 import { SessionDetailPage } from "./SessionDetailPage";
 
@@ -156,6 +158,7 @@ describe("SessionDetailPage automatic draws", () => {
   });
 
   it("allows manual start before an open session's scheduled start", async () => {
+    const user = userEvent.setup();
     vi.mocked(sessionDetail).mockResolvedValue({
       ...sessionFixture("OPEN"),
       scheduledStartAt: "2099-10-25T10:00:00Z",
@@ -174,7 +177,17 @@ describe("SessionDetailPage automatic draws", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByTestId("session-transition-started")).toBeEnabled();
+    await user.click(await screen.findByTestId("session-transition-started"));
+
+    await waitFor(() =>
+      expect(updateSessionState).toHaveBeenCalledWith(
+        9,
+        "STARTED",
+        0,
+        expect.any(String),
+      ),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("previews configured patterns from session details", async () => {

@@ -68,6 +68,9 @@ public class RoomSessionCadenceService {
                     .orElse(null);
             if (conflicting == null || conflicting.getId().equals(session.getId())) {
                 session.setScheduledStartAt(next.get());
+                if (session.isAutoScheduled()) {
+                    session.setSessionName(sessionName(room, next.get()));
+                }
                 return true;
             }
             next = nextTime(room, session.getScheduledStartAt(), next.get());
