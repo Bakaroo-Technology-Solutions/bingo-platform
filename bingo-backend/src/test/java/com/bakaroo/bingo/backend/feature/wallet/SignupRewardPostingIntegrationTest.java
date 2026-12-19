@@ -191,7 +191,7 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void registrationWithPositivePolicyCreditsNewWallet() throws Exception {
+    void registrationWithPositivePolicyLeavesSignupRewardPendingUntilQualifiedFunding() throws Exception {
         String registrationBody = objectMapper.writeValueAsString(
                 new RegisterRequest("M03D Rewarded Registration", REGISTER_PHONE, "123456", null,
                         "65a3b630-c3f9-4ee8-a675-490ceb579cb6"));
@@ -202,11 +202,14 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         User registeredPlayer = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(REGISTER_PHONE))
                 .orElseThrow();
         var wallet = walletRepository.findByOwnerId(registeredPlayer.getId()).orElseThrow();
-        assertEquals(new BigDecimal("25.00"), wallet.getPromotionalBalance());
+        assertEquals(new BigDecimal("0.00"), wallet.getPromotionalBalance());
         assertEquals(initialPolicyCount, policyRepository.count());
-        assertEquals(initialGrantCount + 1, grantRepository.count());
+        assertEquals(initialGrantCount, grantRepository.count());
         assertEquals(initialWalletCount + 1, walletRepository.count());
-        assertEquals(initialTransactionCount + 1, transactionRepository.count());
+        assertEquals(initialTransactionCount, transactionRepository.count());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_eligibilities where player_id = ?", Integer.class,
+                registeredPlayer.getId()));
     }
 
     @Test
@@ -453,8 +456,12 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
                 .filter(grant -> grant.getPlayer().getId().equals(player.getId())).toList();
         assertEquals(2, referralGrants.size(), "one campaign can reward each distinct referred registration");
         assertEquals(2, referralGrants.stream().map(grant -> grant.getTriggerReferenceKey()).distinct().count());
-        assertEquals(initialGrantCount + 4, grantRepository.count(),
-                "two registrations get one signup and one referral grant each; retry adds no duplicate");
+        assertEquals(initialGrantCount + 2, grantRepository.count(),
+                "only referral rewards are credited before qualifying signup funding; retry adds no duplicate");
+        assertEquals(2, jdbcTemplate.queryForObject(
+                "select count(*) from signup_reward_eligibilities where player_id in (?, ?)", Integer.class,
+                referred.getId(), userRepository.findByNormalizedPhone(phoneNormalizer.normalize(SECOND_REGISTER_PHONE))
+                        .orElseThrow().getId()));
     }
 
     private String bearer(User user) {

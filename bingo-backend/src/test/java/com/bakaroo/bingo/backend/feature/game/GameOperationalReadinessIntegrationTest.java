@@ -15,6 +15,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
@@ -185,7 +186,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.startDueScheduledSessions(originalStart.plusSeconds(1)));
         GameSession deferred = sessions.findById(session).orElseThrow();
         assertEquals(GameSessionState.OPEN, deferred.getState());
-        assertEquals(originalStart.plusSeconds(3600), deferred.getScheduledStartAt());
+        assertEquals(originalStart.plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS),
+                deferred.getScheduledStartAt());
         assertEquals(1, sessions.findByRoomIdOrderByScheduledStartAtDesc(room).size());
 
         var manuallyStarted = games.updateSessionState(session,

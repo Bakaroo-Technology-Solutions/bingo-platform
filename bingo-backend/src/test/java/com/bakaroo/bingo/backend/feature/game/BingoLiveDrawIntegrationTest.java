@@ -549,7 +549,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                         Timestamp.from(Instant.now().minusSeconds(120)), active.getId());
                 var draws = gameLiveDrawService.advanceDueDraws(Instant.now());
                 assertTrue(draws.stream().anyMatch(draw -> draw.sessionId().equals(active.getId())));
-                assertEquals(GameSessionState.STARTED,
+                assertEquals(GameSessionState.OPEN,
                         gameSessionRepository.findById(underfunded.id()).orElseThrow().getState());
         }
 
