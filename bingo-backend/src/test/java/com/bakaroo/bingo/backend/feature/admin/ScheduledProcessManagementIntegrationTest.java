@@ -23,7 +23,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.reporting.schedules-enabled=true",
+        "app.reporting.poll-delay=86400000",
+        "app.reporting.initial-delay=86400000",
+        "app.reporting.cleanup-delay=86400000"
+})
 @ActiveProfiles("test")
 @Transactional
 class ScheduledProcessManagementIntegrationTest extends MySqlIntegrationTest {

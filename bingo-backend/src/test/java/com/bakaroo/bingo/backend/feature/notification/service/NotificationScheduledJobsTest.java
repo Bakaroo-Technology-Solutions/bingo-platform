@@ -2,6 +2,9 @@ package com.bakaroo.bingo.backend.feature.notification.service;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.bakaroo.bingo.backend.feature.notification.repository.NotificationEventRepository;
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
@@ -33,8 +36,10 @@ class NotificationScheduledJobsTest {
             NotificationEventRepository events = mock(NotificationEventRepository.class);
             NotificationOutboxWorker outbox = mock(NotificationOutboxWorker.class);
             NotificationDeliveryWorker deliveries = mock(NotificationDeliveryWorker.class);
+            JdbcTemplate jdbc = mock(JdbcTemplate.class);
+            when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(0L);
             var jobs = new NotificationScheduledJobs(events, outbox, deliveries, executor,
-                    new ScheduledProcessHealthRegistry(), mock(JdbcTemplate.class), 20, 60, 6);
+                    new ScheduledProcessHealthRegistry(), jdbc, 20, 60, 6);
             jobs.dispatchEvents();
             jobs.dispatchDeliveries();
 

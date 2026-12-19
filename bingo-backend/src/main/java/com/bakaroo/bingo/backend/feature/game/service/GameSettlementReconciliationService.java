@@ -40,9 +40,7 @@ public class GameSettlementReconciliationService {
                     where t.session_id = ?
                     group by t.id
                     having count(w.id) <> 1
-                        or max(w.amount) <> (
-                            select s.ticket_price_snapshot from bingo_sessions s where s.id = t.session_id
-                        )
+                        or max(w.amount) <> max(s.ticket_price_snapshot)
                         or max(wallet.owner_id) <> max(t.owner_id)
                         or max(w.currency) <> max(s.currency_snapshot)
                 ) missing_transactions

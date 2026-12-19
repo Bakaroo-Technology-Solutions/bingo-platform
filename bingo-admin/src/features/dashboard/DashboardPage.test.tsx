@@ -395,7 +395,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("img", { name: /Daily ticket sales.*ETB/ })).not.toBeInTheDocument();
   });
 
-  it("hides win-claim shortcuts from SUPPORT", async () => {
+  it("hides financial and win-claim shortcuts from SUPPORT", async () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -412,9 +412,12 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByRole("link", { name: /Pending deposit reviews/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Support tickets needing response/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Pending deposit reviews/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Deposits awaiting confirmation/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Open win claims/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Support tickets needing response/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Pending withdrawals/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Withdrawals awaiting confirmation/ })).not.toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Operations overview" }))
       .getByRole("link", { name: /Player wallet total/ })).toHaveAttribute("href", "/players");
     expect(screen.queryByRole("region", { name: "Financial overview" })).not.toBeInTheDocument();

@@ -101,7 +101,7 @@ export function NotificationsPage() {
     {pagePath === "/notifications/rules" && (
       <Stack spacing={2}>
         <Alert severity="info">{t("Financial, ticket, claim, prize, wallet, account and security records stay in Player history. In-app rules affect optional messages only; external delivery requires both admin approval and player opt-in. Existing records are retained.")}</Alert>
-        <Alert severity="info">{t("Global external delivery")}: {t(Boolean(overview.data?.globalDeliveryEnabled)?"Enabled":"Disabled by backend configuration")}. {t("Event channel defaults are applied before category and Player preferences.")}</Alert>
+        <Alert severity="info">{t("Global external delivery")}: {t(overview.data?.globalDeliveryEnabled ? "Enabled" : "Disabled by backend configuration")}. {t("Event channel defaults are applied before category and Player preferences.")}</Alert>
         {rules.error && <Alert severity="error">{getUserFacingErrorMessage(rules.error) ?? t("Unable to load notification rules.")}</Alert>}
         {eventDefaults.error&&<Alert severity="error">{getUserFacingErrorMessage(eventDefaults.error)??t("Unable to load event channel settings.")}</Alert>}
         {toggleRule.error&&<Alert severity="error">{getUserFacingErrorMessage(toggleRule.error)??t("Unable to save notification category settings.")}</Alert>}
