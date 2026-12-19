@@ -4,26 +4,38 @@ import 'package:flutter/material.dart';
 import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/daily_challenges_screen.dart';
 import 'package:bingo_player/src/features/community/presentation/leaderboard_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 
 const bingoNavy = Color(0xFF081D46);
 const bingoBlue = Color(0xFF1688FF);
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({
     super.key,
     required this.onGames,
     required this.onOpenMenu,
     required this.onSupport,
+    required this.onNotifications,
   });
 
   final VoidCallback onGames;
   final VoidCallback onOpenMenu;
   final VoidCallback onSupport;
+  final VoidCallback onNotifications;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
+    final playerId = ref.watch(authSessionControllerProvider).session?.user.id;
+    final unread = playerId == null ? null : ref.watch(notificationUnreadCountProvider(playerId)).valueOrNull;
+    final unreadLabel = switch (Localizations.localeOf(context).languageCode) {
+      'am' => 'ያልተነበቡ',
+      'ti' => 'ዘይተነበቡ',
+      _ => 'unread',
+    };
     return LayoutBuilder(
       builder: (context, constraints) {
         final contentWidth = constraints.maxWidth >= 640
@@ -55,6 +67,17 @@ class HomeScreen extends StatelessWidget {
                     icon: const Icon(Icons.menu_rounded, size: 28),
                   ),
                   const Spacer(),
+                  Semantics(
+                    label: '${l.notificationsTitle}${unread != null && unread > 0 ? ', $unread $unreadLabel' : ''}',
+                    button: true,
+                    child: IconButton(
+                      key: const ValueKey('home-notifications'),
+                      tooltip: l.notificationsTitle,
+                      onPressed: onNotifications,
+                      color: Colors.white,
+                      icon: Badge(isLabelVisible: (unread ?? 0) > 0, label: Text((unread ?? 0) > 99 ? '99+' : '${unread ?? 0}'), child: const Icon(Icons.notifications_outlined, size: 27)),
+                    ),
+                  ),
                   IconButton(
                     tooltip: l.homeSupport,
                     onPressed: onSupport,

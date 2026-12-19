@@ -31,6 +31,11 @@ app:
     enabled: false
   reporting:
     schedules-enabled: false
+  notifications:
+    scheduled-dispatch-enabled: false
+    external-delivery-enabled: false
+    fcm:
+      enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}

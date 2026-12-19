@@ -1,0 +1,115 @@
+package com.bakaroo.bingo.backend.feature.notification.service;
+
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import java.util.Map;
+import java.util.Set;
+
+/** Event-specific contract for notification template parameters. */
+public final class NotificationTemplateCatalog {
+    private NotificationTemplateCatalog() { }
+
+    private static final Map<String, Definition> EVENTS = Map.ofEntries(
+            event("DEPOSIT_SUBMITTED", NotificationCategory.DEPOSIT, "amount", "currency"),
+            event("DEPOSIT_UNDER_REVIEW", NotificationCategory.DEPOSIT, "amount", "currency"),
+            event("DEPOSIT_COMPLETION_PENDING", NotificationCategory.DEPOSIT, "amount", "currency"),
+            event("DEPOSIT_REOPENED", NotificationCategory.DEPOSIT, "amount", "currency"),
+            event("DEPOSIT_RECEIVED", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
+            event("DEPOSIT_APPROVED", NotificationCategory.DEPOSIT, "amount", "currency", "safeTransactionReference"),
+            event("DEPOSIT_REJECTED", NotificationCategory.DEPOSIT, "safeTransactionReference", "rejectionReason"),
+            event("WITHDRAWAL_SUBMITTED", NotificationCategory.WITHDRAWAL, "amount", "currency", "safeTransactionReference"),
+            event("WITHDRAWAL_COMPLETION_PENDING", NotificationCategory.WITHDRAWAL, "amount", "currency"),
+            event("WINNING_TICKET_IDENTIFIED", NotificationCategory.WIN_CLAIM, "gameName", "ticketCode"),
+            event("WIN_CLAIM_SUBMITTED", NotificationCategory.WIN_CLAIM, "gameName", "claimReference"),
+            event("AUTOMATIC_WIN_CLAIM_SUBMITTED", NotificationCategory.WIN_CLAIM, "gameName", "claimReference"),
+            event("WIN_CLAIM_VALIDATION_FAILED", NotificationCategory.WIN_CLAIM, "gameName", "rejectionReason"),
+            event("WIN_CLAIM_APPROVED", NotificationCategory.WIN_CLAIM, "gameName", "amount", "currency", "claimReference"),
+            event("WIN_CLAIM_REJECTED", NotificationCategory.WIN_CLAIM, "gameName", "rejectionReason"),
+            event("WIN_CLAIM_EXPIRED", NotificationCategory.WIN_CLAIM, "gameName"),
+            event("TICKET_PURCHASED", NotificationCategory.TICKET, "amount", "currency", "gameName"),
+            event("TICKET_REFUNDED", NotificationCategory.TICKET, "gameName", "amount", "currency"),
+            event("WITHDRAWAL_COMPLETED", NotificationCategory.WITHDRAWAL, "amount", "currency", "safeTransactionReference"),
+            event("WITHDRAWAL_REJECTED", NotificationCategory.WITHDRAWAL, "amount", "currency", "rejectionReason"),
+            event("TRANSFER_RECEIVED", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
+            event("TRANSFER_SENT", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
+            event("WALLET_ADJUSTMENT_POSTED", NotificationCategory.WALLET, "amount", "currency"),
+            event("SIGNUP_REWARD_GRANTED", NotificationCategory.REWARD, "rewardName", "rewardAmount", "currency"),
+            event("WALLET_TRANSFER_SENT", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
+            event("WALLET_TRANSFER_RECEIVED", NotificationCategory.WALLET, "amount", "currency", "safeTransactionReference"),
+            event("WALLET_ADJUSTMENT_CREDITED", NotificationCategory.WALLET, "amount", "currency"),
+            event("WALLET_ADJUSTMENT_DEBITED", NotificationCategory.WALLET, "amount", "currency"),
+            event("SIGNUP_REWARD_CREDITED", NotificationCategory.REWARD, "rewardName", "rewardAmount", "currency"),
+            event("REFERRAL_REWARD_CREDITED", NotificationCategory.REWARD, "rewardName", "rewardAmount", "currency"),
+            event("WALLET_CREDIT_REWARD_GRANTED", NotificationCategory.REWARD, "rewardName", "rewardAmount", "currency"),
+            event("PROMOTIONAL_REWARD_CREDITED", NotificationCategory.REWARD, "rewardName", "rewardAmount", "currency"),
+            event("DAILY_CHALLENGE_REWARD_CLAIMED", NotificationCategory.REWARD),
+            event("SESSION_TICKET_PURCHASED", NotificationCategory.TICKET, "amount", "currency", "ticketCode", "gameName"),
+            event("GAME_UPCOMING_REMINDER", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime", "minutesRemaining"),
+            event("GAME_SESSION_SCHEDULE_CHANGED", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_SESSION_STARTED", NotificationCategory.GAME, "gameName", "roomName"),
+            event("GAME_WIN_READY", NotificationCategory.WIN_CLAIM, "gameName", "claimReference", "scheduledStartTime"),
+            event("GAME_PRIZE_CLAIMED_OR_SETTLED", NotificationCategory.PRIZE, "gameName", "amount", "currency", "claimReference"),
+            event("GAME_SESSION_CANCELLED_REFUND", NotificationCategory.GAME, "gameName", "amount", "currency"),
+            event("NEXT_GAME_AVAILABLE", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_AVAILABLE", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_REGISTRATION_OPENED", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_STARTED", NotificationCategory.GAME, "gameName", "roomName"),
+            event("GAME_RESCHEDULED", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_DELAYED", NotificationCategory.GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("GAME_CANCELLED", NotificationCategory.GAME, "gameName", "amount", "currency"),
+            event("GAME_TICKET_SALES_CLOSED", NotificationCategory.GAME, "gameName", "roomName"),
+            event("GAME_COMPLETED", NotificationCategory.GAME, "gameName", "roomName"),
+            event("GAME_RESULTS_AVAILABLE", NotificationCategory.GAME, "gameName", "roomName"),
+            event("PRIVATE_GAME_INVITATION", NotificationCategory.PRIVATE_GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("PRIVATE_GAME_INVITATION_ACCEPTED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName"),
+            event("PRIVATE_GAME_INVITATION_DECLINED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName"),
+            event("SUPPORT_REPLY_RECEIVED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_STATUS_CHANGED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("PLAYER_VERIFICATION_UPDATED", NotificationCategory.ACCOUNT, "rejectionReason"),
+            event("ACCOUNT_STATUS_CHANGED", NotificationCategory.ACCOUNT),
+            event("PLAYER_SECURITY_EVENT", NotificationCategory.SECURITY),
+            event("ACCOUNT_REGISTERED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_ACTIVATED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_SUSPENDED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_REACTIVATED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_DISABLED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_VERIFICATION_IN_PROGRESS", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_VERIFIED", NotificationCategory.ACCOUNT),
+            event("ACCOUNT_VERIFICATION_NEEDS_INFORMATION", NotificationCategory.ACCOUNT, "rejectionReason"),
+            event("ACCOUNT_VERIFICATION_REJECTED", NotificationCategory.ACCOUNT, "rejectionReason"),
+            event("PIN_CHANGED", NotificationCategory.SECURITY),
+            event("PROFILE_UPDATED", NotificationCategory.SECURITY),
+            event("PLAYER_SESSION_REPLACED", NotificationCategory.SECURITY),
+            event("PRIVATE_GAME_INVITATION_RECEIVED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName", "scheduledStartTime"),
+            event("PRIVATE_GAME_STARTING_SOON", NotificationCategory.PRIVATE_GAME, "gameName", "roomName", "scheduledStartTime", "minutesRemaining"),
+            event("PRIVATE_GAME_STARTED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName"),
+            event("PRIVATE_GAME_CANCELLED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName"),
+            event("PRIVATE_GAME_DISABLED", NotificationCategory.PRIVATE_GAME, "gameName", "roomName"),
+            event("SUPPORT_TICKET_CREATED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_ASSIGNED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_REPLIED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_WAITING_FOR_CUSTOMER", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_RESOLVED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_CLOSED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SUPPORT_TICKET_REOPENED", NotificationCategory.SUPPORT, "supportTicketNumber"),
+            event("SYSTEM_ANNOUNCEMENT", NotificationCategory.SYSTEM),
+            event("SCHEDULED_MAINTENANCE", NotificationCategory.SYSTEM),
+            event("SERVICE_INTERRUPTION", NotificationCategory.SYSTEM),
+            event("SERVICE_RESTORED", NotificationCategory.SYSTEM),
+            event("APP_UPDATE_AVAILABLE", NotificationCategory.SYSTEM),
+            event("APP_UPDATE_REQUIRED", NotificationCategory.SYSTEM),
+            event("TERMS_UPDATED", NotificationCategory.SYSTEM),
+            event("DEPOSIT_SERVICE_UNAVAILABLE", NotificationCategory.SYSTEM),
+            event("WITHDRAWAL_SERVICE_UNAVAILABLE", NotificationCategory.SYSTEM),
+            event("PRIZE_SETTLEMENT_PAUSED", NotificationCategory.SYSTEM),
+            event("ADMIN_BROADCAST", NotificationCategory.ANNOUNCEMENT),
+            event("ANNOUNCEMENT_PUBLISHED", NotificationCategory.ANNOUNCEMENT)
+    );
+
+    private static Map.Entry<String, Definition> event(String key, NotificationCategory category, String... variables) {
+        return Map.entry(key, new Definition(category, Set.of(variables)));
+    }
+
+    public static Definition get(String eventType) { return EVENTS.get(eventType); }
+    public static Map<String, Definition> all() { return EVENTS; }
+    public record Definition(NotificationCategory category, Set<String> variables) { }
+}

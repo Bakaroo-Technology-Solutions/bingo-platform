@@ -1350,4 +1350,12 @@ export const adminUiTigrinya = {
   "Choose from 1 to 720 hours.": "ካብ 1 ክሳብ 720 ሰዓታት ምረጽ።",
   "Save sign-in duration": "ግዜ ምእታው ኣቐምጥ",
   "Player sign-in duration saved.": "ግዜ ምእታው ተጫዋቲ ተቐሚጡ።",
+  "Overview": "ሓፈሻዊ ትሕዝቶ",
+  "Notification History": "ታሪኽ ምልክታታት",
+  "Templates": "ቅጥዕታት",
+  "Notification Rules": "ሕግታት ምልክታ",
+  "Game Reminders": "መዘኻኸሪታት ጸወታ",
+  "Broadcasts": "ስርጭታት",
+  "Failed Deliveries": "ዘይተሳኽዑ ምልኣኽታት",
+  "Settings": "ቅንብራት",
 } as const;

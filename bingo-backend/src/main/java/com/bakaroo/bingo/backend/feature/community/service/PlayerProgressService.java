@@ -7,6 +7,10 @@ import com.bakaroo.bingo.backend.common.idempotency.*;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.community.repository.CommunityRepository;
 import java.text.Normalizer;
 import java.time.*;
@@ -23,18 +27,21 @@ public class PlayerProgressService {
   private final IdempotencyService idempotency;
   private final RequestHashService hashes;
   private final AuditLogService audit;
+  private final NotificationEventService notificationEvents;
 
   public PlayerProgressService(
       CommunityRepository repo,
       CommunityClock time,
       IdempotencyService idempotency,
       RequestHashService hashes,
-      AuditLogService audit) {
+      AuditLogService audit,
+      NotificationEventService notificationEvents) {
     this.repo = repo;
     this.time = time;
     this.idempotency = idempotency;
     this.hashes = hashes;
     this.audit = audit;
+    this.notificationEvents = notificationEvents;
   }
 
   public record Rule(String code, String metric, int target, int points) {}
@@ -113,6 +120,10 @@ public class PlayerProgressService {
             throw new ConflictException(
                 "CHALLENGE_INCOMPLETE", "Complete the challenge before claiming its points");
           repo.claim(actor.getId(), request.businessDate(), code, challenge.points(), time.now());
+          notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+              "daily-challenge:" + actor.getId() + ":" + request.businessDate() + ":" + code,
+              "DAILY_CHALLENGE_REWARD_CLAIMED", NotificationCategory.REWARD, NotificationPriority.NORMAL,
+              List.of(actor.getId()), "/challenges", null, Map.of()));
           audit.record(
               actor,
               "DAILY_CHALLENGE_CLAIMED",

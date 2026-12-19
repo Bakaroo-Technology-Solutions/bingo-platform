@@ -7,6 +7,10 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
@@ -50,11 +54,13 @@ public class WalletAdjustmentService {
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
     private final FinancialLedgerService financialLedgerService;
+    private final NotificationEventService notificationEvents;
 
     public WalletAdjustmentService(JdbcTemplate jdbc, UserRepository users, WalletRepository wallets,
             WalletTransactionRepository transactions, LocalFinancialSimulationGuard simulationGuard,
             IdempotencyService idempotencyService, RequestHashService requestHashService,
             FinancialLedgerService financialLedgerService,
+            NotificationEventService notificationEvents,
             @Value("${app.wallet.adjustment-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.users = users;
@@ -65,6 +71,7 @@ public class WalletAdjustmentService {
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
         this.financialLedgerService = financialLedgerService;
+        this.notificationEvents = notificationEvents;
         simulationGuard.validateConfiguration(simulationEnabled, "Wallet adjustment");
     }
 
@@ -183,6 +190,12 @@ public class WalletAdjustmentService {
                 set status='APPROVED', checker_user_id=?, review_note=?, reviewed_at=?
                 where id=? and status='PENDING'
                 """, checker.getId(), input.reviewNote().trim(), Timestamp.from(now), requestId);
+        boolean credited = request.amount().signum() > 0;
+        notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
+                "wallet-adjustment:" + requestId + ":posted",
+                credited ? "WALLET_ADJUSTMENT_CREDITED" : "WALLET_ADJUSTMENT_DEBITED",
+                NotificationCategory.WALLET, NotificationPriority.NORMAL, List.of(request.playerId()), "/wallet", null,
+                java.util.Map.of("amount", magnitude, "currency", "ETB")));
         return findRequest(requestId);
     }
 

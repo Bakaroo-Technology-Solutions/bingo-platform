@@ -51,6 +51,11 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.BINGO_ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.BINGO_ANDROID_KEY_PASSWORD }}
       GOOGLE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_JSON }}
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_ANDROID_API_KEY }}
+      FIREBASE_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+      FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -142,7 +147,26 @@ jobs:
           RELEASE_APP_VERSION="$(python3 ../deployment/mobile/release_provenance.py app-version --pubspec pubspec.yaml)"
           echo "RELEASE_BUILD_NUMBER=$RELEASE_BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "RELEASE_APP_VERSION=$RELEASE_APP_VERSION" >> "$GITHUB_ENV"
-          flutter build appbundle --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
+          if [[ -n "$FIREBASE_PROJECT_ID$FIREBASE_API_KEY$FIREBASE_APP_ID$FIREBASE_MESSAGING_SENDER_ID" ]]; then
+            for value in FIREBASE_PROJECT_ID FIREBASE_API_KEY FIREBASE_APP_ID FIREBASE_MESSAGING_SENDER_ID ANDROID_PACKAGE_NAME; do
+              [[ -n "${!value}" ]] || { echo "Missing environment-scoped Firebase Android setting: $value" >&2; exit 1; }
+            done
+            python3 - <<'PY'
+          import json, os
+          project = os.environ['FIREBASE_PROJECT_ID']
+          data = {
+            'project_info': {'project_number': os.environ['FIREBASE_MESSAGING_SENDER_ID'], 'project_id': project,
+                             'storage_bucket': os.environ.get('FIREBASE_STORAGE_BUCKET') or f'{project}.appspot.com'},
+            'client': [{'client_info': {'mobilesdk_app_id': os.environ['FIREBASE_APP_ID'],
+                                        'android_client_info': {'package_name': os.environ['ANDROID_PACKAGE_NAME']}},
+                        'api_key': [{'current_key': os.environ['FIREBASE_API_KEY']}], 'services': {}}],
+            'configuration_version': '1'
+          }
+          with open('android/app/google-services.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f)
+          PY
+          fi
+          flutter build appbundle --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true --dart-define=FIREBASE_API_KEY="${FIREBASE_API_KEY}" --dart-define=FIREBASE_APP_ID="${FIREBASE_APP_ID}" --dart-define=FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" --dart-define=FIREBASE_MESSAGING_SENDER_ID="${FIREBASE_MESSAGING_SENDER_ID}"
 
       - name: Write Android release provenance
         run: |

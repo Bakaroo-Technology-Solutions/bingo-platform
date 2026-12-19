@@ -1824,4 +1824,12 @@ export const adminUiTranslations = {
   "Choose from 1 to 720 hours.": "ከ1 እስከ 720 ሰዓታት ይምረጡ።",
   "Save sign-in duration": "የመግቢያ ቆይታን አስቀምጥ",
   "Player sign-in duration saved.": "የተጫዋች መግቢያ ቆይታ ተቀምጧል።",
+  "Overview": "አጠቃላይ እይታ",
+  "Notification History": "የማሳወቂያ ታሪክ",
+  "Templates": "አብነቶች",
+  "Notification Rules": "የማሳወቂያ ደንቦች",
+  "Game Reminders": "የጨዋታ አስታዋሾች",
+  "Broadcasts": "ስርጭቶች",
+  "Failed Deliveries": "ያልተሳኩ መላኪያዎች",
+  "Settings": "ቅንብሮች",
 } as const;

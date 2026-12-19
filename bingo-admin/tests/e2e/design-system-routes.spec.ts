@@ -25,6 +25,15 @@ const adminRoutes = [
   "/sessions/12",
   "/session-tickets",
   "/community",
+  "/player-app",
+  "/notifications",
+  "/notifications/history",
+  "/notifications/templates",
+  "/notifications/rules",
+  "/notifications/reminders",
+  "/notifications/broadcasts",
+  "/notifications/failed",
+  "/notifications/settings",
   "/deposits",
   "/claims",
   "/prize-entitlements",
@@ -46,6 +55,21 @@ test("all Admin routes render within the shared shell without touching applicati
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/v1/auth/me") {
       await route.fulfill({ json: { user: { ...adminUser, preferredLanguage: "en" } } });
+    } else if (pathname === "/api/v1/admin/notifications/overview") {
+      await route.fulfill({ json: {
+        totals: { createdToday: 14, providerAcceptedToday: 9, pending: 2, failed: 1, expired: 0, unread: 6, activeRules: 18, sentTotal: 9, terminalTotal: 10 },
+        byCategory: [{ name: "GAME", value: 7 }], byChannel: [{ name: "IN_APP", value: 9 }],
+        health: { scheduler: "UNKNOWN", pushProvider: "UNKNOWN" },
+        deliverySemantics: { providerAccepted: "Provider acceptance only; delivery is not confirmed.", readStatus: "Player read state is tracked independently." },
+      } });
+    } else if (pathname === "/api/v1/admin/notifications/history") {
+      await route.fulfill({ json: { content: [], page: 0, size: 25, totalElements: 0, totalPages: 0 } });
+    } else if (pathname === "/api/v1/admin/notifications/templates" || pathname === "/api/v1/admin/notifications/rules") {
+      await route.fulfill({ json: [] });
+    } else if (pathname === "/api/v1/admin/notifications/failed-deliveries") {
+      await route.fulfill({ json: { content: [], page: 0, size: 25, totalElements: 0, totalPages: 0 } });
+    } else if (pathname === "/api/v1/admin/game-reminders") {
+      await route.fulfill({ json: { enabled: true, recipientMode: "REGISTERED_ONLY", intervals: [10], inAppEnabled: true, pushEnabled: false, quietHoursEnabled: false, quietTimezone: "UTC", frequencyLimitHours: 6, expirationMinutes: 30, schedulingRangeDays: 30 } });
     } else {
       await route.fulfill({
         status: 404,
@@ -66,6 +90,23 @@ test("all Admin routes render within the shared shell without touching applicati
     await expect(page.locator("#admin-main-content")).toBeVisible();
     await expect(page.getByRole("heading").first()).toBeVisible();
   }
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/notifications");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByText("Provider acceptance only; delivery is not confirmed.")).toBeVisible();
+  const notificationsPath = testInfo.outputPath("notifications-overview.png");
+  await mkdir(dirname(notificationsPath), { recursive: true });
+  await page.screenshot({ path: notificationsPath, fullPage: true });
+  await page.goto("/notifications/history");
+  await expect(page.getByRole("heading", { name: "Notification History" })).toBeVisible();
+  await expect(page.getByText("No notifications found.")).toBeVisible();
+  const historyPath = testInfo.outputPath("notifications-history.png");
+  await page.screenshot({ path: historyPath, fullPage: true });
+  await page.goto("/notifications/templates");
+  await expect(page.getByRole("heading", { name: "Templates" })).toBeVisible();
+  const templatesPath = testInfo.outputPath("notifications-templates.png");
+  await page.screenshot({ path: templatesPath, fullPage: true });
 
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Sign in to Sunset Bingo Admin" })).toBeVisible();

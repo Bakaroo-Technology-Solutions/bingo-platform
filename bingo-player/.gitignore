@@ -44,6 +44,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 /android/key.properties
+/android/app/google-services.json
 /android/*.jks
 /android/*.keystore
 

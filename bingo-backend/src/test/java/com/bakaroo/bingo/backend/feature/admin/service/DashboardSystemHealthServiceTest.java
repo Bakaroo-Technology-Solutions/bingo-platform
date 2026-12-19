@@ -73,7 +73,7 @@ class DashboardSystemHealthServiceTest {
                 .collect(Collectors.toMap(DashboardSystemHealthIndicator::id, Function.identity()));
 
         assertThat(indicators).containsKeys(
-                "BACKEND_API", "DATABASE", "GAME_DRAW_SCHEDULER", "OVERDUE_SESSIONS",
+                "BACKEND_API", "DATABASE", "GAME_DRAW_SCHEDULER", "GAME_REMINDER_SCHEDULER", "OVERDUE_SESSIONS",
                 "STALLED_LIVE_SESSIONS", "FAILED_SCHEDULED_OPERATIONS", "OVERDUE_WIN_CLAIMS",
                 "DELAYED_PRIZE_SETTLEMENTS", "FINANCIAL_RECONCILIATION", "NOTIFICATION_DELIVERY");
         assertThat(indicators.get("BACKEND_API").category()).isEqualTo(DashboardSystemHealthCategory.HEALTHY);
