@@ -215,8 +215,10 @@ describe("PlayerAppPage", () => {
     renderPage();
 
     const duration = await screen.findByRole("spinbutton", { name: "Session duration (hours)" });
+    await waitFor(() => expect(duration).not.toBeDisabled());
     expect(duration).toHaveValue(72);
     fireEvent.change(duration, { target: { value: "48" } });
+    await waitFor(() => expect(duration).toHaveValue(48));
     await user.click(screen.getByRole("button", { name: "Save sign-in duration" }));
 
     await waitFor(() => expect(savePlayerSessionDuration).toHaveBeenCalledWith(48));
