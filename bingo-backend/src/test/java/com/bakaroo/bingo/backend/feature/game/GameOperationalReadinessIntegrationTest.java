@@ -458,7 +458,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
         GameScheduledJobs restartedScheduler = new GameScheduledJobs(
                 games, liveDraws, gameDrawPolicyService, new ScheduledProcessHealthRegistry());
-        restartedScheduler.runLiveDrawSweep();
+        restartedScheduler.runAutomaticClaimSweep();
         WinClaim recovered = claims.findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
                 ticket, BingoPatternType.LINE, WinClaimStatus.PENDING_REVIEW).orElseThrow();
         assertEquals(WinClaimStatus.PENDING_REVIEW, recovered.getStatus());
@@ -470,7 +470,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
 
         new GameScheduledJobs(games, liveDraws, gameDrawPolicyService,
-                new ScheduledProcessHealthRegistry()).runLiveDrawSweep();
+                new ScheduledProcessHealthRegistry()).runAutomaticClaimSweep();
         assertEquals(1, claims.countBySessionId(session));
         ConflictException suspended = assertThrows(ConflictException.class,
                 () -> games.reviewWinClaim(recovered.getId(), new BingoUserPrincipal(admin),
