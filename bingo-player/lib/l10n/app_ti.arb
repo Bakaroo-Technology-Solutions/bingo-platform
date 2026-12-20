@@ -1018,5 +1018,7 @@
   "notificationFrequencyLimitDescription": "ብነፍሲ ወከፍ ምድብ ዘለዉ ኣማራጺ ሓበሬታታት ደረት ግበር። ኣገደስቲ ፋይናንሳዊ፣ ድሕነትን ልዑል ቅድሚያን ሓበሬታታት ኣይድንጉዩን።",
   "notificationFrequencyLimitOff": "ደረት የለን",
   "notificationFrequencyLimitHours": "ኣብ ነፍሲ ወከፍ {hours} ሰዓታት ሓደ ግዜ ጥራይ",
-  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}
+  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
+  "hideBalances": "ሚዛናት ሕባእ",
+  "showBalances": "ሚዛናት ኣርኢ"
 }

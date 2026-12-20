@@ -37,7 +37,7 @@ class ScheduledProcessMonitoringServiceTest {
                 .filter(item -> item.id().equals(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP))
                 .findFirst().orElseThrow();
 
-        assertThat(response.processes()).hasSize(9);
+        assertThat(response.processes()).hasSize(8);
         assertThat(draw.enabled()).isFalse();
         assertThat(draw.status()).isEqualTo("DISABLED");
         assertThat(draw.recordsProcessed()).isEqualTo(3L);

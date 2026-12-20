@@ -1148,17 +1148,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     }
   }
 
-  Future<void> _refreshClaims() async {
-    final claimPage = await _repository.getMyWinClaims(
-      page: 0,
-      size: _claimPageSize,
-    );
-    if (_disposed) {
-      return;
-    }
-    state = state.copyWith(claimPage: claimPage);
-  }
-
   void _bufferIncomingDraw(LiveDrawEvent event) {
     if (_disposed || event.sessionId != sessionId) {
       return;

@@ -288,8 +288,20 @@ class _NotificationPreferencesCardState
               l.notificationPreferencesDescription,
               style: theme.textTheme.bodySmall,
             ),
+            SwitchListTile.adaptive(
+              key: const ValueKey('notification-global-push-toggle'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.notificationPushTitle),
+              subtitle: Text(
+                _permissionGranted
+                    ? l.notificationPushPermissionGranted
+                    : l.notificationPushPermissionRequired,
+              ),
+              value: preferences.pushEnabled,
+              onChanged: _saving ? null : _setGlobalPush,
+            ),
           ],
-          if (!widget.compact && preferences.pushEnabled) ...[
+          if (!widget.compact) ...[
             const Divider(height: 8),
             for (final group in _categoryGroups.entries) ...[
               Padding(
@@ -373,11 +385,6 @@ class _NotificationPreferencesCardState
                     },
             ),
           ],
-          if (!widget.compact && !preferences.pushEnabled)
-            Text(
-              l.notificationPushDisabledDescription,
-              style: theme.textTheme.bodyMedium,
-            ),
           if (_error is String) ...[
             const SizedBox(height: 8),
             Text(

@@ -16,7 +16,6 @@ import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
-import 'package:bingo_player/src/features/profile/presentation/notification_preferences_card.dart';
 import 'package:bingo_player/src/features/profile/presentation/notification_preferences_screen.dart';
 import 'package:bingo_player/src/features/lobby/presentation/general_game_rules_screen.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
@@ -613,6 +612,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
+                      title: Text(localizations.hideBalances),
+                      value: preferences.hideBalances,
+                      onChanged: preferences.setHideBalances,
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
                       title: Text(localizations.notificationsTitle),
                       subtitle: Text(localizations.notificationsDescription),
                       value: preferences.notificationsEnabled,
@@ -661,10 +666,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              NotificationPreferencesCard(
-                key: ValueKey('notification-preferences-${session.user.id}'),
-                compact: true,
-                onManagePreferences: _openNotificationPreferences,
+              SectionCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  key: const ValueKey('profile-push-notification-options'),
+                  leading: const Icon(Icons.notifications_outlined),
+                  title: Text(localizations.notificationPreferencesTitle),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _openNotificationPreferences,
+                ),
               ),
               const SizedBox(height: 16),
               SectionCard(
@@ -1073,14 +1083,15 @@ class _ProfileIdentityCard extends StatelessWidget {
   }
 }
 
-class _ProfileBalanceCard extends StatelessWidget {
+class _ProfileBalanceCard extends ConsumerWidget {
   const _ProfileBalanceCard({required this.balance});
   final WalletBalance balance;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
+    final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
     final locale = Localizations.localeOf(context).languageCode;
     final number = NumberFormat(
       '#,##0.00',
@@ -1099,7 +1110,7 @@ class _ProfileBalanceCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                number.format(amount),
+                hideBalances ? '••••' : number.format(amount),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: highlight ? theme.colorScheme.primary : null,
@@ -1123,9 +1134,15 @@ class _ProfileBalanceCard extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(
-                Icons.account_balance_wallet_outlined,
-                color: theme.colorScheme.primary,
+              IconButton(
+                tooltip: hideBalances ? l.showBalances : l.hideBalances,
+                onPressed: () => ref
+                    .read(playerPreferencesProvider)
+                    .setHideBalances(!hideBalances),
+                icon: Icon(
+                  hideBalances ? Icons.visibility_off : Icons.visibility,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ],
           ),
@@ -1135,7 +1152,7 @@ class _ProfileBalanceCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                number.format(balance.totalBalance),
+                hideBalances ? '••••' : number.format(balance.totalBalance),
                 style: theme.textTheme.headlineLarge?.copyWith(
                   color: theme.colorScheme.onSurface,
                   fontWeight: FontWeight.w800,

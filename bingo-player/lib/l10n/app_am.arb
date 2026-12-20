@@ -1018,5 +1018,7 @@
   "notificationFrequencyLimitDescription": "በእያንዳንዱ ምድብ ያሉ አማራጭ ማሳወቂያዎችን ድግግሞሽ ይገድቡ። አስፈላጊ የፋይናንስ፣ የደህንነት እና ከፍተኛ ቅድሚያ ማሳወቂያዎች አይዘገዩም።",
   "notificationFrequencyLimitOff": "ገደብ የለም",
   "notificationFrequencyLimitHours": "ቢበዛ በየ{hours} ሰዓቱ አንድ ጊዜ",
-  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}
+  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
+  "hideBalances": "ቀሪ ሂሳቦችን ደብቅ",
+  "showBalances": "ቀሪ ሂሳቦችን አሳይ"
 }

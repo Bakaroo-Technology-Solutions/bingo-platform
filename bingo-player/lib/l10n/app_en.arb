@@ -975,7 +975,7 @@
       }
     }
   },
-  "notificationPreferencesTitle": "Push notifications",
+  "notificationPreferencesTitle": "Push notification",
   "notificationPreferencesDescription": "These choices control optional push alerts; admin rules may also disable them. Financial, ticket, claim, prize, account and security history always remains in your in-app inbox.",
   "notificationPreferencesLoadFailed": "Notification preferences could not be loaded.",
   "notificationPreferencesSaveFailed": "Your changes could not be saved. Try again.",
@@ -1018,5 +1018,7 @@
   "notificationFrequencyLimitDescription": "Limit how often optional alerts in each category are delivered. Important financial, security, and high-priority alerts are not delayed.",
   "notificationFrequencyLimitOff": "No limit",
   "notificationFrequencyLimitHours": "At most once every {hours} hours",
-  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}
+  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
+  "hideBalances": "Hide balances",
+  "showBalances": "Show balances"
 }
