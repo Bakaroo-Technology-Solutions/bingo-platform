@@ -1,8 +1,8 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyRequest;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -13,20 +13,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class PrizeSettlementPolicyService {
-    public record LockedPolicy(boolean enabled) {
+public class PrizeCreditControlService {
+    public record LockedControl(boolean creditingEnabled) {
     }
 
     private final JdbcTemplate jdbc;
     private final AuditLogService auditLogService;
 
-    public PrizeSettlementPolicyService(JdbcTemplate jdbc, AuditLogService auditLogService) {
+    public PrizeCreditControlService(JdbcTemplate jdbc, AuditLogService auditLogService) {
         this.jdbc = jdbc;
         this.auditLogService = auditLogService;
     }
 
     @Transactional(readOnly = true)
-    public PrizeSettlementPolicyResponse current() {
+    public PrizeCreditControlResponse current() {
         return jdbc.queryForObject("""
                 select enabled, version, updated_by_user_id, updated_at, update_reason
                 from prize_settlement_control where id = 1
@@ -36,14 +36,14 @@ public class PrizeSettlementPolicyService {
     }
 
     @Transactional
-    public PrizeSettlementPolicyResponse update(User actor, PrizeSettlementPolicyRequest request) {
-        PrizeSettlementPolicyResponse current = jdbc.queryForObject("""
+    public PrizeCreditControlResponse update(User actor, PrizeCreditControlRequest request) {
+        PrizeCreditControlResponse current = jdbc.queryForObject("""
                 select enabled, version, updated_by_user_id, updated_at, update_reason
                 from prize_settlement_control where id = 1 for update
                 """, (row, index) -> response(row.getBoolean("enabled"), row.getLong("version"),
                 nullableLong(row.getObject("updated_by_user_id")),
                 row.getTimestamp("updated_at").toInstant(), row.getString("update_reason")));
-        if (current.enabled() == request.enabled()) {
+        if (current.creditingEnabled() == request.creditingEnabled()) {
             return current;
         }
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -51,21 +51,21 @@ public class PrizeSettlementPolicyService {
                 update prize_settlement_control
                 set enabled = ?, version = version + 1, updated_by_user_id = ?, updated_at = ?, update_reason = ?
                 where id = 1
-                """, request.enabled(), actor.getId(), Timestamp.from(now), request.reason().trim());
-        auditLogService.record(actor, "UPDATE_PRIZE_SETTLEMENT_POLICY", "PRIZE_SETTLEMENT_POLICY", 1L,
+                """, request.creditingEnabled(), actor.getId(), Timestamp.from(now), request.reason().trim());
+        auditLogService.record(actor, "UPDATE_PRIZE_CREDIT_CONTROL", "PRIZE_CREDIT_CONTROL", 1L,
                 request.reason().trim(), null, Map.of(
-                        "enabled", request.enabled(),
-                        "previousEnabled", current.enabled(),
+                        "creditingEnabled", request.creditingEnabled(),
+                        "previousCreditingEnabled", current.creditingEnabled(),
                         "version", current.version() + 1));
-        return new PrizeSettlementPolicyResponse(request.enabled(), current.version() + 1, actor.getId(), now,
+        return new PrizeCreditControlResponse(request.creditingEnabled(), current.version() + 1, actor.getId(), now,
                 request.reason().trim());
     }
 
     @Transactional
-    public LockedPolicy lockCurrent() {
+    public LockedControl lockCurrent() {
         return jdbc.queryForObject(
                 "select enabled from prize_settlement_control where id = 1 for update",
-                (row, index) -> new LockedPolicy(row.getBoolean("enabled")));
+                (row, index) -> new LockedControl(row.getBoolean("enabled")));
     }
 
     @Transactional(readOnly = true)
@@ -75,9 +75,9 @@ public class PrizeSettlementPolicyService {
         return Boolean.TRUE.equals(enabled);
     }
 
-    private static PrizeSettlementPolicyResponse response(boolean enabled, long version, Long updatedBy,
+    private static PrizeCreditControlResponse response(boolean creditingEnabled, long version, Long updatedBy,
             Instant updatedAt, String reason) {
-        return new PrizeSettlementPolicyResponse(enabled, version, updatedBy, updatedAt, reason);
+        return new PrizeCreditControlResponse(creditingEnabled, version, updatedBy, updatedAt, reason);
     }
 
     private static Long nullableLong(Object value) {

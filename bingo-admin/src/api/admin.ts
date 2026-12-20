@@ -49,8 +49,8 @@ export interface ScheduledSessionStartPolicyResponse {
   changedAt: string;
 }
 
-export interface PrizeSettlementPolicyResponse {
-  enabled: boolean;
+export interface PrizeCreditControlResponse {
+  creditingEnabled: boolean;
   version: number;
   updatedBy: number | null;
   updatedAt: string;
@@ -226,17 +226,17 @@ export async function updateScheduledSessionStartPolicy(
   return data;
 }
 
-export async function prizeSettlementPolicy() {
-  const { data } = await http.get<PrizeSettlementPolicyResponse>(
-    "/api/v1/admin/game-policy/prize-settlement",
+export async function prizeCreditControl() {
+  const { data } = await http.get<PrizeCreditControlResponse>(
+    "/api/v1/admin/game-policy/prize-credit-control",
   );
   return data;
 }
 
-export async function updatePrizeSettlementPolicy(enabled: boolean, reason: string) {
-  const { data } = await http.put<PrizeSettlementPolicyResponse>(
-    "/api/v1/admin/game-policy/prize-settlement",
-    { enabled, reason },
+export async function updatePrizeCreditControl(creditingEnabled: boolean, reason: string) {
+  const { data } = await http.put<PrizeCreditControlResponse>(
+    "/api/v1/admin/game-policy/prize-credit-control",
+    { creditingEnabled, reason },
   );
   return data;
 }
@@ -927,6 +927,7 @@ export interface WinClaimResponse {
   settlementPath?: string | null;
   claimDeadline?: string | null;
   nextAction?: string;
+  prizeCreditEnabled: boolean;
   id: number;
   ticketId: number;
   sessionId: number;

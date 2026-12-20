@@ -15,7 +15,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementReposit
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
-import com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService;
+import com.bakaroo.bingo.backend.feature.game.service.PrizeCreditControlService;
 import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicketStatus;
 import com.bakaroo.bingo.backend.feature.support.entity.SupportTicket;
@@ -63,7 +63,7 @@ public class AdminReadService {
         private final BusinessProperties businessProperties;
         private final GameSnapshotMapper gameSnapshotMapper;
         private final GamePolicyProperties gamePolicyProperties;
-        private PrizeSettlementPolicyService prizeSettlementPolicy;
+        private PrizeCreditControlService prizeCreditControl;
 
         public AdminReadService(UserRepository userRepository,
                         WalletRepository walletRepository,
@@ -98,8 +98,8 @@ public class AdminReadService {
         }
 
         @Autowired(required = false)
-        public void setPrizeSettlementPolicy(PrizeSettlementPolicyService prizeSettlementPolicy) {
-                this.prizeSettlementPolicy = prizeSettlementPolicy;
+        public void setPrizeCreditControl(PrizeCreditControlService prizeCreditControl) {
+                this.prizeCreditControl = prizeCreditControl;
         }
 
         public AdminDashboardMetricsResponse dashboardMetrics(boolean includeFinancialBalance) {
@@ -333,7 +333,7 @@ public class AdminReadService {
                                 session.getSessionCapacitySnapshot(),
                                 ticketRepository.countBySessionId(session.getId()),
                                 drawEventRepository.countBySessionId(session.getId()),
-                                prizeSettlementPolicy != null && prizeSettlementPolicy.isEnabled(),
+                                prizeCreditControl != null && prizeCreditControl.isEnabled(),
                                 winClaimRepository.countBySessionId(session.getId()),
                                 supportTicketRepository.countByLinkedEntityTypeAndLinkedEntityId(
                                                 SupportLinkedEntityType.GAME_SESSION, session.getId()),

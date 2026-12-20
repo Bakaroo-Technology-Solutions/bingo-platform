@@ -329,16 +329,4 @@ class GameApi {
         .toSet();
   }
 
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/api/v1/tickets/$ticketId/win-claims',
-      data: {'claimedPattern': claimedPattern},
-      options: Options(headers: {'Idempotency-Key': idempotencyKey}),
-    );
-    return WinClaimRecord.fromJson(response.data ?? const <String, dynamic>{});
-  }
 }

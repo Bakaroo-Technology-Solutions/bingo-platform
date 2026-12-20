@@ -217,12 +217,12 @@ void main() {
       );
 
       await controller.start();
-      expect(controller.state.canSubmitClaim, false);
+      expect(controller.state.selectedTicketIsWinner, true);
       repo.session = _session(state: 'DRAWING');
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
       expect(controller.state.session?.state, 'DRAWING');
-      expect(controller.state.canSubmitClaim, true);
+      expect(controller.state.selectedTicketIsWinner, true);
       repo.session = _session(state: 'CLOSED');
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
@@ -230,7 +230,7 @@ void main() {
         controller.state.connectionState,
         LiveGameConnectionState.finished,
       );
-      expect(controller.state.canSubmitClaim, true);
+      expect(controller.state.selectedTicketIsWinner, true);
       final requestsAtClosure = repo.sessionRequests;
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
@@ -279,7 +279,7 @@ void main() {
       expect(controller.state.calledNumbers, [7]);
       expect(controller.state.selectedTicket?.id, 101);
       expect(controller.state.selectedClaimPattern, 'LINE');
-      expect(controller.state.canSubmitClaim, true);
+      expect(controller.state.selectedTicketIsWinner, true);
       expect(
         controller.state.connectionState,
         LiveGameConnectionState.finished,
@@ -314,7 +314,7 @@ void main() {
       expect(controller.state.isLoading, false);
       expect(controller.state.calledNumbers, [7]);
       expect(controller.state.selectedTicket?.id, 101);
-      expect(controller.state.canSubmitClaim, true);
+      expect(controller.state.selectedTicketIsWinner, true);
     },
   );
 
@@ -400,60 +400,6 @@ void main() {
     expect(controller.state.draws.map((event) => event.numberDrawn), [7]);
     expect(controller.state.session?.id, 42);
   });
-
-  test(
-    'reconnects and never announces a server-rejected claim as submitted',
-    () async {
-      final submittedClaims = <WinClaimRecord>[];
-      final repo = FakeLiveGameRepository(
-        session: _session(state: 'STARTED'),
-        ticketPage: _ticketPage(),
-        claimPage: _claimPage(),
-        drawResponses: {
-          0: [_draw(sequenceNo: 1, numberDrawn: 7)],
-          1: const [],
-        },
-        onSubmitClaim: (claim) {
-          submittedClaims.add(claim);
-        },
-      );
-      final transport = FakeLiveGameTransport();
-      final controller = LiveGameController(
-        sessionId: 42,
-        repository: repo,
-        readAuthSession: () => _authenticatedState(),
-        clearAuthSession: ({String? reason}) async {},
-        appConfig: const AppConfig(
-          apiBaseUrl: 'https://example.com',
-          apiBaseUrlLabel: 'API_BASE_URL',
-        ),
-        transport: transport,
-      );
-
-      await controller.start();
-      expect(transport.connectCount, 1);
-
-      transport.triggerDisconnect();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(transport.connectCount, 2);
-
-      controller.selectClaimPattern('FULL_HOUSE');
-      final outcome = await controller.submitClaim();
-      expect(outcome, ClaimSubmissionOutcome.notSubmitted);
-      expect(
-        controller.state.apiError?.code,
-        'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS',
-      );
-      expect(controller.state.infoMessage, isNot('CLAIM_SUBMITTED'));
-      await controller.refresh();
-
-      expect(submittedClaims, hasLength(1));
-      expect(submittedClaims.first.status, 'REJECTED');
-      expect(controller.state.claimPage?.content.first.status, 'REJECTED');
-      expect(controller.state.pendingClaimIdempotencyKey, isNull);
-    },
-  );
 
   test(
     'pauses the live connection in background and resyncs on resume',
@@ -582,14 +528,12 @@ class FakeLiveGameRepository implements LiveGameRepository {
     required this.ticketPage,
     required this.claimPage,
     required this.drawResponses,
-    this.onSubmitClaim,
   }) : _claims = List<WinClaimRecord>.from(claimPage.content);
 
   GameSession session;
   final PageResult<TicketResponse> ticketPage;
   final PageResult<WinClaimRecord> claimPage;
   final Map<int?, List<LiveDrawEvent>> drawResponses;
-  final void Function(WinClaimRecord claim)? onSubmitClaim;
   final List<int?> drawRequests = <int?>[];
   final List<WinClaimRecord> _claims;
   Object? getSessionError;
@@ -670,39 +614,6 @@ class FakeLiveGameRepository implements LiveGameRepository {
     expectedTicketPrice: expectedTicketPrice,
     expectedCurrency: expectedCurrency,
   );
-
-  @override
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) async {
-    final claim = WinClaimRecord(
-      id: 501,
-      ticketId: ticketId,
-      sessionId: session.id,
-      claimantId: 7,
-      claimedPattern: claimedPattern,
-      status: 'REJECTED',
-      serverValidationPassed: false,
-      serverValidationCode: 'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS',
-      serverValidationMessage:
-          'The ticket does not satisfy the claimed pattern at the recorded draw sequence',
-      drawSequenceSnapshot: 1,
-      calledNumbersSnapshot: const [7],
-      evidenceJson: '{}',
-      operationId: idempotencyKey,
-      reviewNote: null,
-      reviewedBy: null,
-      reviewedAt: null,
-      entitlementId: null,
-      createdAt: DateTime.utc(2026, 1, 1),
-      updatedAt: DateTime.utc(2026, 1, 1),
-    );
-    _claims.insert(0, claim);
-    onSubmitClaim?.call(claim);
-    return claim;
-  }
 }
 
 class FakeLiveGameTransport implements LiveGameTransport {

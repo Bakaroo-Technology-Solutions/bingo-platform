@@ -126,7 +126,7 @@ class WinClaimRecord {
     this.settlementPath,
     this.claimDeadline,
     this.nextAction,
-    this.settlementEnabled = true,
+    this.prizeCreditEnabled = true,
   });
 
   final int id;
@@ -153,7 +153,7 @@ class WinClaimRecord {
   final String? settlementPath;
   final DateTime? claimDeadline;
   final String? nextAction;
-  final bool settlementEnabled;
+  final bool prizeCreditEnabled;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -189,7 +189,7 @@ class WinClaimRecord {
         json['claimDeadline']?.toString() ?? '',
       ),
       nextAction: json['nextAction']?.toString(),
-      settlementEnabled: jsonBool(json['settlementEnabled']),
+      prizeCreditEnabled: jsonBool(json['prizeCreditEnabled']),
       createdAt:
           tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),

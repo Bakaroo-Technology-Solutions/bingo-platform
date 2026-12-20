@@ -85,23 +85,20 @@ void main() {
     },
   );
 
-  test(
-    'win claim exposes the player-safe effective prize-settlement state',
-    () {
-      final claim = WinClaimRecord.fromJson({
-        'id': 9,
-        'ticketId': 2,
-        'sessionId': 3,
-        'claimantId': 4,
-        'claimedPattern': 'LINE',
-        'status': 'APPROVED',
-        'serverValidationPassed': true,
-        'drawSequenceSnapshot': 10,
-        'settlementEnabled': false,
-      });
-      expect(claim.settlementEnabled, isFalse);
-    },
-  );
+  test('win claim exposes the player-safe prize-credit state', () {
+    final claim = WinClaimRecord.fromJson({
+      'id': 9,
+      'ticketId': 2,
+      'sessionId': 3,
+      'claimantId': 4,
+      'claimedPattern': 'LINE',
+      'status': 'APPROVED',
+      'serverValidationPassed': true,
+      'drawSequenceSnapshot': 10,
+      'prizeCreditEnabled': false,
+    });
+    expect(claim.prizeCreditEnabled, isFalse);
+  });
 
   group('WalletApi direct HTTP client contract', () {
     test('loads player-scoped effective withdrawal limits', () async {
@@ -593,12 +590,9 @@ void main() {
           },
         ]);
 
-        final result = await GameApi(dio).purchaseTickets(
-          7,
-          2,
-          'stable-batch-key',
-          strategy: 'sequential',
-        );
+        final result = await GameApi(
+          dio,
+        ).purchaseTickets(7, 2, 'stable-batch-key', strategy: 'sequential');
 
         expect(result.tickets.map((ticket) => ticket.id), [54, 55]);
         expect(
@@ -664,8 +658,12 @@ void main() {
         );
 
         expect(adapter.requests, hasLength(2));
-        expect(adapter.requests.map((request) => request.headers['X-Expected-Ticket-Price']),
-            ['7.50', '7.50']);
+        expect(
+          adapter.requests.map(
+            (request) => request.headers['X-Expected-Ticket-Price'],
+          ),
+          ['7.50', '7.50'],
+        );
         expect(
           adapter.requests.map(
             (request) => request.headers['X-Expected-Currency'],

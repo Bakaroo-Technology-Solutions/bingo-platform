@@ -24,8 +24,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSettlementReconciliationResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyRequest;
-import com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest;
+import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditRecoveryRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.SessionWinnerResponse;
@@ -41,7 +42,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementReposit
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.service.GameDrawPolicyService;
 import com.bakaroo.bingo.backend.feature.game.service.GameSettlementReconciliationService;
-import com.bakaroo.bingo.backend.feature.game.service.PrizeSettlementPolicyService;
+import com.bakaroo.bingo.backend.feature.game.service.PrizeCreditControlService;
 import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
@@ -78,7 +79,7 @@ public class AdminGameController {
     private final PrivateGamePolicyService privateGamePolicy;
     private final BingoGameService bingoGameService;
     private final PrizeEntitlementRepository prizeEntitlementRepository;
-    private final PrizeSettlementPolicyService prizeSettlementPolicy;
+    private final PrizeCreditControlService prizeCreditControl;
     private final GameSettlementReconciliationService settlementReconciliation;
     private GameDrawPolicyService gameDrawPolicyService;
 
@@ -88,14 +89,14 @@ public class AdminGameController {
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy,
             ScheduledSessionStartPolicyService scheduledSessionStartPolicy,
             PrivateGamePolicyService privateGamePolicy,
-            PrizeSettlementPolicyService prizeSettlementPolicy,
+            PrizeCreditControlService prizeCreditControl,
             GameSettlementReconciliationService settlementReconciliation) {
         this.policy = policy;
         this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.privateGamePolicy = privateGamePolicy;
         this.bingoGameService = bingoGameService;
         this.prizeEntitlementRepository = prizeEntitlementRepository;
-        this.prizeSettlementPolicy = prizeSettlementPolicy;
+        this.prizeCreditControl = prizeCreditControl;
         this.settlementReconciliation = settlementReconciliation;
     }
 
@@ -116,18 +117,30 @@ public class AdminGameController {
         return scheduledSessionStartPolicy.current();
     }
 
-    @GetMapping("/game-policy/prize-settlement")
+    @GetMapping("/game-policy/prize-credit-control")
     @PreAuthorize("hasRole('ADMIN')")
-    public PrizeSettlementPolicyResponse prizeSettlementPolicy() {
-        return prizeSettlementPolicy.current();
+    public PrizeCreditControlResponse prizeCreditControl() {
+        return prizeCreditControl.current();
     }
 
-    @PutMapping("/game-policy/prize-settlement")
+    @PutMapping("/game-policy/prize-credit-control")
     @PreAuthorize("hasRole('ADMIN')")
-    public PrizeSettlementPolicyResponse updatePrizeSettlementPolicy(
+    public PrizeCreditControlResponse updatePrizeCreditControl(
             @AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody PrizeSettlementPolicyRequest request) {
-        return prizeSettlementPolicy.update(principal.getUser(), request);
+            @Valid @RequestBody PrizeCreditControlRequest request) {
+        return prizeCreditControl.update(principal.getUser(), request);
+    }
+
+    @PostMapping("/prize-entitlements/{id}/recover-credit")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PrizeEntitlementResponse> recoverHistoricalPrizeCredit(
+            @PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PrizeCreditRecoveryRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PrizeEntitlementResponse> result = bingoGameService.recoverHistoricalPrizeCredit(
+                id, principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/sessions/{sessionId}/settlement-reconciliation")
@@ -420,7 +433,7 @@ public class AdminGameController {
                 entitlement.getSettledAt(),
                 entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId(),
                 entitlement.getSettlementReference(),
-                entitlement.getSettlementNote(), prizeSettlementPolicy.isEnabled());
+                entitlement.getSettlementNote(), prizeCreditControl.isEnabled());
     }
 
     private String normalizeQuery(String query) {
