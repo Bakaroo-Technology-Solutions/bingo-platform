@@ -36,5 +36,5 @@ public record WinClaimResponse(
         PrizeSettlementPath settlementPath,
         Instant claimDeadline,
         String nextAction,
-        boolean settlementEnabled) {
+        boolean prizeCreditEnabled) {
 }

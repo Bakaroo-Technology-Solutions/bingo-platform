@@ -41,7 +41,7 @@ import { WinningTicketCard } from "../../components/WinningTicketCard";
 import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export type EntitlementReference = {
-  kind: "player" | "claim" | "credit" | "session" | "ticket";
+  kind: "player" | "claim" | "entitlement" | "session" | "ticket";
   id: number;
   winningClaimId?: number;
 };
@@ -186,7 +186,7 @@ function detailFields(
       },
       { label: t("Reviewed at"), value: formatDate(claim.reviewedAt, t) },
       {
-        label: t("Wallet credit ID"),
+        label: t("Prize entitlement ID"),
         value:
           claim.entitlementId == null
             ? t("Not available")
@@ -235,10 +235,10 @@ function detailFields(
     ];
   }
 
-  if (reference.kind === "credit") {
+  if (reference.kind === "entitlement") {
     const entitlement = record as PrizeEntitlementResponse;
     return [
-      { label: t("Wallet credit ID"), value: String(entitlement.id) },
+      { label: t("Prize entitlement ID"), value: String(entitlement.id) },
       { label: t("Claim ID"), value: String(entitlement.winClaimId) },
       {
         label: t("Player"),
@@ -294,7 +294,7 @@ export function EntitlementReferenceDialog({
           return playerDetail(reference.id);
         case "claim":
           return adminWinClaimDetail(reference.id);
-        case "credit":
+        case "entitlement":
           return adminPrizeEntitlement(reference.id);
         case "session":
           return adminSessionDetail(reference.id);
@@ -305,14 +305,14 @@ export function EntitlementReferenceDialog({
     enabled: reference != null,
   });
   const creditClaimId =
-    reference?.kind === "credit" && detailQuery.data
+    reference?.kind === "entitlement" && detailQuery.data
       ? (detailQuery.data as PrizeEntitlementResponse).winClaimId
       : null;
   const creditClaimQuery = useQuery({
     queryKey: ["entitlement-credit-claim", creditClaimId],
     queryFn: () => {
       if (creditClaimId == null) {
-        throw new Error("A wallet credit claim is required");
+        throw new Error("A prize entitlement claim is required");
       }
       return adminWinClaimDetail(creditClaimId);
     },
@@ -327,8 +327,8 @@ export function EntitlementReferenceDialog({
     ? t(
         reference.kind === "claim"
           ? "Claim"
-          : reference.kind === "credit"
-            ? "Wallet credit"
+          : reference.kind === "entitlement"
+            ? "Prize entitlement"
             : reference.kind === "player"
             ? "Player"
             : reference.kind === "session"
@@ -394,7 +394,7 @@ export function EntitlementReferenceDialog({
             )}
           </Alert>
         ) : null}
-        {reference?.kind === "credit" && creditClaimQuery.error ? (
+        {reference?.kind === "entitlement" && creditClaimQuery.error ? (
           <Alert
             severity="error"
             action={

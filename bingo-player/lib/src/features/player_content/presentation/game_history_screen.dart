@@ -268,7 +268,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
             if (claims.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text(
-                'My prize claims',
+                l.myPrizeClaims,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -285,14 +285,16 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                     ),
                     subtitle: Text(
                       [
-                        'Status: ${claim.prizeStatus ?? claim.status}',
-                        if (claim.serverValidationPassed &&
-                            claim.prizeStatus == 'PENDING' &&
-                            !claim.settlementEnabled)
-                          l.prizeSettlementPaused,
-                        if (claim.claimDeadline != null)
-                          'Claim deadline: ${EthiopianDateTime.dateTime(claim.claimDeadline!, languageCode: Localizations.localeOf(context).languageCode)}',
-                        'Next action: ${(claim.nextAction ?? 'NO_ACTION').replaceAll('_', ' ').toLowerCase()}',
+                        l.claimStatus(claim.prizeStatus ?? claim.status),
+                        if (!claim.prizeCreditEnabled &&
+                            (claim.status == 'PENDING_REVIEW' ||
+                                claim.prizeStatus == 'PENDING'))
+                          l.prizeCreditSuspended,
+                        l.claimNextAction(
+                          (claim.nextAction ?? 'NO_ACTION')
+                              .replaceAll('_', ' ')
+                              .toLowerCase(),
+                        ),
                       ].join('\n'),
                     ),
                     isThreeLine: true,

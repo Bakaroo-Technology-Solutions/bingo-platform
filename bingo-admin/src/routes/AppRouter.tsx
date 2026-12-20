@@ -106,9 +106,9 @@ const ScheduledSessionStartPolicyPage = lazy(() =>
     default: module.ScheduledSessionStartPolicyPage,
   })),
 );
-const PrizeSettlementPolicyPage = lazy(() =>
-  import("../features/game/PrizeSettlementPolicyPage").then((module) => ({
-    default: module.PrizeSettlementPolicyPage,
+const PrizeCreditControlPage = lazy(() =>
+  import("../features/finance/PrizeCreditControlPage").then((module) => ({
+    default: module.PrizeCreditControlPage,
   })),
 );
 const PrivateGamePolicyPage = lazy(() =>
@@ -225,9 +225,9 @@ export function AppRouter() {
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
               <Route path="finance/ledger" element={<FinancialLedgerPage />} />
+              <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
               <Route path="wallet/telebirr-numbers" element={<Navigate to="/player-app?tab=telebirr" replace />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
-              <Route path="game-policy/prize-settlement" element={<PrizeSettlementPolicyPage />} />
               <Route path="game-policy/private-games" element={<PrivateGamePolicyPage />} />
               <Route path="game-policy/draw" element={<GameDrawSettingsPage />} />
             </Route>

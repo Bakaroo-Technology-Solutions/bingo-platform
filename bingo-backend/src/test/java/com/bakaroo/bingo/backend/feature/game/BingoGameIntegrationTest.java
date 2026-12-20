@@ -640,9 +640,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Idempotency-Key", "claim-1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new WinClaimRequest(BingoPatternType.LINE))))
-                                .andExpect(status().isCreated())
-                                .andExpect(jsonPath("$.serverValidationPassed").value(true))
-                                .andExpect(jsonPath("$.status").value("PENDING_REVIEW"));
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("WIN_CLAIMS_AUTOMATIC"));
+
+                assertEquals(1, bingoGameService.submitAutomaticWinClaimsForSweep());
 
                 mockMvc.perform(get("/api/v1/me/unclaimed-wins")
                                 .header("Authorization", "Bearer " + playerToken))
@@ -655,7 +656,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new WinClaimRequest(BingoPatternType.LINE))))
                                 .andExpect(status().isConflict())
-                                .andExpect(jsonPath("$.code").value("DUPLICATE_WIN_CLAIM"));
+                                .andExpect(jsonPath("$.code").value("WIN_CLAIMS_AUTOMATIC"));
 
                 int additionalNumber = java.util.stream.IntStream.rangeClosed(1, 75)
                                 .filter(number -> !winningNumbers.contains(number))
@@ -674,7 +675,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new WinClaimRequest(BingoPatternType.LINE))))
                                 .andExpect(status().isConflict())
-                                .andExpect(jsonPath("$.code").value("DUPLICATE_WIN_CLAIM"));
+                                .andExpect(jsonPath("$.code").value("WIN_CLAIMS_AUTOMATIC"));
                 drawEventRepository.delete(laterDraw);
 
                 WinClaimRequest fullHouseBeforeDraws = new WinClaimRequest(BingoPatternType.FULL_HOUSE);
@@ -683,10 +684,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Idempotency-Key", "claim-invalid")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(fullHouseBeforeDraws)))
-                                .andExpect(status().isNotFound())
-                                .andExpect(jsonPath("$.code").value("TICKET_NOT_FOUND"));
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("WIN_CLAIMS_AUTOMATIC"));
 
-                var claim = winClaimRepository.findAll().get(0);
+                var claim = winClaimRepository.findBySessionIdOrderByCreatedAtDesc(session.id()).getFirst();
                 Wallet walletBeforePrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 BigDecimal transferableBeforePrize = walletBeforePrize.getAvailableBalance();
                 BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
@@ -1541,19 +1542,19 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void aServerRejectedClaimCannotBeApprovedOrPaid() {
+        void playersCannotCreateClaimsManuallyOrTriggerAwardSideEffects() {
                 var room = bingoGameService.createRoom(roomRequest("Unverified claim room", 5, 2, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
                 var admin = new BingoUserPrincipal(userRepository.findById(adminUser.getId()).orElseThrow());
                 var purchased = bingoGameService.purchaseTicket(session.id(), player, "unverified-claim-ticket");
                 bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
-                var failure = bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
-                                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key");
-                assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", failure.body().serverValidationCode());
-                assertFalse(failure.body().serverValidationPassed());
-                assertEquals(WinClaimStatus.FAILED_SERVER_VALIDATION, winClaimRepository.findAll().getFirst().getStatus());
-                assertEquals(1, notificationCount("WIN_CLAIM_VALIDATION_FAILED", playerOne.getId()));
+                var failure = assertThrows(ConflictException.class, () ->
+                        bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
+                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key"));
+                assertEquals("WIN_CLAIMS_AUTOMATIC", failure.getCode());
+                assertTrue(winClaimRepository.findAll().isEmpty());
+                assertEquals(0, notificationCount("WIN_CLAIM_VALIDATION_FAILED", playerOne.getId()));
                 assertTrue(prizeEntitlementRepository.findAll().isEmpty());
                 assertTrue(walletTransactionRepository.findAll().stream().noneMatch(transaction ->
                                 transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT));
@@ -1769,13 +1770,14 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                         draw.setSequenceNo(++sequence); draw.setNumberDrawn(number); draw.setDrawnAt(Instant.now());
                         draw.setOperationId(java.util.UUID.randomUUID().toString()); drawEventRepository.save(draw);
                 }
-                var claim = bingoGameService.submitWinClaim(ticket.getId(), player, new WinClaimRequest(BingoPatternType.LINE), "review-claim").body();
-                assertEquals(1, notificationCount("WIN_CLAIM_SUBMITTED", playerOne.getId()));
+                assertEquals(1, bingoGameService.submitAutomaticWinClaimsForSweep());
+                var claim = winClaimRepository.findBySessionIdOrderByCreatedAtDesc(session.id()).getFirst();
+                assertEquals(1, notificationCount("AUTOMATIC_WIN_CLAIM_SUBMITTED", playerOne.getId()));
                 ExecutorService workers = Executors.newFixedThreadPool(2);
                 CountDownLatch ready = new CountDownLatch(2), go = new CountDownLatch(1);
                 java.util.concurrent.Callable<String> decision = () -> {
                         ready.countDown(); go.await(5, TimeUnit.SECONDS);
-                        try { bingoGameService.reviewWinClaim(claim.id(), admin, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
+                        try { bingoGameService.reviewWinClaim(claim.getId(), admin, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
                         catch (ConflictException failure) { return failure.getCode(); }
                 };
                 try {

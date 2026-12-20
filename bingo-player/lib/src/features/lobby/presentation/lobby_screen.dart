@@ -800,10 +800,6 @@ class _CompletedGameCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    final claimDeadline =
-        session?.endedAt != null && session?.claimWindowSeconds != null
-        ? session!.endedAt!.add(Duration(seconds: session!.claimWindowSeconds!))
-        : null;
     final claimSummaries = claims
         .map(
           (claim) => (
@@ -816,13 +812,9 @@ class _CompletedGameCard extends StatelessWidget {
         .toList();
     final theme = Theme.of(context);
     final fallbackStatus = unclaimedWin
-        ? claimDeadline != null
-              ? '${localizations.claimAvailableUntil} · ${EthiopianDateTime.deviceDateTime(claimDeadline, languageCode: Localizations.localeOf(context).languageCode)}'
-              : localizations.claimAvailable
+        ? localizations.automaticClaimProcessing
         : localizations.completedGamesFilter;
-    final action = unclaimedWin
-        ? localizations.claimPrize
-        : localizations.viewGame;
+    final action = localizations.viewGame;
     return Card(
       key: ValueKey('completed-game-$sessionId'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -899,13 +891,6 @@ class _CompletedGameCard extends StatelessWidget {
                                 ),
                               ],
                       ),
-                      if (unclaimedWin)
-                        Text(
-                          localizations.claimPrize,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
                     ],
                   ),
                 ),

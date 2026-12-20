@@ -110,24 +110,29 @@ class AdminGameAuthorizationTest {
     }
 
     @Test
-    void supportCannotReadOrChangePrizeSettlementPolicy() throws NoSuchMethodException {
+    void supportCannotReadOrChangePrizeCreditControl() throws NoSuchMethodException {
         authenticate("ROLE_SUPPORT");
         AdminGameController controller = context.getBean(AdminGameController.class);
 
-        assertThatThrownBy(controller::prizeSettlementPolicy).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> controller.updatePrizeSettlementPolicy(null, null))
+        assertThatThrownBy(controller::prizeCreditControl).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.updatePrizeCreditControl(null, null))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> controller.settlementReconciliation(17L))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThat(AdminGameController.class.getMethod("prizeSettlementPolicy")
+        assertThat(AdminGameController.class.getMethod("prizeCreditControl")
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
                 .isEqualTo("hasRole('ADMIN')");
         assertThat(AdminGameController.class.getMethod("settlementReconciliation", Long.class)
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
                 .isEqualTo("hasRole('ADMIN')");
-        assertThat(AdminGameController.class.getMethod("updatePrizeSettlementPolicy",
+        assertThat(AdminGameController.class.getMethod("updatePrizeCreditControl",
                 BingoUserPrincipal.class,
-                com.bakaroo.bingo.backend.feature.game.dto.PrizeSettlementPolicyRequest.class)
+                com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+        assertThat(AdminGameController.class.getMethod("recoverHistoricalPrizeCredit", Long.class,
+                BingoUserPrincipal.class,
+                com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditRecoveryRequest.class, String.class)
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
                 .isEqualTo("hasRole('ADMIN')");
     }
