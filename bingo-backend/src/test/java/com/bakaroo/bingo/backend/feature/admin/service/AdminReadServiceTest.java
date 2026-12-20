@@ -162,9 +162,10 @@ class AdminReadServiceTest {
         when(userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE)).thenReturn(1L);
         when(supportTicketRepository.countByStatusIn(List.of(
                 SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS))).thenReturn(1L);
-        when(depositClaimRepository.countByStatusIn(List.of(
-                DepositClaimStatus.PENDING, DepositClaimStatus.COMPLETION_PENDING))).thenReturn(0L);
+        when(depositClaimRepository.countByStatus(DepositClaimStatus.PENDING)).thenReturn(2L);
+        when(depositClaimRepository.countByStatus(DepositClaimStatus.COMPLETION_PENDING)).thenReturn(1L);
         when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING)).thenReturn(3L);
+        when(withdrawalRequestRepository.countByStatus(WithdrawalStatus.COMPLETION_PENDING)).thenReturn(4L);
         when(winClaimRepository.countByStatus(WinClaimStatus.PENDING_REVIEW)).thenReturn(0L);
         when(gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
                 List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(1L);
@@ -172,8 +173,12 @@ class AdminReadServiceTest {
         var metrics = service.dashboardMetrics(true);
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
+        assertThat(metrics.pendingDepositReviews()).isEqualTo(2L);
+        assertThat(metrics.depositsAwaitingConfirmation()).isEqualTo(1L);
+        assertThat(metrics.openDepositReviews()).isEqualTo(3L);
         assertThat(metrics.supportTicketsNeedingResponse()).isEqualTo(1L);
         assertThat(metrics.pendingWithdrawals()).isEqualTo(3L);
+        assertThat(metrics.withdrawalsAwaitingConfirmation()).isEqualTo(4L);
         assertThat(metrics.playerWalletBalanceTotal()).isEqualTo(new BigDecimal("50.00"));
         verify(userRepository, never()).findAll();
         verify(supportTicketRepository, never()).findAll();

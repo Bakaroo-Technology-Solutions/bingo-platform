@@ -108,6 +108,7 @@ describe("AppShell", () => {
   });
 
   it("renders grouped navigation and the current user menu", async () => {
+    vi.useRealTimers();
     const queryClient = new QueryClient();
 
     render(
@@ -140,7 +141,7 @@ describe("AppShell", () => {
       }
     }
     expect(screen.getAllByRole("link", { name: "Admin users" })[0]).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Player app" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Player app settings" })[0]).toHaveAttribute(
       "href",
       "/player-app",
     );
@@ -148,6 +149,18 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Private game policy" })[0]).toHaveAttribute(
       "href",
       "/game-policy/private-games",
+    );
+    expect(screen.getAllByRole("link", { name: "Prize credit control" })[0]).toHaveAttribute(
+      "href",
+      "/finance/prize-credit-control",
+    );
+    expect(screen.getAllByRole("link", { name: "Game draw settings" })[0]).toHaveAttribute(
+      "href",
+      "/game-policy/draw",
+    );
+    expect(screen.getAllByRole("link", { name: "Scheduled Processes" })[0]).toHaveAttribute(
+      "href",
+      "/scheduled-processes",
     );
     expect(screen.getAllByRole("link", { name: "Dashboard" })[0]).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Sessions" })[0]).toHaveAttribute("href", "/sessions");

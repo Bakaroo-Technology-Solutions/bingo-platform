@@ -157,12 +157,10 @@ public class NotificationEventService {
             return statement;
         }, keyHolder);
         long notificationId = keyHolder.getKey().longValue();
-        for (Long userId : recipients) {
-            jdbc.update("""
-                    insert ignore into notification_recipients(notification_id, user_id, created_at)
-                    values (?, ?, ?)
-                    """, notificationId, userId, Timestamp.from(now));
-        }
+        jdbc.batchUpdate("""
+                insert ignore into notification_recipients(notification_id, user_id, created_at)
+                values (?, ?, ?)
+                """, recipients.stream().map(userId -> new Object[] {notificationId, userId, Timestamp.from(now)}).toList());
         return notificationId;
     }
 
@@ -183,7 +181,7 @@ public class NotificationEventService {
         long eventId;
         try {
             eventId = events.insert(key, "ANNOUNCEMENT_PUBLISHED", NotificationCategory.ANNOUNCEMENT,
-                    NotificationPriority.NORMAL, "{}", Instant.now());
+                    NotificationPriority.NORMAL, "{\"audience\":\"ACTIVE_PLAYERS\"}", Instant.now());
         } catch (DuplicateKeyException duplicate) {
             return;
         }
@@ -204,10 +202,6 @@ public class NotificationEventService {
             statement.setTimestamp(7, Timestamp.from(content.createdAt()));
             return statement;
         }, keyHolder);
-        jdbc.update("""
-                insert ignore into notification_recipients(notification_id, user_id, read_at, created_at)
-                select ?, ur.user_id, null, ? from user_roles ur where ur.role = 'PLAYER'
-                """, keyHolder.getKey().longValue(), Timestamp.from(content.createdAt()));
     }
 
     private record AnnouncementContent(String titleEn, String titleAm, String bodyEn, String bodyAm,

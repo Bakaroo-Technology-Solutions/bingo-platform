@@ -64,6 +64,7 @@ const claim: WinClaimResponse = {
   entitlementId: null,
   createdAt: "2026-10-20T15:07:22Z",
   updatedAt: "2026-10-20T15:07:22Z",
+  prizeCreditEnabled: true,
 };
 
 const session: GameSessionResponse = {
@@ -185,6 +186,15 @@ describe("WinClaimReviewPage", () => {
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
+  it("blocks approval while prize credits are suspended but leaves rejection available", async () => {
+    adminWinClaimDetailMock.mockResolvedValue({ ...claim, prizeCreditEnabled: false });
+    renderReviewPage();
+
+    expect(await screen.findByText(/cannot be approved until an Admin resumes crediting/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled());
+  });
+
   it("requires a rejection reason from the dropdown", async () => {
     const user = userEvent.setup();
     rejectWinClaimMock.mockResolvedValue({ ...claim, status: "REJECTED" });
@@ -235,7 +245,7 @@ describe("WinClaimReviewPage", () => {
         idempotencyKey: expect.any(String),
       });
     });
-    await user.click(await screen.findByRole("button", { name: "View wallet credit #24" }));
+    await user.click(await screen.findByRole("button", { name: "View prize entitlement #24" }));
     expect(await screen.findByText("credit-operation-24")).toBeInTheDocument();
     const creditDialog = screen.getByRole("dialog");
     expect(within(creditDialog).getByText("Test Player")).toBeInTheDocument();

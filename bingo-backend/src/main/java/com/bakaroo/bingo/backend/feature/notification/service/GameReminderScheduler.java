@@ -26,7 +26,7 @@ public class GameReminderScheduler {
     public static final String HEALTH_KEY = "game-reminder-dispatch";
     private static final int BATCH = 200;
     private static final int RECIPIENT_BATCH = 500;
-    private static final int RECIPIENT_PAGE_BUDGET = 100;
+    private static final int RECIPIENT_PAGE_BUDGET = 10;
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z");
     private final JdbcTemplate jdbc;
     private final NotificationEventService events;
@@ -60,6 +60,8 @@ public class GameReminderScheduler {
                 rs.getString("session_name"), rs.getLong("room_id"), rs.getString("room_name"), rs.getBoolean("private_room"),
                 rs.getBoolean("room_active"), rs.getString("recipient_mode"),rs.getString("room_timezone")), settings.mode(),settings.cursor(),Timestamp.from(now), Timestamp.from(horizon), BATCH);
         int[] pageBudget={RECIPIENT_PAGE_BUDGET};
+        long resumeCursor = settings.cursor();
+        boolean partialSession = false;
         for (Session session : sessions) {
             List<Integer> intervals = jdbc.query("select minutes_before from game_reminder_intervals where enabled=1 order by minutes_before",
                     (rs, n) -> rs.getInt(1));
@@ -69,11 +71,12 @@ public class GameReminderScheduler {
                 materializeRecipientPage(session,minutes,reminderAt,"REGISTERED",pageBudget);
                 if(!session.privateRoom() && "REGISTERED_AND_OPTED_IN_PUBLIC".equals(session.recipientMode()))
                     materializeRecipientPage(session,minutes,reminderAt,"PUBLIC",pageBudget);
-                if(pageBudget[0]==0) break;
+                if(pageBudget[0]==0) { partialSession=true; resumeCursor=session.id()-1; break; }
             }
-            if(pageBudget[0]==0) break;
+            if(pageBudget[0]==0) { partialSession=true; resumeCursor=session.id()-1; break; }
+            resumeCursor=session.id();
         }
-        long nextCursor=sessions.size()<BATCH?0:sessions.getLast().id();
+        long nextCursor=partialSession?resumeCursor:(sessions.size()<BATCH?0:resumeCursor);
         jdbc.update("update game_reminder_settings set materialize_cursor_session_id=? where id=1",nextCursor);
     }
 
@@ -123,9 +126,12 @@ public class GameReminderScheduler {
         if(cursors.isEmpty() || cursors.getFirst()[1]==1) return;
         long afterUserId=cursors.getFirst()[0];
         String query="REGISTERED".equals(audience)?"""
-                select distinct t.owner_id from bingo_tickets t join users u on u.id=t.owner_id and u.status='ACTIVE'
-                join user_roles ur on ur.user_id=u.id and ur.role='PLAYER'
-                where t.session_id=? and t.owner_id>? order by t.owner_id limit ?
+                select u.id from users u join user_roles ur on ur.user_id=u.id and ur.role='PLAYER'
+                where u.status='ACTIVE' and u.id>? and (
+                    exists(select 1 from bingo_tickets t where t.session_id=? and t.owner_id=u.id)
+                    or exists(select 1 from private_game_members gm join bingo_sessions ps on ps.room_id=gm.room_id
+                        where ps.id=? and gm.player_id=u.id))
+                order by u.id limit ?
                 """:"""
                 select distinct p.user_id from player_game_reminder_preferences p
                 join users u on u.id=p.user_id and u.status='ACTIVE'
@@ -137,7 +143,7 @@ public class GameReminderScheduler {
                 order by p.user_id limit ?
                 """;
         List<Long> args="REGISTERED".equals(audience)
-                ?jdbc.query(query,(rs,n)->rs.getLong(1),s.id(),afterUserId,RECIPIENT_BATCH)
+                ?jdbc.query(query,(rs,n)->rs.getLong(1),afterUserId,s.id(),s.id(),RECIPIENT_BATCH)
                 :jdbc.query(query,(rs,n)->rs.getLong(1),s.roomId(),afterUserId,s.id(),RECIPIENT_BATCH);
         if(args.isEmpty()) {
             jdbc.update("update game_reminder_audience_cursors set complete=1,updated_at=? where game_session_id=? and session_version=? "
@@ -181,7 +187,10 @@ public class GameReminderScheduler {
                 select n.id,n.game_session_id,n.user_id,n.reminder_offset_seconds,n.scheduled_start_at_snapshot,
                        n.attempt_count,n.session_version,s.version current_version,s.session_name,s.state,s.scheduled_start_at,r.name room_name,r.active room_active,r.timezone room_timezone,
                        r.private_room,coalesce(o.enabled,1) room_enabled,
-                       exists(select 1 from bingo_tickets t where t.session_id=s.id and t.owner_id=n.user_id) registered,
+                       (exists(select 1 from bingo_tickets t where t.session_id=s.id and t.owner_id=n.user_id)
+                        or exists(select 1 from private_game_members gm where gm.room_id=s.room_id and gm.player_id=n.user_id)) registered,
+                       exists(select 1 from game_reminder_intervals i where i.enabled=1
+                           and i.minutes_before*60=n.reminder_offset_seconds) interval_enabled,
                        coalesce(p.enabled,0) public_opt_in,u.status user_status,
                        coalesce(o.recipient_mode,?) room_recipient_mode,
                        (exists(select 1 from player_game_room_subscriptions sub where sub.user_id=n.user_id and sub.room_id=s.room_id and sub.enabled=1)
@@ -196,31 +205,41 @@ public class GameReminderScheduler {
                 rs.getTimestamp("scheduled_start_at_snapshot").toInstant(),rs.getLong("session_version"),rs.getLong("current_version"),
                 rs.getInt("attempt_count"),rs.getString("session_name"),rs.getString("state"),
                 rs.getTimestamp("scheduled_start_at").toInstant(),rs.getString("room_name"),rs.getBoolean("room_active"),rs.getString("room_timezone"),rs.getBoolean("private_room"),
-                rs.getBoolean("room_enabled"),rs.getBoolean("registered"),rs.getBoolean("public_opt_in"),rs.getString("user_status"),
+                rs.getBoolean("room_enabled"),rs.getBoolean("registered"),rs.getBoolean("interval_enabled"),rs.getBoolean("public_opt_in"),rs.getString("user_status"),
                 rs.getBoolean("is_player"),rs.getString("room_recipient_mode"),rs.getBoolean("room_subscribed")), config.mode(), owner);
+        java.util.Set<Long> frequencyLimitedUsers = java.util.Set.of();
+        if (config.frequencyHours()>0 && !rows.isEmpty()) {
+            List<Long> userIds=rows.stream().map(Due::userId).distinct().toList();
+            Timestamp lockNow=Timestamp.from(now);
+            jdbc.batchUpdate("insert ignore into game_reminder_player_locks(user_id,updated_at) values (?,?)",
+                    userIds.stream().map(userId->new Object[]{userId,lockNow}).toList());
+            String userParams=java.util.stream.IntStream.range(0,userIds.size()).mapToObj(i->"?")
+                    .collect(java.util.stream.Collectors.joining(","));
+            List<Object> lockArgs=new java.util.ArrayList<>(userIds);
+            jdbc.query("select user_id from game_reminder_player_locks where user_id in ("+userParams+") order by user_id for update",
+                    (rs,n)->rs.getLong(1),lockArgs.toArray());
+            String frequencySql=("""
+                    select distinct nr.user_id from notification_recipients nr join notifications no on no.id=nr.notification_id
+                    join notification_events ne on ne.id=no.event_id
+                    where nr.user_id in (%s) and no.category='GAME' and no.created_at>=?
+                        and ne.event_type='GAME_UPCOMING_REMINDER'
+                    """).formatted(userParams);
+            List<Object> frequencyArgs=new java.util.ArrayList<>(userIds);
+            frequencyArgs.add(Timestamp.from(now.minusSeconds(config.frequencyHours()*3600L)));
+            frequencyLimitedUsers=java.util.Set.copyOf(jdbc.query(frequencySql,(rs,n)->rs.getLong(1),frequencyArgs.toArray()));
+        }
         int processed=0;
         for (Due d : rows) {
             boolean allowed = GameReminderPolicy.isEligible(d.state(),d.roomActive(),d.roomEnabled(),d.startsAt(),d.snapshot(),
                     d.currentVersion(),d.sessionVersion(),d.userStatus(),d.player(),d.registered(),d.privateRoom(),
                     "REGISTERED_AND_OPTED_IN_PUBLIC".equals(d.recipientMode()),d.publicOptIn(),d.roomSubscribed());
-            allowed = allowed && Boolean.TRUE.equals(jdbc.queryForObject(
-                    "select exists(select 1 from game_reminder_intervals where enabled=1 and minutes_before*60=?)",
-                    Boolean.class,d.offset()));
+            allowed = allowed && d.intervalEnabled();
             if (!allowed || GameReminderPolicy.isQuietNow(config.quietEnabled(),config.quietStart(),config.quietEnd(),config.timezone(),now)) {
                 finish(d.id(), "SKIPPED", null);
                 processed++;
                 continue;
             }
-            if (config.frequencyHours()>0) {
-                jdbc.update("insert ignore into game_reminder_player_locks(user_id,updated_at) values (?,?)",d.userId(),Timestamp.from(now));
-                jdbc.queryForObject("select user_id from game_reminder_player_locks where user_id=? for update",Long.class,d.userId());
-            }
-            if (config.frequencyHours()>0 && !jdbc.query("""
-                    select nr.id from notification_recipients nr join notifications no on no.id=nr.notification_id
-                where nr.user_id=? and no.category='GAME' and no.created_at >= ?
-                      and exists(select 1 from notification_events ne where ne.id=no.event_id and ne.event_type='GAME_UPCOMING_REMINDER')
-                    limit 1 for update
-                    """,(rs,n)->rs.getLong(1),d.userId(),Timestamp.from(now.minusSeconds(config.frequencyHours()*3600L))).isEmpty()) {
+            if (config.frequencyHours()>0 && frequencyLimitedUsers.contains(d.userId())) {
                 finish(d.id(), "SKIPPED", "FREQUENCY_LIMIT"); processed++; continue;
             }
             String eventKey = "game-reminder:"+d.sessionId()+":"+d.sessionVersion()+":"+d.snapshot().toEpochMilli()+":"+d.offset()+":"+d.userId();
@@ -356,5 +375,5 @@ public class GameReminderScheduler {
             boolean roomActive,String recipientMode,String roomTimezone) { }
     private record Due(long id,long sessionId,long userId,int offset,Instant snapshot,long sessionVersion,long currentVersion,int attempts,String sessionName,String state,
             Instant startsAt,String roomName,boolean roomActive,String roomTimezone,boolean privateRoom,boolean roomEnabled,boolean registered,
-            boolean publicOptIn,String userStatus,boolean player,String recipientMode,boolean roomSubscribed) { }
+            boolean intervalEnabled,boolean publicOptIn,String userStatus,boolean player,String recipientMode,boolean roomSubscribed) { }
 }

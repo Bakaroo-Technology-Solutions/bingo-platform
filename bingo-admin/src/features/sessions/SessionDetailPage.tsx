@@ -26,6 +26,7 @@ import {
   postDraw,
   sessionDetail,
   sessionDraws,
+  sessionSettlementReconciliation,
   sessionWinners,
   type AdminPlayerDetailResponse,
   updateSessionState,
@@ -62,13 +63,7 @@ const transitionActionLabels: Record<string, string> = {
 };
 
 function availableTransitions(session: GameSessionResponse) {
-  let transitions = allowedStates[session.state] ?? [];
-  if (
-    session.state === "OPEN" &&
-    !isScheduledStartInFuture(session.scheduledStartAt)
-  ) {
-    transitions = transitions.filter((state) => state !== "STARTED");
-  }
+  const transitions = allowedStates[session.state] ?? [];
   return transitions.filter(
     (state) =>
       state !== "CANCELLED" || canCancelSession(session),
@@ -205,6 +200,11 @@ export function SessionDetailPage() {
       Number.isFinite(id) &&
       ["CLOSED", "SETTLED"].includes(sessionQuery.data?.state ?? ""),
   });
+  const settlementReconciliationQuery = useQuery({
+    queryKey: ["session-settlement-reconciliation", id],
+    queryFn: () => sessionSettlementReconciliation(id),
+    enabled: false,
+  });
 
   useEffect(() => {
     setDraws([]);
@@ -301,11 +301,15 @@ export function SessionDetailPage() {
       setPendingState(null);
       setStateError(null);
     },
-    onError: (error) =>
+    onError: (error, nextState) => {
       setStateError(
         getUserFacingErrorMessage(error) ??
           "Something went wrong. Please try again.",
-      ),
+      );
+      if (nextState === "STARTED") {
+        setPendingState(nextState);
+      }
+    },
   });
 
   const session: GameSessionResponse | undefined = sessionQuery.data;
@@ -468,6 +472,44 @@ export function SessionDetailPage() {
                     ) : null}
                   </Box>
                 ) : null}
+                {session.state === "CLOSED" && roles.includes("ADMIN") ? (
+                  <Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={settlementReconciliationQuery.isFetching}
+                      onClick={() => void settlementReconciliationQuery.refetch()}
+                    >
+                      {settlementReconciliationQuery.isFetching
+                        ? t("Checking reconciliation...")
+                        : t("Check settlement reconciliation")}
+                    </Button>
+                    {settlementReconciliationQuery.data ? (
+                      settlementReconciliationQuery.data.reconciled ? (
+                        <Alert severity="success" sx={{ mt: 1 }}>
+                          {t("Session journals and involved wallet balances reconcile. No records were changed.")}
+                        </Alert>
+                      ) : (
+                        <Alert severity="error" sx={{ mt: 1 }}>
+                          <Stack spacing={0.5}>
+                            <Typography variant="body2">
+                              {t("Settlement is blocked. Review these financial reconciliation exceptions; no records were changed.")}
+                            </Typography>
+                            {Object.entries(settlementReconciliationQuery.data.exceptions).map(([code, count]) => (
+                              <Typography key={code} variant="body2">{code}: {count}</Typography>
+                            ))}
+                          </Stack>
+                        </Alert>
+                      )
+                    ) : null}
+                    {settlementReconciliationQuery.error ? (
+                      <Alert severity="error" sx={{ mt: 1 }}>
+                        {getUserFacingErrorMessage(settlementReconciliationQuery.error)
+                          ?? t("Unable to check settlement reconciliation.")}
+                      </Alert>
+                    ) : null}
+                  </Box>
+                ) : null}
                 <Typography>
                   {t("Scheduled start:")}{" "}
                   {formatDeviceDateTime(session.scheduledStartAt)}
@@ -594,7 +636,11 @@ export function SessionDetailPage() {
                       disabled={stateMutation.isPending}
                       onClick={() => {
                         setStateError(null);
-                        setPendingState(nextState);
+                        if (nextState === "STARTED") {
+                          stateMutation.mutate(nextState);
+                        } else {
+                          setPendingState(nextState);
+                        }
                       }}
                     >
                       {transitionActionLabels[nextState]

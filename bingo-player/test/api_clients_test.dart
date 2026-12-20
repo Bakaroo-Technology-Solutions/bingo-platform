@@ -85,23 +85,20 @@ void main() {
     },
   );
 
-  test(
-    'win claim exposes the player-safe effective prize-settlement state',
-    () {
-      final claim = WinClaimRecord.fromJson({
-        'id': 9,
-        'ticketId': 2,
-        'sessionId': 3,
-        'claimantId': 4,
-        'claimedPattern': 'LINE',
-        'status': 'APPROVED',
-        'serverValidationPassed': true,
-        'drawSequenceSnapshot': 10,
-        'settlementEnabled': false,
-      });
-      expect(claim.settlementEnabled, isFalse);
-    },
-  );
+  test('win claim exposes the player-safe prize-credit state', () {
+    final claim = WinClaimRecord.fromJson({
+      'id': 9,
+      'ticketId': 2,
+      'sessionId': 3,
+      'claimantId': 4,
+      'claimedPattern': 'LINE',
+      'status': 'APPROVED',
+      'serverValidationPassed': true,
+      'drawSequenceSnapshot': 10,
+      'prizeCreditEnabled': false,
+    });
+    expect(claim.prizeCreditEnabled, isFalse);
+  });
 
   group('WalletApi direct HTTP client contract', () {
     test('loads player-scoped effective withdrawal limits', () async {
@@ -565,11 +562,10 @@ void main() {
     );
 
     test(
-      'persists sequential fallback before retryable ticket requests',
+      'replays persisted sequential purchase keys during recovery',
       () async {
-        adapter.statusCodes.addAll([404, 201, 201]);
+        adapter.statusCodes.addAll([201, 201]);
         adapter.responses.addAll([
-          {'code': 'NOT_FOUND'},
           {
             'ticket': {
               'id': 54,
@@ -593,80 +589,41 @@ void main() {
             },
           },
         ]);
-        var fallbackPersisted = false;
 
-        final result = await GameApi(dio).purchaseTickets(
-          7,
-          2,
-          'stable-batch-key',
-          onSequentialFallback: () async => fallbackPersisted = true,
-        );
+        final result = await GameApi(
+          dio,
+        ).purchaseTickets(7, 2, 'stable-batch-key', strategy: 'sequential');
 
-        expect(fallbackPersisted, isTrue);
         expect(result.tickets.map((ticket) => ticket.id), [54, 55]);
         expect(
-          adapter.requests
-              .skip(1)
-              .map((request) => request.headers['Idempotency-Key']),
+          adapter.requests.map((request) => request.headers['Idempotency-Key']),
           ['stable-batch-key-1', 'stable-batch-key-2'],
         );
       },
     );
 
     test(
-      'falls back to stable per-ticket requests when bulk purchase is unavailable',
+      'does not split an atomic bulk purchase when the bulk endpoint is unavailable',
       () async {
-        adapter.statusCodes.addAll([404, 201, 201]);
-        adapter.responses.addAll([
-          {'code': 'NOT_FOUND'},
-          {
-            'ticket': {
-              'id': 51,
-              'sessionId': 7,
-              'ownerId': 3,
-              'publicTicketCode': 'T-51',
-              'operationId': 'purchase-op-51',
-              'grid': _validTicketGrid(),
-              'purchasedAt': '2026-05-01T10:00:00Z',
-            },
-          },
-          {
-            'ticket': {
-              'id': 52,
-              'sessionId': 7,
-              'ownerId': 3,
-              'publicTicketCode': 'T-52',
-              'operationId': 'purchase-op-52',
-              'grid': _validTicketGrid(),
-              'purchasedAt': '2026-05-01T10:00:00Z',
-            },
-          },
-        ]);
+        adapter.statusCodes.add(404);
+        adapter.responses.add({'code': 'NOT_FOUND'});
 
-        final result = await GameApi(dio).purchaseTickets(7, 2, 'batch-key');
+        await expectLater(
+          GameApi(dio).purchaseTickets(7, 2, 'batch-key'),
+          throwsA(isA<ApiError>()),
+        );
 
-        expect(result.tickets.map((ticket) => ticket.id), [51, 52]);
-        expect(result.failure, isNull);
         expect(adapter.requests.map((request) => request.path), [
           '/api/v1/sessions/7/tickets/bulk',
-          '/api/v1/sessions/7/tickets',
-          '/api/v1/sessions/7/tickets',
         ]);
-        expect(
-          adapter.requests
-              .skip(1)
-              .map((request) => request.headers['Idempotency-Key']),
-          ['batch-key-1', 'batch-key-2'],
-        );
       },
     );
 
     test(
       'preserves the confirmed quote across sequential fallback requests',
       () async {
-        adapter.statusCodes.addAll([404, 201, 201]);
+        adapter.statusCodes.addAll([201, 201]);
         adapter.responses.addAll([
-          {'code': 'NOT_FOUND'},
           {
             'ticket': {
               'id': 56,
@@ -695,21 +652,23 @@ void main() {
           7,
           2,
           'quoted-batch',
+          strategy: 'sequential',
           expectedTicketPrice: 7.5,
           expectedCurrency: 'ETB',
         );
 
+        expect(adapter.requests, hasLength(2));
         expect(
           adapter.requests.map(
             (request) => request.headers['X-Expected-Ticket-Price'],
           ),
-          ['7.50', '7.50', '7.50'],
+          ['7.50', '7.50'],
         );
         expect(
           adapter.requests.map(
             (request) => request.headers['X-Expected-Currency'],
           ),
-          ['ETB', 'ETB', 'ETB'],
+          ['ETB', 'ETB'],
         );
       },
     );
@@ -756,11 +715,10 @@ void main() {
     });
 
     test(
-      'returns confirmed tickets and error when a fallback batch partially succeeds',
+      'recovers a legacy sequential batch with confirmed tickets and its known failure',
       () async {
-        adapter.statusCodes.addAll([404, 201, 409]);
+        adapter.statusCodes.addAll([201, 409]);
         adapter.responses.addAll([
-          {'code': 'NOT_FOUND'},
           {
             'ticket': {
               'id': 53,
@@ -775,7 +733,9 @@ void main() {
           {'code': 'SESSION_CAPACITY_REACHED'},
         ]);
 
-        final result = await GameApi(dio).purchaseTickets(7, 2, 'partial-key');
+        final result = await GameApi(
+          dio,
+        ).purchaseTickets(7, 2, 'partial-key', strategy: 'sequential');
 
         expect(result.tickets.map((ticket) => ticket.id), [53]);
         expect(result.failure?.code, 'SESSION_CAPACITY_REACHED');

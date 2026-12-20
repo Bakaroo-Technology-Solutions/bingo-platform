@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.controller;
 
 import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.wallet.dto.SignupRewardGrantResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.SignupRewardPolicyStatusRequest;
@@ -26,6 +27,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.http.ResponseEntity;
 
 @RestController
 @RequestMapping("/api/v1/admin/wallet/signup-rewards")
@@ -91,9 +94,13 @@ public class AdminSignupRewardController {
     @PostMapping("/grants")
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     @ResponseStatus(HttpStatus.CREATED)
-    public PromotionalRewardGrantResponse awardManualCampaign(@AuthenticationPrincipal BingoUserPrincipal principal,
-            @Valid @RequestBody PromotionalRewardGrantRequest request) {
-        return signupRewardService.awardManualCampaign(principal, request);
+    public ResponseEntity<PromotionalRewardGrantResponse> awardManualCampaign(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PromotionalRewardGrantRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        IdempotentResult<PromotionalRewardGrantResponse> result =
+                signupRewardService.awardManualCampaign(principal, request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @GetMapping("/promotional-grants")

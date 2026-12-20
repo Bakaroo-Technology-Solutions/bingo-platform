@@ -45,7 +45,6 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey, {
-    Future<void> Function()? onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -92,25 +91,13 @@ class GameApi {
         expectedCurrency,
       );
     }
-    try {
-      return await _purchaseBulkRequest(
-        sessionId,
-        count,
-        idempotencyKey,
-        expectedTicketPrice,
-        expectedCurrency,
-      );
-    } on ApiError catch (error) {
-      if (error.statusCode != 404) rethrow;
-      await onSequentialFallback?.call();
-      return _purchaseSequentially(
-        sessionId,
-        count,
-        idempotencyKey,
-        expectedTicketPrice,
-        expectedCurrency,
-      );
-    }
+    return _purchaseBulkRequest(
+      sessionId,
+      count,
+      idempotencyKey,
+      expectedTicketPrice,
+      expectedCurrency,
+    );
   }
 
   Future<TicketBulkPurchaseResponse> _purchaseBulkRequest(
@@ -342,16 +329,4 @@ class GameApi {
         .toSet();
   }
 
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/api/v1/tickets/$ticketId/win-claims',
-      data: {'claimedPattern': claimedPattern},
-      options: Options(headers: {'Idempotency-Key': idempotencyKey}),
-    );
-    return WinClaimRecord.fromJson(response.data ?? const <String, dynamic>{});
-  }
 }

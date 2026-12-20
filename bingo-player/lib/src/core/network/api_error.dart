@@ -89,7 +89,8 @@ class ApiError implements Exception {
     if (code == 'CLAIM_WINDOW_OPEN') {
       return localizations.errorClaimWindowStillOpen;
     }
-    if (code == 'PRIZE_NOT_PAYABLE' ||
+    if (code == 'PRIZE_CREDIT_SUSPENDED' ||
+        code == 'PRIZE_NOT_PAYABLE' ||
         code == 'PRIZE_SETTLEMENT_BLOCKED' ||
         code == 'PRIZE_SETTLEMENT_PATH_UNSUPPORTED') {
       return localizations.errorPrizeSettlementUnavailable;

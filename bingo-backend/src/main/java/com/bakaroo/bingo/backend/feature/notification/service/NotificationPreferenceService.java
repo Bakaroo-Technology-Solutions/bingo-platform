@@ -46,15 +46,16 @@ public class NotificationPreferenceService {
         Object[] row = settings.isEmpty() ? new Object[] {false, "UTC", false, null, null, 0} : settings.getFirst();
         List<CategoryPreference> categories = new ArrayList<>();
         for (Category category : Category.values()) {
-            boolean push = false;
-            boolean email = false;
+            List<Boolean> pushValues = new ArrayList<>();
+            List<Boolean> emailValues = new ArrayList<>();
             for (NotificationCategory nativeCategory : CATEGORY_MAP.get(category)) {
                 Boolean savedPush = value(userId, nativeCategory, NotificationChannel.PUSH);
                 Boolean savedEmail = value(userId, nativeCategory, NotificationChannel.EMAIL);
-                if (savedPush != null) push |= savedPush;
-                if (savedEmail != null) email |= savedEmail;
+                pushValues.add(savedPush);
+                emailValues.add(savedEmail);
             }
-            categories.add(new CategoryPreference(category, push, email));
+            categories.add(new CategoryPreference(category, groupedPreferenceEnabled(pushValues),
+                    groupedPreferenceEnabled(emailValues)));
         }
         Boolean publicOptIn = jdbc.query("select enabled from player_game_reminder_preferences where user_id=?",
                 rs -> rs.next() ? rs.getBoolean(1) : null, userId);
@@ -118,5 +119,9 @@ public class NotificationPreferenceService {
 
     private static BadRequestException invalid() {
         return new BadRequestException("INVALID_NOTIFICATION_PREFERENCES", "Notification preferences are invalid");
+    }
+
+    static boolean groupedPreferenceEnabled(List<Boolean> values) {
+        return !values.isEmpty() && values.stream().allMatch(Boolean.TRUE::equals);
     }
 }

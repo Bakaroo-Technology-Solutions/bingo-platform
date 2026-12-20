@@ -52,6 +52,19 @@ public class ScheduledSessionStartPolicyService {
     }
 
     @Transactional(readOnly = true)
+    public int minimumTicketSalesPercentage() {
+        Integer percentage = jdbc.query(
+                "select minimum_ticket_sales_percentage from scheduled_session_start_policy where id=?",
+                resultSet -> resultSet.next() ? resultSet.getInt(1) : null,
+                POLICY_ID);
+        if (percentage == null) {
+            throw new NotFoundException("SCHEDULED_SESSION_START_POLICY_MISSING",
+                    "Scheduled session start policy is not initialized");
+        }
+        return percentage;
+    }
+
+    @Transactional(readOnly = true)
     public ScheduledSessionStartPolicyResponse current() {
         return toResponse(readPolicy(false));
     }
@@ -70,11 +83,16 @@ public class ScheduledSessionStartPolicyService {
                     }
 
                     String reason = request.reason().trim();
+                    int minimumTicketSalesPercentage = request.minimumTicketSalesPercentage() == null
+                            ? before.minimumTicketSalesPercentage()
+                            : request.minimumTicketSalesPercentage();
                     int updated = jdbc.update("""
                             update scheduled_session_start_policy
-                            set grace_period_minutes=?, version=version+1, reason=?, changed_by_user_id=?, changed_at=?
+                            set grace_period_minutes=?, minimum_ticket_sales_percentage=?,
+                                version=version+1, reason=?, changed_by_user_id=?, changed_at=?
                             where id=? and version=?
-                            """, request.gracePeriodMinutes(), reason, actor.getId(),
+                            """, request.gracePeriodMinutes(), minimumTicketSalesPercentage,
+                            reason, actor.getId(),
                             Timestamp.from(Instant.now()), POLICY_ID, before.version());
                     if (updated != 1) {
                         throw new ConflictException("SCHEDULED_SESSION_START_POLICY_VERSION_CONFLICT",
@@ -85,6 +103,10 @@ public class ScheduledSessionStartPolicyService {
                             "SCHEDULED_SESSION_START_POLICY", POLICY_ID, reason, operationId,
                             Map.of("previousGracePeriodMinutes", before.gracePeriodMinutes(),
                                     "newGracePeriodMinutes", request.gracePeriodMinutes(),
+                                    "previousMinimumTicketSalesPercentage",
+                                    before.minimumTicketSalesPercentage(),
+                                    "newMinimumTicketSalesPercentage",
+                                    minimumTicketSalesPercentage,
                                     "previousVersion", before.version(),
                                     "newVersion", before.version() + 1));
                     return current();
@@ -93,7 +115,8 @@ public class ScheduledSessionStartPolicyService {
 
     private PolicyState readPolicy(boolean forUpdate) {
         String sql = """
-                select grace_period_minutes, version, reason, changed_by_user_id, changed_at
+                select grace_period_minutes, minimum_ticket_sales_percentage, version, reason,
+                       changed_by_user_id, changed_at
                 from scheduled_session_start_policy where id=?
                 """ + (forUpdate ? " for update" : "");
         return jdbc.query(sql, resultSet -> {
@@ -107,14 +130,16 @@ public class ScheduledSessionStartPolicyService {
             if (changedAt == null) {
                 throw new IllegalStateException("Scheduled session start policy has no change timestamp");
             }
-            return new PolicyState(resultSet.getInt("grace_period_minutes"), resultSet.getLong("version"),
+            return new PolicyState(resultSet.getInt("grace_period_minutes"),
+                    resultSet.getInt("minimum_ticket_sales_percentage"), resultSet.getLong("version"),
                     resultSet.getString("reason"), changedByUserId, changedAt.toInstant());
         }, POLICY_ID);
     }
 
     private ScheduledSessionStartPolicyResponse toResponse(PolicyState state) {
-        return new ScheduledSessionStartPolicyResponse(state.gracePeriodMinutes(), state.version(), state.reason(),
-                state.changedByUserId(), state.changedAt());
+        return new ScheduledSessionStartPolicyResponse(state.gracePeriodMinutes(),
+                state.minimumTicketSalesPercentage(), state.version(), state.reason(), state.changedByUserId(),
+                state.changedAt());
     }
 
     private User requireAdmin(BingoUserPrincipal principal) {
@@ -125,7 +150,7 @@ public class ScheduledSessionStartPolicyService {
         return actor;
     }
 
-    private record PolicyState(int gracePeriodMinutes, long version, String reason, Long changedByUserId,
-            Instant changedAt) {
+    private record PolicyState(int gracePeriodMinutes, int minimumTicketSalesPercentage, long version,
+            String reason, Long changedByUserId, Instant changedAt) {
     }
 }

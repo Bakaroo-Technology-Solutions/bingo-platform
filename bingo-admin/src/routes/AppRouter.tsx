@@ -15,6 +15,11 @@ const AdminAccountActivationPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })),
 );
+const ScheduledProcessesPage = lazy(() =>
+  import("../features/operations/ScheduledProcessesPage").then((module) => ({
+    default: module.ScheduledProcessesPage,
+  })),
+);
 const AdminUsersPage = lazy(() =>
   import("../features/adminUsers/AdminUsersPage").then((module) => ({ default: module.AdminUsersPage })),
 );
@@ -101,9 +106,19 @@ const ScheduledSessionStartPolicyPage = lazy(() =>
     default: module.ScheduledSessionStartPolicyPage,
   })),
 );
+const PrizeCreditControlPage = lazy(() =>
+  import("../features/finance/PrizeCreditControlPage").then((module) => ({
+    default: module.PrizeCreditControlPage,
+  })),
+);
 const PrivateGamePolicyPage = lazy(() =>
   import("../features/game/PrivateGamePolicyPage").then((module) => ({
     default: module.PrivateGamePolicyPage,
+  })),
+);
+const GameDrawSettingsPage = lazy(() =>
+  import("../features/game/GameDrawSettingsPage").then((module) => ({
+    default: module.GameDrawSettingsPage,
   })),
 );
 const WalletTransferManagementPage = lazy(() =>
@@ -187,6 +202,7 @@ export function AppRouter() {
               <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
             </Route>
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+              <Route path="scheduled-processes" element={<ScheduledProcessesPage />} />
               <Route path="notifications/*" element={<NotificationsPage />} />
               <Route path="player-app" element={<PlayerAppPage />} />
               <Route path="audit-logs" element={<AuditLogsPage />} />
@@ -209,9 +225,11 @@ export function AppRouter() {
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
               <Route path="finance/ledger" element={<FinancialLedgerPage />} />
+              <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
               <Route path="wallet/telebirr-numbers" element={<Navigate to="/player-app?tab=telebirr" replace />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
               <Route path="game-policy/private-games" element={<PrivateGamePolicyPage />} />
+              <Route path="game-policy/draw" element={<GameDrawSettingsPage />} />
             </Route>
           </Route>
         </Route>

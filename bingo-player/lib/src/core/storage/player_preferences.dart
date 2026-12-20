@@ -15,6 +15,7 @@ class PlayerPreferences extends ChangeNotifier {
   static const _ticketGridColumnsKey = 'player.ticketGridColumns';
   static const _selectionColorKey = 'player.selectionColor';
   static const _soundKey = 'player.sound';
+  static const _hideBalancesKey = 'player.hideBalances';
   static const _notificationsKey = 'player.notifications';
   static const _notificationModeKey = 'player.notificationMode';
   static const _sortKey = 'player.ticketSortPriorities';
@@ -31,6 +32,7 @@ class PlayerPreferences extends ChangeNotifier {
   bool get autoMarkEnabled => autoMarkOverride ?? autoMark;
   bool hideUnregisteredCards = false;
   bool soundEnabled = true;
+  bool hideBalances = false;
   bool notificationsEnabled = false;
   String notificationMode = 'my_card';
   int cardsOnBoard = 2;
@@ -96,6 +98,7 @@ class PlayerPreferences extends ChangeNotifier {
     autoMark = prefs.getBool(_autoMarkKey) ?? true;
     hideUnregisteredCards = prefs.getBool(_hideUnregisteredKey) ?? false;
     soundEnabled = prefs.getBool(_soundKey) ?? true;
+    hideBalances = prefs.getBool(_hideBalancesKey) ?? false;
     notificationsEnabled = prefs.getBool(_notificationsKey) ?? false;
     final savedNotificationMode = prefs.getString(_notificationModeKey);
     notificationMode =
@@ -322,6 +325,11 @@ class PlayerPreferences extends ChangeNotifier {
     soundEnabled = value;
     if (!value) await PlayerNotifications.stopSound();
     await _save(_soundKey, value);
+  }
+
+  Future<void> setHideBalances(bool value) async {
+    hideBalances = value;
+    await _save(_hideBalancesKey, value);
   }
 
   Future<void> setNotifications(bool value) async {

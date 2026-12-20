@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.notification.repository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.entity.PlayerNotification;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationEligibilityPolicy;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -61,8 +62,7 @@ public class NotificationInboxRepository {
         return jdbc.queryForObject("""
                 select count(*) from notification_recipients nr join notifications n on n.id = nr.notification_id
                 where nr.user_id = ? and nr.read_at is null and (n.expires_at is null or n.expires_at > ?)
-                    and (n.legacy_announcement_id is null or exists (
-                        select 1 from player_announcements a where a.id = n.legacy_announcement_id and a.published = true))
+                    and """ + NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL + """
                 """, Long.class, userId, Timestamp.from(now));
     }
 
@@ -71,10 +71,9 @@ public class NotificationInboxRepository {
         StringBuilder sql = new StringBuilder("""
                 select count(*) from notification_recipients nr join notifications n on n.id = nr.notification_id
                 where nr.user_id = :userId and (n.expires_at is null or n.expires_at > :now)
-                    and (n.legacy_announcement_id is null or exists (
-                        select 1 from player_announcements a where a.id = n.legacy_announcement_id and a.published = true))
                 """);
         MapSqlParameterSource params = filterParams(userId, category, read, from, to, now);
+        sql.append(" and ").append(NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL);
         addFilters(sql, params, category, read, from, to);
         return named.queryForObject(sql.toString(), params, Long.class);
     }
@@ -87,11 +86,10 @@ public class NotificationInboxRepository {
                     n.deep_link, nr.created_at, n.expires_at, nr.read_at, n.group_key
                 from notification_recipients nr join notifications n on n.id = nr.notification_id
                 where nr.user_id = :userId and (n.expires_at is null or n.expires_at > :now)
-                    and (n.legacy_announcement_id is null or exists (
-                        select 1 from player_announcements a where a.id = n.legacy_announcement_id and a.published = true))
                 """);
         MapSqlParameterSource params = filterParams(userId, category, read, from, to, now)
                 .addValue("limit", limit).addValue("offset", offset);
+        sql.append(" and ").append(NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL);
         addFilters(sql, params, category, read, from, to);
         sql.append(" order by nr.created_at desc, nr.id desc limit :limit offset :offset");
         return named.query(sql.toString(), params, (rs, row) -> new PlayerNotification(
@@ -111,8 +109,7 @@ public class NotificationInboxRepository {
                     n.deep_link, nr.created_at, n.expires_at, nr.read_at, n.group_key
                 from notification_recipients nr join notifications n on n.id = nr.notification_id
                 where nr.user_id = :userId and n.id = :id and (n.expires_at is null or n.expires_at > :now)
-                    and (n.legacy_announcement_id is null or exists (
-                        select 1 from player_announcements a where a.id = n.legacy_announcement_id and a.published = true))
+                    and """ + NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL + """
                 """, new MapSqlParameterSource().addValue("userId", userId).addValue("id", id)
                         .addValue("now", Timestamp.from(now)), (rs, row) -> new PlayerNotification(
                                 rs.getLong("id"), NotificationCategory.valueOf(rs.getString("category")),
@@ -130,12 +127,14 @@ public class NotificationInboxRepository {
                 update notification_recipients nr join notifications n on n.id = nr.notification_id
                 set nr.read_at = coalesce(nr.read_at, ?)
                 where nr.user_id = ? and n.id = ? and (n.expires_at is null or n.expires_at > ?)
+                    and """ + NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL + """
                 """, Timestamp.from(now), userId, id, Timestamp.from(now));
         if (updated == 0) {
             updated = jdbc.queryForObject("""
                     select count(*) from notification_recipients nr
                     join notifications n on n.id = nr.notification_id
                     where nr.user_id = ? and n.id = ? and (n.expires_at is null or n.expires_at > ?)
+                        and """ + NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL + """
                     """, Integer.class, userId, id, Timestamp.from(now));
         }
         if (updated > 0) {
@@ -143,6 +142,7 @@ public class NotificationInboxRepository {
                     insert ignore into player_announcement_reads(announcement_id, user_id, read_at)
                     select n.legacy_announcement_id, ?, ? from notification_recipients nr
                     join notifications n on n.id = nr.notification_id
+                    join player_announcements a on a.id=n.legacy_announcement_id
                     where nr.user_id = ? and n.id = ? and n.legacy_announcement_id is not null
                     """, userId, Timestamp.from(now), userId, id);
         }
@@ -154,13 +154,13 @@ public class NotificationInboxRepository {
                 update notification_recipients nr join notifications n on n.id = nr.notification_id
                 set nr.read_at = ? where nr.user_id = ? and nr.read_at is null
                     and (n.expires_at is null or n.expires_at > ?)
-                    and (n.legacy_announcement_id is null or exists (
-                        select 1 from player_announcements a where a.id = n.legacy_announcement_id and a.published = true))
+                    and """ + NotificationEligibilityPolicy.IN_APP_VISIBILITY_SQL + """
                 """, Timestamp.from(now), userId, Timestamp.from(now));
         jdbc.update("""
                 insert ignore into player_announcement_reads(announcement_id, user_id, read_at)
                 select n.legacy_announcement_id, ?, nr.read_at from notification_recipients nr
                 join notifications n on n.id = nr.notification_id
+                join player_announcements a on a.id=n.legacy_announcement_id
                 where nr.user_id = ? and n.legacy_announcement_id is not null and nr.read_at is not null
                 """, userId, userId);
         return updated;

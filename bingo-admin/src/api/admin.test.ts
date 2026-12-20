@@ -51,6 +51,11 @@ import {
   createPrivateGamePolicy,
   deactivatePrivateGamePolicy,
   privateGamePolicyHistory,
+  activateGameDrawPolicy,
+  createGameDrawPolicy,
+  gameDrawPolicy,
+  gameDrawPolicyHistory,
+  validateGameDrawPolicy,
   winClaims,
 } from "./admin";
 import * as adminApi from "./admin";
@@ -59,6 +64,7 @@ const httpMock = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  patch: vi.fn(),
   delete: vi.fn(),
 }));
 const publicHttpMock = vi.hoisted(() => ({
@@ -72,11 +78,26 @@ describe("admin API client", () => {
     httpMock.get.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.post.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.put.mockReset().mockResolvedValue({ data: { result: true } });
+    httpMock.patch.mockReset().mockResolvedValue({ data: { result: true } });
     httpMock.delete.mockReset().mockResolvedValue({ data: { result: true } });
     publicHttpMock.post.mockReset().mockResolvedValue({ data: { result: true } });
   });
 
   afterEach(() => vi.clearAllMocks());
+
+  it("uses the authorized scheduled-process monitoring and control endpoints", async () => {
+    await adminApi.scheduledProcesses();
+    await adminApi.updateScheduledProcess("report-artifact-cleanup", {
+      enabled: false,
+      reason: "Retention review",
+    });
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/scheduled-processes");
+    expect(httpMock.patch).toHaveBeenCalledWith(
+      "/api/v1/admin/scheduled-processes/report-artifact-cleanup",
+      { enabled: false, reason: "Retention review" },
+    );
+  });
 
   it("creates private-game policy drafts and activates a selected version idempotently", async () => {
     await privateGamePolicyHistory(2, 15);
@@ -105,6 +126,62 @@ describe("admin API client", () => {
       "/api/v1/admin/game-policy/private-games/policies/42/deactivate",
       { version: 1 },
       { headers: { "Idempotency-Key": "deactivate-key" } },
+    );
+  });
+
+  it("loads and updates the Admin-controlled prize credit control", async () => {
+    await adminApi.prizeCreditControl();
+    await adminApi.updatePrizeCreditControl(false, "Suspend prize crediting");
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/game-policy/prize-credit-control");
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/game-policy/prize-credit-control",
+      { creditingEnabled: false, reason: "Suspend prize crediting" },
+    );
+  });
+
+  it("loads session-scoped settlement reconciliation exceptions", async () => {
+    await adminApi.sessionSettlementReconciliation(45);
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/sessions/45/settlement-reconciliation",
+    );
+  });
+
+  it("validates, creates, and activates versioned game draw policies", async () => {
+    const request = {
+      standardIntervalSeconds: 12,
+      periodicPauseEnabled: true,
+      callsBetweenPauses: 8,
+      periodicPauseIntervalSeconds: 25,
+      effectiveAt: "2030-01-01T12:00:00Z",
+      reason: "Improve game pacing",
+    };
+
+    await gameDrawPolicy();
+    await gameDrawPolicyHistory();
+    await validateGameDrawPolicy(request);
+    await createGameDrawPolicy(request, "draw-policy-create-key");
+    await activateGameDrawPolicy(12, "draw-policy-activate-key");
+
+    expect(httpMock.get).toHaveBeenNthCalledWith(1, "/api/v1/admin/game-policy/draw");
+    expect(httpMock.get).toHaveBeenNthCalledWith(2, "/api/v1/admin/game-policy/draw/history");
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/admin/game-policy/draw/validate",
+      request,
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/admin/game-policy/draw/versions",
+      request,
+      { headers: { "Idempotency-Key": "draw-policy-create-key" } },
+    );
+    expect(httpMock.post).toHaveBeenNthCalledWith(
+      3,
+      "/api/v1/admin/game-policy/draw/versions/12/activate",
+      null,
+      { headers: { "Idempotency-Key": "draw-policy-activate-key" } },
     );
   });
 
@@ -656,7 +733,7 @@ describe("admin API client", () => {
     };
 
     await Promise.all([
-      adminApi.updateScheduledSessionStartPolicy(15, "Reason", 2, "policy-key"),
+      adminApi.updateScheduledSessionStartPolicy(15, 80, "Reason", 2, "policy-key"),
       adminApi.savePlayerAppSettings(appSettings),
       adminApi.createPlayerAnnouncement(announcement),
       adminApi.updatePlayerAnnouncement(18, announcement),
@@ -681,6 +758,11 @@ describe("admin API client", () => {
       adminApi.awardPromotionalReward(4, 8),
     ]);
 
+    expect(httpMock.put).toHaveBeenCalledWith(
+      "/api/v1/admin/game-policy/scheduled-start",
+      { gracePeriodMinutes: 15, minimumTicketSalesPercentage: 80, reason: "Reason", version: 2 },
+      { headers: { "Idempotency-Key": "policy-key" } },
+    );
     expect(httpMock.post.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
       "/api/v1/admin/player-app/messages",
       "/api/v1/admin/player-app/messages/18/image",

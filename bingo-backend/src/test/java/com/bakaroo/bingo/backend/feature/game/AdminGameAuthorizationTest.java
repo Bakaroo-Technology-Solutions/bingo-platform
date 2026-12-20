@@ -99,6 +99,45 @@ class AdminGameAuthorizationTest {
     }
 
     @Test
+    void supportCannotReadAdminOnlyGameDrawPolicySettings() throws NoSuchMethodException {
+        authenticate("ROLE_SUPPORT");
+        AdminGameController controller = context.getBean(AdminGameController.class);
+
+        assertThatThrownBy(controller::gameDrawPolicy).isInstanceOf(AccessDeniedException.class);
+        assertThat(AdminGameController.class.getMethod("gameDrawPolicy")
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+    }
+
+    @Test
+    void supportCannotReadOrChangePrizeCreditControl() throws NoSuchMethodException {
+        authenticate("ROLE_SUPPORT");
+        AdminGameController controller = context.getBean(AdminGameController.class);
+
+        assertThatThrownBy(controller::prizeCreditControl).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.updatePrizeCreditControl(null, null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.settlementReconciliation(17L))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(AdminGameController.class.getMethod("prizeCreditControl")
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+        assertThat(AdminGameController.class.getMethod("settlementReconciliation", Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+        assertThat(AdminGameController.class.getMethod("updatePrizeCreditControl",
+                BingoUserPrincipal.class,
+                com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+        assertThat(AdminGameController.class.getMethod("recoverHistoricalPrizeCredit", Long.class,
+                BingoUserPrincipal.class,
+                com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditRecoveryRequest.class, String.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("hasRole('ADMIN')");
+    }
+
+    @Test
     void playerCannotReadAdminGameRecordsAtApiOrServiceBoundaries() {
         authenticate("ROLE_PLAYER");
         AdminGameController controller = context.getBean(AdminGameController.class);
@@ -205,7 +244,8 @@ class AdminGameAuthorizationTest {
                     null, null,
                     mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class), null,
-                    mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class));
+                    mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class), null,
+                    null, null);
         }
 
         @Bean

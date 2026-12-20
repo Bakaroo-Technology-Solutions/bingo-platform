@@ -141,6 +141,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 supportMessageRepository.deleteAllInBatch();
                 supportTicketRepository.deleteAllInBatch();
                 walletTransactionRepository.deleteAllInBatch();
+                jdbcTemplate.update("delete from signup_reward_eligibilities");
                 jdbcTemplate.update("delete from signup_reward_grants");
                 // Wallet adjustment rows reference users directly and must be cleared
                 // before the shared integration fixture removes its user records.
@@ -478,6 +479,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post("/api/v1/admin/wallet/signup-rewards/grants")
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-missing-promotional-campaign")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"campaignId\":999999,\"playerId\":999999}"))
                                 .andExpect(status().isNotFound())

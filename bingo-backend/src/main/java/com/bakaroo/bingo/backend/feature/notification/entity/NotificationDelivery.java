@@ -9,5 +9,10 @@ public record NotificationDelivery(
         NotificationDeliveryStatus status,
         int attemptCount,
         Instant availableAt,
-        String lastErrorCode) {
+        String lastErrorCode,
+        String claimToken) {
+    public NotificationDelivery(long id, long recipientId, NotificationChannel channel,
+            NotificationDeliveryStatus status, int attemptCount, Instant availableAt, String lastErrorCode) {
+        this(id, recipientId, channel, status, attemptCount, availableAt, lastErrorCode, null);
+    }
 }

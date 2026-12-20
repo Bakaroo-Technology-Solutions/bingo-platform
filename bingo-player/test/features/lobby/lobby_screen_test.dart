@@ -143,7 +143,7 @@ void main() {
         find.byKey(const ValueKey('completed-game-action-50')),
         findsOneWidget,
       );
-      expect(find.text('Claim prize'), findsOneWidget);
+      expect(find.text('Claim prize'), findsNothing);
       expect(find.textContaining('Pending review'), findsOneWidget);
       expect(find.textContaining('Paid'), findsOneWidget);
       expect(
@@ -259,39 +259,40 @@ void main() {
     },
   );
 
-  testWidgets('a server-eligible failed claim still offers Claim prize', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        _LobbyRepository(sessions: []),
-        history: _PlayerContentApi([
-          [_historyEntry(50, sessionState: 'CLOSED')],
-        ]),
-        unclaimedWinSessionIds: {50},
-        gameRepository: _FakeGameRepository(
-          ownedTicketCount: 0,
-          claims: [
-            _winClaim(
-              id: 1,
-              ticketId: 50,
-              ticketCode: 'T-50',
-              pattern: 'LINE',
-              status: 'FAILED_SERVER_VALIDATION',
-              serverValidationPassed: false,
-              sessionId: 50,
-            ),
-          ],
+  testWidgets(
+    'a failed historical claim does not offer a manual claim action',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(sessions: []),
+          history: _PlayerContentApi([
+            [_historyEntry(50, sessionState: 'CLOSED')],
+          ]),
+          unclaimedWinSessionIds: {50},
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            claims: [
+              _winClaim(
+                id: 1,
+                ticketId: 50,
+                ticketCode: 'T-50',
+                pattern: 'LINE',
+                status: 'FAILED_SERVER_VALIDATION',
+                serverValidationPassed: false,
+                sessionId: 50,
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Claim prize'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('completed-game-action-50')),
-      findsOneWidget,
-    );
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Claim prize'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('completed-game-action-50')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('lobby exposes only My Games, Upcoming and Live tabs', (
     tester,
@@ -427,30 +428,35 @@ void main() {
     expect(find.text('Prize: Up to 78 ETB'), findsOneWidget);
   });
 
-  testWidgets('upcoming prize estimate switches to the sold-ticket amount at start', (tester) async {
-    final repository = _LobbyRepository(
-      sessions: [
-        _session(
-          12,
-          'OPEN',
-          1,
-          sessionName: 'Started on schedule',
-          ticketCount: 2,
-          ticketPrice: 3,
-          prizePercentage: 50,
-          scheduledStartAt: DateTime.now().add(const Duration(seconds: 30)),
-        ),
-      ],
-    );
-    await tester.pumpWidget(_app(repository));
-    await tester.pumpAndSettle();
-    await _openUpcomingGames(tester);
+  testWidgets(
+    'upcoming prize estimate switches to the sold-ticket amount at start',
+    (tester) async {
+      final repository = _LobbyRepository(
+        sessions: [
+          _session(
+            12,
+            'OPEN',
+            1,
+            sessionName: 'Started on schedule',
+            ticketCount: 2,
+            ticketPrice: 3,
+            prizePercentage: 50,
+            scheduledStartAt: DateTime.now().add(const Duration(seconds: 30)),
+          ),
+        ],
+      );
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await _openUpcomingGames(tester);
 
-    expect(find.text('Prize is 3 ETB'), findsOneWidget);
-    expect(find.textContaining('Available seats:'), findsNothing);
-  });
+      expect(find.text('Prize is 3 ETB'), findsOneWidget);
+      expect(find.textContaining('Available seats:'), findsNothing);
+    },
+  );
 
-  testWidgets('upcoming prize estimate uses full session ticket capacity', (tester) async {
+  testWidgets('upcoming prize estimate uses full session ticket capacity', (
+    tester,
+  ) async {
     final repository = _LobbyRepository(
       sessions: [
         _session(
@@ -472,35 +478,40 @@ void main() {
     expect(find.text('Prize: Up to 10,000 ETB'), findsOneWidget);
   });
 
-  testWidgets('upcoming prize uses configured prize pool when percentage is zero', (tester) async {
-    final repository = _LobbyRepository(
-      sessions: [
-        _session(
-          902,
-          'OPEN',
-          1,
-          sessionName: 'Configured prize pool',
-          ticketPrice: 50,
-          prizePercentage: 0,
-          sessionCapacity: 20,
-          configuredPrizes: const [
-            BingoPrizeConfig(
-              prizeType: 'BIG_Z',
-              amount: 800,
-              settlementPath: 'PLAYER_WALLET',
-            ),
-          ],
-        ),
-      ],
-    );
-    await tester.pumpWidget(_app(repository));
-    await tester.pumpAndSettle();
-    await _openUpcomingGames(tester);
+  testWidgets(
+    'upcoming prize uses configured prize pool when percentage is zero',
+    (tester) async {
+      final repository = _LobbyRepository(
+        sessions: [
+          _session(
+            902,
+            'OPEN',
+            1,
+            sessionName: 'Configured prize pool',
+            ticketPrice: 50,
+            prizePercentage: 0,
+            sessionCapacity: 20,
+            configuredPrizes: const [
+              BingoPrizeConfig(
+                prizeType: 'BIG_Z',
+                amount: 800,
+                settlementPath: 'PLAYER_WALLET',
+              ),
+            ],
+          ),
+        ],
+      );
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await _openUpcomingGames(tester);
 
-    expect(find.text('Prize: Up to 800 ETB'), findsOneWidget);
-  });
+      expect(find.text('Prize: Up to 800 ETB'), findsOneWidget);
+    },
+  );
 
-  testWidgets('manually started games show the prize from sold tickets', (tester) async {
+  testWidgets('manually started games show the prize from sold tickets', (
+    tester,
+  ) async {
     final repository = _LobbyRepository(
       sessions: [
         _session(

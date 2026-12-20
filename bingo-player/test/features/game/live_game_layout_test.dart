@@ -592,10 +592,15 @@ void main() {
       find.descendant(of: title, matching: find.textContaining('LINE')),
       findsNothing,
     );
-    expect(tester.getTopLeft(ticketCount).dy, tester.getTopLeft(prize).dy);
+    final drawCount = find.byKey(const ValueKey('live-game-draw-count'));
+    expect(drawCount, findsOneWidget);
     expect(
-      tester.getTopLeft(ticketCount).dx,
-      lessThan(tester.getTopLeft(prize).dx),
+      tester.getTopLeft(ticketCount).dy,
+      lessThanOrEqualTo(tester.getTopLeft(prize).dy),
+    );
+    expect(
+      tester.getTopLeft(drawCount).dy,
+      greaterThanOrEqualTo(tester.getTopLeft(prize).dy),
     );
     expect(find.text('Bonus'), findsNothing);
     expect(
@@ -2063,7 +2068,7 @@ void main() {
     },
   );
 
-  testWidgets('claims submit automatically only after a server-confirmed win', (
+  testWidgets('winning status is server-confirmed without a claim button', (
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
@@ -2091,12 +2096,6 @@ void main() {
         find.byKey(const ValueKey('winning-ticket-message')),
         findsNothing,
       );
-      expect(controller.state.canSubmitClaim, false);
-      expect(
-        await controller.submitClaim(),
-        ClaimSubmissionOutcome.notSubmitted,
-      );
-      expect(controller.state.apiError, isNull);
     }
     controller.state = state(21);
     await tester.pump();
@@ -2104,14 +2103,14 @@ void main() {
     expect(find.text('You won LINE!'), findsOneWidget);
     expect(
       find.text(
-        'Your win is confirmed. Your claim is being submitted automatically for review.',
+        'The server is checking your winning ticket. Eligible claims are submitted automatically for staff review.',
       ),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('automatically submitted claim displays its review status', (
+  testWidgets('server-generated claim displays its review status', (
     tester,
   ) async {
     final controller = await mount(tester, count: 21);
@@ -2137,8 +2136,11 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
-    expect(controller.canSubmitSelectedClaim, isFalse);
-    expect(find.text('Claim submitted for review.'), findsOneWidget);
+    expect(controller.selectedClaimAlreadySubmitted, isTrue);
+    expect(
+      find.text('Your eligible claim is with staff for review.'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('claim-already-submitted-dialog')),
       findsNothing,

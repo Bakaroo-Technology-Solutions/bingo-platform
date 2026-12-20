@@ -18,17 +18,20 @@ const metrics = {
   businessTimezone: "Africa/Addis_Ababa",
   activePlayers: 18,
   openSupportTickets: 3,
-  openDepositReviews: 2,
+  openDepositReviews: 3,
+  pendingDepositReviews: 2,
+  depositsAwaitingConfirmation: 1,
   openWinClaims: 1,
   activeSessions: 1,
   playerWalletBalanceTotal: "1234.50",
   pendingWithdrawals: 5,
+  withdrawalsAwaitingConfirmation: 2,
   supportTicketsNeedingResponse: 2,
 };
 
 const gameOperations = {
   generatedAt: new Date().toISOString(), businessTimezone: "Africa/Addis_Ababa",
-  activeSessions: 1, upcomingSessions: 1, sessionsWithOpenTicketSales: 1,
+  activeSessions: 1, upcomingSessions: 1, sessionsAwaitingSettlement: 2, sessionsWithOpenTicketSales: 1,
   sessionsCompletedToday: 2, sessionsCancelledToday: 1, ticketsSoldToday: 45,
   liveSessions: [{
     id: 101, roomName: "QA room", sessionName: "QA live session", state: "DRAWING",
@@ -68,8 +71,12 @@ const systemHealth = {
     { id: "FAILED_SCHEDULED_OPERATIONS", category: "HEALTHY", state: null, count: 0, lastObservedAt: new Date().toISOString(), href: "/reports/scheduled" },
     { id: "OVERDUE_WIN_CLAIMS", category: "WARNING", state: null, count: 2, lastObservedAt: new Date().toISOString(), href: "/claims" },
     { id: "DELAYED_PRIZE_SETTLEMENTS", category: "HEALTHY", state: null, count: 0, lastObservedAt: new Date().toISOString(), href: "/reports?report=prize-credit-activity" },
-    { id: "FINANCIAL_RECONCILIATION", category: "CRITICAL", state: null, count: 1, lastObservedAt: new Date().toISOString(), href: "/reports?report=financial-journal-integrity" },
-    { id: "NOTIFICATION_DELIVERY", category: "UNKNOWN", state: "NO_RECENT_DELIVERY_EVIDENCE", count: null, lastObservedAt: null, href: "/admin-users" },
+    { id: "FINANCIAL_RECONCILIATION", category: "CRITICAL", state: null, count: 1, lastObservedAt: new Date().toISOString(), href: "/finance/ledger?tab=journal-integrity&currency=ALL" },
+    { id: "WALLET_LEDGER_RECONCILIATION", category: "WARNING", state: null, count: 2, lastObservedAt: new Date().toISOString(), href: "/finance/ledger?tab=wallet-reconciliation&currency=ALL" },
+    { id: "SOURCE_JOURNAL_COMPLETENESS", category: "UNKNOWN", state: "CHECK_ON_DEMAND", count: null, lastObservedAt: null, href: "/finance/ledger?source-check=run" },
+    { id: "SCHEDULED_PROCESS_FAILURES", category: "HEALTHY", state: "HEALTHY", count: 0, lastObservedAt: new Date().toISOString(), href: "/scheduled-processes" },
+    { id: "NOTIFICATION_BACKLOG", category: "WARNING", state: "QUEUED", count: 3, lastObservedAt: new Date().toISOString(), href: "/notifications" },
+    { id: "FAILED_NOTIFICATIONS", category: "WARNING", state: "FAILED", count: 1, lastObservedAt: new Date().toISOString(), href: "/notifications" },
   ],
 };
 
@@ -241,10 +248,14 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await expect(page.getByRole("link", { name: "Create session" })).toBeVisible();
   await expect(page.getByText(/Last successful refresh:/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Open deposit reviews/ }))
+  await expect(page.getByRole("link", { name: /Pending deposit reviews/ }))
     .toHaveAttribute("href", "/deposits?status=PENDING");
+  await expect(page.getByRole("link", { name: /Deposits awaiting confirmation/ }))
+    .toHaveAttribute("href", "/deposits?status=COMPLETION_PENDING");
   await expect(page.getByRole("link", { name: /Pending withdrawals/ }))
     .toHaveAttribute("href", "/wallet/withdrawals?status=PENDING");
+  await expect(page.getByRole("link", { name: /Withdrawals awaiting confirmation/ }))
+    .toHaveAttribute("href", "/wallet/withdrawals?status=COMPLETION_PENDING");
   await expect(page.getByRole("link", { name: /Support tickets needing response/ }))
     .toHaveAttribute("href", "/support/tickets?status=OPEN");
   await expect(page.getByText("QA live session")).toBeVisible();
@@ -262,13 +273,16 @@ test("renders mocked dashboard data and responsive navigation in English and Amh
   await expect(page.getByRole("heading", { name: "Financial overview" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "System health and operational alerts" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Overdue win claims: Warning" })).toHaveAttribute("href", "/claims");
-  await expect(page.getByRole("link", { name: "Financial reconciliation discrepancies: Critical" })).toContainText("1");
-  await expect(page.getByText("No recent delivery evidence")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Unbalanced or line-less journals: Critical" })).toContainText("1");
+  await expect(page.getByRole("link", { name: "Wallet-to-ledger discrepancies: Warning" }))
+    .toHaveAttribute("href", "/finance/ledger?tab=wallet-reconciliation&currency=ALL");
+  await expect(page.getByRole("link", { name: "Notification backlog: Warning" })).toContainText("3");
+  await expect(page.getByRole("link", { name: "Failed notifications: Warning" })).toContainText("1");
   await expect(page.getByRole("heading", { name: "Player overview" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Financial activity" })).toBeVisible();
   await page.getByRole("button", { name: "Last 30 days" }).click();
   await expect(page.getByRole("button", { name: "Last 30 days" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("link", { name: /Gross gaming revenue today/ })).toContainText("ETB 60.00");
+  await expect(page.getByRole("link", { name: /Gaming result today/ })).toContainText("ETB 60.00");
   await expect(page.getByRole("link", { name: /Tickets sold today/ })).toContainText("45");
   await expect(page.getByRole("link", { name: /Pending withdrawals/ })).toContainText("5");
   await expect(page.getByRole("link", { name: /Support tickets needing response/ })).toContainText("2");
@@ -405,13 +419,16 @@ test("shows mocked zero and empty states without inventing list data", async ({ 
         activePlayers: 0,
         activeSessions: 0,
         openDepositReviews: 0,
+        pendingDepositReviews: 0,
+        depositsAwaitingConfirmation: 0,
         openSupportTickets: 0,
         pendingWithdrawals: 0,
+        withdrawalsAwaitingConfirmation: 0,
         supportTicketsNeedingResponse: 0,
         openWinClaims: 0,
         playerWalletBalanceTotal: "0.00",
     },
-    gameOperations: { ...gameOperations, activeSessions: 0, upcomingSessions: 0, sessionsWithOpenTicketSales: 0,
+    gameOperations: { ...gameOperations, activeSessions: 0, upcomingSessions: 0, sessionsAwaitingSettlement: 0, sessionsWithOpenTicketSales: 0,
       sessionsCompletedToday: 0, sessionsCancelledToday: 0, ticketsSoldToday: 0,
       liveSessions: [], upcomingSessionList: [] },
     finance: { ...finance,

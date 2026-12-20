@@ -22,7 +22,8 @@ export function ReportManagementPanel({reports,selected,request,visibleColumns,v
   const scheduleRequest=editingSchedule?.reportId===resolvedScheduleReportId?editingSchedule.configuration:
     resolvedScheduleReportId===selected?.id?request:null;
   const [scheduleColumns,setScheduleColumns]=useState<string[]>(visibleColumns);
-  useEffect(()=>{if(!editingSchedule&&resolvedScheduleReportId===(selected?.id??""))setScheduleColumns(visibleColumns);},[editingSchedule,resolvedScheduleReportId,selected?.id,visibleColumns.join("|")]);
+  const visibleColumnsKey=visibleColumns.join("|");
+  useEffect(()=>{if(!editingSchedule&&resolvedScheduleReportId===(selected?.id??""))setScheduleColumns(visibleColumnsKey?visibleColumnsKey.split("|"):[]);},[editingSchedule,resolvedScheduleReportId,selected?.id,visibleColumnsKey]);
   const routeScheduleId=searchParams.get("schedule")??"";
   const [focusSchedule,setFocusSchedule]=useState(routeScheduleId);
   useEffect(()=>{if(routeScheduleId&&routeScheduleId!==focusSchedule)setFocusSchedule(routeScheduleId);},[routeScheduleId,focusSchedule]);

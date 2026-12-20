@@ -26,6 +26,16 @@ class NotificationPreferenceServiceTest {
     private final NotificationPreferenceService service = new NotificationPreferenceService(jdbc, gameReminders);
 
     @Test
+    void groupedPlayerToggleIsOnOnlyWhenEveryMappedCategoryIsEnabled() {
+        org.junit.jupiter.api.Assertions.assertTrue(NotificationPreferenceService.groupedPreferenceEnabled(
+                List.of(true, true, true)));
+        org.junit.jupiter.api.Assertions.assertFalse(NotificationPreferenceService.groupedPreferenceEnabled(
+                List.of(true, false, true)));
+        org.junit.jupiter.api.Assertions.assertFalse(NotificationPreferenceService.groupedPreferenceEnabled(
+                Arrays.asList(true, null, true)));
+    }
+
+    @Test
     void rejectsInvalidTimezoneBeforeWritingPlayerSettings() {
         assertThrows(BadRequestException.class, () -> service.update(42, request("Not/A_Timezone", false)));
         verifyNoInteractions(jdbc);

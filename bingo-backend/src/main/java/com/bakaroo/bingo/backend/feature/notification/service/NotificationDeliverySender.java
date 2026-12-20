@@ -10,4 +10,10 @@ public interface NotificationDeliverySender {
     default boolean isAvailable() { return true; }
 
     void send(long notificationId, long recipientUserId);
+
+    /** Callback runs only after execution capacity is secured and immediately before provider I/O. */
+    default void send(long notificationId, long recipientUserId, Runnable beforeProviderAttempt) {
+        beforeProviderAttempt.run();
+        send(notificationId, recipientUserId);
+    }
 }

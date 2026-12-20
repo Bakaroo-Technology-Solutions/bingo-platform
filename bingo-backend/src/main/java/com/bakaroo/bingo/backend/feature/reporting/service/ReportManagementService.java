@@ -313,8 +313,8 @@ public class ReportManagementService {
     }
 
     @Transactional
-    public void expireFiles(Instant now) {
-        jdbc.update("update scheduled_report_executions set status='EXPIRED',generated_file_content=null " +
+    public int expireFiles(Instant now) {
+        return jdbc.update("update scheduled_report_executions set status='EXPIRED',generated_file_content=null " +
                 "where status='COMPLETED' and file_expires_at<=?", now);
     }
 

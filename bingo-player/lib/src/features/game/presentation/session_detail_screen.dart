@@ -458,6 +458,13 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                       if (!isPreGame)
                         LiveCallPanel(
                           draws: state.draws,
+                          drawIntervalSeconds: session.startedAt == null
+                              ? null
+                              : session.drawIntervalSeconds,
+                          periodicPauseEnabled: session.periodicPauseEnabled,
+                          callsBetweenPauses: session.callsBetweenPauses,
+                          periodicPauseIntervalSeconds:
+                              session.periodicPauseIntervalSeconds,
                           soundEnabled: ref
                               .watch(playerPreferencesProvider)
                               .soundEnabled,
@@ -637,10 +644,19 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
       });
     }
     final onBoard = _visibleTickets(ticketList, preferences, state);
+    final session = state.session;
+    final authoritativeDrawCount = (session?.drawCount ?? state.draws.length)
+        .clamp(0, 75)
+        .toInt();
+    final displayedDraws = state.draws
+        .where((draw) => draw.sequenceNo <= authoritativeDrawCount)
+        .toList(growable: false);
+    final calledNumbers = displayedDraws
+        .map((draw) => draw.numberDrawn)
+        .toList(growable: false);
     final missedCalls = preferences.autoMarkEnabled
         ? 0
-        : _countMissedCalls(onBoard, state.calledNumbers, preferences);
-    final session = state.session;
+        : _countMissedCalls(onBoard, calledNumbers, preferences);
     final isActiveGame =
         session?.state.toUpperCase() == 'STARTED' ||
         session?.state.toUpperCase() == 'DRAWING';
@@ -668,7 +684,13 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LiveCallPanel(
-            draws: state.draws,
+            draws: displayedDraws,
+            drawIntervalSeconds: session?.startedAt == null
+                ? null
+                : session?.drawIntervalSeconds,
+            periodicPauseEnabled: session?.periodicPauseEnabled ?? false,
+            callsBetweenPauses: session?.callsBetweenPauses,
+            periodicPauseIntervalSeconds: session?.periodicPauseIntervalSeconds,
             eligibleWinCount: state.allTickets
                 .where((ticket) => ticket.eligibleClaimPatterns.isNotEmpty)
                 .length,
@@ -692,7 +714,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                           .where(
                             (number) =>
                                 number != 0 &&
-                                state.calledNumbers.contains(number),
+                                calledNumbers.contains(number),
                           );
                       await ref
                           .read(playerPreferencesProvider)
@@ -713,37 +735,48 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
               maintainState: true,
               tilePadding: const EdgeInsets.symmetric(horizontal: 8),
               childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              title: Row(
+              title: Wrap(
                 key: const ValueKey('live-game-overview-title'),
-                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 16,
+                runSpacing: 4,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '${localizations.ticketCountLabel}: $registeredCardCount/$totalOwnedTicketCount',
-                      key: const ValueKey('live-game-ticket-count'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? BingoGamePalette.lime
-                            : BingoGamePalette.green,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  Text(
+                    '${localizations.ticketCountLabel}: $registeredCardCount/$totalOwnedTicketCount',
+                    key: const ValueKey('live-game-ticket-count'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? BingoGamePalette.lime
+                          : BingoGamePalette.green,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${localizations.prizeLabel}: $prizeSummary',
-                      key: const ValueKey('live-game-prize'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? BingoGamePalette.orangeLight
-                            : BingoGamePalette.orangeDark,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  Text(
+                    '${localizations.prizeLabel}: $prizeSummary',
+                    key: const ValueKey('live-game-prize'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? BingoGamePalette.orangeLight
+                          : BingoGamePalette.orangeDark,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    '${localizations.drawCountLabel}: ${displayedDraws.length}/75',
+                    key: const ValueKey('live-game-draw-count'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? BingoGamePalette.orangeLight
+                          : BingoGamePalette.orangeDark,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -751,10 +784,10 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
               children: [
                 BingoNumberBoard(
                   key: const ValueKey('live-game-number-board'),
-                  calledNumbers: state.calledNumbers.toSet(),
-                  latestNumber: state.draws.isEmpty
+                  calledNumbers: calledNumbers.toSet(),
+                  latestNumber: displayedDraws.isEmpty
                       ? null
-                      : state.draws.last.numberDrawn,
+                      : displayedDraws.last.numberDrawn,
                   compactRows: true,
                   forceCompactRows: true,
                 ),
@@ -2580,8 +2613,6 @@ class _ClaimCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final session = state.session;
-
     return SectionCard(
       padding: compact
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
@@ -2629,18 +2660,13 @@ class _ClaimCard extends StatelessWidget {
 
           if (!compact)
             Text(
-              localizations.claimSettlementLabel,
+              localizations.automaticClaimLabel,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           if (!compact) ...[
             const SizedBox(height: 12),
             Text(localizations.earliestSplitRule),
-            if (session?.claimWindowSeconds != null)
-              Text(
-                localizations.gameClaimWindow(
-                  (session!.claimWindowSeconds! / 3600).toStringAsFixed(1),
-                ),
-              ),
+            Text(localizations.automaticClaimPolicy),
           ],
           if (state.errorMessage != null || state.apiError != null) ...[
             const SizedBox(height: 12),

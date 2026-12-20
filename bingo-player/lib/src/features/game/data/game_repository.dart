@@ -37,11 +37,10 @@ abstract class LiveGameRepository {
     String? expectedCurrency,
   });
 
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -68,11 +67,6 @@ abstract class LiveGameRepository {
     required int size,
   });
 
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  );
 }
 
 class GameRepository implements LiveGameRepository {
@@ -113,11 +107,10 @@ class GameRepository implements LiveGameRepository {
   }
 
   @override
-  Future<TicketBulkPurchaseResponse> purchaseTicketsWithFallback(
+  Future<TicketBulkPurchaseResponse> purchaseTicketsWithStrategy(
     int sessionId,
     int count,
     String idempotencyKey, {
-    required Future<void> Function() onSequentialFallback,
     String strategy = 'auto',
     num? expectedTicketPrice,
     String? expectedCurrency,
@@ -125,7 +118,6 @@ class GameRepository implements LiveGameRepository {
     sessionId,
     count,
     idempotencyKey,
-    onSequentialFallback: onSequentialFallback,
     strategy: strategy,
     expectedTicketPrice: expectedTicketPrice,
     expectedCurrency: expectedCurrency,
@@ -164,12 +156,4 @@ class GameRepository implements LiveGameRepository {
     return _api.getMyWinClaims(page: page, size: size);
   }
 
-  @override
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) {
-    return _api.submitWinClaim(ticketId, claimedPattern, idempotencyKey);
-  }
 }

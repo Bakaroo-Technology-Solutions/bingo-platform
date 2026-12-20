@@ -86,7 +86,6 @@ class WinClaimSessionSecurityTest {
 
     private BingoGameService service;
     private User player;
-    private Ticket ticket;
     private GameSession lockedSession;
 
     @BeforeEach
@@ -105,46 +104,33 @@ class WinClaimSessionSecurityTest {
                 mock(org.springframework.transaction.PlatformTransactionManager.class), roomSessionCadence,
                 mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class),
                 mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class),
-                notificationEvents);
+                notificationEvents, mock(GameDrawPolicyService.class),
+                mock(PrizeCreditControlService.class), mock(GameSettlementReconciliationService.class));
 
     }
 
     @Test
-    void cancelledAuthoritativeSessionRejectsBeforeClaimCreationOrAwardSideEffects() throws Exception {
-        arrangeClaim(GameSessionState.CANCELLED);
-
+    void playerClaimSubmissionIsDisabledBeforeSessionOrFinancialReads() {
+        User player = mock(User.class);
+        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
         ConflictException failure = assertThrows(ConflictException.class,
                 () -> submitClaim(new BingoUserPrincipal(player)));
 
-        assertEquals("SESSION_CANCELLED", failure.getCode());
-        verify(gameSessionRepository).findByIdForUpdate(SESSION_ID);
+        assertEquals("WIN_CLAIMS_AUTOMATIC", failure.getCode());
+        verifyNoInteractions(gameSessionRepository, ticketRepository, winClaimRepository, drawEventRepository,
+                prizeEntitlementRepository, walletRepository, walletTransactionRepository);
+    }
+
+    @Test
+    void manualClaimSubmissionDoesNotCreateClaimOrAwardSideEffects() {
+        User player = mock(User.class);
+        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> submitClaim(new BingoUserPrincipal(player)));
+        assertEquals("WIN_CLAIMS_AUTOMATIC", failure.getCode());
         verify(winClaimRepository, never()).save(any());
         verifyNoInteractions(drawEventRepository, prizeEntitlementRepository, walletRepository,
                 walletTransactionRepository);
-    }
-
-    @Test
-    void activeSessionPassesSessionGuardAndContinuesToExistingDuplicateValidation() throws Exception {
-        arrangeClaim(GameSessionState.STARTED);
-        when(winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(
-                TICKET_ID, BingoPatternType.LINE, 0)).thenThrow(new ValidationReached());
-
-        assertThrows(ValidationReached.class, () -> submitClaim(new BingoUserPrincipal(player)));
-
-        verify(winClaimRepository).existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(
-                TICKET_ID, BingoPatternType.LINE, 0);
-    }
-
-    @Test
-    void closedSessionAcceptsClaimsWithinConfiguredWindow() throws Exception {
-        arrangeClaim(GameSessionState.CLOSED);
-        when(winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(
-                TICKET_ID, BingoPatternType.LINE, 0)).thenThrow(new ValidationReached());
-
-        assertThrows(ValidationReached.class, () -> submitClaim(new BingoUserPrincipal(player)));
-
-        verify(winClaimRepository).existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(
-                TICKET_ID, BingoPatternType.LINE, 0);
     }
 
     @Test
@@ -237,7 +223,7 @@ class WinClaimSessionSecurityTest {
     }
 
     @Test
-    void claimEndpointContractRemainsPlayerOnlyAndIdempotent() throws NoSuchMethodException {
+    void automaticClaimEndpointRemainsPlayerOnlyAndRequiresAnIdempotencyHeader() throws NoSuchMethodException {
         var method = PublicGameController.class.getDeclaredMethod("submitWinClaim", Long.class,
                 BingoUserPrincipal.class, WinClaimRequest.class, String.class);
 
@@ -252,37 +238,4 @@ class WinClaimSessionSecurityTest {
         service.submitWinClaim(TICKET_ID, principal, new WinClaimRequest(BingoPatternType.LINE), "unit-key");
     }
 
-    private void arrangeClaim(GameSessionState authoritativeState) throws Exception {
-        player = mock(User.class);
-        when(player.getId()).thenReturn(PLAYER_ID);
-        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
-
-        ticket = mock(Ticket.class);
-        GameSession ticketSession = mock(GameSession.class);
-        lockedSession = mock(GameSession.class);
-        when(ticket.getId()).thenReturn(TICKET_ID);
-        when(ticket.getSession()).thenReturn(ticketSession);
-        when(ticketSession.getId()).thenReturn(SESSION_ID);
-        when(ticketRepository.findByIdAndOwnerId(TICKET_ID, PLAYER_ID)).thenReturn(Optional.of(ticket));
-        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(lockedSession));
-        when(lockedSession.getState()).thenReturn(authoritativeState);
-        if (authoritativeState != GameSessionState.CANCELLED) {
-            when(lockedSession.getPatternsSnapshotJson()).thenReturn("[\"LINE\"]");
-            when(objectMapper.readValue(eq("[\"LINE\"]"), any(com.fasterxml.jackson.core.type.TypeReference.class)))
-                    .thenReturn(java.util.List.of(BingoPatternType.LINE));
-        }
-        if (authoritativeState == GameSessionState.CLOSED) {
-            when(lockedSession.getEndedAt()).thenReturn(java.time.Instant.now());
-            when(lockedSession.getClaimWindowSeconds()).thenReturn(86400L);
-        }
-        when(requestHashService.hash(anyString(), anyString(), any())).thenReturn("request-hash");
-        doAnswer(invocation -> {
-            Supplier<?> supplier = invocation.getArgument(6);
-            return new IdempotentResult<>(201, supplier.get());
-        }).when(idempotencyService).execute(anyLong(), anyString(), anyString(), anyString(), anyInt(),
-                eq(WinClaimResponse.class), any(Supplier.class));
-    }
-
-    private static final class ValidationReached extends RuntimeException {
-    }
 }

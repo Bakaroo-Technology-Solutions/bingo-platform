@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -59,6 +60,9 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PrizeEntitlement p where p.id = :id")
     Optional<PrizeEntitlement> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("select p.id from PrizeEntitlement p where p.status = :status order by p.createdAt, p.id")
+    List<Long> findIdsByStatus(@Param("status") PrizeEntitlementStatus status, Pageable pageable);
 
     boolean existsByWinClaimId(Long winClaimId);
 
