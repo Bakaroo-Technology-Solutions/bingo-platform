@@ -116,7 +116,12 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
     @Query(value = """
             select id from bingo_sessions
             where id > :afterId and (state in ('STARTED', 'DRAWING')
-                or (state = 'CLOSED' and automatic_claim_sweep_completed_at is null))
+                or (state = 'CLOSED' and automatic_claim_sweep_completed_at is null
+                    and not exists (
+                        select 1 from bingo_historical_claim_recovery_sessions recovery
+                        where recovery.session_id = bingo_sessions.id
+                            and recovery.status <> 'COMPLETED'
+                    )))
             order by id
             """, nativeQuery = true)
     List<Long> findAutomaticClaimSessionIds(@Param("afterId") Long afterId,

@@ -169,6 +169,7 @@ public class BingoGameService {
     private final NotificationEventService notificationEvents;
     private final PrizeCreditControlService prizeCreditControl;
     private final GameSettlementReconciliationService settlementReconciliation;
+    private final HistoricalClaimReconciliationService historicalClaimReconciliation;
     private GameReminderScheduler gameReminderScheduler;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
@@ -198,7 +199,8 @@ public class BingoGameService {
             NotificationEventService notificationEvents,
             GameDrawPolicyService gameDrawPolicyService,
             PrizeCreditControlService prizeCreditControl,
-            GameSettlementReconciliationService settlementReconciliation) {
+            GameSettlementReconciliationService settlementReconciliation,
+            HistoricalClaimReconciliationService historicalClaimReconciliation) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -231,6 +233,7 @@ public class BingoGameService {
         this.gameDrawPolicyService = gameDrawPolicyService;
         this.prizeCreditControl = prizeCreditControl;
         this.settlementReconciliation = settlementReconciliation;
+        this.historicalClaimReconciliation = historicalClaimReconciliation;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -790,6 +793,10 @@ public class BingoGameService {
                 throw new ConflictException("SESSION_HAS_UNCLAIMED_WINS",
                         "Record a player claim or an expired-win disposition for every eligible winning ticket before settlement");
             }
+            if (!historicalClaimReconciliation.assess(session).complete()) {
+                throw new ConflictException("SESSION_HAS_UNRESOLVED_OBLIGATIONS",
+                        "Historical winning tickets, patterns, or dispositions require reconciliation before settlement");
+            }
             if (prizeEntitlementRepository.countBySessionIdAndStatus(
                     sessionId, PrizeEntitlementStatus.PENDING) > 0) {
                 throw new ConflictException("SESSION_HAS_PENDING_PRIZE_ENTITLEMENTS",
@@ -1267,23 +1274,55 @@ public class BingoGameService {
 
         int drawSequence = currentDrawSequence(sessionId);
         if (drawSequence == 0) {
-            if (closed) {
-                session.setAutomaticClaimSweepCompletedAt(Instant.now());
-                gameSessionRepository.save(session);
-            }
             return 0;
         }
 
+        int submitted = createMissingAutomaticWinClaims(session);
+        if (closed) {
+            HistoricalClaimReconciliationService.Assessment assessment =
+                    historicalClaimReconciliation.assess(session);
+            if (assessment.complete()) {
+                session.setAutomaticClaimSweepCompletedAt(Instant.now());
+                gameSessionRepository.save(session);
+            } else {
+                log.error(
+                        "Automatic claim sweep remains incomplete for session {}: missingClaims={}, "
+                                + "inconsistentRecords={}, recordIssues={}, financialExceptions={}",
+                        sessionId,
+                        assessment.count(HistoricalClaimReconciliationService.Classification.MISSING_CLAIM),
+                        assessment.count(HistoricalClaimReconciliationService.Classification.INCONSISTENT_RECORDS),
+                        assessment.recordIssues().size(),
+                        assessment.financialExceptions().size());
+            }
+        }
+        return submitted;
+    }
+
+    @Transactional
+    public int createHistoricalAutomaticWinClaims(Long sessionId) {
+        GameSession session = gameSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
+        if (session.getState() != GameSessionState.CLOSED) {
+            throw new ConflictException("HISTORICAL_RECOVERY_SESSION_NOT_CLOSED",
+                    "Historical claim recovery is limited to closed sessions");
+        }
+        HistoricalClaimReconciliationService.Assessment assessment =
+                historicalClaimReconciliation.assess(session);
+        if (!assessment.safeToRecover()) {
+            throw new ConflictException("HISTORICAL_RECOVERY_REQUIRES_INVESTIGATION",
+                    "Inconsistent historical records must be investigated before claim creation");
+        }
+        return createMissingAutomaticWinClaims(session);
+    }
+
+    private int createMissingAutomaticWinClaims(GameSession session) {
         int submitted = 0;
         for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
             GameWinnerService.Winners eligible = winners.winners(
-                    sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
+                    session.getId(), pattern, session.isAllowMultipleWinnersPerPrize());
             for (Long ticketId : eligible.ticketIds()) {
-                if (prizeEntitlementRepository.existsByTicketIdAndPrizeType(ticketId, pattern)
-                        || winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
-                                ticketId, pattern)
-                        || winClaimRepository.existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(
-                                ticketId, pattern, drawSequence)) {
+                if (!winClaimRepository.findByTicketIdAndClaimedPatternForUpdate(ticketId, pattern).isEmpty()
+                        || prizeEntitlementRepository.existsByTicketIdAndPrizeType(ticketId, pattern)) {
                     continue;
                 }
                 Ticket ticket = ticketRepository.findById(ticketId)
@@ -1296,10 +1335,6 @@ public class BingoGameService {
                 }
                 submitted++;
             }
-        }
-        if (closed) {
-            session.setAutomaticClaimSweepCompletedAt(Instant.now());
-            gameSessionRepository.save(session);
         }
         return submitted;
     }
