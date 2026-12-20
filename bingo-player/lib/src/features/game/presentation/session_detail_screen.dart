@@ -2613,8 +2613,6 @@ class _ClaimCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final session = state.session;
-
     return SectionCard(
       padding: compact
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)

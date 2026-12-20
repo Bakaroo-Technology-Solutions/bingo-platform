@@ -292,11 +292,6 @@ void main() {
     }
     if (phase != 'support' || allowSupportTicketCreation != 'true') {
       if (phase == 'all') {
-        print(
-          'Skipping support ticket creation. Set '
-          'BINGO_E2E_PHASE=support and '
-          'BINGO_E2E_ALLOW_SUPPORT_TICKET_CREATION=true to create a real ticket.',
-        );
         return;
       }
       fail(

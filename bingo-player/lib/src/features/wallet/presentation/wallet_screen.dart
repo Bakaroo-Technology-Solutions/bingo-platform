@@ -213,8 +213,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 0,
+        automaticallyImplyLeading: false,
         title: const SizedBox.shrink(),
-        actions: const [SupportShortcut()],
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(48 + bannerHeight),
           child: Column(
@@ -2607,7 +2608,7 @@ class _WalletBalanceBanner extends StatelessWidget {
   static double heightFor({
     required double textScale,
     required bool hasReferralCode,
-  }) => max(84.0, 68 * textScale + 12) + (hasReferralCode ? 24 * textScale : 0);
+  }) => max(84.0, 68 * textScale + 12) + (hasReferralCode ? 32 * textScale : 0);
 
   @override
   Widget build(BuildContext context) {

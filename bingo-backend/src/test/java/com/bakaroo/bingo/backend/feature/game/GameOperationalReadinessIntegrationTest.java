@@ -263,7 +263,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
     }
 
-    @Test void automaticLineOnlyGameDrawsAllBallsAndAllowsClosedClaim() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticLineOnlyGameDrawsAllBallsAndAllowsClosedClaim() throws Exception {
         Long first = buy(one), second = buy(two);
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(second).orElseThrow();
         a.setGridJson(grid(1)); b.setGridJson(grid(6)); tickets.saveAndFlush(a); tickets.saveAndFlush(b);
@@ -289,7 +291,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertNotNull(game.getEndedAt());
     }
 
-    @Test void automaticClaimsAreCreatedOnlyForEarliestWinners() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticClaimsAreCreatedOnlyForEarliestWinners() throws Exception {
         long before = claims.count();
         Long first = buy(one), later = buy(two);
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(later).orElseThrow();
@@ -366,7 +370,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(GameSessionState.STARTED, sessions.findById(session).orElseThrow().getState());
     }
 
-    @Test void approvingClaimsCreditsTheVerifiedSplitToEachWallet() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void approvingClaimsCreditsTheVerifiedSplitToEachWallet() throws Exception {
         Long first = buy(one), second = buy(two);
         // Identical cards ensure the same earliest-completion call without depending on randomness.
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(second).orElseThrow();
@@ -493,7 +499,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
     }
 
-    @Test void playerClaimHistorySurvivesAnUnavailablePrizePreview() {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void playerClaimHistorySurvivesAnUnavailablePrizePreview() {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(75);
@@ -514,7 +522,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals("CONTACT_SUPPORT", history.nextAction());
     }
 
-    @Test void pendingClaimsBlockFinalSettlementAndClosedClaimsExpire() {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void pendingClaimsBlockFinalSettlementAndClosedClaimsExpire() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); claim(ticket, one); state(GameSessionState.CLOSED);
         assertEquals("CLAIM_WINDOW_OPEN", assertThrows(ConflictException.class, () -> state(GameSessionState.SETTLED)).getCode());
         GameSession game = sessions.findById(session).orElseThrow(); game.setEndedAt(Instant.now().minusSeconds(86401)); sessions.saveAndFlush(game);
@@ -553,7 +563,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 "CANCELLED_TICKET", ticket).size());
     }
 
-    @Test void supportCanApproveAClaimAndCreditTheWalletOnce() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void supportCanApproveAClaimAndCreditTheWalletOnce() throws Exception {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(75);
@@ -612,6 +624,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void historicalPendingCreditRecoveryIsAuditedAndIdempotentAfterReconciliation() {
         Long ticketId = buy(one);
         state(GameSessionState.STARTED);
@@ -753,7 +766,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         return json.writeValueAsString(rows);
     }
 
-    @Test void automaticClaimsAreLimitedToTheEarliestPatternWinners() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticClaimsAreLimitedToTheEarliestPatternWinners() throws Exception {
         Long first = buy(one), later = buy(two);
         Ticket a = tickets.findById(first).orElseThrow(), b = tickets.findById(later).orElseThrow();
         a.setGridJson(grid(1)); b.setGridJson(grid(6)); tickets.saveAndFlush(a); tickets.saveAndFlush(b);
@@ -764,7 +779,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 .noneMatch(existing -> existing.getTicket().getId().equals(later)));
     }
 
-    @Test void automaticSweepDoesNotCreateAnotherClaimAfterThePrizeWasAwarded() throws Exception {
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticSweepDoesNotCreateAnotherClaimAfterThePrizeWasAwarded() throws Exception {
         Long ticket = buy(one); Ticket card = tickets.findById(ticket).orElseThrow(); card.setGridJson(grid(1)); tickets.saveAndFlush(card);
         state(GameSessionState.STARTED); calls(5); approve(claim(ticket, one).id());
         DrawEvent next = new DrawEvent(); next.setSession(sessions.findById(session).orElseThrow()); next.setSequenceNo(6);
