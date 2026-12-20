@@ -4,11 +4,13 @@ import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +39,9 @@ public class PrizeCreditControlService {
 
     @Transactional
     public PrizeCreditControlResponse update(User actor, PrizeCreditControlRequest request) {
+        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+            throw new AccessDeniedException("An active admin account is required");
+        }
         PrizeCreditControlResponse current = jdbc.queryForObject("""
                 select enabled, version, updated_by_user_id, updated_at, update_reason
                 from prize_settlement_control where id = 1 for update

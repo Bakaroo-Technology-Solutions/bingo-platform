@@ -68,6 +68,9 @@ class ApiError implements Exception {
     if (code == 'DUPLICATE_WIN_CLAIM') {
       return localizations.claimAlreadySubmitted;
     }
+    if (code == 'WIN_CLAIMS_AUTOMATIC') {
+      return localizations.automaticClaimPolicy;
+    }
     if (code == 'CLAIM_WINDOW_EXPIRED') {
       return localizations.errorClaimWindowExpired;
     }

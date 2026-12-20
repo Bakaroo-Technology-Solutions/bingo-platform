@@ -205,7 +205,7 @@ export function ClaimsPage() {
         >
           <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {t("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")}
+            {t("Winning tickets are submitted automatically after the game closes. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")}
           </Typography>
           <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
           {unclaimedQuery.isLoading ? (
@@ -219,7 +219,7 @@ export function ClaimsPage() {
           </TableRow></TableHead><TableBody>{unclaimedQuery.data.map((win) => <TableRow key={`${win.ticketId}-${win.pattern}`}>
             <TableCell>{win.sessionName} (#{win.sessionId})</TableCell><TableCell>{win.playerName} (#{win.playerId})</TableCell>
             <TableCell>{win.ticketCode}</TableCell><TableCell>{translateAdminValue(win.pattern, t)}</TableCell>
-            <TableCell>{t(win.resultStatus === "PROVISIONAL" ? "Provisional (draw in progress)" : win.resultStatus === "ACTIONABLE" ? "Eligible win (session closed)" : "Blocked (claim deadline unavailable)")}</TableCell>
+            <TableCell>{t(win.resultStatus === "PROVISIONAL" ? "Provisional (draw in progress)" : win.resultStatus === "ACTIONABLE" ? "Eligible win (session closed)" : "Blocked: automatic processing is incomplete or the claim deadline is unavailable")}</TableCell>
             <TableCell align="right">{formatCurrency(win.prizeAmount, win.currency)}</TableCell><TableCell>{win.claimDeadline ? formatEthiopianDateTime(win.claimDeadline) : t("Available after session closure")}</TableCell>
             <TableCell><Button size="small" color="error" disabled={win.resultStatus !== "ACTIONABLE" || expireMutation.isPending || !dispositionReason.trim() || !win.claimDeadline || Date.parse(win.claimDeadline) > Date.now()} onClick={() => expireMutation.mutate({ ticketId: win.ticketId, pattern: win.pattern, reason: dispositionReason.trim() })}>{t("Record expired disposition")}</Button></TableCell>
           </TableRow>)}</TableBody></Table> : null}

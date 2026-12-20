@@ -385,7 +385,6 @@
   "completedGamesFilter": "የተጠናቀቁ",
   "noCompletedGames": "እስካሁን የተጠናቀቁ ጨዋታዎች የሉም።",
   "completedGamesEmptyBody": "የተጫወቷቸው ጨዋታዎች ከተጠናቀቁ በኋላ እዚህ ይታያሉ።",
-  "claimPrize": "ሽልማት ይጠይቁ",
   "claimAvailable": "ሽልማት መጠየቅ ይቻላል",
   "claimAvailableUntil": "ሽልማት እስከዚህ ጊዜ ድረስ መጠየቅ ይቻላል",
   "viewGame": "ጨዋታውን ይመልከቱ",
@@ -543,7 +542,6 @@
   "contractGapBody": "የአሁኑ API ለUI ማሳየት የሚችለውን ሁሉ አያቀርብም። መተግበሪያው የእውነተኛ backend መረጃ ብቻ ያሳያል እና የማይሞላውን ክፍት ቦታ ይጠቁማል።",
   "noTicketsPurchasedTitle": "ለዚህ ጨዋታ ቲኬት የለዎትም",
   "noTicketsPurchasedBody": "ለዚህ ጨዋታ የሚገዙት ቲኬቶች እዚህ ይታያሉ።",
-  "noClaimsForGame": "ለዚህ ጨዋታ ጥያቄ አላቀረቡም።",
   "ticketPreviewButton": "የቲኬት መረጃ",
   "ticketPreviewTitle": "የቲኬት መረጃ",
   "ticketPreviewLoadError": "የቲኬት መረጃን መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
@@ -797,7 +795,6 @@
   "liveGameDetails": "የጨዋታ ዝርዝሮች",
   "claimDialogDismiss": "እሺ",
   "winningTicketReady": "{pattern} አሸንፈዋል!",
-  "claimWaitingForWin": "አሸናፊ ቅርጹን ሲያጠናቅቁ ጥያቄዎ በራስ-ሰር ይቀርባል።",
   "errorClaimPatternIncomplete": "ይህ ቲኬት የማሸነፊያውን ቅርጽ አላሟላም።",
   "@winningTicketReady": {
     "placeholders": {

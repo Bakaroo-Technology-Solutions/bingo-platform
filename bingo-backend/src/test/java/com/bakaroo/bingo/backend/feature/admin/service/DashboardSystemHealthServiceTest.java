@@ -79,7 +79,7 @@ class DashboardSystemHealthServiceTest {
                 "STALLED_LIVE_SESSIONS", "FAILED_SCHEDULED_OPERATIONS", "OVERDUE_WIN_CLAIMS",
                 "DELAYED_PRIZE_SETTLEMENTS", "FINANCIAL_RECONCILIATION", "WALLET_LEDGER_RECONCILIATION",
                 "SOURCE_JOURNAL_COMPLETENESS", "NOTIFICATION_BACKLOG", "FAILED_NOTIFICATIONS",
-                "SCHEDULED_PROCESS_FAILURES");
+                "SCHEDULED_PROCESS_FAILURES", "AUTOMATIC_CLAIM_FAILURES");
         assertThat(indicators.get("BACKEND_API").category()).isEqualTo(DashboardSystemHealthCategory.HEALTHY);
         assertThat(indicators.get("GAME_DRAW_SCHEDULER").category()).isEqualTo(DashboardSystemHealthCategory.HEALTHY);
         assertThat(indicators.get("OVERDUE_SESSIONS").category()).isEqualTo(DashboardSystemHealthCategory.WARNING);
@@ -182,6 +182,8 @@ class DashboardSystemHealthServiceTest {
                             : sql.contains("bingo_prize_entitlements") ? pendingSettlements
                                     : sql.contains("bingo_draw_events") ? stalledSessions : overdueSessions);
             when(resultSet.getLong("failures")).thenReturn(notificationFailures);
+            when(resultSet.getLong("failed_sessions")).thenReturn(0L);
+            when(resultSet.getLong("persistent_failures")).thenReturn(0L);
             when(resultSet.getLong("successes")).thenReturn(2L);
             return extractor.extractData(resultSet);
         };

@@ -158,6 +158,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 winClaimRepository.deleteAllInBatch();
                 drawEventRepository.deleteAllInBatch();
                 ticketRepository.deleteAllInBatch();
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_assessments");
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_sessions");
+                jdbcTemplate.update("delete from bingo_automatic_claim_sweep_failures");
                 gameSessionRepository.deleteAllInBatch();
                 bingoRoomRepository.deleteAllInBatch();
                 userRepository.deleteAllInBatch();
@@ -436,7 +439,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void supportCanAccessAllowedAdminAreasButNotExcludedAreasOrRemovedFinanceRoleRoute() throws Exception {
+        void supportCanAccessAllowedAdminAreasButNotAdminOnlyAreasOrRemovedFinanceRoleRoute() throws Exception {
                 String suffix = Long.toString(System.nanoTime() % 100_000_000L);
                 User supportUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("09" + String.format("%08d", Long.parseLong(suffix))),
@@ -456,6 +459,21 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(get("/api/v1/admin/rooms").header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + supportToken))
+                                .andExpect(status().isOk());
+                mockMvc.perform(post("/api/v1/admin/win-claims/9223372036854775807/reject")
+                                .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-claim-rejection-forbidden")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reviewNote\":\"Support rejection requires Admin authorization\"}"))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/game-policy/prize-credit-control")
+                                .header("Authorization", "Bearer " + supportToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(post("/api/v1/admin/prize-entitlements/9223372036854775807/recover-credit")
+                                .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-historical-recovery-forbidden")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"Historical recovery requires Admin authorization\"}"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/prize-entitlements/report")
                                 .param("from", "2026-01-01T00:00:00Z")
@@ -502,6 +520,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());
                 mockMvc.perform(get("/api/v1/admin/deposits").header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk());
+                mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isOk());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
                                 .header("Authorization", "Bearer " + adminToken)
@@ -564,6 +584,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                                 + "\"roles\":[\"SUPPORT\"]}"))
                                 .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/support/tickets").header("Authorization", "Bearer " + tokenIssuedAsSupport))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/win-claims")
+                                .header("Authorization", "Bearer " + tokenIssuedAsSupport))
                                 .andExpect(status().isForbidden());
                 assertEquals(2, jdbcTemplate.queryForObject(
                                 "select count(*) from audit_log_entries where action='UPDATE_USER' and target_id=?",
@@ -805,6 +828,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 for (String token : java.util.List.of(wrongSignature, expired, tamperedClaims)) {
                         mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
                                         .andExpect(status().isUnauthorized());
+                        mockMvc.perform(get("/api/v1/admin/win-claims")
+                                        .header("Authorization", "Bearer " + token))
+                                        .andExpect(status().isUnauthorized());
                 }
         }
 
@@ -813,6 +839,16 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String playerToken = issueTokenFor("0911000004");
                 mockMvc.perform(get("/api/v1/admin/users").header("Authorization", "Bearer " + playerToken))
                                 .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(post("/api/v1/admin/win-claims/9223372036854775807/approve")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .header("Idempotency-Key", "player-claim-approval-forbidden")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reviewNote\":\"Players cannot review claims\"}"))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/me/win-claims").header("Authorization", "Bearer " + playerToken))
+                                .andExpect(status().isOk());
         }
 
         @Test
@@ -865,6 +901,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isUnauthorized())
                                 .andExpect(jsonPath("$.code").value("AUTH_INVALID_CREDENTIALS"));
                 mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+                mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + token))
                                 .andExpect(status().isForbidden())
                                 .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
                 mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer invalid"))

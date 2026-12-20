@@ -355,7 +355,6 @@
   "completedGamesFilter": "Completed",
   "noCompletedGames": "No completed games yet.",
   "completedGamesEmptyBody": "Games you played will appear here after they end.",
-  "claimPrize": "Claim prize",
   "claimAvailable": "Claim available",
   "claimAvailableUntil": "Claim available until",
   "viewGame": "View game",
@@ -543,7 +542,6 @@
   "contractGapBody": "The current API does not expose everything the UI can show yet. The app will surface only real backend data and clearly label missing coverage.",
   "noTicketsPurchasedTitle": "No tickets for this game",
   "noTicketsPurchasedBody": "Tickets you buy for this game will appear here.",
-  "noClaimsForGame": "You have not submitted a claim for this game.",
   "ticketPreviewButton": "Ticket information",
   "ticketPreviewTitle": "Ticket information",
   "ticketPreviewLoadError": "Couldn't load ticket information. Check your connection and retry.",
@@ -797,7 +795,6 @@
   "liveGameDetails": "Game details",
   "claimDialogDismiss": "OK",
   "winningTicketReady": "You won {pattern}!",
-  "claimWaitingForWin": "Your claim will be submitted automatically when you complete a winning pattern.",
   "errorClaimPatternIncomplete": "This ticket has not completed the winning pattern.",
   "@winningTicketReady": {
     "placeholders": {

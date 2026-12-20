@@ -24,6 +24,7 @@ Start with the root [README](../README.md) for prerequisites and local quick sta
 - [Mobile package and store release](../deployment/mobile/README.md)
 - [Local QA schema upgrade and recovery runbook](qa/local-bingo-qa-schema-upgrade-runbook.md)
 - [Flyway deployment preflight](engineering/flyway-deployment-preflight.md)
+- [Historical win-claim reconciliation report and recovery procedure](historical-claim-reconciliation.md)
 
 ## Testing and release controls
 

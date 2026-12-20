@@ -138,6 +138,31 @@ public class DashboardSystemHealthService {
         }
 
         addOverdueWinIndicator(indicators, now, gameJobsEnabled);
+        if (gameJobsEnabled) {
+            ClaimFailureObservation claimFailures = jdbc.query("""
+                    select count(*) as failed_sessions,
+                           sum(case when consecutive_failures >= 3 then 1 else 0 end) as persistent_failures,
+                           min(first_failed_at) as oldest_failure
+                    from bingo_automatic_claim_sweep_failures where resolved_at is null
+                    """, (ResultSetExtractor<ClaimFailureObservation>) rs -> {
+                if (!rs.next()) return new ClaimFailureObservation(0, 0, null);
+                Timestamp oldest = rs.getTimestamp("oldest_failure");
+                return new ClaimFailureObservation(rs.getLong("failed_sessions"),
+                        rs.getLong("persistent_failures"), oldest == null ? null : oldest.toInstant());
+            });
+            long count = claimFailures.persistentFailures() > 0
+                    ? claimFailures.persistentFailures() : claimFailures.failedSessions();
+            indicators.add(new DashboardSystemHealthIndicator("AUTOMATIC_CLAIM_FAILURES",
+                    claimFailures.persistentFailures() > 0 ? DashboardSystemHealthCategory.CRITICAL
+                            : claimFailures.failedSessions() > 0 ? DashboardSystemHealthCategory.WARNING
+                                    : DashboardSystemHealthCategory.HEALTHY,
+                    claimFailures.persistentFailures() > 0 ? "PERSISTENT_FAILURES"
+                            : claimFailures.failedSessions() > 0 ? "OUTSTANDING_FAILURES" : "HEALTHY",
+                    count, claimFailures.oldestFailure() == null ? now : claimFailures.oldestFailure(),
+                    "/scheduled-processes"));
+        } else {
+            indicators.add(unknown("AUTOMATIC_CLAIM_FAILURES", "DISABLED", now, "/scheduled-processes"));
+        }
         Observation pendingSettlements = observation("""
                 select count(*) as item_count, min(created_at) as observed_at
                 from bingo_prize_entitlements where status='PENDING'
@@ -166,6 +191,8 @@ public class DashboardSystemHealthService {
         indicators.add(unknown("FAILED_SCHEDULED_OPERATIONS",
                 reportSchedulesEnabled ? "DATABASE_UNAVAILABLE" : "DISABLED", now, "/reports/scheduled"));
         addOverdueWinIndicator(indicators, now, gameJobsEnabled);
+        indicators.add(unknown("AUTOMATIC_CLAIM_FAILURES",
+                gameJobsEnabled ? "DATABASE_UNAVAILABLE" : "DISABLED", now, "/scheduled-processes"));
         indicators.add(unknown("DELAYED_PRIZE_SETTLEMENTS", "DATABASE_UNAVAILABLE", now,
                 "/reports?report=prize-credit-activity"));
         indicators.add(unknown("FINANCIAL_RECONCILIATION", "DATABASE_UNAVAILABLE", now,
@@ -339,4 +366,5 @@ public class DashboardSystemHealthService {
 
     private record Observation(long count, Instant observedAt) { }
     private record NotificationObservation(long backlog, long failures) { }
+    private record ClaimFailureObservation(long failedSessions, long persistentFailures, Instant oldestFailure) { }
 }

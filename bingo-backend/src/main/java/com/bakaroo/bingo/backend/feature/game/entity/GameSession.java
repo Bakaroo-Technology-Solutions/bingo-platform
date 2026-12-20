@@ -101,6 +101,12 @@ public class GameSession {
     @Column(name = "automatic_claim_sweep_completed_at")
     private Instant automaticClaimSweepCompletedAt;
 
+    @Column(name = "automatic_claim_last_evaluated_draw_sequence", nullable = false)
+    private int automaticClaimLastEvaluatedDrawSequence;
+
+    @Column(name = "automatic_claim_last_evaluated_ticket_count", nullable = false)
+    private long automaticClaimLastEvaluatedTicketCount = -1;
+
     @Column(name = "draw_policy_version", nullable = false)
     private long drawPolicyVersion = 1;
 
@@ -128,6 +134,10 @@ public class GameSession {
     public void setClaimWindowSeconds(Long value) { claimWindowSeconds = value; }
     public Instant getAutomaticClaimSweepCompletedAt() { return automaticClaimSweepCompletedAt; }
     public void setAutomaticClaimSweepCompletedAt(Instant value) { automaticClaimSweepCompletedAt = value; }
+    public int getAutomaticClaimLastEvaluatedDrawSequence() { return automaticClaimLastEvaluatedDrawSequence; }
+    public void setAutomaticClaimLastEvaluatedDrawSequence(int value) { automaticClaimLastEvaluatedDrawSequence = value; }
+    public long getAutomaticClaimLastEvaluatedTicketCount() { return automaticClaimLastEvaluatedTicketCount; }
+    public void setAutomaticClaimLastEvaluatedTicketCount(long value) { automaticClaimLastEvaluatedTicketCount = value; }
     public long getDrawPolicyVersion() { return drawPolicyVersion; }
     public void setDrawPolicyVersion(long value) { drawPolicyVersion = value; }
     public int getDrawIntervalSeconds() { return drawIntervalSeconds; }

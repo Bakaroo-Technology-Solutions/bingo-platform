@@ -8,6 +8,7 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
+import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -285,7 +286,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
                     ),
                     subtitle: Text(
                       [
-                        l.claimStatus(claim.prizeStatus ?? claim.status),
+                        l.claimStatus(localizedWinClaimStatus(l, claim)),
                         if (!claim.prizeCreditEnabled &&
                             (claim.status == 'PENDING_REVIEW' ||
                                 claim.prizeStatus == 'PENDING'))

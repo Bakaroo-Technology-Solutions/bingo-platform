@@ -58,8 +58,9 @@ void main() {
     expect(find.textContaining('LINE · 100.00 ETB'), findsOneWidget);
     expect(find.textContaining('TWO_LINES · 50.00 ETB'), findsOneWidget);
     expect(find.text(l.myPrizeEntitlements), findsOneWidget);
-    expect(find.textContaining('PENDING'), findsNWidgets(3));
-    expect(find.textContaining(l.prizePaid), findsOneWidget);
+    expect(find.textContaining('PENDING'), findsNWidgets(2));
+    expect(find.textContaining(l.claimStatus(l.statusPending)), findsOneWidget);
+    expect(find.textContaining(l.prizePaid), findsNWidgets(2));
     expect(find.textContaining(l.prizeVoid), findsOneWidget);
     expect(find.textContaining(l.prizeExpired), findsOneWidget);
     expect(historyApi.requestedPages, [0, 0]);

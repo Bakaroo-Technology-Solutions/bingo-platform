@@ -118,6 +118,10 @@ public class SecurityConfig {
                                                 .hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/admin/prize-entitlements/**")
                                                 .hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/admin/win-claims/*/reject")
+                                                .hasRole("ADMIN")
+                                                .requestMatchers("/api/v1/admin/win-claims", "/api/v1/admin/win-claims/**")
+                                                .hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers(
                                                                 "/api/v1/admin/deposits/**",
                                                                 "/api/v1/admin/players/*/wallet-adjustments/requests",
@@ -128,7 +132,6 @@ public class SecurityConfig {
                                                                 "/api/v1/admin/rooms", "/api/v1/admin/rooms/**",
                                                                 "/api/v1/admin/audit-logs", "/api/v1/admin/audit-logs/**",
                                                                 "/api/v1/admin/reports/audit-activity",
-                                                                "/api/v1/admin/win-claims", "/api/v1/admin/win-claims/**",
                                                                 "/api/v1/admin/players/*/win-claims",
                                                                 "/api/v1/admin/wallet/transfers/settings",
                                                                 "/api/v1/admin/wallet/transfers/settings/**",

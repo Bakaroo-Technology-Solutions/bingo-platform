@@ -2,6 +2,9 @@ package com.bakaroo.bingo.backend.feature.admin.service;
 
 import com.bakaroo.bingo.backend.feature.admin.dto.ScheduledProcessItemResponse;
 import com.bakaroo.bingo.backend.feature.admin.dto.ScheduledProcessesResponse;
+import com.bakaroo.bingo.backend.feature.admin.dto.AutomaticClaimSweepMetricsResponse;
+import com.bakaroo.bingo.backend.feature.admin.dto.AutomaticClaimSessionFailureResponse;
+import com.bakaroo.bingo.backend.feature.game.service.AutomaticClaimSweepFailureStore;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -17,13 +20,16 @@ public class ScheduledProcessMonitoringService {
     private final ScheduledProcessControlService controls;
     private final JdbcTemplate jdbc;
     private final Environment environment;
+    private final AutomaticClaimSweepFailureStore claimSweepFailures;
 
     public ScheduledProcessMonitoringService(ScheduledProcessHealthRegistry health,
-            ScheduledProcessControlService controls, JdbcTemplate jdbc, Environment environment) {
+            ScheduledProcessControlService controls, JdbcTemplate jdbc, Environment environment,
+            AutomaticClaimSweepFailureStore claimSweepFailures) {
         this.health = health;
         this.controls = controls;
         this.jdbc = jdbc;
         this.environment = environment;
+        this.claimSweepFailures = claimSweepFailures;
         registerProcesses();
     }
 
@@ -51,9 +57,53 @@ public class ScheduledProcessMonitoringService {
                     ScheduledProcessControlService.REPORT_ARTIFACT_CLEANUP.equals(definition.id())
                             ? control.updatedAt() : null,
                     ScheduledProcessControlService.REPORT_ARTIFACT_CLEANUP.equals(definition.id())
-                            ? control.reason() : null));
+                            ? control.reason() : null,
+                    ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP.equals(definition.id())
+                            ? automaticClaimSweep(enabled) : null));
         }
         return new ScheduledProcessesResponse(now, List.copyOf(items));
+    }
+
+    private AutomaticClaimSweepMetricsResponse automaticClaimSweep(boolean enabled) {
+        ScheduledProcessHealthRegistry.AutomaticClaimSweepSnapshot recent = health.automaticClaimSweep();
+        AutomaticClaimSweepFailureStore.Snapshot persisted = claimSweepFailures.snapshot();
+        String status;
+        if (!enabled) {
+            status = "DISABLED";
+        } else if (persisted.persistentFailures() > 0 || persisted.incompleteClosedSweeps() > 0) {
+            status = "FAILED";
+        } else if (recent.failedSessionEvaluations() > 0) {
+            status = recent.successfulSessionEvaluations() == 0 ? "FAILED" : "DEGRADED";
+        } else if (persisted.failedSessions() > 0) {
+            status = "DEGRADED";
+        } else {
+            status = "HEALTHY";
+        }
+        List<AutomaticClaimSessionFailureResponse> details = persisted.failedSessionDetails().stream()
+                .map(failure -> new AutomaticClaimSessionFailureResponse(
+                        failure.sessionId(), failure.consecutiveFailures(), failure.firstFailedAt(),
+                        failure.lastFailedAt(), failure.lastDrawSequence(),
+                        failure.eligibleClaimsAwaitingCreation(), failure.errorCode(),
+                        failure.description(), failure.durationMillis()))
+                .toList();
+        return new AutomaticClaimSweepMetricsResponse(
+                status,
+                recent.sessionsEvaluated(),
+                recent.successfulSessionEvaluations(),
+                recent.failedSessionEvaluations(),
+                recent.claimsCreated(),
+                persisted.eligibleClaimsAwaitingCreation(),
+                persisted.incompleteClosedSweeps(),
+                persisted.oldestOutstandingAt(),
+                persisted.oldestOutstandingAt() == null ? null
+                        : Math.max(0, Duration.between(persisted.oldestOutstandingAt(), Instant.now()).toMillis()),
+                recent.lastSuccessfulProcessingAt(),
+                recent.completedAt() == null ? null : recent.durationMillis(),
+                recent.lastEvaluatedDrawSequence(),
+                persisted.pendingHistoricalRecoveries(),
+                persisted.failedSessions(),
+                persisted.persistentFailures(),
+                details);
     }
 
     private void registerProcesses() {
@@ -62,9 +112,13 @@ public class ScheduledProcessMonitoringService {
         boolean gameJobs = scheduling && enabled("app.jobs.enabled", true);
         boolean notifications = scheduling && enabled("app.notifications.scheduled-dispatch-enabled", true);
         boolean reports = scheduling && enabled("app.reporting.schedules-enabled", true);
-        register("game-draw-sweep", "Scheduled game starts, automatic draws, and automatic claims",
+        register("game-draw-sweep", "Scheduled game starts and automatic draws",
                 "app.jobs.live-draw-sweep-delay", 1_000, "app.jobs.live-draw-sweep-initial-delay", 0,
                 gameJobs, false, registeredAt);
+        register(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP,
+                "Automatic winning claim processing and historical recovery",
+                "app.jobs.automatic-claim-sweep-delay", 1_000,
+                "app.jobs.automatic-claim-sweep-initial-delay", 1_000, gameJobs, false, registeredAt);
         register("overdue-win-sweep", "Overdue unclaimed-win and stuck-session report",
                 "app.jobs.unclaimed-win-report-delay", 300_000,
                 "app.jobs.unclaimed-win-report-initial-delay", 0, gameJobs, false, registeredAt);
@@ -131,6 +185,9 @@ public class ScheduledProcessMonitoringService {
         }
         if (heartbeat.lastFailedAt() != null
                 && (heartbeat.lastSucceededAt() == null || heartbeat.lastFailedAt().isAfter(heartbeat.lastSucceededAt()))) {
+            if (ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SESSION_FAILURES.equals(heartbeat.lastFailure())) {
+                return "DEGRADED";
+            }
             return "FAILED";
         }
         if (heartbeat.completedAt() == null) {

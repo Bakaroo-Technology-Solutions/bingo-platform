@@ -20,6 +20,7 @@ import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -202,6 +203,17 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     );
     final depositsAsync = ref.watch(walletDepositsProvider(_depositPage));
     final session = ref.watch(authSessionControllerProvider).session;
+    ref.listen(notificationRealtimeEventProvider, (previous, next) {
+      if (next == null ||
+          next.sequence == previous?.sequence ||
+          session?.user.id != next.userId ||
+          !_isWalletVisible ||
+          (next.type != 'NOTIFICATION_CREATED' &&
+              next.type != 'REST_RECONCILE')) {
+        return;
+      }
+      ref.invalidate(walletBalanceProvider);
+    });
     final referralCode = session?.user.referralCode ?? '';
     final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
     final bannerHeight = walletBalance == null
@@ -2732,11 +2744,13 @@ class _BalanceFigure extends StatelessWidget {
         style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 10),
       ),
       Text(
-        hideBalance ? '••••' : formatCurrencyAmount(
-          value,
-          currency,
-          Localizations.localeOf(context).toLanguageTag(),
-        ),
+        hideBalance
+            ? '••••'
+            : formatCurrencyAmount(
+                value,
+                currency,
+                Localizations.localeOf(context).toLanguageTag(),
+              ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(

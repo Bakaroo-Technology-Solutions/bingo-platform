@@ -41,7 +41,8 @@ describe('api types helpers', () => {
   it('maps the reported wallet, settlement, and session codes to actionable guidance', () => {
     const cases = [
       ['DEPOSIT_SELF_VERIFICATION_DENIED', 'different eligible staff member'],
-      ['SESSION_HAS_UNCLAIMED_WINS', 'expired-win disposition'],
+      ['SESSION_HAS_UNCLAIMED_WINS', 'Automatic claim processing'],
+      ['AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE', 'Do not record an expired disposition'],
       ['PRIZE_SETTLEMENT_SELF_APPROVAL', 'different Admin'],
       ['PRIZE_SETTLEMENT_RESUME_STALE', 'Refresh the policy'],
       ['PRIZE_SETTLEMENT_ALREADY_ENABLED', 'already enabled'],

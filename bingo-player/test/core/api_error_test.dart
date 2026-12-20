@@ -95,7 +95,7 @@ void main() {
 
   test(
     'maps prize and unclaimed-win errors to actionable localized messages',
-    () {
+    () async {
       ApiError errorFor(String code) => mapDioApiError(
         responseError(
           status: 409,
@@ -111,6 +111,21 @@ void main() {
       expect(
         errorFor('WIN_NOT_UNCLAIMED').userMessage(localizations),
         localizations.errorUnclaimedWinResolved,
+      );
+      expect(
+        errorFor('WIN_CLAIMS_AUTOMATIC').userMessage(localizations),
+        localizations.automaticClaimPolicy,
+      );
+      final automaticClaimError = errorFor('WIN_CLAIMS_AUTOMATIC');
+      final amharic = await AppLocalizations.delegate.load(const Locale('am'));
+      final tigrinya = await AppLocalizations.delegate.load(const Locale('ti'));
+      expect(
+        automaticClaimError.userMessage(amharic),
+        amharic.automaticClaimPolicy,
+      );
+      expect(
+        automaticClaimError.userMessage(tigrinya),
+        tigrinya.automaticClaimPolicy,
       );
       expect(
         errorFor('CLAIM_WINDOW_OPEN').userMessage(localizations),
