@@ -30,6 +30,18 @@ Endpoints (Admin role only):
 
 Processing is transactional per session and may be resumed by reusing the persisted assessment after a rollback or backend restart. Replaying a completed assessment does not create additional claims.
 
+## Claim expiration and automatic processing
+
+The regular automatic sweep continues to select closed sessions with an incomplete sweep marker even after `claimDeadline`; claim creation and historical recovery do not use that player-era deadline. Admin expiration now requires both a completed automatic sweep and no pending historical recovery record. Until then, the unclaimed-win report labels eligible wins as blocked, counts them as stuck system work rather than overdue player claims, and settlement rejects unresolved winning obligations. The session lock serializes expiration and sweep processing so expiration cannot race claim creation.
+
+Automatic claim submission does not depend on the emergency prize-credit control. A recovered claim remains pending review; the control continues to prevent approval and wallet credit while suspended. Existing expired and void claims, entitlements, and ledger records are left unchanged.
+
+## Legacy policy conflict; owner decision required
+
+`claimWindowSeconds` and the Admin expired-win disposition were designed for player-submitted claims. Under automatic submission, a missing claim after that deadline can indicate backend or scheduler failure rather than player inaction. The safeguard prevents this system-processing gap from being expired, but does not remove the legacy disposition endpoint or alter the settlement waiting period.
+
+**Owner approval requested before any broader expiration-policy change:** Should expired-win dispositions be retired for all sessions using automatic claims, or retained only for sessions explicitly identified as following the historical player-submission policy? Session data does not currently identify that policy version, so the system must not infer it or silently change old dispositions. Until approved policy and any needed session-versioning are defined, staff should use the assessment/recovery workflow for missing claims and investigate inconsistent records.
+
 ## Historical data results
 
 | Classification | Count |

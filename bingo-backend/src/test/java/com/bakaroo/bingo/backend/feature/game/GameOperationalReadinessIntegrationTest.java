@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.game;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.*;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
@@ -57,6 +58,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PrizeCreditControlService prizeCreditControl;
     @Autowired HistoricalClaimReconciliationService historicalClaimReconciliation;
     @Autowired HistoricalClaimRecoveryService historicalClaimRecovery;
+    @Autowired GameDrawPolicyService gameDrawPolicyService;
 
     @org.junit.jupiter.api.BeforeEach
     void configureTransactionTemplate() {
@@ -415,12 +417,130 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void automaticClaimRecoveryAfterDeadlineSurvivesSchedulerRecreationAndCreditSuspension() {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        state(GameSessionState.CLOSED);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setEndedAt(Instant.now().minusSeconds(86_401));
+        game.setClaimWindowSeconds(60L);
+        game.setAutomaticClaimSweepCompletedAt(null);
+        sessions.saveAndFlush(game);
+        jdbc.update("update prize_settlement_control set enabled = false where id = 1");
+        BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
+
+        assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED,
+                games.getAdminUnclaimedWins().getFirst().resultStatus());
+        var playerView = games.getPlayerUnclaimedWins(new BingoUserPrincipal(one));
+        assertEquals(1, playerView.size());
+        assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED, playerView.getFirst().resultStatus());
+        var counts = games.countOverdueUnclaimedWinsForSweep();
+        assertEquals(0, counts.overdueWins());
+        assertEquals(1, counts.stuckClosedSessions());
+        ConflictException expired = assertThrows(ConflictException.class,
+                () -> games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                        new WinClaimReviewRequest("Do not expire an automatic processing failure"),
+                        UUID.randomUUID().toString()));
+        assertEquals("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE", expired.getCode());
+        assertEquals(0, claims.countBySessionId(session));
+        assertTrue(prizes.findBySessionId(session).isEmpty());
+        assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals("SESSION_HAS_UNCLAIMED_WINS", assertThrows(ConflictException.class,
+                () -> state(GameSessionState.SETTLED)).getCode());
+
+        GameScheduledJobs restartedScheduler = new GameScheduledJobs(
+                games, liveDraws, gameDrawPolicyService, new ScheduledProcessHealthRegistry());
+        restartedScheduler.runLiveDrawSweep();
+        WinClaim recovered = claims.findByTicketIdAndClaimedPatternForUpdate(
+                ticket, BingoPatternType.LINE).getFirst();
+        assertEquals(WinClaimStatus.PENDING_REVIEW, recovered.getStatus());
+        assertTrue(recovered.isServerValidationPassed());
+        assertNotNull(sessions.findById(session).orElseThrow().getAutomaticClaimSweepCompletedAt());
+        assertTrue(games.getAdminUnclaimedWins().isEmpty());
+        assertTrue(games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).isEmpty());
+        assertTrue(prizes.findBySessionId(session).isEmpty());
+        assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+
+        new GameScheduledJobs(games, liveDraws, gameDrawPolicyService,
+                new ScheduledProcessHealthRegistry()).runLiveDrawSweep();
+        assertEquals(1, claims.countBySessionId(session));
+        ConflictException suspended = assertThrows(ConflictException.class,
+                () -> games.reviewWinClaim(recovered.getId(), new BingoUserPrincipal(admin),
+                        new WinClaimReviewRequest("Credit remains suspended"), true));
+        assertEquals("PRIZE_CREDIT_SUSPENDED", suspended.getCode());
+        assertEquals(WinClaimStatus.PENDING_REVIEW,
+                claims.findById(recovered.getId()).orElseThrow().getStatus());
+        assertTrue(prizes.findBySessionId(session).isEmpty());
+        assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void concurrentExpirationAndAutomaticClaimCreationCannotForfeitTheWin() throws Exception {
+        Long ticket = buy(one);
+        state(GameSessionState.STARTED);
+        calls(75);
+        state(GameSessionState.CLOSED);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setEndedAt(Instant.now().minusSeconds(86_401));
+        game.setClaimWindowSeconds(60L);
+        game.setAutomaticClaimSweepCompletedAt(null);
+        sessions.saveAndFlush(game);
+        BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<String> expiration = workers.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                            new WinClaimReviewRequest("Concurrent system processing"), UUID.randomUUID().toString());
+                    return "EXPIRED";
+                } catch (ConflictException failure) {
+                    return failure.getCode();
+                }
+            });
+            Future<Integer> sweep = workers.submit(() -> {
+                ready.countDown();
+                start.await();
+                return games.submitAutomaticWinClaimsForSweep();
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            String expirationResult = expiration.get(30, TimeUnit.SECONDS);
+            sweep.get(30, TimeUnit.SECONDS);
+
+            assertTrue(Set.of("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE", "WIN_NOT_UNCLAIMED")
+                    .contains(expirationResult));
+            assertEquals(1, claims.findByTicketIdAndClaimedPatternForUpdate(
+                    ticket, BingoPatternType.LINE).size());
+            assertEquals(0, claims.countBySessionIdAndStatus(session, WinClaimStatus.EXPIRED));
+            assertTrue(prizes.findBySessionId(session).isEmpty());
+            assertNotNull(sessions.findById(session).orElseThrow().getAutomaticClaimSweepCompletedAt());
+            assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryAssessesReadOnlyAndResumesAfterAnInterruptedTransaction() throws Exception {
         Long first = buy(one), second = buy(two);
         makeTicketsIdentical(first, second);
         calls(75);
         closeHistoricalSession();
         stageHistoricalRecovery();
+        ConflictException prematureExpiry = assertThrows(ConflictException.class,
+                () -> games.expireUnclaimedWin(first, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                        new WinClaimReviewRequest("Historical recovery is still pending")));
+        assertEquals("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE", prematureExpiry.getCode());
         Instant markerBeforeAssessment = sessions.findById(session).orElseThrow()
                 .getAutomaticClaimSweepCompletedAt();
         BigDecimal oneBalance = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
@@ -664,42 +784,22 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
-    void settledSessionsCannotAcceptClaimsAndEndTimeIsPreserved() {
+    void automaticClaimBacklogCannotBeExpiredOrSettledAfterTheDeadline() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); state(GameSessionState.CLOSED);
         Instant ended = Instant.now().minusSeconds(86401);
         GameSession game = sessions.findById(session).orElseThrow(); game.setEndedAt(ended); sessions.saveAndFlush(game);
         ConflictException outstanding = assertThrows(ConflictException.class, () -> state(GameSessionState.SETTLED));
         assertEquals("SESSION_HAS_UNCLAIMED_WINS", outstanding.getCode());
         assertEquals(1, games.getAdminUnclaimedWins().size());
-        BigDecimal balanceBeforeDisposition = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        var expiryRequest = new WinClaimReviewRequest("Claim window expired; no player claim was received");
-        String expiryKey = "expiry-replay-" + java.util.UUID.randomUUID();
-        var expired = games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
-                expiryRequest, expiryKey).body();
-        var expiryReplay = games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
-                expiryRequest, expiryKey).body();
-        assertEquals(expired.id(), expiryReplay.id());
-        var otherReviewerReplay = games.expireUnclaimedWin(ticket, BingoPatternType.LINE,
-                new BingoUserPrincipal(settler), expiryRequest, "expiry-second-reviewer-" + UUID.randomUUID()).body();
-        assertEquals(expired.id(), otherReviewerReplay.id());
-        assertEquals(0, games.getAdminUnclaimedWins().size());
-        assertEquals(1, claims.countBySessionIdAndStatus(session, WinClaimStatus.EXPIRED));
-        assertEquals(1, notificationCount("WIN_CLAIM_EXPIRED", one.getId()));
-        assertEquals(PrizeEntitlementStatus.VOID,
-                games.getMyPrizeEntitlements(new BingoUserPrincipal(one), org.springframework.data.domain.PageRequest.of(0, 10))
-                        .getContent().getFirst().status());
-        assertTrue(games.getMyPrizeEntitlements(new BingoUserPrincipal(two),
-                org.springframework.data.domain.PageRequest.of(0, 10)).isEmpty());
-        PrizeEntitlement voidedPrize = prizes.findByStatus(PrizeEntitlementStatus.VOID).stream()
-                .filter(prize -> prize.getSession().getId().equals(session)
-                        && prize.getTicket().getId().equals(ticket))
-                .findFirst().orElseThrow();
-        assertEquals(PrizeEntitlementStatus.VOID, voidedPrize.getStatus());
-        assertEquals(balanceBeforeDisposition, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertTrue(transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
-                "BINGO_PRIZE", voidedPrize.getId()).isEmpty());
-        state(GameSessionState.SETTLED);
-        assertEquals(ended, sessions.findById(session).orElseThrow().getEndedAt());
+        assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED,
+                games.getAdminUnclaimedWins().getFirst().resultStatus());
+        assertEquals("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE",
+                assertThrows(ConflictException.class, () -> games.expireUnclaimedWin(
+                        ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                        new WinClaimReviewRequest("System processing is incomplete"))).getCode());
+        assertEquals(0, claims.countBySessionId(session));
+        assertTrue(prizes.findBySessionId(session).isEmpty());
+        assertEquals(GameSessionState.CLOSED, sessions.findById(session).orElseThrow().getState());
         assertEquals("WIN_CLAIMS_AUTOMATIC", assertThrows(ConflictException.class,
                 () -> games.submitWinClaim(ticket, new BingoUserPrincipal(one),
                         new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString())).getCode());
@@ -728,9 +828,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         var closed = games.getAdminUnclaimedWins();
         assertEquals(1, closed.size());
         assertEquals(GameSessionState.CLOSED, closed.getFirst().sessionState());
-        assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE, closed.getFirst().resultStatus());
+        assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED, closed.getFirst().resultStatus());
         assertNotNull(closed.getFirst().claimDeadline());
-        assertEquals(UnclaimedWinResponse.ResultStatus.ACTIONABLE,
+        assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED,
                 games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).getFirst().resultStatus());
 
         GameSession closedSession = sessions.findById(session).orElseThrow();
@@ -957,8 +1057,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         GameSession game = sessions.findById(session).orElseThrow();
         game.setEndedAt(Instant.now().minusSeconds(86_401));
         sessions.saveAndFlush(game);
-        games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
-                new WinClaimReviewRequest("Claim window expired"), UUID.randomUUID().toString());
+        WinClaimResponse submitted = claim(ticket, one);
+        approve(submitted.id());
         jdbc.update("""
                 delete from financial_ledger_journal_lines
                 where journal_id in (

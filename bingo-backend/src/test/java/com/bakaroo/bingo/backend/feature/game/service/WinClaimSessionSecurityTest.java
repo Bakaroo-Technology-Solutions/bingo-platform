@@ -46,6 +46,7 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.List;
 import java.util.Arrays;
@@ -193,6 +194,33 @@ class WinClaimSessionSecurityTest {
                 new WinClaimReviewRequest("Already claimed")));
 
         assertEquals("WIN_NOT_UNCLAIMED", failure.getCode());
+        verify(winClaimRepository, never()).save(any());
+        verify(prizeEntitlementRepository, never()).save(any());
+    }
+
+    @Test
+    void expiryDispositionCannotForfeitAWinBeforeAutomaticProcessingCompletes() {
+        User admin = mock(User.class);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        GameSession ticketSession = mock(GameSession.class);
+        when(ticketSession.getId()).thenReturn(SESSION_ID);
+        Ticket ticket = mock(Ticket.class);
+        when(ticket.getSession()).thenReturn(ticketSession);
+        when(ticketRepository.findById(TICKET_ID)).thenReturn(Optional.of(ticket));
+        lockedSession = mock(GameSession.class);
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(lockedSession));
+        when(lockedSession.getState()).thenReturn(GameSessionState.CLOSED);
+        when(lockedSession.getEndedAt()).thenReturn(Instant.now().minusSeconds(120));
+        when(lockedSession.getClaimWindowSeconds()).thenReturn(60L);
+        when(winClaimRepository.findByTicketIdAndClaimedPatternForUpdate(TICKET_ID, BingoPatternType.LINE))
+                .thenReturn(List.of());
+
+        ConflictException failure = assertThrows(ConflictException.class, () -> service.expireUnclaimedWin(
+                TICKET_ID, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                new WinClaimReviewRequest("System claim processing is incomplete")));
+
+        assertEquals("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE", failure.getCode());
         verify(winClaimRepository, never()).save(any());
         verify(prizeEntitlementRepository, never()).save(any());
     }

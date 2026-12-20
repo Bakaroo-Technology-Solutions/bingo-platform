@@ -111,7 +111,8 @@ describe("Admin translations", () => {
   it("translates the reported backend errors in Amharic for the shared API error handler", () => {
     const expectedTranslations = [
       "A different eligible staff member must verify this deposit. Assign it to another verifier.",
-      "Record a player claim or an expired-win disposition for each eligible win, then retry settlement.",
+      "Automatic claim processing has not resolved every eligible winning ticket. Retry or investigate claim recovery before settling the session.",
+      "Automatic claim processing or historical recovery is incomplete. Do not record an expired disposition; investigate or retry processing.",
       "Prize settlement is disabled by the environment setting. Ask an operator to enable the settlement gate, then retry.",
       "A different Admin must approve this resume request. Sign in with another eligible Admin account.",
       "This resume request is no longer current. Refresh the policy and review the latest request.",

@@ -127,6 +127,15 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
     List<Long> findAutomaticClaimSessionIds(@Param("afterId") Long afterId,
             Pageable pageable);
 
+    @Query(value = """
+            select exists (
+                select 1
+                from bingo_historical_claim_recovery_sessions
+                where session_id = :sessionId and status <> 'COMPLETED'
+            )
+            """, nativeQuery = true)
+    boolean hasPendingHistoricalClaimRecovery(@Param("sessionId") Long sessionId);
+
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 
     List<GameSession> findByStateInOrderByScheduledStartAtAscIdAsc(List<GameSessionState> states);

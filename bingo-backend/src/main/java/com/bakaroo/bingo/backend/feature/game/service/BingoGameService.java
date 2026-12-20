@@ -791,11 +791,7 @@ public class BingoGameService {
             }
             if (!unclaimedWinningTickets(session).isEmpty()) {
                 throw new ConflictException("SESSION_HAS_UNCLAIMED_WINS",
-                        "Record a player claim or an expired-win disposition for every eligible winning ticket before settlement");
-            }
-            if (!historicalClaimReconciliation.assess(session).complete()) {
-                throw new ConflictException("SESSION_HAS_UNRESOLVED_OBLIGATIONS",
-                        "Historical winning tickets, patterns, or dispositions require reconciliation before settlement");
+                        "Automatic claim processing has not resolved every eligible winning ticket. Retry or investigate claim recovery before settling the session");
             }
             if (prizeEntitlementRepository.countBySessionIdAndStatus(
                     sessionId, PrizeEntitlementStatus.PENDING) > 0) {
@@ -810,6 +806,10 @@ public class BingoGameService {
                 }
                 throw new ConflictException("SESSION_FINANCIAL_RECONCILIATION_REQUIRED",
                         "Financial reconciliation exceptions must be reviewed and explicitly remediated before settlement");
+            }
+            if (!historicalClaimReconciliation.assess(session).complete()) {
+                throw new ConflictException("SESSION_HAS_UNRESOLVED_OBLIGATIONS",
+                        "Historical winning tickets, patterns, or dispositions require reconciliation before settlement");
             }
         }
         session.setState(next);
@@ -1463,11 +1463,17 @@ public class BingoGameService {
         List<UnclaimedWinResponse> result = new ArrayList<>();
         for (GameSession session : ticketRepository.findOwnedClaimableSessions(player.getId())) {
             Instant deadline = null;
+            boolean processingIncomplete = session.getState() == GameSessionState.CLOSED
+                    && isAutomaticClaimProcessingIncomplete(session);
             if (session.getState() == GameSessionState.CLOSED) {
-                if (session.getEndedAt() == null || session.getClaimWindowSeconds() == null) continue;
-                deadline = session.getEndedAt().plusSeconds(session.getClaimWindowSeconds());
-                if (!deadline.isAfter(now)) continue;
+                if (session.getEndedAt() != null && session.getClaimWindowSeconds() != null) {
+                    deadline = session.getEndedAt().plusSeconds(session.getClaimWindowSeconds());
+                }
+                if (!processingIncomplete
+                        && (deadline == null || !deadline.isAfter(now))) continue;
             }
+            UnclaimedWinResponse.ResultStatus resultStatus =
+                    unclaimedWinResultStatus(session, deadline, processingIncomplete);
             Map<Long, Ticket> ownedTickets = ticketRepository
                     .findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(session.getId(), player.getId()).stream()
                     .collect(java.util.stream.Collectors.toMap(Ticket::getId, ticket -> ticket));
@@ -1488,7 +1494,7 @@ public class BingoGameService {
                             ticket.getPublicTicketCode(), player.getId(), player.getDisplayName(), pattern,
                             GameWinnerService.split(pool, winnersForPattern.size(), index),
                             session.getCurrencySnapshot(), deadline, session.getState(),
-                            unclaimedWinResultStatus(session, deadline)));
+                            resultStatus));
                 }
             }
         }
@@ -1503,9 +1509,11 @@ public class BingoGameService {
         for (GameSession session : gameSessionRepository.findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState.CLOSED)) {
             List<UnclaimedWinResponse> unclaimed = unclaimedWinningTickets(session);
             overdue += (int) unclaimed.stream()
-                    .filter(win -> win.claimDeadline() != null && !win.claimDeadline().isAfter(now))
+                    .filter(win -> win.resultStatus() == UnclaimedWinResponse.ResultStatus.ACTIONABLE
+                            && win.claimDeadline() != null && !win.claimDeadline().isAfter(now))
                     .count();
-            if (!unclaimed.isEmpty()
+            if (isAutomaticClaimProcessingIncomplete(session)
+                    || !unclaimed.isEmpty()
                     || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.PENDING_REVIEW) > 0
                     || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.FAILED_SERVER_VALIDATION) > 0
                     || prizeEntitlementRepository.countBySessionIdAndStatus(session.getId(), PrizeEntitlementStatus.PENDING) > 0) {
@@ -1536,6 +1544,10 @@ public class BingoGameService {
                 || !ClaimDeadlinePolicy.isExpired(
                         session.getEndedAt().plusSeconds(session.getClaimWindowSeconds()), Instant.now())) {
             throw new ConflictException("CLAIM_WINDOW_OPEN", "An unclaimed win can only be expired after the claim deadline");
+        }
+        if (isAutomaticClaimProcessingIncomplete(session)) {
+            throw new ConflictException("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE",
+                    "Automatic claim processing or historical recovery is incomplete; resolve the system processing exception before recording an expired disposition");
         }
         UnclaimedWinResponse win = unclaimedWinningTickets(session).stream()
                 .filter(item -> item.ticketId().equals(ticketId) && item.pattern() == pattern)
@@ -2284,6 +2296,9 @@ public class BingoGameService {
         Instant deadline = session.getState() == GameSessionState.CLOSED
                 && session.getEndedAt() != null && session.getClaimWindowSeconds() != null
                         ? session.getEndedAt().plusSeconds(session.getClaimWindowSeconds()) : null;
+        UnclaimedWinResponse.ResultStatus resultStatus = unclaimedWinResultStatus(
+                session, deadline, session.getState() == GameSessionState.CLOSED
+                        && isAutomaticClaimProcessingIncomplete(session));
         List<UnclaimedWinResponse> result = new ArrayList<>();
         for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
             List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
@@ -2301,15 +2316,21 @@ public class BingoGameService {
                 result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticket.getId(),
                         ticket.getPublicTicketCode(), ticket.getOwner().getId(), ticket.getOwner().getDisplayName(),
                         pattern, GameWinnerService.split(pool, winnersForPattern.size(), index),
-                        session.getCurrencySnapshot(), deadline, session.getState(),
-                        unclaimedWinResultStatus(session, deadline)));
+                        session.getCurrencySnapshot(), deadline, session.getState(), resultStatus));
             }
         }
         return result;
     }
 
-    private UnclaimedWinResponse.ResultStatus unclaimedWinResultStatus(GameSession session, Instant deadline) {
+    private boolean isAutomaticClaimProcessingIncomplete(GameSession session) {
+        return session.getAutomaticClaimSweepCompletedAt() == null
+                || gameSessionRepository.hasPendingHistoricalClaimRecovery(session.getId());
+    }
+
+    private UnclaimedWinResponse.ResultStatus unclaimedWinResultStatus(
+            GameSession session, Instant deadline, boolean processingIncomplete) {
         if (session.getState() == GameSessionState.DRAWING) return UnclaimedWinResponse.ResultStatus.PROVISIONAL;
+        if (processingIncomplete) return UnclaimedWinResponse.ResultStatus.BLOCKED;
         return deadline == null ? UnclaimedWinResponse.ResultStatus.BLOCKED
                 : UnclaimedWinResponse.ResultStatus.ACTIONABLE;
     }
