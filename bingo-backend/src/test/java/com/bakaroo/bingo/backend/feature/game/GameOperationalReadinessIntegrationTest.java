@@ -49,11 +49,18 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PrizeEntitlementRepository prizes;
     @Autowired DrawEventRepository draws;
     @Autowired PlatformTransactionManager transactionManager;
+    private TransactionTemplate transactionTemplate;
     @Autowired FinancialLedgerService financialLedgerService;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired ScheduledSessionStartPolicyService scheduledStartPolicy;
     @Autowired PrizeCreditControlService prizeCreditControl;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureTransactionTemplate() {
+        transactionTemplate = new TransactionTemplate(transactionManager);
+    }
+
     private User admin;
     private User settler;
     private User one;
@@ -652,7 +659,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         prizes.saveAndFlush(legacyEntitlement);
         legacyClaim.setEntitlement(legacyEntitlement);
         claims.saveAndFlush(legacyClaim);
-        financialLedgerService.post(new FinancialLedgerPosting(
+        transactionTemplate.executeWithoutResult(status -> financialLedgerService.post(new FinancialLedgerPosting(
                 "PRIZE_ENTITLEMENT",
                 legacyEntitlement.getId().toString(),
                 "PRIZE_ENTITLEMENT_CREATED",
@@ -666,7 +673,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 Instant.now(),
                 List.of(
                         FinancialLedgerLine.debit("PRIZE_EXPENSE", null, legacyEntitlement.getPrizeAmount()),
-                        FinancialLedgerLine.credit("PRIZE_PAYABLE", null, legacyEntitlement.getPrizeAmount()))));
+                        FinancialLedgerLine.credit("PRIZE_PAYABLE", null, legacyEntitlement.getPrizeAmount())))));
 
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
         PrizeCreditRecoveryRequest request = new PrizeCreditRecoveryRequest("Reconciled legacy entitlement");

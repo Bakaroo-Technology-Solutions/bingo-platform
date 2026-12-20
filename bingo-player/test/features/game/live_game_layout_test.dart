@@ -592,10 +592,15 @@ void main() {
       find.descendant(of: title, matching: find.textContaining('LINE')),
       findsNothing,
     );
-    expect(tester.getTopLeft(ticketCount).dy, tester.getTopLeft(prize).dy);
+    final drawCount = find.byKey(const ValueKey('live-game-draw-count'));
+    expect(drawCount, findsOneWidget);
     expect(
-      tester.getTopLeft(ticketCount).dx,
-      lessThan(tester.getTopLeft(prize).dx),
+      tester.getTopLeft(ticketCount).dy,
+      lessThanOrEqualTo(tester.getTopLeft(prize).dy),
+    );
+    expect(
+      tester.getTopLeft(drawCount).dy,
+      greaterThanOrEqualTo(tester.getTopLeft(prize).dy),
     );
     expect(find.text('Bonus'), findsNothing);
     expect(

@@ -1019,6 +1019,6 @@
   "notificationFrequencyLimitOff": "ደረት የለን",
   "notificationFrequencyLimitHours": "ኣብ ነፍሲ ወከፍ {hours} ሰዓታት ሓደ ግዜ ጥራይ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
-  "hideBalances": "Hide balances",
-  "showBalances": "Show balances"
+  "hideBalances": "ሚዛናት ሕባእ",
+  "showBalances": "ሚዛናት ኣርኢ"
 }

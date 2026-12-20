@@ -2608,7 +2608,7 @@ class _WalletBalanceBanner extends StatelessWidget {
   static double heightFor({
     required double textScale,
     required bool hasReferralCode,
-  }) => max(84.0, 68 * textScale + 12) + (hasReferralCode ? 32 * textScale : 0);
+  }) => max(96.0, 68 * textScale + 12) + (hasReferralCode ? 32 * textScale : 0);
 
   @override
   Widget build(BuildContext context) {
