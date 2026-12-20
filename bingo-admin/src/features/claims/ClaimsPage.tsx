@@ -432,8 +432,8 @@ export function ClaimsPage() {
                       <Stack spacing={0.5}>
                         <Link component="button" type="button" underline="hover"
                           aria-label={t("View wallet credit {{id}}", { id: claim.entitlementId })}
-                          onClick={() => setReference({ kind: "credit", id: claim.entitlementId! })}>
-                          {t("Wallet credit #")}{claim.entitlementId}
+                          onClick={() => setReference({ kind: "entitlement", id: claim.entitlementId! })}>
+                          {t("Prize entitlement #")}{claim.entitlementId}
                         </Link>
                         <Typography variant="caption" color="text.secondary">
                           {translateAdminStatus(claim.prizeStatus ?? "PENDING", t)}

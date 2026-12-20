@@ -117,7 +117,7 @@ void main() {
         localizations.errorClaimWindowStillOpen,
       );
       expect(
-        errorFor('PRIZE_SETTLEMENT_BLOCKED').userMessage(localizations),
+        errorFor('PRIZE_CREDIT_SUSPENDED').userMessage(localizations),
         localizations.errorPrizeSettlementUnavailable,
       );
       expect(

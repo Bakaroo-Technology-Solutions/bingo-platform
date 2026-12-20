@@ -61,16 +61,6 @@ AuthSessionState _authState({int userId = 7}) => AuthSessionState(
   ),
 );
 
-LiveDrawEvent _draw({required int sequenceNo, required int numberDrawn}) =>
-    LiveDrawEvent(
-      sessionId: 42,
-      sequenceNo: sequenceNo,
-      numberDrawn: numberDrawn,
-      drawnAt: DateTime.utc(2026, 1, 1),
-      id: sequenceNo,
-      operationId: 'draw-$sequenceNo',
-    );
-
 TicketResponse _ticket({
   int id = 101,
   List<String> eligibleClaimPatterns = const ['LINE', 'FULL_HOUSE'],
@@ -96,48 +86,6 @@ TicketResponse _ticket({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
-
-  for (final code in ['DUPLICATE_WIN_CLAIM', 'TICKET_PRIZE_ALREADY_AWARDED']) {
-    test('server $code becomes an already-submitted result', () async {
-      final repo = _FakeRepo()
-        ..forcedError = ApiError(code: code, statusCode: 409);
-      final controller = LiveGameController(
-        sessionId: 42,
-        repository: repo,
-        readAuthSession: () => const AuthSessionState(isLoading: false),
-        clearAuthSession: ({String? reason}) async {},
-        appConfig: const AppConfig(
-          apiBaseUrl: 'https://example.com',
-          apiBaseUrlLabel: 'API_BASE_URL',
-        ),
-        transport: _NoopTransport(),
-      );
-      addTearDown(controller.dispose);
-      controller.state = LiveGameState(
-        isLoading: false,
-        connectionState: LiveGameConnectionState.connected,
-        session: _session(),
-        ticketPageIndex: 0,
-        selectedTicketIndex: 0,
-        selectedClaimPattern: 'LINE',
-        ticketPage: PageResult(
-          content: [_ticket()],
-          page: 0,
-          size: 10,
-          totalElements: 1,
-          totalPages: 1,
-          first: true,
-          last: true,
-        ),
-      );
-      final outcome = await controller.submitClaim();
-      expect(outcome, ClaimSubmissionOutcome.alreadySubmitted);
-      expect(controller.state.infoMessage, 'CLAIM_ALREADY_SUBMITTED');
-      expect(controller.state.apiError, isNull);
-      expect(controller.state.isSubmittingClaim, false);
-      expect(controller.canSubmitSelectedClaim, isFalse);
-    });
-  }
 
   test(
     'refreshes every owned ticket when an OPEN session page is incomplete',
@@ -209,12 +157,12 @@ void main() {
 
       expect(controller.state.selectedTicket?.id, 102);
       expect(controller.state.selectedClaimPattern, 'LINE');
-      expect(controller.state.canSubmitClaim, isTrue);
+      expect(controller.state.selectedTicketIsWinner, isTrue);
     },
   );
 
   test(
-    'closed winning ticket can retry a previous failed validation',
+    'a failed historical claim is not treated as an accepted server claim',
     () async {
       final repo = _FakeRepo()
         ..sessionOverride = _session(
@@ -252,148 +200,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.start();
       expect(controller.state.selectedTicket?.id, 101);
-      expect(controller.canSubmitSelectedClaim, isTrue);
-    },
-  );
-
-  test(
-    'retains the pending claim idempotency key after a failed submit and reuses it on retry',
-    () async {
-      final repo = _FakeRepo()..ownedTickets.add(_ticket());
-      final transport = _NoopTransport();
-      final controller = LiveGameController(
-        sessionId: 42,
-        repository: repo,
-        readAuthSession: () => AuthSessionState(
-          isLoading: false,
-          session: AuthSession(
-            accessToken: 'token',
-            expiresAt: DateTime.utc(2026, 1, 2),
-            user: UserProfile(
-              id: 7,
-              displayName: 'Player',
-              phoneNumber: '+251911000000',
-              roles: const ['PLAYER'],
-              status: 'ACTIVE',
-              createdAt: DateTime.utc(2026, 1, 1),
-              updatedAt: DateTime.utc(2026, 1, 1),
-            ),
-          ),
-        ),
-        clearAuthSession: ({String? reason}) async {},
-        appConfig: const AppConfig(
-          apiBaseUrl: 'https://example.com',
-          apiBaseUrlLabel: 'API_BASE_URL',
-        ),
-        transport: transport,
-      );
-
-      controller.state = LiveGameState(
-        isLoading: false,
-        connectionState: LiveGameConnectionState.connected,
-        session: _session(),
-        ticketPageIndex: 0,
-        selectedTicketIndex: 0,
-        ticketPage: PageResult<TicketResponse>(
-          content: [_ticket()],
-          page: 0,
-          size: 10,
-          totalElements: 1,
-          totalPages: 1,
-          first: true,
-          last: true,
-        ),
-        selectedClaimPattern: 'LINE',
-      );
-
-      await controller.submitClaim();
-      final firstKey = controller.state.pendingClaimIdempotencyKey;
-      expect(firstKey, isNotNull);
-      expect(controller.state.apiError, isNotNull);
-      expect(repo.submittedKeys, hasLength(1));
-      expect(repo.submittedKeys.first, firstKey);
-
-      repo.settlementEnabled = false;
-      await controller.submitClaim();
-
-      expect(repo.submittedKeys, hasLength(2));
-      expect(repo.submittedKeys[1], firstKey);
-      expect(controller.state.pendingClaimIdempotencyKey, isNull);
-      expect(controller.state.infoMessage, 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED');
-      expect(controller.canSubmitSelectedClaim, isFalse);
-      await controller.submitClaim();
-      expect(repo.submittedKeys, hasLength(2));
-      expect(controller.state.infoMessage, 'CLAIM_ALREADY_SUBMITTED');
-      expect(controller.state.apiError, isNull);
-    },
-  );
-
-  test(
-    'restores an uncertain win claim key after controller recreation',
-    () async {
-      final repo = _FakeRepo()
-        ..forcedError = ApiError(code: 'NETWORK_ERROR', outcomeUnknown: true);
-      LiveGameController buildController() {
-        final controller = LiveGameController(
-          sessionId: 42,
-          repository: repo,
-          readAuthSession: () => _authState(),
-          clearAuthSession: ({String? reason}) async {},
-          appConfig: const AppConfig(
-            apiBaseUrl: 'https://example.com',
-            apiBaseUrlLabel: 'API_BASE_URL',
-          ),
-          transport: _NoopTransport(),
-        );
-        controller.state = LiveGameState(
-          isLoading: false,
-          connectionState: LiveGameConnectionState.connected,
-          session: _session(),
-          ticketPageIndex: 0,
-          selectedTicketIndex: 0,
-          ticketPage: PageResult<TicketResponse>(
-            content: [_ticket()],
-            page: 0,
-            size: 10,
-            totalElements: 1,
-            totalPages: 1,
-            first: true,
-            last: true,
-          ),
-          selectedClaimPattern: 'LINE',
-        );
-        return controller;
-      }
-
-      final firstController = buildController();
-      addTearDown(firstController.dispose);
-      await firstController.submitClaim();
-      final pendingKey = firstController.state.pendingClaimIdempotencyKey;
-      expect(pendingKey, isNotNull);
-      expect(
-        SharedPreferences.getInstance().then(
-          (prefs) => prefs.getString('player.pendingWinClaim.7.42.101.LINE'),
-        ),
-        completion(pendingKey),
-      );
-
-      repo
-        ..forcedError = null
-        .._failNext = false;
-      final retryController = buildController();
-      addTearDown(retryController.dispose);
-      expect(
-        await retryController.submitClaim(),
-        ClaimSubmissionOutcome.submitted,
-      );
-      expect(repo.submittedKeys, hasLength(2));
-      expect(repo.submittedKeys.last, pendingKey);
-      expect(
-        (await SharedPreferences.getInstance()).getString(
-          'player.pendingWinClaim.7.42.101.LINE',
-        ),
-        isNull,
-      );
+      expect(controller.selectedClaimAlreadySubmitted, isFalse);
     },
   );
 
@@ -821,51 +628,6 @@ void main() {
     },
   );
 
-  test('concurrent claim taps submit one individual claim', () async {
-    final repo = _FakeRepo()
-      ..ownedTickets.add(_ticket())
-      .._failNext = false
-      ..claimGate = Completer<void>();
-    final controller = LiveGameController(
-      sessionId: 42,
-      repository: repo,
-      readAuthSession: _authState,
-      clearAuthSession: ({String? reason}) async {},
-      appConfig: const AppConfig(
-        apiBaseUrl: 'https://example.com',
-        apiBaseUrlLabel: 'API_BASE_URL',
-      ),
-      transport: _NoopTransport(),
-    );
-    addTearDown(controller.dispose);
-    controller.state = LiveGameState(
-      isLoading: false,
-      connectionState: LiveGameConnectionState.connected,
-      session: _session(),
-      ticketPageIndex: 0,
-      selectedTicketIndex: 0,
-      ticketPage: PageResult<TicketResponse>(
-        content: [_ticket()],
-        page: 0,
-        size: 10,
-        totalElements: 1,
-        totalPages: 1,
-        first: true,
-        last: true,
-      ),
-      selectedClaimPattern: 'LINE',
-      draws: [_draw(sequenceNo: 1, numberDrawn: 1)],
-    );
-
-    final first = controller.submitClaim();
-    await Future<void>.delayed(Duration.zero);
-    expect(controller.state.isSubmittingClaim, true);
-    expect(await controller.submitClaim(), ClaimSubmissionOutcome.notSubmitted);
-    repo.claimGate!.complete();
-    expect(await first, ClaimSubmissionOutcome.submitted);
-    expect(repo.submittedKeys, hasLength(1));
-  });
-
   test(
     'restores uncertain purchase keys per account and session before purchase',
     () async {
@@ -909,9 +671,6 @@ void main() {
 
 class _FakeRepo implements LiveGameRepository {
   final List<WinClaimRecord> knownClaims = [];
-  final List<String> submittedKeys = <String>[];
-  bool settlementEnabled = true;
-  var _failNext = true;
   ApiError? forcedError;
   ApiError? purchaseError;
   ApiError? partialPurchaseFailure;
@@ -925,7 +684,6 @@ class _FakeRepo implements LiveGameRepository {
   final List<TicketResponse> ownedTickets = [];
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
   final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
-  Completer<void>? claimGate;
   Completer<void>? purchaseGate;
   Completer<void>? purchaseStarted;
   GameSession? sessionOverride;
@@ -1090,43 +848,6 @@ class _FakeRepo implements LiveGameRepository {
     expectedTicketPrice: expectedTicketPrice,
     expectedCurrency: expectedCurrency,
   );
-
-  @override
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) async {
-    submittedKeys.add(idempotencyKey);
-    await claimGate?.future;
-    if (forcedError != null) throw forcedError!;
-    if (_failNext) {
-      _failNext = false;
-      throw StateError('temporary failure');
-    }
-    return WinClaimRecord(
-      id: 501,
-      ticketId: ticketId,
-      sessionId: 42,
-      claimantId: 7,
-      claimedPattern: claimedPattern,
-      status: 'APPROVED',
-      serverValidationPassed: true,
-      serverValidationCode: null,
-      serverValidationMessage: null,
-      drawSequenceSnapshot: 1,
-      calledNumbersSnapshot: const [1, 2, 3, 4, 5],
-      evidenceJson: '{}',
-      operationId: idempotencyKey,
-      settlementEnabled: settlementEnabled,
-      reviewNote: null,
-      reviewedBy: null,
-      reviewedAt: null,
-      entitlementId: null,
-      createdAt: DateTime.utc(2026, 1, 1),
-      updatedAt: DateTime.utc(2026, 1, 1),
-    );
-  }
 }
 
 class _NoopTransport implements LiveGameTransport {

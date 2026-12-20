@@ -2642,18 +2642,13 @@ class _ClaimCard extends StatelessWidget {
 
           if (!compact)
             Text(
-              localizations.claimSettlementLabel,
+              localizations.automaticClaimLabel,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           if (!compact) ...[
             const SizedBox(height: 12),
             Text(localizations.earliestSplitRule),
-            if (session?.claimWindowSeconds != null)
-              Text(
-                localizations.gameClaimWindow(
-                  (session!.claimWindowSeconds! / 3600).toStringAsFixed(1),
-                ),
-              ),
+            Text(localizations.automaticClaimPolicy),
           ],
           if (state.errorMessage != null || state.apiError != null) ...[
             const SizedBox(height: 12),

@@ -164,6 +164,7 @@ describe("PlayerActivityDialog", () => {
           reviewedBy: null,
           reviewedAt: null,
           entitlementId: null,
+          prizeCreditEnabled: true,
           createdAt: "2026-01-01T12:00:00Z",
           updatedAt: "2026-01-01T12:00:00Z",
         },

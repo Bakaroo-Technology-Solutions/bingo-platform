@@ -98,6 +98,9 @@ public class GameSession {
     @Column(name = "claim_window_seconds")
     private Long claimWindowSeconds;
 
+    @Column(name = "automatic_claim_sweep_completed_at")
+    private Instant automaticClaimSweepCompletedAt;
+
     @Column(name = "draw_policy_version", nullable = false)
     private long drawPolicyVersion = 1;
 
@@ -123,6 +126,8 @@ public class GameSession {
     public void setHostManualStart(boolean value) { hostManualStart = value; }
     public Long getClaimWindowSeconds() { return claimWindowSeconds; }
     public void setClaimWindowSeconds(Long value) { claimWindowSeconds = value; }
+    public Instant getAutomaticClaimSweepCompletedAt() { return automaticClaimSweepCompletedAt; }
+    public void setAutomaticClaimSweepCompletedAt(Instant value) { automaticClaimSweepCompletedAt = value; }
     public long getDrawPolicyVersion() { return drawPolicyVersion; }
     public void setDrawPolicyVersion(long value) { drawPolicyVersion = value; }
     public int getDrawIntervalSeconds() { return drawIntervalSeconds; }

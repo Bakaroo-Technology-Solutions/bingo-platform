@@ -154,7 +154,7 @@ public class PublicGameController {
 
     @PostMapping("/tickets/{id}/win-claims")
     @PreAuthorize("hasRole('PLAYER')")
-    @ApiResponse(responseCode = "201", description = "Win claim submitted", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "409", description = "Eligible winning claims are submitted automatically by the server")
     public ResponseEntity<WinClaimResponse> submitWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimRequest request,

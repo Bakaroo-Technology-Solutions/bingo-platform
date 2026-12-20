@@ -36,8 +36,6 @@ final liveGameControllerProvider = StateNotifierProvider.autoDispose
       return controller;
     });
 
-enum ClaimSubmissionOutcome { submitted, alreadySubmitted, notSubmitted }
-
 class PurchaseFlowResult {
   const PurchaseFlowResult({
     required this.purchasedCount,
@@ -82,14 +80,12 @@ class LiveGameState {
     this.isPurchasingTicket = false,
     this.purchaseOutcomeUncertain = false,
     this.purchaseRecoveryBlocked = false,
-    this.isSubmittingClaim = false,
     this.pendingPurchaseIdempotencyKey,
     this.pendingPurchaseAccountId,
     this.pendingPurchaseCount,
     this.pendingPurchaseExpectedPrice,
     this.pendingPurchaseExpectedCurrency,
     this.selectedClaimPattern,
-    this.pendingClaimIdempotencyKey,
     this.infoMessage,
     this.errorMessage,
     this.apiError,
@@ -108,14 +104,12 @@ class LiveGameState {
   final bool isPurchasingTicket;
   final bool purchaseOutcomeUncertain;
   final bool purchaseRecoveryBlocked;
-  final bool isSubmittingClaim;
   final String? pendingPurchaseIdempotencyKey;
   final int? pendingPurchaseAccountId;
   final int? pendingPurchaseCount;
   final String? pendingPurchaseExpectedPrice;
   final String? pendingPurchaseExpectedCurrency;
   final String? selectedClaimPattern;
-  final String? pendingClaimIdempotencyKey;
   final String? infoMessage;
   final String? errorMessage;
   final ApiError? apiError;
@@ -129,8 +123,6 @@ class LiveGameState {
       selectedClaimPattern != null &&
       selectedTicket?.eligibleClaimPatterns.contains(selectedClaimPattern) ==
           true;
-
-  bool get canSubmitClaim => isClaimWindowOpen && selectedTicketIsWinner;
 
   bool get isClaimWindowOpen {
     final game = session;
@@ -177,14 +169,12 @@ class LiveGameState {
     bool? isPurchasingTicket,
     bool? purchaseOutcomeUncertain,
     bool? purchaseRecoveryBlocked,
-    bool? isSubmittingClaim,
     Object? pendingPurchaseIdempotencyKey = _stateUnset,
     Object? pendingPurchaseAccountId = _stateUnset,
     Object? pendingPurchaseCount = _stateUnset,
     Object? pendingPurchaseExpectedPrice = _stateUnset,
     Object? pendingPurchaseExpectedCurrency = _stateUnset,
     Object? selectedClaimPattern = _stateUnset,
-    Object? pendingClaimIdempotencyKey = _stateUnset,
     Object? infoMessage = _stateUnset,
     Object? errorMessage = _stateUnset,
     Object? apiError = _stateUnset,
@@ -209,7 +199,6 @@ class LiveGameState {
           purchaseOutcomeUncertain ?? this.purchaseOutcomeUncertain,
       purchaseRecoveryBlocked:
           purchaseRecoveryBlocked ?? this.purchaseRecoveryBlocked,
-      isSubmittingClaim: isSubmittingClaim ?? this.isSubmittingClaim,
       pendingPurchaseIdempotencyKey:
           pendingPurchaseIdempotencyKey == _stateUnset
           ? this.pendingPurchaseIdempotencyKey
@@ -230,9 +219,6 @@ class LiveGameState {
       selectedClaimPattern: selectedClaimPattern == _stateUnset
           ? this.selectedClaimPattern
           : selectedClaimPattern as String?,
-      pendingClaimIdempotencyKey: pendingClaimIdempotencyKey == _stateUnset
-          ? this.pendingClaimIdempotencyKey
-          : pendingClaimIdempotencyKey as String?,
       infoMessage: infoMessage == _stateUnset
           ? this.infoMessage
           : infoMessage as String?,
@@ -284,8 +270,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   final Duration reconnectMaxDelay;
   final Map<int, LiveDrawEvent> _bufferedDraws = <int, LiveDrawEvent>{};
   final Uuid _uuid = const Uuid();
-  final Map<String, WinClaimRecord> _submittedClaims = {};
-  final Set<String> _alreadySubmittedClaimKeys = {};
 
   bool _disposed = false;
   bool _pauseRequested = false;
@@ -303,30 +287,13 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     final selectedPattern = state.selectedClaimPattern;
     if (selectedTicket == null || selectedPattern == null) return false;
 
-    final claimKey = '${selectedTicket.id}:$selectedPattern';
-    if (_alreadySubmittedClaimKeys.contains(claimKey)) return true;
-
-    final currentDrawSequence = state.draws.isEmpty
-        ? 0
-        : state.draws.last.sequenceNo;
-    final knownClaims = [
-      ...?state.claimPage?.content,
-      ..._submittedClaims.values,
-    ];
-    return knownClaims.any(
+    return (state.claimPage?.content ?? const <WinClaimRecord>[]).any(
       (claim) =>
           claim.ticketId == selectedTicket.id &&
           claim.claimedPattern == selectedPattern &&
-          (claim.serverValidationPassed ||
-              (claim.drawSequenceSnapshot >= currentDrawSequence &&
-                  !(state.session?.state.toUpperCase() == 'CLOSED' &&
-                      state.selectedTicketIsWinner &&
-                      claim.status == 'FAILED_SERVER_VALIDATION'))),
+          claim.serverValidationPassed,
     );
   }
-
-  bool get canSubmitSelectedClaim =>
-      state.canSubmitClaim && !selectedClaimAlreadySubmitted;
 
   Future<void> start() async {
     if (_disposed || _connecting) {
@@ -808,7 +775,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     state = state.copyWith(
       ticketPageIndex: pageIndex,
       selectedTicketIndex: 0,
-      pendingClaimIdempotencyKey: null,
       errorMessage: null,
     );
     await _loadTicketPage(pageIndex);
@@ -829,7 +795,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     state = state.copyWith(
       selectedTicketIndex: index,
       selectedClaimPattern: claimPattern,
-      pendingClaimIdempotencyKey: null,
       errorMessage: null,
     );
   }
@@ -854,161 +819,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   void selectClaimPattern(String pattern) {
     state = state.copyWith(
       selectedClaimPattern: pattern,
-      pendingClaimIdempotencyKey: null,
       errorMessage: null,
     );
-  }
-
-  Future<ClaimSubmissionOutcome> submitClaim() async {
-    final selectedTicket = state.selectedTicket;
-    final selectedPattern = state.selectedClaimPattern;
-    if (selectedTicket == null ||
-        selectedPattern == null ||
-        !state.canSubmitClaim ||
-        state.isSubmittingClaim) {
-      return ClaimSubmissionOutcome.notSubmitted;
-    }
-
-    final claimKey = '${selectedTicket.id}:$selectedPattern';
-    if (selectedClaimAlreadySubmitted) {
-      state = state.copyWith(
-        infoMessage: 'CLAIM_ALREADY_SUBMITTED',
-        apiError: null,
-        errorMessage: null,
-      );
-      return ClaimSubmissionOutcome.alreadySubmitted;
-    }
-    final accountId = _readAuthSession().session?.user.id;
-    String? idempotencyKey = state.pendingClaimIdempotencyKey;
-    state = state.copyWith(
-      isSubmittingClaim: true,
-      infoMessage: null,
-      errorMessage: null,
-      apiError: null,
-    );
-
-    try {
-      idempotencyKey = await _pendingClaimKey(
-        accountId: accountId,
-        ticketId: selectedTicket.id,
-        pattern: selectedPattern,
-        currentKey: accountId == null ? idempotencyKey : null,
-      );
-      state = state.copyWith(pendingClaimIdempotencyKey: idempotencyKey);
-      final claim = await _repository.submitWinClaim(
-        selectedTicket.id,
-        selectedPattern,
-        idempotencyKey,
-      );
-      if (!claim.serverValidationPassed) {
-        try {
-          await _loadSnapshotAndHistory();
-          await _refreshClaims();
-        } catch (_) {}
-        await _removePendingClaimKey(
-          accountId: accountId,
-          ticketId: selectedTicket.id,
-          pattern: selectedPattern,
-        );
-        state = state.copyWith(
-          isSubmittingClaim: false,
-          pendingClaimIdempotencyKey: null,
-          apiError: ApiError(
-            code:
-                claim.serverValidationCode ??
-                'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS',
-          ),
-        );
-        return ClaimSubmissionOutcome.notSubmitted;
-      }
-      _submittedClaims[claimKey] = claim;
-      await _removePendingClaimKey(
-        accountId: accountId,
-        ticketId: selectedTicket.id,
-        pattern: selectedPattern,
-      );
-      // Refresh both ticket eligibility and claim status after the accepted
-      // response. The accepted response remains authoritative if refresh fails.
-      try {
-        await _loadSnapshotAndHistory();
-        await _refreshClaims();
-      } catch (_) {}
-      if (_disposed) return ClaimSubmissionOutcome.notSubmitted;
-      state = state.copyWith(
-        isSubmittingClaim: false,
-        pendingClaimIdempotencyKey: null,
-        infoMessage: claim.settlementEnabled
-            ? 'CLAIM_SUBMITTED'
-            : 'CLAIM_SUBMITTED_SETTLEMENT_PAUSED',
-      );
-      return ClaimSubmissionOutcome.submitted;
-    } catch (error) {
-      if (_isAuthError(error)) {
-        await _expireSession(reason: _sessionExpiryReason(error));
-        return ClaimSubmissionOutcome.notSubmitted;
-      }
-      final apiError = normalizeApiError(error);
-      final alreadySubmitted =
-          apiError.code == 'DUPLICATE_WIN_CLAIM' ||
-          apiError.code == 'TICKET_PRIZE_ALREADY_AWARDED';
-      if (alreadySubmitted) {
-        _alreadySubmittedClaimKeys.add(claimKey);
-        await _removePendingClaimKey(
-          accountId: accountId,
-          ticketId: selectedTicket.id,
-          pattern: selectedPattern,
-        );
-      }
-      if (alreadySubmitted || apiError.outcomeUnknown) {
-        try {
-          await _loadSnapshotAndHistory();
-          await _refreshClaims();
-        } catch (_) {
-          // Keep the original idempotency key for an uncertain response.
-        }
-      }
-      state = state.copyWith(
-        isSubmittingClaim: false,
-        pendingClaimIdempotencyKey: alreadySubmitted ? null : idempotencyKey,
-        infoMessage: alreadySubmitted ? 'CLAIM_ALREADY_SUBMITTED' : null,
-        apiError: alreadySubmitted ? null : apiError,
-      );
-      return alreadySubmitted
-          ? ClaimSubmissionOutcome.alreadySubmitted
-          : ClaimSubmissionOutcome.notSubmitted;
-    }
-  }
-
-  String _claimStorageKey(int accountId, int ticketId, String pattern) =>
-      'player.pendingWinClaim.$accountId.$sessionId.$ticketId.$pattern';
-
-  Future<String> _pendingClaimKey({
-    required int? accountId,
-    required int ticketId,
-    required String pattern,
-    required String? currentKey,
-  }) async {
-    if (accountId == null) return currentKey ?? _uuid.v4();
-    final prefs = await SharedPreferences.getInstance();
-    final storageKey = _claimStorageKey(accountId, ticketId, pattern);
-    final storedKey = prefs.getString(storageKey);
-    final key = storedKey == null || storedKey.isEmpty ? _uuid.v4() : storedKey;
-    if (!await prefs.setString(storageKey, key)) {
-      throw StateError('Unable to save the pending win claim key.');
-    }
-    return key;
-  }
-
-  Future<void> _removePendingClaimKey({
-    required int? accountId,
-    required int ticketId,
-    required String pattern,
-  }) async {
-    if (accountId == null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_claimStorageKey(accountId, ticketId, pattern));
-    } catch (_) {}
   }
 
   @override

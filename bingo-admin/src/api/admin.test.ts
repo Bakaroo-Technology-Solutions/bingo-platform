@@ -129,14 +129,14 @@ describe("admin API client", () => {
     );
   });
 
-  it("loads and updates the Admin-controlled prize settlement gate", async () => {
-    await adminApi.prizeSettlementPolicy();
-    await adminApi.updatePrizeSettlementPolicy(false, "Pause for reconciliation");
+  it("loads and updates the Admin-controlled prize credit control", async () => {
+    await adminApi.prizeCreditControl();
+    await adminApi.updatePrizeCreditControl(false, "Suspend prize crediting");
 
-    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/game-policy/prize-settlement");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/game-policy/prize-credit-control");
     expect(httpMock.put).toHaveBeenCalledWith(
-      "/api/v1/admin/game-policy/prize-settlement",
-      { enabled: false, reason: "Pause for reconciliation" },
+      "/api/v1/admin/game-policy/prize-credit-control",
+      { creditingEnabled: false, reason: "Suspend prize crediting" },
     );
   });
 

@@ -62,15 +62,12 @@ public class ScheduledProcessMonitoringService {
         boolean gameJobs = scheduling && enabled("app.jobs.enabled", true);
         boolean notifications = scheduling && enabled("app.notifications.scheduled-dispatch-enabled", true);
         boolean reports = scheduling && enabled("app.reporting.schedules-enabled", true);
-        boolean prizeSettlement = scheduling && enabled("app.game.prize-settlement-scheduled-enabled", true);
         register("game-draw-sweep", "Scheduled game starts, automatic draws, and automatic claims",
                 "app.jobs.live-draw-sweep-delay", 1_000, "app.jobs.live-draw-sweep-initial-delay", 0,
                 gameJobs, false, registeredAt);
         register("overdue-win-sweep", "Overdue unclaimed-win and stuck-session report",
                 "app.jobs.unclaimed-win-report-delay", 300_000,
                 "app.jobs.unclaimed-win-report-initial-delay", 0, gameJobs, false, registeredAt);
-        register("prize-settlement", "Approved prize entitlement settlement",
-                "app.game.prize-settlement-poll-interval", 5_000, null, 0, prizeSettlement, false, registeredAt);
         register("notification-outbox-dispatch", "Notification outbox event dispatch",
                 "app.notifications.poll-delay", 1_000, "app.notifications.initial-delay", 1_000,
                 notifications, false, registeredAt);
@@ -168,8 +165,6 @@ public class ScheduledProcessMonitoringService {
                     where state='CLOSED' and ended_at is not null and claim_window_seconds is not null
                       and timestampadd(second,claim_window_seconds,ended_at)<=utc_timestamp(6)
                     """);
-            case "prize-settlement" -> count(
-                    "select count(*) from bingo_prize_entitlements where status='PENDING'");
             case "notification-outbox-dispatch" -> count("""
                     select count(*) from notification_events where
                     (status in ('PENDING','FAILED') and available_at<=utc_timestamp(6))

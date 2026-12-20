@@ -141,7 +141,7 @@ describe("AppShell", () => {
       }
     }
     expect(screen.getAllByRole("link", { name: "Admin users" })[0]).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Player app" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Player app settings" })[0]).toHaveAttribute(
       "href",
       "/player-app",
     );
@@ -150,9 +150,9 @@ describe("AppShell", () => {
       "href",
       "/game-policy/private-games",
     );
-    expect(screen.getAllByRole("link", { name: "Prize settlement" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Prize credit control" })[0]).toHaveAttribute(
       "href",
-      "/game-policy/prize-settlement",
+      "/finance/prize-credit-control",
     );
     expect(screen.getAllByRole("link", { name: "Game draw settings" })[0]).toHaveAttribute(
       "href",

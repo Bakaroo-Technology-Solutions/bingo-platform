@@ -67,11 +67,6 @@ abstract class LiveGameRepository {
     required int size,
   });
 
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  );
 }
 
 class GameRepository implements LiveGameRepository {
@@ -161,12 +156,4 @@ class GameRepository implements LiveGameRepository {
     return _api.getMyWinClaims(page: page, size: size);
   }
 
-  @override
-  Future<WinClaimRecord> submitWinClaim(
-    int ticketId,
-    String claimedPattern,
-    String idempotencyKey,
-  ) {
-    return _api.submitWinClaim(ticketId, claimedPattern, idempotencyKey);
-  }
 }

@@ -125,7 +125,7 @@ export function WinClaimReviewPage() {
   const [decision, setDecision] = useState<Decision>("APPROVE");
   const [reviewNote, setReviewNote] = useState("");
   const [completedDecision, setCompletedDecision] = useState<Decision | null>(null);
-  const [approvedCreditId, setApprovedCreditId] = useState<number | null>(null);
+  const [approvedEntitlementId, setApprovedEntitlementId] = useState<number | null>(null);
   const [reference, setReference] = useState<EntitlementReference | null>(null);
   const idempotency = useIdempotencyKey(
     validClaimId ? `win-claim-review:${claimId}` : undefined,
@@ -136,7 +136,8 @@ export function WinClaimReviewPage() {
   const canApprove =
     detailsReady &&
     claim?.status === "PENDING_REVIEW" &&
-    claim.serverValidationPassed;
+    claim.serverValidationPassed &&
+    claim.prizeCreditEnabled;
   const canReject =
     detailsReady &&
     (claim?.status === "PENDING_REVIEW" ||
@@ -156,7 +157,7 @@ export function WinClaimReviewPage() {
     },
     onSuccess: async (result) => {
       setCompletedDecision(decision);
-      setApprovedCreditId(
+      setApprovedEntitlementId(
         decision === "APPROVE" ? result.entitlementId ?? null : null,
       );
       setDialogOpen(false);
@@ -245,18 +246,18 @@ export function WinClaimReviewPage() {
 
         {completedDecision ? (
           <Alert severity="success" action={
-            approvedCreditId != null ? (
+            approvedEntitlementId != null ? (
               <Button
                 color="inherit"
                 size="small"
-                onClick={() => setReference({ kind: "credit", id: approvedCreditId })}
+                onClick={() => setReference({ kind: "entitlement", id: approvedEntitlementId })}
               >
-                {t("View wallet credit #")}{approvedCreditId}
+                {t("View prize entitlement #")}{approvedEntitlementId}
               </Button>
             ) : null
           }>
             {completedDecision === "APPROVE"
-              ? t("Claim approved and the prize was credited to the player's withdrawable wallet balance.")
+              ? t("Claim approved and the prize was credited to the player's transferable wallet balance.")
               : t("Claim rejected successfully.")}
           </Alert>
         ) : null}
@@ -265,6 +266,11 @@ export function WinClaimReviewPage() {
           <Alert severity="warning">
             {claim.serverValidationMessage ??
               t("Server validation failed; this claim cannot be approved.")}
+          </Alert>
+        ) : null}
+        {!claim.prizeCreditEnabled && claim.status === "PENDING_REVIEW" ? (
+          <Alert severity="warning">
+            {t("Prize credits are suspended. This claim cannot be approved until an Admin resumes crediting.")}
           </Alert>
         ) : null}
 
@@ -545,7 +551,7 @@ export function WinClaimReviewPage() {
               {decision === "APPROVE" ? (
                 <>
                   <Alert severity="info">
-                    {t("Approval credits the verified prize amount directly to the player's withdrawable wallet balance.")}
+                    {t("Approval credits the verified prize amount atomically to the player's transferable wallet balance.")}
                   </Alert>
                   <TextField
                     select
