@@ -10,6 +10,7 @@ import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
+import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_withdrawal_storage.dart';
@@ -202,6 +203,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     final depositsAsync = ref.watch(walletDepositsProvider(_depositPage));
     final session = ref.watch(authSessionControllerProvider).session;
     final referralCode = session?.user.referralCode ?? '';
+    final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
     final bannerHeight = walletBalance == null
         ? 0.0
         : _WalletBalanceBanner.heightFor(
@@ -222,6 +224,10 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                 _WalletBalanceBanner(
                   balance: walletBalance,
                   referralCode: referralCode,
+                  hideBalances: hideBalances,
+                  onToggleVisibility: () => ref
+                      .read(playerPreferencesProvider)
+                      .setHideBalances(!hideBalances),
                 ),
               TabBar(
                 isScrollable: true,
@@ -2590,9 +2596,13 @@ class _WalletBalanceBanner extends StatelessWidget {
   const _WalletBalanceBanner({
     required this.balance,
     required this.referralCode,
+    required this.hideBalances,
+    required this.onToggleVisibility,
   });
   final WalletBalance balance;
   final String referralCode;
+  final bool hideBalances;
+  final VoidCallback onToggleVisibility;
 
   static double heightFor({
     required double textScale,
@@ -2616,7 +2626,7 @@ class _WalletBalanceBanner extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${l.totalBalance}: ${formatCurrencyAmount(balance.totalBalance, balance.currency, l.localeName)}',
+                    '${l.totalBalance}: ${hideBalances ? '••••' : formatCurrencyAmount(balance.totalBalance, balance.currency, l.localeName)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -2624,6 +2634,16 @@ class _WalletBalanceBanner extends StatelessWidget {
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
                     ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: hideBalances ? l.showBalances : l.hideBalances,
+                  onPressed: onToggleVisibility,
+                  icon: Icon(
+                    hideBalances ? Icons.visibility_off : Icons.visibility,
+                    color: Colors.white,
+                    size: 18,
                   ),
                 ),
               ],
@@ -2636,6 +2656,7 @@ class _WalletBalanceBanner extends StatelessWidget {
                     label: l.availableBalanceLabel,
                     value: balance.availableBalance,
                     currency: balance.currency,
+                    hideBalance: hideBalances,
                   ),
                 ),
                 Expanded(
@@ -2646,6 +2667,7 @@ class _WalletBalanceBanner extends StatelessWidget {
                           label: l.promotionalBalanceLabel,
                           value: balance.promotionalBalance,
                           currency: balance.currency,
+                          hideBalance: hideBalances,
                         ),
                       ),
                       Tooltip(
@@ -2689,11 +2711,13 @@ class _BalanceFigure extends StatelessWidget {
     required this.label,
     required this.value,
     required this.currency,
+    required this.hideBalance,
   });
 
   final String label;
   final num value;
   final String currency;
+  final bool hideBalance;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -2707,7 +2731,7 @@ class _BalanceFigure extends StatelessWidget {
         style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 10),
       ),
       Text(
-        formatCurrencyAmount(
+        hideBalance ? '••••' : formatCurrencyAmount(
           value,
           currency,
           Localizations.localeOf(context).toLanguageTag(),

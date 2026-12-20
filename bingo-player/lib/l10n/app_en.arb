@@ -1011,5 +1011,7 @@
   "notificationFrequencyLimitDescription": "Limit how often optional alerts in each category are delivered. Important financial, security, and high-priority alerts are not delayed.",
   "notificationFrequencyLimitOff": "No limit",
   "notificationFrequencyLimitHours": "At most once every {hours} hours",
-  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}}
+  "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
+  "hideBalances": "Hide balances",
+  "showBalances": "Show balances"
 }
