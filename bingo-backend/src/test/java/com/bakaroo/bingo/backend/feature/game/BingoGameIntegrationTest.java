@@ -194,6 +194,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 ticketRepository.deleteAll();
                 jdbcTemplate.update("delete from bingo_historical_claim_recovery_assessments");
                 jdbcTemplate.update("delete from bingo_historical_claim_recovery_sessions");
+                jdbcTemplate.update("delete from bingo_automatic_claim_sweep_failures");
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletRepository.deleteAll();
@@ -645,7 +646,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isConflict())
                                 .andExpect(jsonPath("$.code").value("WIN_CLAIMS_AUTOMATIC"));
 
-                assertEquals(1, bingoGameService.submitAutomaticWinClaimsForSweep());
+                bingoGameService.submitAutomaticWinClaimsForSweep();
+                assertEquals(1, winClaimRepository.countBySessionId(session.id()));
 
                 mockMvc.perform(get("/api/v1/me/unclaimed-wins")
                                 .header("Authorization", "Bearer " + playerToken))

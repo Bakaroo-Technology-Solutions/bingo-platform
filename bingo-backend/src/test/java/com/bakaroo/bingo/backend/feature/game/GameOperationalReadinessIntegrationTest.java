@@ -74,6 +74,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     private Long session;
 
     @BeforeEach void setup() {
+        jdbc.update("delete from bingo_automatic_claim_sweep_failures");
         admin = user(UserRole.ADMIN);
         settler = user(UserRole.ADMIN);
         one = user(UserRole.PLAYER);
@@ -423,6 +424,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void automaticClaimRecoveryAfterDeadlineSurvivesSchedulerRecreationAndCreditSuspension() {
+        long stuckClosedSessionsBefore = games.countOverdueUnclaimedWinsForSweep().stuckClosedSessions();
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(75);
@@ -442,7 +444,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(UnclaimedWinResponse.ResultStatus.BLOCKED, playerView.getFirst().resultStatus());
         var counts = games.countOverdueUnclaimedWinsForSweep();
         assertEquals(0, counts.overdueWins());
-        assertEquals(1, counts.stuckClosedSessions());
+        assertEquals(stuckClosedSessionsBefore + 1, counts.stuckClosedSessions());
         ConflictException expired = assertThrows(ConflictException.class,
                 () -> games.expireUnclaimedWin(ticket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
                         new WinClaimReviewRequest("Do not expire an automatic processing failure"),
@@ -647,8 +649,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 expiry, UUID.randomUUID().toString());
         games.expireUnclaimedWin(voidTicket, BingoPatternType.LINE, new BingoUserPrincipal(admin),
                 new WinClaimReviewRequest("Authorized historical void"), UUID.randomUUID().toString());
-        WinClaim voidClaim = claims.findByTicketIdAndClaimedPatternForUpdate(
-                voidTicket, BingoPatternType.LINE).getFirst();
+        WinClaim voidClaim = claims.findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
+                voidTicket, BingoPatternType.LINE, WinClaimStatus.EXPIRED).orElseThrow();
         jdbc.update("update bingo_win_claims set status = 'VOID' where id = ?", voidClaim.getId());
         stageHistoricalRecovery();
 
@@ -1124,7 +1126,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
         PrizeEntitlement reconciled = prizes.findById(entitlement.getId()).orElseThrow();
         assertEquals(PrizeEntitlementStatus.SETTLED, reconciled.getStatus());
-        assertEquals(admin.getId(), reconciled.getWinClaim().getReviewedBy().getId());
+        assertEquals(admin.getId(), jdbc.queryForObject(
+                "select reviewed_by_user_id from bingo_win_claims where id = ?",
+                Long.class, submitted.id()));
         assertEquals(admin.getId(), reconciled.getSettledBy().getId());
         assertEquals(balanceBeforeApproval.add(reconciled.getPrizeAmount()), balanceAfterApproval);
         assertEquals(balanceAfterApproval, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());

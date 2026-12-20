@@ -107,6 +107,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -1887,7 +1888,7 @@ public class BingoGameService {
                 () -> reviewWinClaim(claimId, principal, request, approve));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<PrizeEntitlementResponse> recoverHistoricalPrizeCredit(Long entitlementId,
             BingoUserPrincipal principal, PrizeCreditRecoveryRequest request, String idempotencyKey) {
         User admin = requireAdmin(principal);

@@ -160,6 +160,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 ticketRepository.deleteAllInBatch();
                 jdbcTemplate.update("delete from bingo_historical_claim_recovery_assessments");
                 jdbcTemplate.update("delete from bingo_historical_claim_recovery_sessions");
+                jdbcTemplate.update("delete from bingo_automatic_claim_sweep_failures");
                 gameSessionRepository.deleteAllInBatch();
                 bingoRoomRepository.deleteAllInBatch();
                 userRepository.deleteAllInBatch();
