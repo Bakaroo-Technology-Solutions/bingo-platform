@@ -179,8 +179,11 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         Long sessionId = jdbc.queryForObject(
                 "select id from bingo_sessions where room_id=? and session_name='Closed before V112'",
                 Long.class, roomId);
-        assertEquals(0, jdbc.queryForObject(
-                "select count(*) from bingo_historical_claim_recovery_sessions", Integer.class));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*)
+                from information_schema.tables
+                where table_schema = ? and table_name = 'bingo_historical_claim_recovery_sessions'
+                """, Integer.class, DATABASE));
 
         current.migrate();
         assertDoesNotThrow(current::validate);

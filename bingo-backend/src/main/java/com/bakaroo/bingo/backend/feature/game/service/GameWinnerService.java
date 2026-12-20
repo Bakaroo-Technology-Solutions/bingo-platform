@@ -31,21 +31,46 @@ public class GameWinnerService {
 
     public Winners winners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
         boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
+        return evaluate(sessionId, List.of(pattern), allowMultipleWinners, preserveLegacyBigZ).winners().get(pattern);
+    }
+
+    /** Evaluate configured patterns from one ticket/draw snapshot. Each pattern keeps its earliest sequence. */
+    public Evaluation evaluate(Long sessionId, Collection<BingoPatternType> patterns,
+            boolean allowMultipleWinners, boolean preserveLegacyBigZ) {
         List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
+        Map<Long, Ticket> ticketById = new LinkedHashMap<>();
         Map<Long, BingoCard> cards = new LinkedHashMap<>();
-        for (Ticket ticket : sold) cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
-        Set<Integer> called = new HashSet<>();
-        for (DrawEvent draw : draws.findBySessionIdOrderBySequenceNoAsc(sessionId)) {
-            called.add(draw.getNumberDrawn());
-            List<Long> matching = cards.entrySet().stream()
-                    .filter(entry -> preserveLegacyBigZ
-                            ? evaluator.matchesLegacyBigZ(entry.getValue(), called)
-                            : evaluator.matches(entry.getValue(), called, pattern))
-                    .map(Map.Entry::getKey).toList();
-            if (!matching.isEmpty()) return new Winners(draw.getSequenceNo(),
-                    allowMultipleWinners ? matching : List.of(matching.get(0)));
+        for (Ticket ticket : sold) {
+            ticketById.put(ticket.getId(), ticket);
+            cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
         }
-        return new Winners(0, List.of());
+        List<DrawEvent> history = draws.findBySessionIdOrderBySequenceNoAsc(sessionId);
+        Set<Integer> called = new HashSet<>();
+        List<Integer> calledNumbers = history.stream().map(DrawEvent::getNumberDrawn).toList();
+        Map<BingoPatternType, Winners> found = new EnumMap<>(BingoPatternType.class);
+        for (DrawEvent draw : history) {
+            int number = draw.getNumberDrawn();
+            called.add(number);
+            for (BingoPatternType pattern : patterns) {
+                if (found.containsKey(pattern)) continue;
+                List<Long> matching = new ArrayList<>();
+                for (Map.Entry<Long, BingoCard> card : cards.entrySet()) {
+                    boolean match = pattern == BingoPatternType.BIG_Z && preserveLegacyBigZ
+                            ? evaluator.matchesLegacyBigZ(card.getValue(), called)
+                            : evaluator.matches(card.getValue(), called, pattern);
+                    if (match) matching.add(card.getKey());
+                }
+                if (!matching.isEmpty()) {
+                    found.put(pattern, new Winners(draw.getSequenceNo(),
+                            allowMultipleWinners ? List.copyOf(matching) : List.of(matching.get(0))));
+                }
+            }
+            if (found.size() == patterns.size()) break;
+        }
+        for (BingoPatternType pattern : patterns) found.putIfAbsent(pattern, new Winners(0, List.of()));
+        return new Evaluation(Map.copyOf(found), Map.copyOf(ticketById), Map.copyOf(cards), List.copyOf(calledNumbers),
+                history.isEmpty() ? 0 : history.get(history.size() - 1).getSequenceNo(),
+                preserveLegacyBigZ);
     }
 
     public BigDecimal share(WinClaim claim) {
@@ -69,4 +94,7 @@ public class GameWinnerService {
     }
 
     public record Winners(int sequence, List<Long> ticketIds) { }
+    public record Evaluation(Map<BingoPatternType, Winners> winners, Map<Long, Ticket> tickets,
+            Map<Long, BingoCard> cards,
+            List<Integer> calledNumbers, int drawSequence, boolean preserveLegacyBigZ) { }
 }

@@ -100,11 +100,44 @@ public class FinancialLedgerService {
         validate(posting);
         ExistingJournal existing = findExisting(posting.sourceType(), posting.sourceId(), posting.eventType());
         if (existing == null) {
-            return new JournalAssessment(JournalAssessment.Status.MISSING, null, List.of());
+            return new JournalAssessment(JournalAssessment.Status.MISSING, null, null, List.of());
         }
         List<String> mismatches = mismatchReasons(existing, posting);
         return new JournalAssessment(mismatches.isEmpty() ? JournalAssessment.Status.MATCHED
-                : JournalAssessment.Status.CONFLICTING, existing.id(), mismatches);
+                : JournalAssessment.Status.CONFLICTING, existing.id(), existing.actorUserId(), mismatches);
+    }
+
+    /** Reconciles an existing journal against its recorded actor when the source has no actor field. */
+    @Transactional(readOnly = true)
+    public JournalAssessment assessWithRecordedActor(FinancialLedgerPosting posting) {
+        validate(posting);
+        ExistingJournal existing = findExisting(posting.sourceType(), posting.sourceId(), posting.eventType());
+        if (existing == null) {
+            return new JournalAssessment(JournalAssessment.Status.MISSING, null, null, List.of());
+        }
+        List<String> mismatches = new java.util.ArrayList<>(
+                mismatchReasons(existing, withActor(posting, existing.actorUserId())));
+        if (existing.actorUserId() == null) {
+            mismatches.add("recorded settlement actor is missing");
+        }
+        return new JournalAssessment(mismatches.isEmpty() ? JournalAssessment.Status.MATCHED
+                : JournalAssessment.Status.CONFLICTING, existing.id(), existing.actorUserId(), mismatches);
+    }
+
+    private FinancialLedgerPosting withActor(FinancialLedgerPosting posting, Long actorUserId) {
+        return new FinancialLedgerPosting(
+                posting.sourceType(),
+                posting.sourceId(),
+                posting.eventType(),
+                posting.operationId(),
+                posting.postingReference(),
+                posting.currency(),
+                posting.description(),
+                posting.synthetic(),
+                actorUserId,
+                posting.reversalOfJournalId(),
+                posting.postedAt(),
+                posting.lines());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

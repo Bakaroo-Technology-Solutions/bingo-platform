@@ -361,10 +361,11 @@ public class HistoricalClaimRecoveryService {
     }
 
     private User requireActor(BingoUserPrincipal principal) {
-        if (principal == null || principal.getUser() == null || !principal.getUser().hasRole(
-                com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN)) {
+        if (principal == null || principal.getUser() == null || !principal.isEnabled()
+                || !principal.getUser().isActive()
+                || !principal.getUser().hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN)) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "Only an administrator can run historical claim recovery");
+                    "An active administrator is required for historical claim recovery");
         }
         return principal.getUser();
     }

@@ -99,6 +99,24 @@ Production uses Flyway and Hibernate `validate`; it does not use development
 seeding. See the [production deployment guide](../deployment/README.md) for
 the protected runtime environment and secret setup.
 
+## Automatic winning claim operations
+
+The live draw sweep processes each eligible game session in its own transaction.
+Session failures are persisted in `bingo_automatic_claim_sweep_failures` with
+sanitized error codes, draw sequence, retry count, and UTC timestamps. Later
+sweeps retry those sessions; successful processing resolves the stored failure
+without changing claim idempotency or financial records. A cycle with any
+session failure is shown as `DEGRADED` or `FAILED`, never as a successful cycle.
+
+Admins can review evaluated/successful/failed session counts, claims created,
+eligible claims still awaiting creation, incomplete closed-session sweeps,
+oldest outstanding failure age, historical recovery backlog, draw sequence,
+duration, and affected session details in **Admin → Scheduled Processes**.
+The Admin System Health page raises a warning for outstanding failures and a
+critical indicator after three consecutive failures for a session. These
+operations views use bounded aggregates and at most 20 session details; they do
+not run inside the live draw transaction or modify historical financial data.
+
 ## API, OpenAPI, and live draws
 
 The checked-in [OpenAPI contract](openapi.json) is a documentation and fixture
@@ -255,3 +273,7 @@ the server-wide trigger prerequisite, before running database-backed Maven
 tests. See the
 [guarded E2E runbook](../docs/qa/platform-e2e-runbook.md) and
 [current blockers](../docs/qa/qa-blockers-and-approvals.md).
+
+Automatic winning claim scheduler isolation, evaluation checkpoints, query-count
+baseline, and pending load-test coverage are documented in the
+[automatic claim performance note](../docs/engineering/automatic-claim-performance.md).

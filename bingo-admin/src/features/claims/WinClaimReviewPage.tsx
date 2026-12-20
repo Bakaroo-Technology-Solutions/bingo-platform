@@ -46,6 +46,7 @@ import { StatusState } from "../../components/StatusState";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { useSession } from "../../api/session";
 import {
   EntitlementReferenceDialog,
   type EntitlementReference,
@@ -94,6 +95,8 @@ function formatDate(value: string | null | undefined, unavailable: string) {
 
 export function WinClaimReviewPage() {
   const { t } = useTranslation();
+  const authSession = useSession();
+  const isAdmin = authSession?.user.roles.includes("ADMIN") ?? false;
   const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -139,6 +142,7 @@ export function WinClaimReviewPage() {
     claim.serverValidationPassed &&
     claim.prizeCreditEnabled;
   const canReject =
+    isAdmin &&
     detailsReady &&
     (claim?.status === "PENDING_REVIEW" ||
       claim?.status === "FAILED_SERVER_VALIDATION");
@@ -512,14 +516,16 @@ export function WinClaimReviewPage() {
         ) : null}
 
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="flex-end">
-          <Button
-            color="error"
-            variant="outlined"
-            disabled={!canReject || actionMutation.isPending}
-            onClick={() => openDecisionDialog("REJECT")}
-          >
-            {t("Reject")}
-          </Button>
+          {isAdmin ? (
+            <Button
+              color="error"
+              variant="outlined"
+              disabled={!canReject || actionMutation.isPending}
+              onClick={() => openDecisionDialog("REJECT")}
+            >
+              {t("Reject")}
+            </Button>
+          ) : null}
           <Button
             variant="contained"
             disabled={!canApprove || actionMutation.isPending}

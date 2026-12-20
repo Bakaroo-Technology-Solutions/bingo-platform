@@ -192,6 +192,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 winClaimRepository.deleteAll();
                 drawEventRepository.deleteAll();
                 ticketRepository.deleteAll();
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_assessments");
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_sessions");
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletRepository.deleteAll();
@@ -691,11 +693,31 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 Wallet walletBeforePrize = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow();
                 BigDecimal transferableBeforePrize = walletBeforePrize.getAvailableBalance();
                 BigDecimal promotionalBeforePrize = walletBeforePrize.getPromotionalBalance();
+                User supportReviewer = userRepository.save(User.create(
+                                phoneNormalizer.normalize("0911000206"),
+                                "Support Claim Reviewer",
+                                passwordEncoder.encode("123456"),
+                                AccountStatus.ACTIVE,
+                                Set.of(UserRole.SUPPORT),
+                                Instant.now()));
+                String supportToken = jwtService.generateToken(supportReviewer);
+                mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/reject")
+                                .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-claim-rejection")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(
+                                                new WinClaimReviewRequest("Support cannot reject claims"))))
+                                .andExpect(status().isForbidden());
                 var reviewSession = gameSessionRepository.findById(session.id()).orElseThrow();
                 reviewSession.setMinimumHouseMarginBps(10_000);
                 gameSessionRepository.saveAndFlush(reviewSession);
-                bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal, new WinClaimReviewRequest("approved"),
-                                true);
+                mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/approve")
+                                .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-claim-approval")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new WinClaimReviewRequest("approved"))))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.status").value("APPROVED"));
                 var entitlement = prizeEntitlementRepository.findAll().get(0);
                 assertEquals(PrizeEntitlementStatus.SETTLED, entitlement.getStatus());
                 mockMvc.perform(get("/api/v1/admin/prize-entitlements/" + entitlement.getId())

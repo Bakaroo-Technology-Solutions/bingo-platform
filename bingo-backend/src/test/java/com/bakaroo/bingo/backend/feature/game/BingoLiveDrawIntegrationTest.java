@@ -215,6 +215,8 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 winClaimRepository.deleteAll();
                 drawEventRepository.deleteAll();
                 ticketRepository.deleteAll();
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_assessments");
+                jdbcTemplate.update("delete from bingo_historical_claim_recovery_sessions");
                 gameSessionRepository.deleteAll();
                 bingoRoomRepository.deleteAll();
                 walletTransactionRepository.deleteAll();

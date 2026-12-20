@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.notification.service;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -43,6 +44,9 @@ class NotificationOutboxAudienceTest {
         worker.dispatch(event);
 
         verify(jdbc).query(contains("order by nr.id limit ?"), any(RowMapper.class), eq(42L), eq(0L), eq(500));
+        verify(jdbc).query(argThat(sql -> sql.contains("player_game_reminder_preferences")
+                        && sql.contains("case when e.event_type in ('NEXT_GAME_AVAILABLE','GAME_AVAILABLE','GAME_REGISTRATION_OPENED')")),
+                any(RowMapper.class), eq(42L), eq(0L), eq(500));
         verify(events).markSent(25L, "claim-25");
     }
 }

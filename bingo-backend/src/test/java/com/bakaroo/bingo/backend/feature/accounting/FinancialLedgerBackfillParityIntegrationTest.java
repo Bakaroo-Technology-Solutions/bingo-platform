@@ -126,7 +126,11 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                     + String.join(",", java.util.Collections.nCopies(ticketIds.size(), "?")) + ")",
                     ticketIds.toArray());
         }
-        if (sessionId > 0) jdbc.update("delete from bingo_sessions where id=?", sessionId);
+        if (sessionId > 0) {
+            jdbc.update("delete from bingo_historical_claim_recovery_assessments where session_id=?", sessionId);
+            jdbc.update("delete from bingo_historical_claim_recovery_sessions where session_id=?", sessionId);
+            jdbc.update("delete from bingo_sessions where id=?", sessionId);
+        }
         if (roomId > 0) jdbc.update("delete from bingo_rooms where id=?", roomId);
         if (walletId > 0) jdbc.update("delete from wallets where id=?", walletId);
         List<Long> actorIds = new ArrayList<>(financeActorIds);

@@ -128,13 +128,11 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
             Pageable pageable);
 
     @Query(value = """
-            select exists (
-                select 1
-                from bingo_historical_claim_recovery_sessions
-                where session_id = :sessionId and status <> 'COMPLETED'
-            )
+            select count(*)
+            from bingo_historical_claim_recovery_sessions
+            where session_id = :sessionId and status <> 'COMPLETED'
             """, nativeQuery = true)
-    boolean hasPendingHistoricalClaimRecovery(@Param("sessionId") Long sessionId);
+    long countPendingHistoricalClaimRecoveries(@Param("sessionId") Long sessionId);
 
     List<GameSession> findByStateOrderByScheduledStartAtAscIdAsc(GameSessionState state);
 

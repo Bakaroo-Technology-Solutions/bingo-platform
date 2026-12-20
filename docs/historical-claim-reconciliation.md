@@ -36,6 +36,14 @@ The regular automatic sweep continues to select closed sessions with an incomple
 
 Automatic claim submission does not depend on the emergency prize-credit control. A recovered claim remains pending review; the control continues to prevent approval and wallet credit while suspended. Existing expired and void claims, entitlements, and ledger records are left unchanged.
 
+## Prize-credit recovery actor identities
+
+The approved claim reviewer and the financial settlement actor are separate identities. The claim retains `reviewed_by_user_id`; the entitlement's `settled_by_user_id` and the wallet-credit journal's `actor_user_id` identify the administrator whose transaction actually settled the prize; the recovery audit entry identifies the administrator who performed or reconciled the recovery. A later reconciliation validates against the persisted settlement actor, not the original claim reviewer. If settlement metadata is absent but a valid wallet-credit transaction and journal already exist, the journal's recorded actor is authoritative. A disagreement or missing actor blocks recovery for explicit investigation.
+
+The Admin entitlement detail already displays both “Reviewed by” and “Credited by.” Recovery audit metadata now records the claim reviewer, settlement actor, and recovery administrator separately. Financial reconciliation reports flag mismatches between the claim reviewer and liability-journal actor, or between the entitlement settlement actor and payout-journal actor. Financial journals remain immutable; this correction changes only validation/reporting behavior and does not rewrite historical postings.
+
+See the [historical prize-credit actor reconciliation evidence report](./qa/historical-prize-credit-actor-reconciliation-2026-12-20.md) for the code-path finding and validation limits.
+
 ## Legacy policy conflict; owner decision required
 
 `claimWindowSeconds` and the Admin expired-win disposition were designed for player-submitted claims. Under automatic submission, a missing claim after that deadline can indicate backend or scheduler failure rather than player inaction. The safeguard prevents this system-processing gap from being expired, but does not remove the legacy disposition endpoint or alter the settlement waiting period.

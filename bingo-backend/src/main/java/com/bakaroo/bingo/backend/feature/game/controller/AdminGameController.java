@@ -399,7 +399,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/win-claims/{id}/reject")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<WinClaimResponse> rejectWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,

@@ -52,6 +52,7 @@ const systemHealthLabels: Record<string, string> = {
   WALLET_LEDGER_RECONCILIATION: "Wallet-to-ledger discrepancies",
   SOURCE_JOURNAL_COMPLETENESS: "Historical journal source completeness",
   SCHEDULED_PROCESS_FAILURES: "Scheduled process failures",
+  AUTOMATIC_CLAIM_FAILURES: "Automatic claim processing failures",
   NOTIFICATION_BACKLOG: "Notification backlog",
   FAILED_NOTIFICATIONS: "Failed notifications",
 };
@@ -81,6 +82,8 @@ const systemHealthStateLabels: Record<string, string> = {
   QUEUED: "Queued",
   EMPTY: "No backlog",
   NONE: "None",
+  OUTSTANDING_FAILURES: "Outstanding session failures",
+  PERSISTENT_FAILURES: "Persistent session failures",
 };
 
 const attentionItems = [
