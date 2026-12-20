@@ -92,6 +92,20 @@ test("keeps the player table scroll inside its container at mobile widths in all
       });
       return;
     }
+    if (path === "/api/v1/admin/game-policy/prize-credit-control") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          creditingEnabled: false,
+          version: 2,
+          updatedBy: 1,
+          updatedAt: "2026-12-01T00:00:00Z",
+          updateReason: "Operational review",
+        }),
+      });
+      return;
+    }
     await route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });
   await page.addInitScript(() => {
@@ -111,7 +125,7 @@ test("keeps the player table scroll inside its container at mobile widths in all
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/players");
-  await expect(page.getByRole("heading", { name: "Players", exact: true })).toBeVisible();
+  await expect(page.locator("main").getByText("Players", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(playerName)).toBeVisible();
 
   const pageTitles = {
@@ -124,6 +138,8 @@ test("keeps the player table scroll inside its container at mobile widths in all
     am: "የቋንቋ ምርጫዎ ተቀምጧል።",
     ti: "ምርጫ ቋንቋኻ ተዓቂቡ ኣሎ።",
   } as const;
+  const expectPageTitle = (title: string) =>
+    expect(page.locator("main").getByText(title, { exact: true }).first()).toBeVisible();
 
   for (const language of ["en", "am", "ti"] as const) {
     if (language !== "en") {
@@ -140,14 +156,11 @@ test("keeps the player table scroll inside its container at mobile widths in all
         return session ? (JSON.parse(session) as { user?: { preferredLanguage?: string } }).user?.preferredLanguage : null;
       })).toBe(language);
       await page.goto("/players");
-      await expect(page.getByRole("heading", { name: pageTitles[language], exact: true })).toBeVisible();
+      await expectPageTitle(pageTitles[language]);
       await page.reload();
       await expect(page.getByText(playerName)).toBeVisible();
     }
-    await expect(page.getByRole("heading", {
-      name: pageTitles[language],
-      exact: true,
-    })).toBeVisible();
+    await expectPageTitle(pageTitles[language]);
 
     for (const width of [360, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -168,6 +181,28 @@ test("keeps the player table scroll inside its container at mobile widths in all
       expect(measurements.tableContainerScrollWidth, `${language} at ${width}px`).toBeGreaterThan(
         measurements.tableContainerClientWidth,
       );
+    }
+
+    if (language === "am") {
+      await page.goto("/finance/prize-credit-control");
+      await expect(page.getByRole("heading", {
+        name: "የሽልማት ክሬዲት ቁጥጥር",
+        exact: true,
+      })).toBeVisible();
+      await expect(page.getByText(
+        "ጥያቄዎች ይታያሉ እና ሊከለከሉ ይችላሉ፤ ክሬዲቶች ሲታገዱ ግን ሊጸድቁ አይችሉም። እንደገና ማስጀመር ጥያቄዎችን በራስ-ሰር አያጸድቅም ወይም የታሪክ ሽልማቶችን ክሬዲት አያደርግም።",
+      )).toBeVisible();
+
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const measurements = await page.evaluate(() => ({
+          viewportWidth: window.innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+        }));
+        expect(measurements.documentWidth, `Amharic prize control at ${width}px`).toBe(width);
+        expect(measurements.bodyWidth, `Amharic prize control at ${width}px`).toBe(width);
+      }
     }
   }
 

@@ -243,10 +243,38 @@ void main() {
       winningDraws.add(value);
     }
 
-    await enterClaimPatternAndSubmit(tester, 'LINE');
+    final loginResponse = await backendLogin(
+      apiBaseUrl,
+      primaryPhone,
+      primaryPassword,
+    );
+    final ticketsResponse =
+        await backendJson(
+              apiBaseUrl,
+              'GET',
+              '/api/v1/sessions/$sessionId/my-tickets?page=0&size=20',
+              token: loginResponse['accessToken'] as String,
+            )
+            as Map<String, dynamic>;
+    final tickets = (ticketsResponse['content'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    final purchasedTicket = tickets.firstWhere(
+      (ticket) {
+        final grid = (ticket['grid'] as List<dynamic>).first as List<dynamic>;
+        return grid
+                .map((number) => (number as num).toInt())
+                .toList()
+                .toString() ==
+            winningDraws.toString();
+      },
+      orElse: () => throw StateError(
+        'Unable to find the purchased ticket matching its displayed grid.',
+      ),
+    );
 
     await saveManifest({
       'session': {'id': sessionId.toInt()},
+      'ticketId': (purchasedTicket['id'] as num).toInt(),
       'winningDraws': winningDraws,
     });
   });
@@ -330,15 +358,18 @@ void main() {
     await pumpUntil(tester, find.text(subject));
   });
 
-  testWidgets('player submits winning claim', (tester) async {
+  testWidgets('player sees an automatically generated winning claim', (
+    tester,
+  ) async {
     if (!phaseEnabled(phase, 'claim')) {
       return;
     }
 
     final manifest = await readManifest();
     final sessionId = manifest['session']?['id'] as num?;
-    if (sessionId == null) {
-      fail('Session id missing from manifest');
+    final ticketId = manifest['ticketId'] as num?;
+    if (sessionId == null || ticketId == null) {
+      fail('Session or purchased ticket id missing from manifest');
     }
     await pumpApp(tester);
     await loginPrimaryPlayer(tester, primaryPhone, primaryPassword);
@@ -348,28 +379,51 @@ void main() {
       primaryPhone,
       primaryPassword,
     );
-    final ticketsResponse = await backendJson(
-      apiBaseUrl,
-      'GET',
-      '/api/v1/sessions/$sessionId/my-tickets?page=0&size=20',
-      token: loginResponse['accessToken'] as String,
-    ) as Map<String, dynamic>;
-    final tickets = (ticketsResponse['content'] as List<dynamic>)
-        .cast<Map<String, dynamic>>();
-    if (tickets.isEmpty) {
-      fail('No tickets found for session $sessionId');
+    Map<String, dynamic>? claim;
+    for (var page = 0; page < 10 && claim == null; page++) {
+      final claimsResponse =
+          await backendJson(
+                apiBaseUrl,
+                'GET',
+                '/api/v1/me/win-claims?page=$page&size=20',
+                token: loginResponse['accessToken'] as String,
+              )
+              as Map<String, dynamic>;
+      final claims = (claimsResponse['content'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final candidate in claims) {
+        if ((candidate['sessionId'] as num?)?.toInt() == sessionId.toInt() &&
+            (candidate['ticketId'] as num?)?.toInt() == ticketId.toInt() &&
+            candidate['claimedPattern'] == 'LINE') {
+          claim = candidate;
+          break;
+        }
+      }
+      final totalPages = (claimsResponse['totalPages'] as num?)?.toInt() ?? 0;
+      if (page + 1 >= totalPages) break;
     }
-    final ticketId = tickets.first['id'] as num;
-    final claimResponse = await backendJson(
-      apiBaseUrl,
-      'POST',
-      '/api/v1/tickets/$ticketId/win-claims',
-      token: loginResponse['accessToken'] as String,
-      body: {'claimedPattern': 'LINE'},
-      idempotencyKey: '$runId:claim:$ticketId',
-    ) as Map<String, dynamic>;
+    if (claim == null) {
+      fail('Automatic claim for ticket $ticketId was not found');
+    }
+    expect(claim['status'], 'PENDING_REVIEW');
 
-    expect(claimResponse['status'], 'PENDING_REVIEW');
+    await tap(tester, find.text('Lobby'));
+    await pumpUntil(tester, find.byKey(const ValueKey('session-id-field')));
+    await enterText(
+      tester,
+      find.byKey(const ValueKey('session-id-field')),
+      sessionId.toString(),
+    );
+    await tap(tester, find.byTooltip('Load session'));
+    await pumpUntil(
+      tester,
+      find.byKey(const ValueKey('claim-auto-submission-message')),
+    );
+    expect(
+      find.text('Your eligible claim is with staff for review.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
 
     await saveManifest({
       'claim': {
@@ -490,36 +544,6 @@ Future<void> ensureDepositVisibleOrSubmit(
   } else {
     await pumpUntil(tester, find.textContaining(normalizedReference));
   }
-}
-
-Future<void> enterClaimPatternAndSubmit(
-  WidgetTester tester,
-  String pattern,
-) async {
-  final claimPatternField = find.byKey(const ValueKey('claim-pattern-field'));
-  final pageScrollable = find.byWidgetPredicate(
-    (widget) =>
-        widget is Scrollable && widget.physics is AlwaysScrollableScrollPhysics,
-  );
-  await tester.scrollUntilVisible(
-    claimPatternField,
-    300,
-    scrollable: pageScrollable,
-  );
-  await tester.pumpAndSettle();
-  await tap(tester, claimPatternField);
-  await pumpAndSettleBriefly(tester);
-  await tap(tester, find.text(pattern).last);
-  await pumpAndSettleBriefly(tester);
-  final claimSubmitButton = find.byKey(const ValueKey('claim-submit-button'));
-  await tester.scrollUntilVisible(
-    claimSubmitButton,
-    300,
-    scrollable: pageScrollable,
-  );
-  await tester.pumpAndSettle();
-  await tap(tester, claimSubmitButton);
-  await pumpAndSettleBriefly(tester);
 }
 
 Future<void> enterText(WidgetTester tester, Finder finder, String value) async {
@@ -656,7 +680,7 @@ Future<Map<String, dynamic>> backendLogin(
   String phoneNumber,
   String password,
 ) async {
-  return (await backendJson(
+  return   (await backendJson(
     baseUrl,
     'POST',
     '/api/v1/auth/login',

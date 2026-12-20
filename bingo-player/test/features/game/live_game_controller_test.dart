@@ -83,6 +83,26 @@ TicketResponse _ticket({
   );
 }
 
+WinClaimRecord _claim({
+  required int id,
+  required int ticketId,
+  required int sessionId,
+  String status = 'PENDING_REVIEW',
+  String? prizeStatus,
+}) => WinClaimRecord.fromJson({
+  'id': id,
+  'ticketId': ticketId,
+  'sessionId': sessionId,
+  'claimantId': 7,
+  'claimedPattern': 'LINE',
+  'status': status,
+  'serverValidationPassed': true,
+  'prizeStatus': prizeStatus,
+  'drawSequenceSnapshot': 20,
+  'createdAt': '2026-01-01T00:00:00Z',
+  'updatedAt': '2026-01-02T00:00:00Z',
+});
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -201,6 +221,64 @@ void main() {
       await controller.start();
       expect(controller.state.selectedTicket?.id, 101);
       expect(controller.selectedClaimAlreadySubmitted, isFalse);
+    },
+  );
+
+  test(
+    'loads automatic claims across pages and refreshes approval outcomes',
+    () async {
+      final targetClaim = _claim(id: 21, ticketId: 101, sessionId: 42);
+      final repo = _FakeRepo()..ownedTickets.add(_ticket());
+      repo.knownClaims.addAll([
+        for (var index = 0; index < 20; index++)
+          _claim(
+            id: index + 1,
+            ticketId: 1000 + index,
+            sessionId: 1000 + index,
+          ),
+        targetClaim,
+      ]);
+      final controller = LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authState,
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: _NoopTransport(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.start();
+
+      expect(repo.claimPages, contains(1));
+      expect(controller.state.claimPage?.content, hasLength(20));
+      expect(controller.state.claims, hasLength(21));
+      expect(controller.selectedClaimAlreadySubmitted, isTrue);
+      expect(controller.selectedClaim?.status, 'PENDING_REVIEW');
+
+      repo.knownClaims[20] = _claim(
+        id: 21,
+        ticketId: 101,
+        sessionId: 42,
+        status: 'APPROVED',
+        prizeStatus: 'SETTLED',
+      );
+      await controller.refreshClaims();
+      expect(controller.selectedClaim?.status, 'APPROVED');
+      expect(controller.selectedClaim?.prizeStatus, 'SETTLED');
+
+      repo.knownClaims[20] = _claim(
+        id: 21,
+        ticketId: 101,
+        sessionId: 42,
+        status: 'REJECTED',
+      );
+      await controller.refreshClaims();
+      expect(controller.selectedClaim?.status, 'REJECTED');
+      expect(controller.selectedClaimAlreadySubmitted, isTrue);
     },
   );
 
@@ -690,6 +768,7 @@ class _FakeRepo implements LiveGameRepository {
   int? maxTicketPageSize;
   final List<int> ticketPageSizes = [];
   final List<int> ticketPages = [];
+  final List<int> claimPages = [];
 
   @override
   Future<GameSession> getSession(int sessionId) async =>
@@ -706,14 +785,21 @@ class _FakeRepo implements LiveGameRepository {
     required int page,
     required int size,
   }) async {
+    claimPages.add(page);
+    final start = page * size;
+    final end = (start + size).clamp(0, knownClaims.length);
+    final content = start >= knownClaims.length
+        ? <WinClaimRecord>[]
+        : knownClaims.sublist(start, end);
+    final totalPages = (knownClaims.length / size).ceil();
     return PageResult<WinClaimRecord>(
-      content: knownClaims,
+      content: content,
       page: page,
       size: size,
       totalElements: knownClaims.length,
-      totalPages: knownClaims.isEmpty ? 0 : 1,
-      first: true,
-      last: true,
+      totalPages: totalPages,
+      first: page == 0,
+      last: page + 1 >= totalPages,
     );
   }
 

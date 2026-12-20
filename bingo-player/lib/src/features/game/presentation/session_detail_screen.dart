@@ -25,7 +25,9 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_ranking.dart';
+import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -235,6 +237,18 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final controller = ref.read(
       liveGameControllerProvider(widget.session.id).notifier,
     );
+    final playerId = ref.watch(authSessionControllerProvider).session?.user.id;
+    ref.listen(notificationRealtimeEventProvider, (previous, next) {
+      if (next == null ||
+          next.sequence == previous?.sequence ||
+          playerId == null ||
+          next.userId != playerId ||
+          (next.type != 'NOTIFICATION_CREATED' &&
+              next.type != 'REST_RECONCILE')) {
+        return;
+      }
+      unawaited(controller.refreshClaims());
+    });
     final purchasesEnabled = ref
         .watch(appConfigProvider)
         .playerTicketPurchasesEnabled;
@@ -713,8 +727,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                           .expand((row) => row)
                           .where(
                             (number) =>
-                                number != 0 &&
-                                calledNumbers.contains(number),
+                                number != 0 && calledNumbers.contains(number),
                           );
                       await ref
                           .read(playerPreferencesProvider)
@@ -1980,7 +1993,7 @@ List<String> _activePrizePatterns(LiveGameState state) =>
 Map<String, String> _ticketClaimStatuses(LiveGameState state) {
   final statuses = <String, String>{};
   final claims =
-      (state.claimPage?.content ?? const <WinClaimRecord>[])
+      state.claimRecords
           .where((claim) => claim.sessionId == state.session?.id)
           .toList()
         ..sort((a, b) {
@@ -2613,6 +2626,14 @@ class _ClaimCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selectedClaim = controller.selectedClaim;
+    final claimMessage = selectedClaim == null
+        ? localizations.claimAutoSubmitting
+        : selectedClaim.status.toUpperCase() == 'PENDING_REVIEW'
+        ? localizations.claimSubmitted
+        : localizations.claimStatus(
+            localizedWinClaimStatus(localizations, selectedClaim),
+          );
     return SectionCard(
       padding: compact
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
@@ -2641,9 +2662,7 @@ class _ClaimCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     key: const ValueKey('claim-auto-submission-message'),
-                    controller.selectedClaimAlreadySubmitted
-                        ? localizations.claimSubmitted
-                        : localizations.claimAutoSubmitting,
+                    claimMessage,
                     textAlign: TextAlign.center,
                   ),
                 ],

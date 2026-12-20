@@ -8,6 +8,8 @@ import 'package:bingo_player/src/core/navigation/active_game_navigation_scope.da
 import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
@@ -16,6 +18,7 @@ import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -170,6 +173,8 @@ Future<LiveGameController> mount(
   List<TicketResponse> initialWinningTickets = const [],
   List<SpectatorWinningTicket>? spectatorWinningTickets,
   ValueNotifier<bool>? tabVisibility,
+  LiveGameRepository? repository,
+  AuthSessionState? authState,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -186,7 +191,7 @@ Future<LiveGameController> mount(
   final controller =
       LiveGameController(
           sessionId: 42,
-          repository: _UnusedRepository(),
+          repository: repository ?? _UnusedRepository(),
           transport: _Transport(),
           readAuthSession: () => const AuthSessionState(isLoading: false),
           clearAuthSession: ({String? reason}) async {},
@@ -212,6 +217,10 @@ Future<LiveGameController> mount(
     ProviderScope(
       overrides: [
         liveGameControllerProvider(42).overrideWith((ref) => controller),
+        if (authState != null)
+          authSessionControllerProvider.overrideWith(
+            (ref) => _LayoutAuthSessionController(authState),
+          ),
         spectatorBoardProvider(42).overrideWith(
           (ref) async => SpectatorBoardResponse(
             grid: ticket().grid,
@@ -268,6 +277,62 @@ Future<LiveGameController> mount(
   return controller;
 }
 
+class _LayoutAuthSessionController extends AuthSessionController {
+  _LayoutAuthSessionController(AuthSessionState value)
+    : super(const SessionStorage(), restoreOnInit: false) {
+    super.state = value;
+  }
+}
+
+class _NotificationRefreshRepository implements LiveGameRepository {
+  int claimRequests = 0;
+
+  @override
+  Future<GameSession> getSession(int sessionId) async => game();
+
+  @override
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: [ticket()],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    first: true,
+    last: true,
+  );
+
+  @override
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  }) async {
+    claimRequests++;
+    return PageResult(
+      content: const <WinClaimRecord>[],
+      page: 0,
+      size: size,
+      totalElements: 0,
+      totalPages: 0,
+      first: true,
+      last: true,
+    );
+  }
+
+  @override
+  Future<List<LiveDrawEvent>> getDraws(
+    int sessionId, {
+    int? afterSequence,
+  }) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('Notification refresh test called an unexpected API.');
+}
+
 Future<void> capture(WidgetTester tester, String name) async {
   if (output.isEmpty) return;
   await tester.pump(const Duration(milliseconds: 250));
@@ -295,6 +360,47 @@ void main() {
         ..addFont(File(font.$2).readAsBytes().then(ByteData.sublistView));
       await loader.load();
     }
+  });
+
+  testWidgets('refreshes claim state after a realtime claim notification', (
+    tester,
+  ) async {
+    final repository = _NotificationRefreshRepository();
+    final authState = AuthSessionState(
+      isLoading: false,
+      session: AuthSession(
+        accessToken: 'test-token',
+        expiresAt: DateTime.utc(2030),
+        user: UserProfile(
+          id: 7,
+          displayName: 'Player',
+          phoneNumber: '251911000007',
+          roles: const ['PLAYER'],
+          status: 'ACTIVE',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+    );
+    await mount(tester, repository: repository, authState: authState);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SessionDetailScreen)),
+    );
+
+    container
+        .read(notificationRealtimeEventProvider.notifier)
+        .state = const NotificationRealtimeEvent(
+      userId: 7,
+      type: 'NOTIFICATION_CREATED',
+      notificationId: 901,
+      unreadCount: 1,
+      sequence: 1,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(repository.claimRequests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -2146,6 +2252,57 @@ void main() {
       findsNothing,
     );
     await capture(tester, 'claim-auto-submission-message');
+
+    final approvedClaim = WinClaimRecord.fromJson({
+      'id': 901,
+      'ticketId': 101,
+      'sessionId': 42,
+      'claimedPattern': 'LINE',
+      'status': 'APPROVED',
+      'serverValidationPassed': true,
+      'prizeStatus': 'SETTLED',
+      'drawSequenceSnapshot': 20,
+    });
+    controller.state = state(21).copyWith(
+      claimPage: PageResult(
+        content: [approvedClaim],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Status: Paid'), findsOneWidget);
+
+    final rejectedClaim = WinClaimRecord.fromJson({
+      'id': 902,
+      'ticketId': 101,
+      'sessionId': 42,
+      'claimedPattern': 'LINE',
+      'status': 'REJECTED',
+      'serverValidationPassed': true,
+      'drawSequenceSnapshot': 20,
+    });
+    controller.state = state(21).copyWith(
+      claimPage: PageResult(
+        content: [rejectedClaim],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Status: Rejected'), findsOneWidget);
+    expect(
+      find.text('Your eligible claim is with staff for review.'),
+      findsNothing,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
