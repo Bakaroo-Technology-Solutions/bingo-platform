@@ -968,7 +968,7 @@
       }
     }
   },
-  "notificationPreferencesTitle": "Push notifications",
+  "notificationPreferencesTitle": "Push notification",
   "notificationPreferencesDescription": "These choices control optional push alerts; admin rules may also disable them. Financial, ticket, claim, prize, account and security history always remains in your in-app inbox.",
   "notificationPreferencesLoadFailed": "Notification preferences could not be loaded.",
   "notificationPreferencesSaveFailed": "Your changes could not be saved. Try again.",
