@@ -459,8 +459,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         GameScheduledJobs restartedScheduler = new GameScheduledJobs(
                 games, liveDraws, gameDrawPolicyService, new ScheduledProcessHealthRegistry());
         restartedScheduler.runLiveDrawSweep();
-        WinClaim recovered = claims.findByTicketIdAndClaimedPatternForUpdate(
-                ticket, BingoPatternType.LINE).getFirst();
+        WinClaim recovered = claims.findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
+                ticket, BingoPatternType.LINE, WinClaimStatus.PENDING_REVIEW).orElseThrow();
         assertEquals(WinClaimStatus.PENDING_REVIEW, recovered.getStatus());
         assertTrue(recovered.isServerValidationPassed());
         assertNotNull(sessions.findById(session).orElseThrow().getAutomaticClaimSweepCompletedAt());
@@ -889,9 +889,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void playerClaimHistoryIsScopedToTheAuthenticatedPlayer() {
+    void playerClaimHistoryIsScopedToTheAuthenticatedPlayer() throws Exception {
         Long firstTicket = buy(one);
         Long secondTicket = buy(two);
+        makeTicketsIdentical(firstTicket, secondTicket);
         state(GameSessionState.STARTED);
         calls(75);
         WinClaimResponse firstClaim = claim(firstTicket, one);
