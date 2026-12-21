@@ -41,19 +41,22 @@ public class PaymentGatewayEventService {
     private final TelebirrReferenceNormalizer referenceNormalizer;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate eventTransaction;
+    private final PaymentGatewayProviderSettingsService providerSettings;
 
     public PaymentGatewayEventService(JdbcTemplate jdbc, Validator validator,
             PaymentGatewayOperationalMetrics metrics,
             PaymentGatewayPayerPhoneFingerprintService phoneFingerprints,
             TelebirrReferenceNormalizer referenceNormalizer,
             ApplicationEventPublisher events,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            PaymentGatewayProviderSettingsService providerSettings) {
         this.jdbc = jdbc;
         this.validator = validator;
         this.metrics = metrics;
         this.phoneFingerprints = phoneFingerprints;
         this.referenceNormalizer = referenceNormalizer;
         this.events = events;
+        this.providerSettings = providerSettings;
         this.eventTransaction = new TransactionTemplate(transactionManager);
         this.eventTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -88,6 +91,15 @@ public class PaymentGatewayEventService {
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(null, "INVALID_EVENT");
             }
+            var providerConfiguration = providerSettings.get();
+            if (!providerConfiguration.enabled()
+                    || principal == null
+                    || !PaymentGatewayProviderSettingsService.PROVIDER.equals(principal.paymentProvider())
+                    || !providerConfiguration.currency().equals(event.currency())
+                    || !providerConfiguration.supportedParserVersion().equals(event.parserVersion())) {
+                recordRejected(principal);
+                return PaymentGatewayEventResult.rejected(event.eventId(), "PROVIDER_CONFIGURATION_INVALID");
+            }
             Set<ConstraintViolation<PaymentGatewayEventRequest>> violations = validator.validate(event);
             if (!violations.isEmpty()) {
                 recordRejected(principal);
@@ -107,10 +119,16 @@ public class PaymentGatewayEventService {
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(event.eventId(), "PAYMENT_NOT_INCOMING");
             }
-            if (event.payerPhoneNumber() != null && !event.payerPhoneNumber().isBlank()
-                    && !phoneFingerprints.isConfigured()) {
-                recordRejected(principal);
-                return PaymentGatewayEventResult.rejected(event.eventId(), "PAYER_FINGERPRINT_UNAVAILABLE");
+            if (event.payerPhoneNumber() != null && !event.payerPhoneNumber().isBlank()) {
+                if (MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())) {
+                    if (MaskedPhoneNumber.parse(event.payerPhoneNumber()).isEmpty()) {
+                        recordRejected(principal);
+                        return PaymentGatewayEventResult.rejected(event.eventId(), "INVALID_PAYER_PHONE");
+                    }
+                } else if (!phoneFingerprints.isConfigured()) {
+                    recordRejected(principal);
+                    return PaymentGatewayEventResult.rejected(event.eventId(), "PAYER_FINGERPRINT_UNAVAILABLE");
+                }
             }
             try {
                 PersistedEvent persisted = eventTransaction.execute(
@@ -184,7 +202,8 @@ public class PaymentGatewayEventService {
 
         Instant now = Instant.now();
         PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint =
-                phoneFingerprints.create(event.payerPhoneNumber(), now);
+                event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
+                        ? null : phoneFingerprints.create(event.payerPhoneNumber(), now);
         ExistingEvent existing = findExisting(event.eventId());
         if (existing != null) {
             if (!sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
@@ -268,6 +287,9 @@ public class PaymentGatewayEventService {
         if (rawPhoneNumber == null || rawPhoneNumber.isBlank()) {
             return null;
         }
+        if (MaskedPhoneNumber.containsMaskMarker(rawPhoneNumber)) {
+            return MaskedPhoneNumber.parse(rawPhoneNumber).map(MaskedPhoneNumber::canonical).orElse(null);
+        }
         String digits = rawPhoneNumber.replaceAll("\\D", "");
         return digits.length() < 4 ? null : "***" + digits.substring(digits.length() - 4);
     }
@@ -304,7 +326,9 @@ public class PaymentGatewayEventService {
             ExistingEvent existing = findExisting(event.eventId());
             if (existing != null) {
                 PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint =
-                        phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
+                        event.payerPhoneNumber() == null
+                                || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
+                                        ? null : phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
                 if (sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
                     markSuccessfulDelivery(principal, Instant.now());
                     return PaymentGatewayEventResult.duplicate(event.eventId());
@@ -404,9 +428,12 @@ public class PaymentGatewayEventService {
             throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
                     "GATEWAY_DEVICE_NOT_ACTIVE", "The gateway device is not active");
         }
+        var settings = providerSettings.get();
         return new PaymentGatewayHeartbeatResponse(principal.assignmentVersion(), principal.paymentProvider(),
                 principal.receivingBankAccountId(), principal.receivingSubscriptionId(),
-                principal.singleSimAuthorized());
+                principal.singleSimAuthorized(), settings.enabled(), settings.authorizedSmsSenderIdentifiers(),
+                settings.currency(), settings.providerTimezone(), settings.supportedParserVersion(),
+                settings.configurationVersion());
     }
 
     private void requireCurrentDevice(GatewayDevicePrincipal principal) {
@@ -483,7 +510,7 @@ public class PaymentGatewayEventService {
                        assignment_version, device_subscription_id,
                        provider_transaction_reference, normalized_transaction_reference, event_kind,
                        transaction_direction, payer_phone_fingerprint, payer_phone_fingerprint_key_id,
-                       amount, currency, provider_transaction_at, sms_received_at, message_fingerprint,
+                       payer_phone_masked, amount, currency, provider_transaction_at, sms_received_at, message_fingerprint,
                        parser_version
                 from payment_gateway_events
                 where event_identifier=?
@@ -499,6 +526,7 @@ public class PaymentGatewayEventService {
                         result.getString("transaction_direction"),
                         result.getString("payer_phone_fingerprint"),
                         result.getString("payer_phone_fingerprint_key_id"),
+                        result.getString("payer_phone_masked"),
                         result.getBigDecimal("amount"), result.getString("currency"),
                         instant(result.getTimestamp("provider_transaction_at")),
                         instant(result.getTimestamp("sms_received_at")), result.getString("message_fingerprint"),
@@ -524,6 +552,7 @@ public class PaymentGatewayEventService {
                         payerFingerprint == null ? null : payerFingerprint.value())
                 && Objects.equals(existing.payerPhoneFingerprintKeyId(),
                         payerFingerprint == null ? null : payerFingerprint.keyId())
+                && Objects.equals(existing.payerPhoneMasked(), maskedPayerPhone(event.payerPhoneNumber()))
                 && existing.amount() != null && existing.amount().compareTo(event.amount()) == 0
                 && Objects.equals(existing.currency(), event.currency())
                 && sameDatabaseInstant(existing.providerAt(), event.providerTransactionTimestamp())
@@ -559,8 +588,8 @@ public class PaymentGatewayEventService {
             Long deviceSubscriptionId,
             String reference,
             String normalizedReference, String eventKind, String direction, String payerPhoneFingerprint,
-            String payerPhoneFingerprintKeyId, BigDecimal amount, String currency, Instant providerAt,
-            Instant smsAt, String fingerprint, String parserVersion) {
+            String payerPhoneFingerprintKeyId, String payerPhoneMasked, BigDecimal amount, String currency,
+            Instant providerAt, Instant smsAt, String fingerprint, String parserVersion) {
     }
 
     private record PersistedEvent(PaymentGatewayEventResult result) {

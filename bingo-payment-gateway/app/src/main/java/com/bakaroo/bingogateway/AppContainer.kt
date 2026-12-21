@@ -11,7 +11,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.net.URI
 import java.util.Base64
-import java.util.Locale
+import java.time.ZoneId
 
 data class GatewayConfig(
     val backendUrl: String,
@@ -25,14 +25,30 @@ data class GatewayConfig(
     val authorizedSubscriptionId: Long? = null,
     val singleSimAuthorized: Boolean = false,
     val assignmentVersion: Int = 0,
+    val providerEnabled: Boolean = false,
+    val providerCurrency: String? = null,
+    val providerTimezone: String? = null,
+    val supportedParserVersion: String? = null,
+    val providerConfigurationVersion: Int = 0,
 ) {
     val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
         && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
         && signingKeyAlias.isNotBlank()
-        && allowedSenderIds.isNotEmpty() && !credentialRevoked
+        && !credentialRevoked
         && paymentProvider.equals("TELEBIRR", ignoreCase = true)
         && receivingBankAccountId != null && receivingBankAccountId > 0
         && assignmentVersion >= 0
+
+    val providerConfigurationValid: Boolean get() = providerEnabled
+        && allowedSenderIds.isNotEmpty()
+        && providerCurrency == "ETB"
+        && providerTimezone?.let { runCatching { ZoneId.of(it) }.isSuccess } == true
+        && supportedParserVersion == AppContainer.TELEBIRR_PARSER_VERSION
+        && providerConfigurationVersion > 0
+
+    fun acceptsSmsOriginatingAddress(originatingAddress: String?): Boolean =
+        providerConfigurationValid
+            && AppContainer.normalizeSender(originatingAddress)?.let(allowedSenderIds::contains) == true
 
     val receivingAssignmentConfigured: Boolean get() =
         assignmentVersion > 0 && ((authorizedSubscriptionId != null) xor singleSimAuthorized)
@@ -82,7 +98,16 @@ class AppContainer(context: Context) {
                     .takeIf { subscriptionId -> subscriptionId >= 0 },
                 it.optBoolean("singleSimAuthorized", false),
                 it.optInt("assignmentVersion", 0),
+                it.optBoolean("providerEnabled", false),
+                it.optString("providerCurrency").takeIf(String::isNotBlank),
+                it.optString("providerTimezone").takeIf(String::isNotBlank),
+                it.optString("supportedParserVersion").takeIf(String::isNotBlank),
+                it.optInt("providerConfigurationVersion", 0),
             )
+            if (!isBackendUrlAllowed(loadedConfig.backendUrl)) {
+                recordDiagnostic("BACKEND_ENVIRONMENT_MISMATCH")
+                return@let null
+            }
             if (loadedConfig.signingKeyAlias.isNotBlank()
                 && !crypto.hasSigningKey(loadedConfig.signingKeyAlias)) {
                 recordDiagnostic("SIGNING_KEY_UNAVAILABLE")
@@ -99,6 +124,9 @@ class AppContainer(context: Context) {
             && uri.userInfo == null && uri.query == null && uri.fragment == null) {
             "Backend URL must be a valid HTTPS URL"
         }
+        require(isBackendUrlAllowed(uri.toString().trimEnd('/'))) {
+            "Backend URL does not match the ${BuildConfig.ENVIRONMENT_NAME} build environment"
+        }
         require(config.deviceId.matches(Regex("[A-Za-z0-9._-]{3,80}"))) { "Invalid device identifier" }
         require(config.credentialKeyId.matches(Regex("[0-9a-f]{64}"))) { "A registered device key is required" }
         require(config.signingKeyAlias.isNotBlank()) { "The Android Keystore signing key is unavailable" }
@@ -114,7 +142,7 @@ class AppContainer(context: Context) {
             "Invalid receiving subscription identifier"
         }
         val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
-        require(senders.isNotEmpty()) { "At least one provider sender ID must be configured" }
+        require(senders.size == config.allowedSenderIds.size) { "Invalid provider sender identifier" }
         persistConfig(config.copy(
             backendUrl = uri.toString().trimEnd('/'),
             allowedSenderIds = senders,
@@ -146,6 +174,40 @@ class AppContainer(context: Context) {
             assignmentVersion = assignmentVersion,
         ))
         recordDiagnostic("RECEIVING_ASSIGNMENT_REFRESHED")
+    }
+
+    fun applyServerProviderConfiguration(
+        enabled: Boolean,
+        authorizedSmsSenderIdentifiers: List<String>,
+        currency: String,
+        providerTimezone: String,
+        supportedParserVersion: String,
+        configurationVersion: Int,
+    ) {
+        val current = config() ?: return
+        require(configurationVersion >= current.providerConfigurationVersion) {
+            "Stale provider configuration response"
+        }
+        val senders = authorizedSmsSenderIdentifiers.mapNotNull(::normalizeSender).toSet()
+        require(senders.size == authorizedSmsSenderIdentifiers.size
+            && (!enabled || senders.isNotEmpty())) {
+            "Invalid provider sender configuration"
+        }
+        require(currency == "ETB" && supportedParserVersion == TELEBIRR_PARSER_VERSION) {
+            "Unsupported provider configuration"
+        }
+        require(runCatching { ZoneId.of(providerTimezone) }.isSuccess) {
+            "Invalid provider timezone"
+        }
+        persistConfig(current.copy(
+            providerEnabled = enabled,
+            allowedSenderIds = senders,
+            providerCurrency = currency,
+            providerTimezone = providerTimezone,
+            supportedParserVersion = supportedParserVersion,
+            providerConfigurationVersion = configurationVersion,
+        ))
+        recordDiagnostic(if (enabled) "PROVIDER_CONFIGURATION_REFRESHED" else "PROVIDER_SMS_INGESTION_DISABLED")
     }
 
     fun markCredentialRevoked() {
@@ -239,6 +301,11 @@ class AppContainer(context: Context) {
             .put("authorizedSubscriptionId", config.authorizedSubscriptionId)
             .put("singleSimAuthorized", config.singleSimAuthorized)
             .put("assignmentVersion", config.assignmentVersion)
+            .put("providerEnabled", config.providerEnabled)
+            .put("providerCurrency", config.providerCurrency)
+            .put("providerTimezone", config.providerTimezone)
+            .put("supportedParserVersion", config.supportedParserVersion)
+            .put("providerConfigurationVersion", config.providerConfigurationVersion)
             .toString()
             .toByteArray(Charsets.UTF_8)
         preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }
@@ -253,8 +320,23 @@ class AppContainer(context: Context) {
                 && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
 
+        const val TELEBIRR_PARSER_VERSION = "telebirr-incoming-template-v2"
+
+        fun isBackendUrlAllowed(candidate: String): Boolean {
+            val normalized = runCatching {
+                val uri = URI(candidate.trim())
+                require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
+                require(uri.userInfo == null && uri.query == null && uri.fragment == null)
+                uri.toString().trimEnd('/')
+            }.getOrNull() ?: return false
+            return !BuildConfig.BACKEND_URL_LOCKED || normalized.equals(
+                BuildConfig.DEFAULT_BACKEND_URL,
+                ignoreCase = true,
+            )
+        }
+
         fun normalizeSender(sender: String?): String? =
-            sender?.trim()?.uppercase(Locale.ROOT)?.filter(Char::isLetterOrDigit)?.takeIf(String::isNotEmpty)
+            sender?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,32}")) }
     }
 }
 

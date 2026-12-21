@@ -1609,7 +1609,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void playerReferenceMatchPostsBalancedJournalOnceWithSupportVerification() {
+        void playerReferenceAloneCannotVerifyOrCreditProductionDeposit() {
                 User verifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
                 BingoUserPrincipal playerPrincipal = new BingoUserPrincipal(playerUser);
                 IdempotentResult<DepositClaimResponse> submitted = walletService.submitDeposit(playerPrincipal,
@@ -1619,56 +1619,18 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1, countPlayerNotifications("DEPOSIT_SUBMITTED", playerUser.getId()));
                 assertNull(submitted.body().receivingBankAccountId());
 
-                var verification = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("tbr-verified-001"));
-                assertEquals("MATCHED", verification.outcome());
-                assertNull(verification.statementEntryId());
-                assertEquals("PLAYER_REFERENCE_MATCH", verification.evidenceSource());
-                assertFalse(verification.synthetic());
+                ConflictException untrusted = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
+                                                new DepositVerificationRequest("tbr-verified-001")));
+                assertEquals("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED", untrusted.getCode());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_UNDER_REVIEW", playerUser.getId()));
-                IdempotentResult<DepositClaimResponse> submittedApproval = submitDepositApproval(depositId, verifier,
-                                DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "approve-verified-1");
-                assertEquals("COMPLETION_PENDING", submittedApproval.body().status());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_COMPLETION_PENDING", playerUser.getId()));
-                assertEquals(0, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
                 assertEquals(new BigDecimal("0.00"),
                                 walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
-                IdempotentResult<DepositClaimResponse> approved = depositFinancialService.confirmApproval(depositId,
-                                new BingoUserPrincipal(adminUser), "confirm-verified-1");
-                assertEquals("APPROVED", approved.body().status());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
-                assertEquals(verifier.getId(), approved.body().approvalMakerUserId());
-
-                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
-                assertEquals(new BigDecimal("60.00"), wallet.getAvailableBalance());
-                assertEquals(1L, walletTransactionRepository.count());
-                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from notification_events where event_type='DEPOSIT_APPROVED'", Integer.class));
-                assertEquals(1L, jdbcTemplate.queryForObject(
-                                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
-                                Long.class, depositId));
-                assertTrue(jdbcTemplate.queryForObject(
-                                "select player_reference_match from deposit_accounting_journals where deposit_claim_id=?",
-                                Boolean.class, depositId));
-                BigDecimal debitTotal = jdbcTemplate.queryForObject("""
-                                select sum(debit_amount) from deposit_accounting_journal_lines l
-                                join deposit_accounting_journals j on j.id=l.journal_id
-                                where j.deposit_claim_id=?
-                                """, BigDecimal.class, depositId);
-                assertEquals(0, new BigDecimal("60.00").compareTo(debitTotal));
-                BigDecimal creditTotal = jdbcTemplate.queryForObject("""
-                                select sum(credit_amount) from deposit_accounting_journal_lines l
-                                join deposit_accounting_journals j on j.id=l.journal_id
-                                where j.deposit_claim_id=?
-                                """, BigDecimal.class, depositId);
-                assertEquals(0, new BigDecimal("60.00").compareTo(creditTotal));
-                IdempotentResult<DepositClaimResponse> retry = depositFinancialService.confirmApproval(depositId,
-                                new BingoUserPrincipal(adminUser), "confirm-verified-1");
-                assertEquals(approved.body().operationId(), retry.body().operationId());
-                assertEquals(new BigDecimal("60.00"),
-                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
-                assertEquals(1L, walletTransactionRepository.count());
+                assertEquals(0L, walletTransactionRepository.count());
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_verification_attempts where deposit_claim_id=?",
+                                Integer.class, depositId));
         }
 
         @Test

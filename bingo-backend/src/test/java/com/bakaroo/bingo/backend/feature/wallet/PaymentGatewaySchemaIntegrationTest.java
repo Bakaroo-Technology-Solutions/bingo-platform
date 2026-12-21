@@ -1,6 +1,8 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthMonitor;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProcessingRunStore;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -28,6 +30,12 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    PaymentGatewayHealthMonitor healthMonitor;
+
+    @Autowired
+    PaymentGatewayProcessingRunStore processingRunStore;
+
     private Long playerId;
     private Long staffOneId;
     private Long staffTwoId;
@@ -48,6 +56,9 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
 
     @AfterEach
     void removeFixtures() {
+        jdbc.update("delete from payment_gateway_operational_alerts where gateway_device_id=? "
+                + "or subject_key in ('PARSER_FAILURES:PARSER_FAILURES','PROCESSING_BACKLOG:PROCESSING_BACKLOG_AGE',"
+                + "'PROCESSING_BACKLOG:PROCESSING_BACKLOG','MATCHING_FAILURES:MATCHING_FAILURES')", deviceId);
         if (deviceId != null) {
             jdbc.update("delete from payment_gateway_exceptions where payment_event_id in "
                     + "(select id from payment_gateway_events where gateway_device_id=?)", deviceId);
@@ -89,8 +100,24 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from flyway_schema_history where version='121' and success=true", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version='124' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='127' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='128' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='129' and success=true", Integer.class));
+        assertEquals("telebirr-incoming-template-v2", jdbc.queryForObject("""
+                select supported_parser_version from payment_gateway_provider_settings
+                where provider_name='TELEBIRR'
+                """, String.class));
 
         insertEvent("event-a", "same-reference", accountId);
+        long maskedEventId = insertEvent("event-masked-payer", "masked-payer-reference", accountId);
+        jdbc.update("update payment_gateway_events set payer_phone_masked=? where id=?",
+                "2519****2426", maskedEventId);
+        assertEquals("2519****2426", jdbc.queryForObject(
+                "select payer_phone_masked from payment_gateway_events where id=?",
+                String.class, maskedEventId));
         assertThrows(DataIntegrityViolationException.class,
                 () -> insertEvent("event-b", "same-reference", accountId));
         insertEvent("event-reversal", "same-reference", accountId, deviceId, "REVERSAL");
@@ -113,6 +140,85 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
             jdbc.update("delete from payment_gateway_device_assignments where device_id=?", otherDevice);
             jdbc.update("delete from payment_gateway_devices where id=?", otherDevice);
         }
+    }
+
+    @Test
+    void healthAlertsAreDeduplicatedAndResolveWhenPersistedFailureSignalsClear() {
+        long eventId = insertEvent("health-parser-failure", "health-parser-failure", accountId);
+        jdbc.update("update payment_gateway_events set parsing_status='FAILED' where id=?", eventId);
+        jdbc.update("""
+                insert into payment_gateway_matching_outbox
+                    (payment_event_id,status,attempt_count,available_at,created_at,updated_at)
+                values (?,'PENDING',0,?,?,?)
+                """, eventId, Timestamp.from(Instant.now().minusSeconds(600)), now(), now());
+        jdbc.update("""
+                update payment_gateway_devices
+                set last_heartbeat_at=?, last_successful_event_delivery_at=?, pending_event_count=1
+                where id=?
+                """, now(), Timestamp.from(Instant.now().minusSeconds(7200)), deviceId);
+
+        healthMonitor.refresh();
+        healthMonitor.refresh();
+
+        assertAlertIsOpen("PARSER_FAILURES", "PARSER_FAILURES:PARSER_FAILURES");
+        assertAlertIsOpen("MESSAGE_DELIVERY_STALLED", "MESSAGE_DELIVERY_STALLED:DEVICE:" + deviceId);
+        assertAlertIsOpen("PROCESSING_BACKLOG", "PROCESSING_BACKLOG:PROCESSING_BACKLOG_AGE");
+        assertEquals(2, jdbc.queryForObject("""
+                select occurrence_count from payment_gateway_operational_alerts
+                where alert_type='PARSER_FAILURES' and subject_key='PARSER_FAILURES:PARSER_FAILURES'
+                """, Long.class));
+
+        jdbc.update("update payment_gateway_events set parsing_status='PARSED' where id=?", eventId);
+        jdbc.update("update payment_gateway_matching_outbox set status='COMPLETED' where payment_event_id=?", eventId);
+        jdbc.update("""
+                update payment_gateway_devices
+                set last_successful_event_delivery_at=?, pending_event_count=0 where id=?
+                """, now(), deviceId);
+        healthMonitor.refresh();
+
+        assertEquals("RESOLVED", jdbc.queryForObject("""
+                select status from payment_gateway_operational_alerts
+                where alert_type='PARSER_FAILURES' and subject_key='PARSER_FAILURES:PARSER_FAILURES'
+                """, String.class));
+        assertEquals("RESOLVED", jdbc.queryForObject("""
+                select status from payment_gateway_operational_alerts
+                where alert_type='MESSAGE_DELIVERY_STALLED' and subject_key=?
+                """, String.class, "MESSAGE_DELIVERY_STALLED:DEVICE:" + deviceId));
+    }
+
+    @Test
+    void concurrentSchedulerStartsAcquireOnlyOnePersistentLease() throws Exception {
+        String processKey = "payment-gateway-matching-recovery";
+        String firstOwner = UUID.randomUUID().toString();
+        String secondOwner = UUID.randomUUID().toString();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> acquire(processKey, firstOwner, ready, start));
+            var second = executor.submit(() -> acquire(processKey, secondOwner, ready, start));
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            Long firstRun = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            Long secondRun = second.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(1, java.util.stream.Stream.of(firstRun, secondRun).filter(java.util.Objects::nonNull).count());
+            String owner = firstRun == null ? secondOwner : firstOwner;
+            Long runId = firstRun == null ? secondRun : firstRun;
+            processingRunStore.finish(processKey, owner, runId, "SUCCEEDED", 0, 0, 0, 0, 0L, null, null);
+        }
+    }
+
+    private Long acquire(String processKey, String owner, CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        return processingRunStore.start(processKey, owner, "SCHEDULED", null, 300);
+    }
+
+    private void assertAlertIsOpen(String type, String subject) {
+        assertEquals("OPEN", jdbc.queryForObject("""
+                select status from payment_gateway_operational_alerts
+                where alert_type=? and subject_key=?
+                """, String.class, type, subject));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.GatewayConfig
+import com.bakaroo.bingogateway.AppContainer
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.data.PaymentEvent
 import com.bakaroo.bingogateway.security.CryptoVault
@@ -16,7 +17,9 @@ import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
+import java.util.Locale
 import java.nio.charset.StandardCharsets
+import java.time.ZoneId
 
 class GatewayApi(
     private val config: GatewayConfig,
@@ -103,10 +106,32 @@ class GatewayApi(
                 if (json.isNull("receivingSubscriptionId")) null
                 else json.optLong("receivingSubscriptionId", -1L).takeIf { it >= 0L },
                 json.optBoolean("singleSimAuthorized", false),
+                json.optBoolean("providerEnabled", false),
+                json.optJSONArray("authorizedSmsSenderIdentifiers")?.let { senders ->
+                    (0 until senders.length()).map { index ->
+                        val raw = senders.optString(index)
+                        AppContainer.normalizeSender(raw)
+                            ?.takeIf { it == raw.uppercase(Locale.ROOT) }
+                            ?: throw IllegalStateException("GATEWAY_PROVIDER_SENDERS_INVALID")
+                    }.distinct().also { normalized ->
+                        if (normalized.size != senders.length()
+                            || (json.optBoolean("providerEnabled", false) && normalized.isEmpty())) {
+                            throw IllegalStateException("GATEWAY_PROVIDER_SENDERS_INVALID")
+                        }
+                    }
+                } ?: throw IllegalStateException("GATEWAY_PROVIDER_SETTINGS_MISSING"),
+                json.optString("currency"),
+                json.optString("providerTimezone"),
+                json.optString("supportedParserVersion"),
+                json.optInt("providerConfigurationVersion", 0),
             )
             if (assignment.assignmentVersion < 1
                 || !assignment.paymentProvider.equals("TELEBIRR", ignoreCase = true)
-                || assignment.receivingBankAccountId <= 0L) {
+                || assignment.receivingBankAccountId <= 0L
+                || assignment.currency != "ETB"
+                || assignment.supportedParserVersion != AppContainer.TELEBIRR_PARSER_VERSION
+                || runCatching { ZoneId.of(assignment.providerTimezone) }.isFailure
+                || assignment.providerConfigurationVersion < 1) {
                 throw IllegalStateException("GATEWAY_HEARTBEAT_ASSIGNMENT_INVALID")
             }
             return assignment
@@ -177,6 +202,12 @@ data class GatewayAssignmentSnapshot(
     val receivingBankAccountId: Long,
     val receivingSubscriptionId: Long?,
     val singleSimAuthorized: Boolean,
+    val providerEnabled: Boolean,
+    val authorizedSmsSenderIdentifiers: List<String>,
+    val currency: String,
+    val providerTimezone: String,
+    val supportedParserVersion: String,
+    val providerConfigurationVersion: Int,
 )
 
 fun interface RequestSigner {

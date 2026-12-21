@@ -16,9 +16,72 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"development\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "false")
+        }
+        create("qa") {
+            dimension = "environment"
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"qa\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+        }
+        create("prod") {
+            dimension = "environment"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"production\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+        }
+    }
+
+    val releaseStorePath = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PATH").orNull
+    val releaseStorePassword = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.environmentVariable("GATEWAY_ANDROID_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.environmentVariable("GATEWAY_ANDROID_KEY_PASSWORD").orNull
+    val releaseSigningAvailable = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+        .all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (releaseSigningAvailable) {
+            create("companyRelease") {
+                storeFile = file(requireNotNull(releaseStorePath))
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    gradle.taskGraph.whenReady {
+        val packagesProductionRelease = allTasks.any { task ->
+            task.name.endsWith("ProdRelease") &&
+                (task.name.startsWith("package") || task.name.startsWith("bundle"))
+        }
+        if (packagesProductionRelease) {
+            check(releaseSigningAvailable && file(requireNotNull(releaseStorePath)).isFile) {
+                "Production release requires an authorized company keystore and GATEWAY_ANDROID_KEYSTORE_* environment variables"
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    buildTypes {
+        release {
+            if (releaseSigningAvailable) {
+                signingConfig = signingConfigs.getByName("companyRelease")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

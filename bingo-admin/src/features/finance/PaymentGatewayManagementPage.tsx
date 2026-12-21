@@ -43,11 +43,13 @@ import {
   paymentGatewayEvents,
   paymentGatewayExceptions,
   paymentGatewayOverview,
+  paymentGatewayProviderSettings,
   resolvePaymentGatewayException,
   retryPaymentGatewayMatching,
   updateDepositAutomationControl,
   updatePaymentGatewayDevice,
   updatePaymentGatewayAssignment,
+  updatePaymentGatewayProviderSettings,
 } from "../../api/admin";
 import type {
   DepositClaimResponse,
@@ -818,10 +820,26 @@ function SettingsPanel() {
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const [nextPaused, setNextPaused] = useState<boolean | null>(null);
+  const [senderIdentifiers, setSenderIdentifiers] = useState<string | null>(null);
+  const [providerTimezone, setProviderTimezone] = useState<string | null>(null);
+  const [providerEnabled, setProviderEnabled] = useState<boolean | null>(null);
+  const [providerReason, setProviderReason] = useState("");
   const control = useQuery({
     queryKey: ["deposit-automation-control"],
     queryFn: depositAutomationControl,
   });
+  const provider = useQuery({
+    queryKey: ["payment-gateway-provider-settings"],
+    queryFn: paymentGatewayProviderSettings,
+  });
+  const senderInput = senderIdentifiers ?? provider.data?.authorizedSmsSenderIdentifiers.join(", ") ?? "";
+  const normalizedSenderIds = useMemo(
+    () => senderInput.split(",").map((sender) => sender.trim()).filter(Boolean),
+    [senderInput],
+  );
+  const senderIdsValid = normalizedSenderIds.length > 0
+    && normalizedSenderIds.every((sender) => /^[A-Za-z0-9]{1,32}$/.test(sender))
+    && new Set(normalizedSenderIds.map((sender) => sender.toUpperCase())).size === normalizedSenderIds.length;
   const update = useMutation({
     mutationFn: () => updateDepositAutomationControl(nextPaused!, reason.trim()),
     onSuccess: async () => {
@@ -830,9 +848,72 @@ function SettingsPanel() {
       await client.invalidateQueries({ queryKey: ["deposit-automation-control"] });
     },
   });
+  const updateProvider = useMutation({
+    mutationFn: () => updatePaymentGatewayProviderSettings({
+      enabled: providerEnabled ?? provider.data!.enabled,
+      authorizedSmsSenderIdentifiers: normalizedSenderIds,
+      currency: provider.data!.currency,
+      providerTimezone: (providerTimezone ?? provider.data!.providerTimezone).trim(),
+      supportedParserVersion: provider.data!.supportedParserVersion,
+      reason: providerReason.trim(),
+    }),
+    onSuccess: async () => {
+      setSenderIdentifiers(null);
+      setProviderTimezone(null);
+      setProviderEnabled(null);
+      setProviderReason("");
+      await client.invalidateQueries({ queryKey: ["payment-gateway-provider-settings"] });
+    },
+  });
   return (
     <Stack spacing={2}>
       <QueryNotice pending={control.isPending} error={control.error} retry={() => void control.refetch()} />
+      <QueryNotice pending={provider.isPending} error={provider.error} retry={() => void provider.refetch()} />
+      {provider.data ? <Card variant="outlined"><CardContent>
+        <Stack spacing={1.5}>
+          <Typography variant="h6">{t("Telebirr provider settings")}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t("Configuration version {{version}}", { version: provider.data.configurationVersion })}
+            {provider.data.updatedAt ? ` · ${formatDeviceDateTime(provider.data.updatedAt)}` : ""}
+          </Typography>
+          <FormControlLabel
+            control={<Checkbox checked={providerEnabled ?? provider.data.enabled}
+              onChange={(event) => setProviderEnabled(event.target.checked)} />}
+            label={t("Enable incoming Telebirr SMS processing")}
+          />
+          <TextField
+            label={t("Authorized SMS sender identifiers")}
+            value={senderInput}
+            onChange={(event) => setSenderIdentifiers(event.target.value)}
+            helperText={t("Comma-separated exact sender identifiers. The initial confirmed sender is 127.")}
+            error={!senderIdsValid}
+            inputProps={{ maxLength: 200 }}
+          />
+          <TextField label={t("Currency")} value={provider.data.currency} disabled />
+          <TextField
+            label={t("Provider timezone")}
+            value={providerTimezone ?? provider.data.providerTimezone}
+            onChange={(event) => setProviderTimezone(event.target.value)}
+            error={!(providerTimezone ?? provider.data.providerTimezone).trim()}
+            inputProps={{ maxLength: 64 }}
+          />
+          <TextField label={t("Supported parser version")} value={provider.data.supportedParserVersion} disabled />
+          <TextField label={t("Configuration change reason (required)")} value={providerReason}
+            onChange={(event) => setProviderReason(event.target.value)} inputProps={{ maxLength: 500 }} />
+          {updateProvider.error ? <Alert severity="error">
+            {getUserFacingErrorMessage(updateProvider.error) ?? t("Unable to update Telebirr provider settings.")}
+          </Alert> : null}
+          <Button sx={{ alignSelf: "flex-start" }} variant="contained"
+            disabled={!senderIdsValid || !(providerTimezone ?? provider.data.providerTimezone).trim()
+              || !providerReason.trim() || updateProvider.isPending}
+            onClick={() => updateProvider.mutate()}>
+            {updateProvider.isPending ? t("Saving...") : t("Save provider settings")}
+          </Button>
+          <Typography variant="body2" color="text.secondary">
+            {t("Sender identifiers filter messages only; they do not prove that a payment occurred.")}
+          </Typography>
+        </Stack>
+      </CardContent></Card> : null}
       {control.data ? <>
         <Card variant="outlined"><CardContent>
           <Stack spacing={1.5}>
@@ -868,7 +949,9 @@ function SettingsPanel() {
         <Card variant="outlined"><CardContent>
           <Stack spacing={1}>
             <Typography variant="h6">{t("Gateway processing configuration")}</Typography>
-            <Typography>{t("SMS processing enablement")}: {t("Managed by backend configuration; not editable here.")}</Typography>
+            <Typography>{t("SMS processing enablement")}: {
+              provider.data ? (provider.data.enabled ? t("Enabled") : t("Disabled")) : t("Provider configuration unavailable")
+            }</Typography>
             <Typography>{t("Automatic matching")}: {t("Runs under the existing backend matching and recovery workflow.")}</Typography>
             <Typography>{t("Heartbeat timeout")}: {t("Backend-defined (5 minutes).")}</Typography>
             <Typography>{t("Matching retry policy")}: {t("Backend-defined with bounded exponential retry.")}</Typography>

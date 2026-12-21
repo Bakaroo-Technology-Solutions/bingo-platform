@@ -158,7 +158,7 @@ public class PaymentGatewayMatchingProcessor {
                        receiving_bank_account_id, normalized_transaction_reference,
                        amount, currency, verification_status, settlement_status,
                        payer_phone_fingerprint, payer_phone_fingerprint_key_id,
-                       payer_phone_fingerprint_expires_at, provider_transaction_at,
+                       payer_phone_fingerprint_expires_at, payer_phone_masked, provider_transaction_at,
                        sms_received_at, backend_received_at
                 from payment_gateway_events
                 where id=?
@@ -173,6 +173,7 @@ public class PaymentGatewayMatchingProcessor {
                         result.getString("settlement_status"), result.getString("payer_phone_fingerprint"),
                         result.getString("payer_phone_fingerprint_key_id"),
                         instant(result.getTimestamp("payer_phone_fingerprint_expires_at")),
+                        result.getString("payer_phone_masked"),
                         instant(result.getTimestamp("provider_transaction_at")),
                         instant(result.getTimestamp("sms_received_at")),
                         result.getTimestamp("backend_received_at").toInstant())
@@ -260,27 +261,23 @@ public class PaymentGatewayMatchingProcessor {
             recordException(event.id(), candidate.id(), "CURRENCY_MISMATCH");
             return;
         }
-        if (event.payerPhoneFingerprint() == null || candidate.payerPhoneFingerprint() == null
-                || candidate.accountHolderPhone() == null) {
-            recordMatchOnce(event.id(), candidate.id(), "MISMATCH", "MISSING_MATCH_DATA");
-            recordException(event.id(), candidate.id(), "MISSING_MATCH_DATA");
-            return;
-        }
-        if (!phoneFingerprints.matches(event.payerPhoneFingerprint(), event.payerPhoneFingerprintKeyId(),
-                event.payerPhoneFingerprintExpiresAt(), candidate.payerPhoneFingerprint(),
-                candidate.payerPhoneFingerprintKeyId(), candidate.payerPhoneFingerprintExpiresAt(), Instant.now())
-                || !sameAsAccountHolder(candidate)) {
-            recordMatchOnce(event.id(), candidate.id(), "MISMATCH", "PAYER_MISMATCH");
-            recordException(event.id(), candidate.id(), "PAYER_MISMATCH");
+        PayerPhoneValidationResult payerValidationStatus = validatePayer(event, candidate);
+        if (payerValidationStatus != PayerPhoneValidationResult.FULL_NUMBER_MATCH
+                && payerValidationStatus != PayerPhoneValidationResult.MASKED_NUMBER_CONSISTENT) {
+            String failure = payerValidationStatus == PayerPhoneValidationResult.NUMBER_UNAVAILABLE
+                    ? "MISSING_MATCH_DATA" : "PAYER_MISMATCH";
+            recordMatchOnce(event.id(), candidate.id(), "MISMATCH", failure, payerValidationStatus.name());
+            recordException(event.id(), candidate.id(), failure);
             return;
         }
 
         if (hasConflictingSelection(event.id(), candidate.id())) {
-            recordMatchOnce(event.id(), candidate.id(), "AMBIGUOUS", "AMBIGUOUS_CANDIDATE");
+            recordMatchOnce(event.id(), candidate.id(), "AMBIGUOUS", "AMBIGUOUS_CANDIDATE",
+                    payerValidationStatus.name());
             recordException(event.id(), candidate.id(), "AMBIGUOUS_CANDIDATE");
             return;
         }
-        recordMatchOnce(event.id(), candidate.id(), "EXACT", null);
+        recordMatchOnce(event.id(), candidate.id(), "EXACT", null, payerValidationStatus.name());
         reserveExactMatch(event.id(), candidate.id());
         int modeUpdated = jdbc.update("""
                 update deposit_claims
@@ -308,7 +305,7 @@ public class PaymentGatewayMatchingProcessor {
                        receiving_bank_account_id, normalized_transaction_reference,
                        amount, currency, verification_status, settlement_status,
                        payer_phone_fingerprint, payer_phone_fingerprint_key_id,
-                       payer_phone_fingerprint_expires_at, provider_transaction_at,
+                       payer_phone_fingerprint_expires_at, payer_phone_masked, provider_transaction_at,
                        sms_received_at, backend_received_at
                 from payment_gateway_events
                 where payment_provider=? and receiving_bank_account_id=?
@@ -324,6 +321,7 @@ public class PaymentGatewayMatchingProcessor {
                         result.getString("settlement_status"), result.getString("payer_phone_fingerprint"),
                         result.getString("payer_phone_fingerprint_key_id"),
                         instant(result.getTimestamp("payer_phone_fingerprint_expires_at")),
+                        result.getString("payer_phone_masked"),
                         instant(result.getTimestamp("provider_transaction_at")),
                         instant(result.getTimestamp("sms_received_at")),
                         result.getTimestamp("backend_received_at").toInstant())
@@ -408,6 +406,29 @@ public class PaymentGatewayMatchingProcessor {
                         .equals(accountDigits.substring(accountDigits.length() - 4));
     }
 
+    private PayerPhoneValidationResult validatePayer(PaymentEvent event, DepositCandidate candidate) {
+        if (candidate.payerPhoneFingerprint() == null || candidate.accountHolderPhone() == null) {
+            return PayerPhoneValidationResult.NUMBER_UNAVAILABLE;
+        }
+        if (event.payerPhoneFingerprint() != null) {
+            boolean matches = phoneFingerprints.matches(event.payerPhoneFingerprint(),
+                    event.payerPhoneFingerprintKeyId(), event.payerPhoneFingerprintExpiresAt(),
+                    candidate.payerPhoneFingerprint(), candidate.payerPhoneFingerprintKeyId(),
+                    candidate.payerPhoneFingerprintExpiresAt(), Instant.now());
+            return matches && sameAsAccountHolder(candidate)
+                    ? PayerPhoneValidationResult.FULL_NUMBER_MATCH
+                    : PayerPhoneValidationResult.NUMBER_MISMATCH;
+        }
+        if (event.payerPhoneMasked() == null) {
+            return PayerPhoneValidationResult.NUMBER_UNAVAILABLE;
+        }
+        PayerPhoneValidationResult result =
+                MaskedPhoneNumber.validate(event.payerPhoneMasked(), candidate.accountHolderPhone());
+        return result == PayerPhoneValidationResult.MASKED_NUMBER_CONSISTENT
+                && !sameAsAccountHolder(candidate)
+                        ? PayerPhoneValidationResult.NUMBER_MISMATCH : result;
+    }
+
     private boolean sameAsAccountHolder(DepositCandidate candidate) {
         PaymentGatewayPayerPhoneFingerprintService.Fingerprint accountPhone =
                 phoneFingerprints.createNormalized(candidate.accountHolderPhone(), Instant.now());
@@ -450,20 +471,31 @@ public class PaymentGatewayMatchingProcessor {
     }
 
     private void recordMatchOnce(long eventId, long claimId, String result, String failure) {
+        recordMatchOnce(eventId, claimId, result, failure, null);
+    }
+
+    private void recordMatchOnce(long eventId, long claimId, String result, String failure,
+            String payerValidationStatus) {
         Integer existing = jdbc.queryForObject("""
                 select count(*) from deposit_payment_matches
                 where payment_event_id=? and deposit_claim_id=? and matching_result=?
                 """, Integer.class, eventId, claimId, result);
         if (existing != null && existing > 0) {
+            if (payerValidationStatus != null) {
+                jdbc.update("""
+                        update deposit_payment_matches set payer_validation_status=?
+                        where payment_event_id=? and deposit_claim_id=? and matching_result=?
+                        """, payerValidationStatus, eventId, claimId, result);
+            }
             return;
         }
         Instant now = Instant.now();
         jdbc.update("""
                 insert into deposit_payment_matches
                     (deposit_claim_id, payment_event_id, matching_result, matching_failure_reason,
-                     matched_at, verification_evidence_reference, created_at, updated_at)
-                values (?, ?, ?, ?, ?, NULL, ?, ?)
-                """, claimId, eventId, result, failure, Timestamp.from(now),
+                     payer_validation_status, matched_at, verification_evidence_reference, created_at, updated_at)
+                values (?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                """, claimId, eventId, result, failure, payerValidationStatus, Timestamp.from(now),
                 Timestamp.from(now), Timestamp.from(now));
     }
 
@@ -510,7 +542,7 @@ public class PaymentGatewayMatchingProcessor {
             String parsingStatus, String provider,
             long receivingAccountId, String normalizedReference, BigDecimal amount, String currency,
             String verificationStatus, String settlementStatus, String payerPhoneFingerprint,
-            String payerPhoneFingerprintKeyId, Instant payerPhoneFingerprintExpiresAt,
+            String payerPhoneFingerprintKeyId, Instant payerPhoneFingerprintExpiresAt, String payerPhoneMasked,
             Instant providerAt, Instant smsAt, Instant backendAt) {
     }
 

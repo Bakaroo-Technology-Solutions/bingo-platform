@@ -22,7 +22,11 @@ public record PaymentGatewayDailyReconciliationResponse(
         BigDecimal walletCreditAmount,
         BigDecimal ledgerAmount,
         Instant generatedAt,
+        List<Category> categories,
         List<Finding> findings) {
+
+    public record Category(String code, long recordCount, BigDecimal amount) {
+    }
 
     public record Finding(String code, long recordCount, BigDecimal amount) {
     }

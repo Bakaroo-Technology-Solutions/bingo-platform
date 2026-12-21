@@ -1,0 +1,199 @@
+package com.bakaroo.bingo.backend.feature.wallet.service;
+
+import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsResponse;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PaymentGatewayProviderSettingsService {
+    public static final String PROVIDER = "TELEBIRR";
+    public static final String CURRENCY = "ETB";
+    public static final String PARSER_VERSION = "telebirr-incoming-template-v2";
+
+    private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
+    private final AuditLogService audit;
+
+    public PaymentGatewayProviderSettingsService(
+            JdbcTemplate jdbc, ObjectMapper objectMapper, AuditLogService audit) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+        this.audit = audit;
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentGatewayProviderSettingsResponse get() {
+        PaymentGatewayProviderSettingsResponse settings = jdbc.query("""
+                select provider_name, enabled, authorized_sms_sender_identifiers, currency,
+                       provider_timezone, supported_parser_version, configuration_version,
+                       updated_by_user_id, updated_at
+                from payment_gateway_provider_settings
+                where provider_name=?
+                """, result -> result.next()
+                ? toResponse(
+                        result.getString("provider_name"),
+                        result.getBoolean("enabled"),
+                        result.getString("authorized_sms_sender_identifiers"),
+                        result.getString("currency"),
+                        result.getString("provider_timezone"),
+                        result.getString("supported_parser_version"),
+                        result.getInt("configuration_version"),
+                        result.getObject("updated_by_user_id", Long.class),
+                        result.getTimestamp("updated_at").toInstant())
+                : null, PROVIDER);
+        if (settings == null) {
+            throw new IllegalStateException("Telebirr provider configuration is unavailable");
+        }
+        return settings;
+    }
+
+    @Transactional
+    public PaymentGatewayProviderSettingsResponse update(
+            BingoUserPrincipal principal, PaymentGatewayProviderSettingsRequest request) {
+        User actor = requireAdmin(principal);
+        validate(request);
+        var current = jdbc.query("""
+                select provider_name, enabled, authorized_sms_sender_identifiers, currency,
+                       provider_timezone, supported_parser_version, configuration_version,
+                       updated_by_user_id, updated_at
+                from payment_gateway_provider_settings
+                where provider_name=?
+                for update
+                """, result -> result.next()
+                ? toResponse(
+                        result.getString("provider_name"),
+                        result.getBoolean("enabled"),
+                        result.getString("authorized_sms_sender_identifiers"),
+                        result.getString("currency"),
+                        result.getString("provider_timezone"),
+                        result.getString("supported_parser_version"),
+                        result.getInt("configuration_version"),
+                        result.getObject("updated_by_user_id", Long.class),
+                        result.getTimestamp("updated_at").toInstant())
+                : null, PROVIDER);
+        if (current == null) {
+            throw new NotFoundException("PAYMENT_GATEWAY_PROVIDER_CONFIGURATION_NOT_FOUND",
+                    "Telebirr provider configuration is unavailable");
+        }
+
+        List<String> senders = normalizeSenderIdentifiers(request.authorizedSmsSenderIdentifiers());
+        Instant now = Instant.now();
+        int version = current.configurationVersion() + 1;
+        jdbc.update("""
+                update payment_gateway_provider_settings
+                set enabled=?, authorized_sms_sender_identifiers=?, currency=?, provider_timezone=?,
+                    supported_parser_version=?, configuration_version=?, updated_by_user_id=?, updated_at=?
+                where provider_name=?
+                """, request.enabled(), serialize(senders), CURRENCY, request.providerTimezone().trim(),
+                PARSER_VERSION, version, actor.getId(), java.sql.Timestamp.from(now), PROVIDER);
+
+        audit.record(actor, "PAYMENT_GATEWAY_PROVIDER_SETTINGS_UPDATED",
+                "PAYMENT_GATEWAY_PROVIDER_SETTINGS", 1L, request.reason().trim(), null,
+                Map.ofEntries(
+                        Map.entry("provider", PROVIDER),
+                        Map.entry("previousVersion", current.configurationVersion()),
+                        Map.entry("configurationVersion", version),
+                        Map.entry("previousEnabled", current.enabled()),
+                        Map.entry("enabled", request.enabled()),
+                        Map.entry("previousAuthorizedSmsSenderIdentifiers",
+                                current.authorizedSmsSenderIdentifiers()),
+                        Map.entry("authorizedSmsSenderIdentifiers", senders),
+                        Map.entry("currency", CURRENCY),
+                        Map.entry("previousProviderTimezone", current.providerTimezone()),
+                        Map.entry("providerTimezone", request.providerTimezone().trim()),
+                        Map.entry("supportedParserVersion", PARSER_VERSION)));
+        return new PaymentGatewayProviderSettingsResponse(PROVIDER, request.enabled(), senders, CURRENCY,
+                request.providerTimezone().trim(), PARSER_VERSION, version, actor.getId(), now);
+    }
+
+    private void validate(PaymentGatewayProviderSettingsRequest request) {
+        if (request == null || request.enabled() == null
+                || request.authorizedSmsSenderIdentifiers() == null
+                || request.authorizedSmsSenderIdentifiers().isEmpty()
+                || request.currency() == null || request.providerTimezone() == null
+                || request.supportedParserVersion() == null || request.reason() == null
+                || request.reason().isBlank()) {
+            throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_CONFIGURATION_INVALID",
+                    "A valid Telebirr provider configuration is required");
+        }
+        try {
+            ZoneId.of(request.providerTimezone().trim());
+        } catch (RuntimeException invalidZone) {
+            throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_TIMEZONE_INVALID",
+                    "Choose a valid provider timezone");
+        }
+        if (!CURRENCY.equals(request.currency()) || !PARSER_VERSION.equals(request.supportedParserVersion())) {
+            throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_CONFIGURATION_UNSUPPORTED",
+                    "The currency or parser version is not supported");
+        }
+        List<String> senders = normalizeSenderIdentifiers(request.authorizedSmsSenderIdentifiers());
+        if (senders.isEmpty()) {
+            throw new BadRequestException("PAYMENT_GATEWAY_SENDER_IDENTIFIERS_INVALID",
+                    "Use unique alphanumeric SMS sender identifiers");
+        }
+    }
+
+    static List<String> normalizeSenderIdentifiers(List<String> senders) {
+        if (senders == null) {
+            return List.of();
+        }
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String sender : senders) {
+            if (sender == null || !sender.matches("[A-Za-z0-9]{1,32}")) {
+                throw new BadRequestException("PAYMENT_GATEWAY_SENDER_IDENTIFIERS_INVALID",
+                        "Use alphanumeric SMS sender identifiers");
+            }
+            if (!unique.add(sender.toUpperCase(Locale.ROOT))) {
+                throw new BadRequestException("PAYMENT_GATEWAY_SENDER_IDENTIFIERS_INVALID",
+                        "Sender identifiers must be unique");
+            }
+        }
+        return List.copyOf(unique);
+    }
+
+    private String serialize(List<String> values) {
+        try {
+            return objectMapper.writeValueAsString(values);
+        } catch (Exception failure) {
+            throw new IllegalStateException("Unable to serialize Telebirr sender configuration", failure);
+        }
+    }
+
+    private PaymentGatewayProviderSettingsResponse toResponse(
+            String provider, boolean enabled, String senderJson, String currency, String timezone,
+            String parserVersion, int version, Long updatedBy, Instant updatedAt) {
+        try {
+            List<String> senders = objectMapper.readValue(senderJson, STRING_LIST);
+            return new PaymentGatewayProviderSettingsResponse(provider, enabled, List.copyOf(senders),
+                    currency, timezone, parserVersion, version, updatedBy, updatedAt);
+        } catch (Exception failure) {
+            throw new IllegalStateException("Stored Telebirr provider configuration is invalid", failure);
+        }
+    }
+
+    private User requireAdmin(BingoUserPrincipal principal) {
+        User actor = principal == null ? null : principal.getUser();
+        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+            throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
+                    "FINANCE_AUTHORIZATION_REQUIRED", "An active Admin is required to manage gateway settings");
+        }
+        return actor;
+    }
+}

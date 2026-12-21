@@ -117,7 +117,7 @@ class GatewayApiTest {
     @Test
     fun heartbeatReturnsTheCurrentAdminAssignedReceivingScope() {
         val api = apiWith(
-            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false}""",
+            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"telebirr-incoming-template-v2","providerConfigurationVersion":2}""",
         )
 
         val assignment = api.heartbeat(org.json.JSONObject())
@@ -125,6 +125,23 @@ class GatewayApiTest {
         assertEquals(4, assignment.assignmentVersion)
         assertEquals(43L, assignment.receivingBankAccountId)
         assertEquals(7L, assignment.receivingSubscriptionId)
+        assertTrue(assignment.providerEnabled)
+        assertEquals(listOf("127"), assignment.authorizedSmsSenderIdentifiers)
+        assertEquals("ETB", assignment.currency)
+        assertEquals("Africa/Addis_Ababa", assignment.providerTimezone)
+        assertEquals("telebirr-incoming-template-v2", assignment.supportedParserVersion)
+        assertEquals(2, assignment.providerConfigurationVersion)
+    }
+
+    @Test
+    fun heartbeatRejectsInvalidOrUnsupportedProviderConfiguration() {
+        val api = apiWith(
+            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127-extra"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"unknown","providerConfigurationVersion":2}""",
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            api.heartbeat(JSONObject())
+        }
     }
 
     @Test

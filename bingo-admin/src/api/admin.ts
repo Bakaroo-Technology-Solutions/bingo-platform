@@ -1500,6 +1500,18 @@ export interface PaymentGatewayEventQuery {
   direction?: "asc" | "desc";
 }
 
+export interface PaymentGatewayProviderSettings {
+  providerName: string;
+  enabled: boolean;
+  authorizedSmsSenderIdentifiers: string[];
+  currency: string;
+  providerTimezone: string;
+  supportedParserVersion: string;
+  configurationVersion: number;
+  updatedByUserId: number | null;
+  updatedAt: string;
+}
+
 export interface PaymentGatewayDeviceAuditResponse {
   id: number;
   action: string;
@@ -1535,6 +1547,24 @@ export interface DepositAutomationControlResponse {
 export async function paymentGatewayOverview() {
   const { data } = await http.get<PaymentGatewayOverviewResponse>(
     "/api/v1/admin/payment-gateway/overview",
+  );
+  return data;
+}
+
+export async function paymentGatewayProviderSettings() {
+  const { data } = await http.get<PaymentGatewayProviderSettings>(
+    "/api/v1/admin/payment-gateway/provider-settings",
+  );
+  return data;
+}
+
+export async function updatePaymentGatewayProviderSettings(
+  settings: Pick<PaymentGatewayProviderSettings, "enabled" | "authorizedSmsSenderIdentifiers"
+    | "currency" | "providerTimezone" | "supportedParserVersion"> & { reason: string },
+) {
+  const { data } = await http.post<PaymentGatewayProviderSettings>(
+    "/api/v1/admin/payment-gateway/provider-settings",
+    settings,
   );
   return data;
 }

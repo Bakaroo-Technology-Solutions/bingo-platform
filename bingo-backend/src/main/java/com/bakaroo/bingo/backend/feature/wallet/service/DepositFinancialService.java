@@ -355,8 +355,11 @@ public class DepositFinancialService {
         }
         boolean playerReferenceCheck = input.statementEntryId() == null
                 && input.paymentReference() != null && !input.paymentReference().isBlank();
-        boolean productionPlayerReferenceCheck = playerReferenceCheck && !simulationEnabled;
-        if (claim.getReceivingBankAccountId() == null && !productionPlayerReferenceCheck) {
+        if (playerReferenceCheck && !simulationEnabled) {
+            throw new ConflictException("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED",
+                    "A player-submitted payment reference is not independent payment evidence; reconcile a statement entry first");
+        }
+        if (claim.getReceivingBankAccountId() == null) {
             throw new ConflictException("DEPOSIT_RECEIVING_ACCOUNT_REMEDIATION_REQUIRED",
                     "A receiving account must be bound with supporting evidence before verification");
         }
@@ -679,8 +682,10 @@ public class DepositFinancialService {
                        e.provider_transaction_at, e.sms_received_at, e.backend_received_at,
                        e.matching_status, e.verification_status, e.settlement_status,
                        case
+                         when m.payer_validation_status is not null then m.payer_validation_status
+                         when m.matching_failure_reason='PAYER_MISMATCH' then 'NUMBER_MISMATCH'
+                         when m.matching_failure_reason='MISSING_MATCH_DATA' then 'NUMBER_UNAVAILABLE'
                          when m.matching_result='EXACT' then 'MATCHED'
-                         when m.matching_failure_reason='PAYER_MISMATCH' then 'MISMATCH'
                          else 'NOT_CONFIRMED'
                        end as payer_validation_status,
                        case

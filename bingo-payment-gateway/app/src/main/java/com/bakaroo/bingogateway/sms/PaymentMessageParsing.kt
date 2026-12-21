@@ -18,6 +18,7 @@ enum class PaymentMessageClassification {
     REVERSAL_OR_REFUND,
     BALANCE_NOTIFICATION,
     AUTHENTICATION_MESSAGE,
+    PROMOTIONAL_MESSAGE,
     UNRECOGNIZED,
 }
 
@@ -179,14 +180,22 @@ class PaymentMessageParserRegistry(
             PaymentMessageClassification.OUTGOING_PAYMENT,
             PaymentMessageClassification.FAILED_PAYMENT,
             PaymentMessageClassification.PENDING_PAYMENT,
+            PaymentMessageClassification.REVERSAL_OR_REFUND,
             PaymentMessageClassification.BALANCE_NOTIFICATION,
             PaymentMessageClassification.AUTHENTICATION_MESSAGE,
+            PaymentMessageClassification.PROMOTIONAL_MESSAGE,
         )
 
         val production = PaymentMessageParserRegistry(
-            parsers = listOf(TelebirrIncomingPaymentParser()),
+            parsers = listOf(TelebirrIncomingSmsParser()),
             classifier = TelebirrPaymentMessageClassifier(),
         )
+
+        fun telebirr(currency: String, providerTimezone: String, parserVersion: String) =
+            PaymentMessageParserRegistry(
+                parsers = listOf(TelebirrIncomingSmsParser(currency, providerTimezone, parserVersion)),
+                classifier = TelebirrPaymentMessageClassifier(),
+            )
     }
 }
 
@@ -195,8 +204,10 @@ class TelebirrPaymentMessageClassifier : PaymentMessageClassifier {
         val normalized = message.lowercase(Locale.ROOT)
         return when {
             OTP_MARKERS.any(normalized::contains) -> PaymentMessageClassification.AUTHENTICATION_MESSAGE
-            OUTGOING_MARKERS.any(normalized::contains) -> PaymentMessageClassification.OUTGOING_PAYMENT
             FAILURE_MARKERS.any(normalized::contains) -> PaymentMessageClassification.FAILED_PAYMENT
+            REVERSAL_MARKERS.any(normalized::contains) -> PaymentMessageClassification.REVERSAL_OR_REFUND
+            OUTGOING_MARKERS.any(normalized::contains) -> PaymentMessageClassification.OUTGOING_PAYMENT
+            PROMOTIONAL_MARKERS.any(normalized::contains) -> PaymentMessageClassification.PROMOTIONAL_MESSAGE
             "you have received etb" in normalized ->
                 PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT
             "e-money account balance" in normalized || "available balance" in normalized ->
@@ -207,35 +218,55 @@ class TelebirrPaymentMessageClassifier : PaymentMessageClassifier {
 
     private companion object {
         val OTP_MARKERS = listOf("otp", "one-time password", "verification code")
-        val OUTGOING_MARKERS = listOf("you have sent etb", "you sent etb", "payment sent")
+        val OUTGOING_MARKERS = listOf(
+            "you have transferred etb", "you have sent etb", "you sent etb", "payment sent",
+        )
         val FAILURE_MARKERS = listOf("transaction failed", "payment failed", "transaction declined")
+        val REVERSAL_MARKERS = listOf("transaction reversed", "payment reversed", "reversal", "refund")
+        val PROMOTIONAL_MARKERS = listOf("promotional", "promotion", "special offer", "bonus offer")
     }
 }
 
-class TelebirrIncomingPaymentParser : PaymentMessageParser {
+class TelebirrIncomingSmsParser(
+    private val currency: String = "ETB",
+    private val providerTimezone: String = "Africa/Addis_Ababa",
+    override val parserVersion: String = "telebirr-incoming-template-v2",
+) : PaymentMessageParser {
     override val provider = "TELEBIRR"
-    override val parserVersion = "telebirr-incoming-template-v1"
 
     override fun parse(sender: String?, message: String, smsReceivedAtUtc: Long): PaymentParserResult {
-        val match = TEMPLATE.matchEntire(message)
-            ?: return PaymentParserResult.Unrecognized
+        if (!message.trimStart().startsWith("Dear", ignoreCase = true)) {
+            return PaymentParserResult.Unrecognized
+        }
         val classification = PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT
-        val amount = PaymentAmountParser.parse(match.groups["amount"]!!.value)
+        val description = PAYMENT_DESCRIPTION.find(message) ?: return PaymentParserResult.Unrecognized
+        val referenceMatch = TRANSACTION_REFERENCE.find(message)
+            ?: return PaymentParserResult.ReviewRequired(classification, "REQUIRED_FIELD_MISSING")
+        val amount = PaymentAmountParser.parse(description.groups["amount"]!!.value)
             ?: return PaymentParserResult.ReviewRequired(classification, "INVALID_AMOUNT")
-        val payerPhone = EthiopianPhoneNumberNormalizer.normalize(match.groups["phone"]!!.value)
+        val rawPhone = description.groups["phone"]!!.value.trim()
+        val payerPhone = if (rawPhone.any { it in MASK_CHARACTERS }) {
+            MaskedPhoneNumber.parse(rawPhone)?.canonical
+        } else {
+            EthiopianPhoneNumberNormalizer.normalize(rawPhone)
+        }
             ?: return PaymentParserResult.ReviewRequired(classification, "INVALID_PAYER_PHONE")
-        val originalTimestamp = match.groups["timestamp"]!!.value
+        val originalTimestamp = description.groups["timestamp"]!!.value
+        val timezone = runCatching { ZoneId.of(providerTimezone) }.getOrNull()
+            ?: return PaymentParserResult.ReviewRequired(classification, "PROVIDER_CONFIGURATION_INVALID")
         val timestamp = runCatching {
             LocalDateTime.parse(originalTimestamp, TRANSACTION_TIME_FORMATTER)
-                .atZone(ETHIOPIA_ZONE)
+                .atZone(timezone)
                 .toInstant()
         }.getOrNull() ?: return PaymentParserResult.ReviewRequired(
             classification,
             "INVALID_TRANSACTION_TIMESTAMP",
         )
-        val reference = match.groups["reference"]!!.value
+        val reference = referenceMatch.groups["reference"]!!.value
+            .trim()
+            .trimEnd('.', ',', ';', ':')
         val normalizedReference = reference.uppercase(Locale.ROOT).filter(Char::isLetterOrDigit)
-        if (normalizedReference.isBlank()) {
+        if (reference.isBlank() || reference.length > MAX_REFERENCE_LENGTH || normalizedReference.isBlank()) {
             return PaymentParserResult.ReviewRequired(classification, "INVALID_TRANSACTION_REFERENCE")
         }
 
@@ -245,7 +276,7 @@ class TelebirrIncomingPaymentParser : PaymentMessageParser {
                 transactionReference = reference,
                 normalizedTransactionReference = normalizedReference,
                 amount = amount,
-                currency = "ETB",
+                currency = currency,
                 payerPhoneNumber = payerPhone,
                 recipientIdentifier = null,
                 transactionTimestampUtc = timestamp,
@@ -261,12 +292,16 @@ class TelebirrIncomingPaymentParser : PaymentMessageParser {
     }
 
     private companion object {
-        val ETHIOPIA_ZONE: ZoneId = ZoneId.of("Africa/Addis_Ababa")
+        const val MAX_REFERENCE_LENGTH = 128
+        val MASK_CHARACTERS = setOf('*', 'x', 'X', '•')
         val TRANSACTION_TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss", Locale.ROOT)
                 .withResolverStyle(ResolverStyle.STRICT)
-        val TEMPLATE = Regex(
-            """(?is)^\s*Dear\s+.+?\s+You\s+have\s+received\s+ETB\s+(?<amount>[\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*(?<phone>[^()\r\n]+?)\s*\)\s+on\s+(?<timestamp>\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*\.\s*Your\s+transaction\s+number\s+is\s+(?<reference>[^\s.]{1,128})\s*\.\s*Your\s+current\s+E-Money\s+Account\s+balance\s+is\s+ETB\s+[\p{Nd},]+(?:\.[\p{Nd}]{1,2})?\s*\.\s*To\s+download\s+your\s+payment\s+information\s+please\s+click\s+this\s+link\s*:\s*\S+\s+Thank\s+you\s+for\s+using\s+telebirr\s+Ethio\s+telecom\.?\s*$""",
+        val PAYMENT_DESCRIPTION = Regex(
+            """(?is)\bYou\s+have\s+received\s+ETB\s+(?<amount>[\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*(?<phone>[^()\r\n]+?)\s*\)\s*on\s+(?<timestamp>\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
+        )
+        val TRANSACTION_REFERENCE = Regex(
+            """(?im)^\s*Your\s+transaction\s+number\s+is\s*[:=]?\s*(?<reference>[^\r\n]+?)\s*$""",
         )
     }
 }
@@ -317,5 +352,41 @@ object EthiopianPhoneNumberNormalizer {
         }
         if (national.length != 9 || national.first() !in setOf('7', '9')) return null
         return "+251$national"
+    }
+}
+
+data class MaskedPhoneNumber(
+    val visiblePrefix: String,
+    val maskedPortion: String,
+    val visibleSuffix: String,
+) {
+    val canonical: String
+        get() = "$visiblePrefix$maskedPortion$visibleSuffix"
+
+    fun isConsistentWith(normalizedPhoneNumber: String): Boolean =
+        normalizedPhoneNumber.startsWith(visiblePrefix)
+            && normalizedPhoneNumber.endsWith(visibleSuffix)
+            && normalizedPhoneNumber.length >= visiblePrefix.length + visibleSuffix.length + maskedPortion.length
+
+    companion object {
+        private val structure = Regex("""^([0-9]{2,6})([*xX•]{1,12})([0-9]{2,6})$""")
+
+        fun parse(raw: String): MaskedPhoneNumber? {
+            if (raw.length > 40) return null
+            val compact = buildString {
+                raw.forEach { char ->
+                    val digit = Character.digit(char, 10)
+                    when {
+                        digit >= 0 -> append(('0'.code + digit).toChar())
+                        char in setOf('*', 'x', 'X', '•') -> append(char)
+                        char == '+' || char.isWhitespace() || Character.isSpaceChar(char)
+                            || char in setOf('-', '(', ')', '.') -> Unit
+                        else -> return null
+                    }
+                }
+            }
+            val match = structure.matchEntire(compact) ?: return null
+            return MaskedPhoneNumber(match.groupValues[1], match.groupValues[2], match.groupValues[3])
+        }
     }
 }

@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** Minimal parsed SMS evidence. Phone values are keyed fingerprints, never plaintext. */
+/** Minimal parsed SMS evidence. Full payer phones are fingerprints; only masked projections are stored. */
 @Entity
 @Table(name = "payment_gateway_events")
 public class IncomingPaymentEvent {
@@ -51,7 +51,7 @@ public class IncomingPaymentEvent {
     @Column(name = "payer_phone_fingerprint", length = 64)
     private String payerPhoneFingerprint;
 
-    @Column(name = "payer_phone_masked", length = 7)
+    @Column(name = "payer_phone_masked", length = 40)
     private String payerPhoneMasked;
 
     @Column(name = "payer_phone_fingerprint_key_id", length = 40)

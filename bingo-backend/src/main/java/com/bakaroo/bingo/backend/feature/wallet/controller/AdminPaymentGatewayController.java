@@ -15,6 +15,8 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunR
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayReviewCaseResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsResponse;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayAdminQueryService;
@@ -23,6 +25,7 @@ import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayExceptionR
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayFinancialReconciliationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthMonitor;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderReportImportService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderSettingsService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayReconciliationService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
@@ -51,6 +54,7 @@ public class AdminPaymentGatewayController {
     private final PaymentGatewayFinancialReconciliationService financialReconciliation;
     private final PaymentGatewayHealthMonitor healthMonitor;
     private final PaymentGatewayProviderReportImportService providerReportImport;
+    private final PaymentGatewayProviderSettingsService providerSettings;
 
     public AdminPaymentGatewayController(PaymentGatewayEnrollmentService service,
             PaymentGatewayExceptionReviewService exceptionReviewService,
@@ -58,7 +62,8 @@ public class AdminPaymentGatewayController {
             PaymentGatewayReconciliationService reconciliation,
             PaymentGatewayFinancialReconciliationService financialReconciliation,
             PaymentGatewayHealthMonitor healthMonitor,
-            PaymentGatewayProviderReportImportService providerReportImport) {
+            PaymentGatewayProviderReportImportService providerReportImport,
+            PaymentGatewayProviderSettingsService providerSettings) {
         this.service = service;
         this.exceptionReviewService = exceptionReviewService;
         this.queryService = queryService;
@@ -66,6 +71,19 @@ public class AdminPaymentGatewayController {
         this.financialReconciliation = financialReconciliation;
         this.healthMonitor = healthMonitor;
         this.providerReportImport = providerReportImport;
+        this.providerSettings = providerSettings;
+    }
+
+    @GetMapping("/provider-settings")
+    public PaymentGatewayProviderSettingsResponse providerSettings() {
+        return providerSettings.get();
+    }
+
+    @PostMapping("/provider-settings")
+    public PaymentGatewayProviderSettingsResponse updateProviderSettings(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PaymentGatewayProviderSettingsRequest request) {
+        return providerSettings.update(principal, request);
     }
 
     @PostMapping("/enrollments")

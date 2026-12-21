@@ -277,7 +277,7 @@ void main() {
         find.byKey(const ValueKey('deposit-sms-paste-area')),
         '''
 You have transferred ETB 25.00 to Sunset Bingo
-(0914708903) on 01/01/2026 10:20:30.
+(2519****8903) on 01/01/2026 10:20:30.
 Your transaction number is TBR-SUPPORT-123.
 ''',
       );

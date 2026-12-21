@@ -24,8 +24,12 @@ class PaymentSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val app = context.gateway
-        val config = app.config()?.takeIf { it.configured } ?: return
-        val parserRegistry = PaymentMessageParserRegistry.production
+        val config = app.config()?.takeIf { it.configured && it.providerConfigurationValid } ?: return
+        val parserRegistry = PaymentMessageParserRegistry.telebirr(
+            currency = requireNotNull(config.providerCurrency),
+            providerTimezone = requireNotNull(config.providerTimezone),
+            parserVersion = requireNotNull(config.supportedParserVersion),
+        )
         if (!parserRegistry.hasProviderParsers) {
             app.recordDiagnostic("PROVIDER_PARSER_NOT_CONFIGURED")
             return
@@ -36,7 +40,7 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         if (messages.isEmpty()) return
         val senders = messages.map { AppContainer.normalizeSender(it.originatingAddress) }
         val sender = senders.firstOrNull() ?: return
-        if (senders.any { it != sender } || sender !in config.allowedSenderIds) return
+        if (senders.any { it != sender } || !config.acceptsSmsOriginatingAddress(sender)) return
         // Android supplies all segments of this multipart SMS in the same PDU group.
         val body = messages.joinToString("") { it.messageBody.orEmpty() }
         if (body.isBlank()) return
@@ -58,10 +62,7 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             }
             is PaymentParserResult.Ignored, PaymentParserResult.Unrecognized -> return
         }
-        if (payment.classification !in setOf(
-                PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT,
-                PaymentMessageClassification.REVERSAL_OR_REFUND,
-            )) {
+        if (payment.classification != PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT) {
             app.recordDiagnostic("PAYMENT_CLASSIFICATION_NOT_INGESTIBLE")
             return
         }

@@ -43,11 +43,8 @@ class MainActivity : ComponentActivity() {
         val app = gateway
         val scope = rememberCoroutineScope()
         var config by remember { mutableStateOf(app.config()) }
-        var url by remember { mutableStateOf(config?.backendUrl.orEmpty()) }
+        var url by remember { mutableStateOf(config?.backendUrl ?: BuildConfig.DEFAULT_BACKEND_URL) }
         var deviceName by remember { mutableStateOf("Sunset Gateway Device") }
-        var senderIds by remember {
-            mutableStateOf(config?.allowedSenderIds?.sorted()?.joinToString(", ").orEmpty())
-        }
         var invitationToken by remember { mutableStateOf("") }
         var pendingRotation by remember { mutableStateOf(app.pendingRotation()) }
         var pendingEnrollmentKey by remember { mutableStateOf(app.pendingEnrollmentKey()) }
@@ -97,7 +94,12 @@ class MainActivity : ComponentActivity() {
                             else -> "Not provisioned"
                         })
                         if (config?.configured != true) {
+                            Text("Environment: ${BuildConfig.ENVIRONMENT_NAME}")
                             OutlinedTextField(url, { url = it }, label = { Text("Backend HTTPS URL") },
+                                readOnly = BuildConfig.BACKEND_URL_LOCKED,
+                                supportingText = if (BuildConfig.BACKEND_URL_LOCKED) {
+                                    { Text("Pinned by this build variant") }
+                                } else null,
                                 singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Company device name") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -108,22 +110,14 @@ class MainActivity : ComponentActivity() {
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
-                                senderIds,
-                                { senderIds = it },
-                                label = { Text("Provider-approved SMS sender IDs") },
-                                supportingText = { Text("Exact local filter only; sender ID is not payment proof.") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                             Button(onClick = {
-                                val configuredSenders = senderIds.split(',').map(String::trim)
-                                    .filter(String::isNotEmpty).toSet()
                                 val enrollmentUrl = url.trim()
                                 val enrollmentName = deviceName.trim()
                                 val token = invitationToken.trim()
-                                if (token.isBlank() || enrollmentName.isBlank() || configuredSenders.isEmpty()) {
-                                    message = "Enter the Admin invitation, device name and approved sender IDs"
+                                if (token.isBlank() || enrollmentName.isBlank()) {
+                                    message = "Enter the Admin invitation and device name"
+                                } else if (!AppContainer.isBackendUrlAllowed(enrollmentUrl)) {
+                                    message = "Backend URL does not match this build environment"
                                 } else {
                                     scope.launch {
                                         try {
@@ -139,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                             val enrolledConfig = GatewayConfig(
                                                 enrollmentUrl, enrollment.deviceId, enrollment.credentialKeyId,
-                                                signingKey.alias, configuredSenders,
+                                                signingKey.alias, emptySet(),
                                                 paymentProvider = enrollment.paymentProvider,
                                                 receivingBankAccountId = enrollment.receivingBankAccountId,
                                                 authorizedSubscriptionId = enrollment.receivingSubscriptionId,
@@ -183,6 +177,22 @@ class MainActivity : ComponentActivity() {
                         }
                         if (!smsGranted) Button(onClick = { permission.launch(Manifest.permission.RECEIVE_SMS) }) { Text("Grant payment SMS receive permission") }
                         Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
+                        Text(
+                            "Provider SMS configuration: ${when {
+                                config?.providerConfigurationValid == true -> "Active"
+                                (config?.providerConfigurationVersion ?: 0) > 0
+                                    && config?.providerEnabled == false -> "Disabled by Admin"
+                                else -> "Unavailable; sync required"
+                            }}",
+                        )
+                        if ((config?.providerConfigurationVersion ?: 0) > 0) {
+                            Text(
+                                "Authorized SMS sender IDs: ${config?.allowedSenderIds?.sorted()?.joinToString().orEmpty()}",
+                            )
+                            Text(
+                                "Currency: ${config?.providerCurrency} • Timezone: ${config?.providerTimezone}",
+                            )
+                        }
                     } }
                 }
                 if (config?.receivingBankAccountId != null) {
@@ -310,7 +320,6 @@ class MainActivity : ComponentActivity() {
                         app.clearLocalCredentials()
                         config = null
                         url = ""
-                        senderIds = ""
                         invitationToken = ""
                         pendingRotation = null
                         pendingEnrollmentKey = null

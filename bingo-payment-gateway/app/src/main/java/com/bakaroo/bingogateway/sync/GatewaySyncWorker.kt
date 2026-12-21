@@ -85,6 +85,14 @@ class GatewaySyncWorker(appContext: android.content.Context, params: WorkerParam
                     assignment.receivingSubscriptionId,
                     assignment.singleSimAuthorized,
                 )
+                container.applyServerProviderConfiguration(
+                    assignment.providerEnabled,
+                    assignment.authorizedSmsSenderIdentifiers,
+                    assignment.currency,
+                    assignment.providerTimezone,
+                    assignment.supportedParserVersion,
+                    assignment.providerConfigurationVersion,
+                )
                 val heartbeatAt = System.currentTimeMillis()
                 container.recordSuccessfulHeartbeat(heartbeatAt)
                 container.recordSuccessfulSync(heartbeatAt)

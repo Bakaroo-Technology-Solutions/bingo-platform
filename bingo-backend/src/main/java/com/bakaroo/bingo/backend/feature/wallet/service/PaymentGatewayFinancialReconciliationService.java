@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse.Category;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse.Finding;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -300,6 +301,41 @@ public class PaymentGatewayFinancialReconciliationService {
                 new CountAmount(openExceptions, eventExceptions.amount().add(claimConflicts.amount())));
 
         boolean hasDiscrepancies = findings.stream().anyMatch(finding -> finding.recordCount() > 0);
+        List<Category> categories = new ArrayList<>();
+        categories.add(category("RECEIVED_PAYMENTS", events));
+        categories.add(category("MATCHED_PAYMENTS", matches));
+        categories.add(category("VERIFIED_PAYMENTS", verified));
+        categories.add(category("COMPLETED_DEPOSITS", walletCredits));
+        categories.add(category("UNMATCHED_PAYMENTS", aggregate("""
+                select count(*) as record_count, coalesce(sum(amount),0.00) as amount
+                from payment_gateway_events
+                where payment_provider='TELEBIRR' and event_kind='PAYMENT'
+                  and transaction_direction='INCOMING' and ingestion_status='ACCEPTED'
+                  and matching_status='UNMATCHED' and provider_transaction_at>=?
+                  and provider_transaction_at<?
+                """, from, until)));
+        categories.add(category("PENDING_VERIFICATION", aggregate("""
+                select count(distinct d.id) as record_count,
+                       coalesce(sum(d.submitted_cash_amount),0.00) as amount
+                from deposit_claims d
+                where d.status='PENDING' and d.submitted_at>=? and d.submitted_at<?
+                  and exists (select 1 from deposit_payment_match_selections m
+                              where m.deposit_claim_id=d.id
+                                and m.matching_result in ('EXACT','MANUAL_LINK'))
+                  and not exists (select 1 from deposit_verification_attempts v
+                                  where v.deposit_claim_id=d.id and v.outcome='MATCHED')
+                """, from, until)));
+        categories.add(category("EXCEPTIONS",
+                new CountAmount(openExceptions, eventExceptions.amount().add(claimConflicts.amount()))));
+        categories.add(category("REVERSALS", aggregate("""
+                select count(*) as record_count, coalesce(sum(amount),0.00) as amount
+                from payment_gateway_events
+                where event_kind='REVERSAL' and provider_transaction_at>=? and provider_transaction_at<?
+                """, from, until)));
+        BigDecimal discrepancyAmount = findings.stream().map(Finding::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        categories.add(new Category("FINANCIAL_DISCREPANCIES", findings.stream()
+                .filter(finding -> finding.recordCount() > 0).count(), discrepancyAmount));
         String status = !providerCoverage ? "NO_PROVIDER_COVERAGE"
                 : hasDiscrepancies ? "DISCREPANCIES" : "RECONCILED";
         Instant generatedAt = Instant.now();
@@ -330,6 +366,13 @@ public class PaymentGatewayFinancialReconciliationService {
                 select id from payment_gateway_daily_reconciliation_reports where business_date=?
                 """, Long.class, java.sql.Date.valueOf(businessDate));
         jdbc.update("delete from payment_gateway_daily_reconciliation_findings where report_id=?", reportId);
+        for (Category category : categories) {
+            jdbc.update("""
+                    insert into payment_gateway_daily_reconciliation_findings
+                        (report_id, finding_code, record_count, amount)
+                    values (?, ?, ?, ?)
+                    """, reportId, "CATEGORY_" + category.code(), category.recordCount(), category.amount());
+        }
         for (Finding finding : findings) {
             if (finding.recordCount() > 0) {
                 jdbc.update("""
@@ -348,7 +391,7 @@ public class PaymentGatewayFinancialReconciliationService {
         return new PaymentGatewayDailyReconciliationResponse(reportId, businessDate, status, provider.count(),
                 events.count(), matches.count(), verified.count(), walletCredits.count(), ledger.count(),
                 openExceptions, provider.amount(), events.amount(), verified.amount(), walletCredits.amount(),
-                ledger.amount(), generatedAt, findings.stream().filter(f -> f.recordCount() > 0).toList());
+                ledger.amount(), generatedAt, categories, findings.stream().filter(f -> f.recordCount() > 0).toList());
     }
 
     @Transactional(readOnly = true)
@@ -367,24 +410,30 @@ public class PaymentGatewayFinancialReconciliationService {
                 result.getLong("open_exception_count"), result.getBigDecimal("provider_amount"),
                 result.getBigDecimal("gateway_amount"), result.getBigDecimal("verified_amount"),
                 result.getBigDecimal("wallet_credit_amount"), result.getBigDecimal("ledger_amount"),
-                result.getTimestamp("generated_at").toInstant(), List.of()) : null,
+                result.getTimestamp("generated_at").toInstant(), List.of(), List.of()) : null,
                 java.sql.Date.valueOf(businessDate));
         if (report == null) {
             throw new NotFoundException("PAYMENT_GATEWAY_RECONCILIATION_NOT_FOUND",
                     "No reconciliation report exists for that UTC business date");
         }
-        List<Finding> findings = jdbc.query("""
+        List<Finding> savedRows = jdbc.query("""
                 select finding_code, record_count, amount
                 from payment_gateway_daily_reconciliation_findings
                 where report_id=? order by finding_code
                 """, (row, index) -> new Finding(row.getString("finding_code"),
                 row.getLong("record_count"), row.getBigDecimal("amount")), report.reportId());
+        List<Category> categories = savedRows.stream()
+                .filter(row -> row.code().startsWith("CATEGORY_"))
+                .map(row -> new Category(row.code().substring("CATEGORY_".length()),
+                        row.recordCount(), row.amount())).toList();
+        List<Finding> findings = savedRows.stream()
+                .filter(row -> !row.code().startsWith("CATEGORY_")).toList();
         return new PaymentGatewayDailyReconciliationResponse(report.reportId(), report.businessDate(), report.status(),
                 report.providerEvidenceCount(), report.gatewayEventCount(), report.matchedDepositCount(),
                 report.verifiedDepositCount(), report.walletCreditCount(), report.ledgerEntryCount(),
                 report.openExceptionCount(), report.providerAmount(), report.gatewayAmount(),
                 report.verifiedAmount(), report.walletCreditAmount(), report.ledgerAmount(),
-                report.generatedAt(), findings);
+                report.generatedAt(), categories, findings);
     }
 
     private long count(String sql, Object... args) {
@@ -401,6 +450,10 @@ public class PaymentGatewayFinancialReconciliationService {
         if (amount.count() > 0) {
             findings.add(new Finding(code, amount.count(), amount.amount()));
         }
+    }
+
+    private static Category category(String code, CountAmount amount) {
+        return new Category(code, amount.count(), amount.amount());
     }
 
     private record CountAmount(long count, BigDecimal amount) {
