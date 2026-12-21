@@ -1440,6 +1440,9 @@ export interface PaymentGatewayDeviceResponse {
   displayName: string;
   paymentProvider: string;
   receivingBankAccountId: number | null;
+  assignmentVersion: number;
+  receivingSubscriptionId: number | null;
+  singleSimAuthorized: boolean;
   deviceStatus: string;
   credentialStatus: string;
   healthStatus: string;
@@ -1551,7 +1554,12 @@ export async function paymentGatewayExceptions() {
   return data;
 }
 
-export async function createPaymentGatewayInvitation(displayName: string, receivingBankAccountId: number) {
+export async function createPaymentGatewayInvitation(
+  displayName: string,
+  receivingBankAccountId: number,
+  receivingSubscriptionId: number | null,
+  singleSimAuthorized: boolean,
+) {
   const { data } = await http.post<{
     invitationIdentifier: string;
     enrollmentToken: string;
@@ -1559,12 +1567,29 @@ export async function createPaymentGatewayInvitation(displayName: string, receiv
     receivingBankAccountId: number;
     expiresAt: string;
     displayName: string;
+    receivingSubscriptionId: number | null;
+    singleSimAuthorized: boolean;
   }>("/api/v1/admin/payment-gateway/enrollments", {
     displayName,
     receivingBankAccountId,
     paymentProvider: "TELEBIRR",
+    receivingSubscriptionId,
+    singleSimAuthorized,
   });
   return data;
+}
+
+export async function updatePaymentGatewayAssignment(
+  deviceIdentifier: string,
+  receivingBankAccountId: number,
+  receivingSubscriptionId: number | null,
+  singleSimAuthorized: boolean,
+  reason: string,
+) {
+  await http.post(
+    `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/assignment`,
+    { receivingBankAccountId, receivingSubscriptionId, singleSimAuthorized, reason },
+  );
 }
 
 export async function updatePaymentGatewayDevice(

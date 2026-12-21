@@ -32,6 +32,10 @@ class GatewayApiTest {
         credentialKeyId = "a".repeat(64),
         signingKeyAlias = "synthetic-test-key",
         allowedSenderIds = setOf("TELEBIRR"),
+        paymentProvider = "TELEBIRR",
+        receivingBankAccountId = 42L,
+        authorizedSubscriptionId = 7L,
+        assignmentVersion = 3,
     )
     private val event = PaymentEvent(
         eventId = "event-test-01",
@@ -47,6 +51,8 @@ class GatewayApiTest {
         providerTimestampUtc = null,
         smsReceivedTimestampUtc = 1_700_000_000_000L,
         payerPhoneNumber = "+251911223344",
+        assignmentVersion = 3,
+        deviceSubscriptionId = 7L,
     )
 
     @Test
@@ -54,12 +60,12 @@ class GatewayApiTest {
         val captured = AtomicReference<Request>()
         val signedPayload = AtomicReference<Pair<String, ByteArray>>()
         val api = apiWith(
-            responseBody = """{"durablyAcceptedEventIds":["event-test-01"]}""",
+            responseBody = """{"durablyAcceptedEventIds":["event-test-01"],"results":[{"eventId":"event-test-01","status":"ACCEPTED"}]}""",
             onRequest = captured::set,
             onSigned = { alias, bytes -> signedPayload.set(alias to bytes) },
         )
 
-        assertEquals(setOf("event-test-01"), api.upload(listOf(event to payload)))
+        assertEquals(setOf("event-test-01"), api.upload(listOf(event to payload)).durablyAcceptedEventIds)
 
         val request = captured.get()
         assertEquals(null, request.header("Authorization"))
@@ -77,6 +83,8 @@ class GatewayApiTest {
         assertEquals(event.eventId, uploadedEvent.getString("eventId"))
         assertEquals("INCOMING", uploadedEvent.getString("transactionDirection"))
         assertEquals("+251911223344", uploadedEvent.getString("payerPhoneNumber"))
+        assertEquals(3, uploadedEvent.getInt("assignmentVersion"))
+        assertEquals(7L, uploadedEvent.getLong("deviceSubscriptionId"))
         val expectedBodyHash = MessageDigest.getInstance("SHA-256").digest(body.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         val canonical = String(signedPayload.get().second, StandardCharsets.UTF_8)
@@ -87,11 +95,47 @@ class GatewayApiTest {
 
     @Test
     fun rejectsAcknowledgementsForEventsThatWereNotSubmitted() {
-        val api = apiWith("""{"durablyAcceptedEventIds":["unexpected-event"]}""")
+        val api = apiWith("""{"durablyAcceptedEventIds":["unexpected-event"],"results":[]}""")
 
         assertThrows(IllegalStateException::class.java) {
             api.upload(listOf(event to payload))
         }
+    }
+
+    @Test
+    fun reportsPermanentAssignmentRejectionsForQuarantine() {
+        val api = apiWith(
+            """{"durablyAcceptedEventIds":[],"results":[{"eventId":"event-test-01","status":"REJECTED","errorCode":"GATEWAY_SIM_ASSIGNMENT_MISMATCH"}]}""",
+        )
+
+        assertEquals(
+            mapOf("event-test-01" to "GATEWAY_SIM_ASSIGNMENT_MISMATCH"),
+            api.upload(listOf(event to payload)).permanentRejections,
+        )
+    }
+
+    @Test
+    fun heartbeatReturnsTheCurrentAdminAssignedReceivingScope() {
+        val api = apiWith(
+            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false}""",
+        )
+
+        val assignment = api.heartbeat(org.json.JSONObject())
+
+        assertEquals(4, assignment.assignmentVersion)
+        assertEquals(43L, assignment.receivingBankAccountId)
+        assertEquals(7L, assignment.receivingSubscriptionId)
+    }
+
+    @Test
+    fun legacyQueuedPayloadWithoutAssignmentVersionIsNotSilentlyBound() {
+        val legacyPayload = """
+            {"providerReference":"SYNTHETIC-123","normalizedReference":"SYNTHETIC123",
+             "amount":"25.00","currency":"ETB","providerTimestampUtc":null,
+             "smsReceivedTimestampUtc":1700000000000}
+        """.trimIndent().toByteArray()
+
+        assertEquals(0, EventPayload.decode(legacyPayload).assignmentVersion)
     }
 
     @Test

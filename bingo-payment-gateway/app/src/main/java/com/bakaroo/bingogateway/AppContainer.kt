@@ -20,11 +20,30 @@ data class GatewayConfig(
     val signingKeyAlias: String,
     val allowedSenderIds: Set<String>,
     val credentialRevoked: Boolean = false,
+    val paymentProvider: String? = null,
+    val receivingBankAccountId: Long? = null,
+    val authorizedSubscriptionId: Long? = null,
+    val singleSimAuthorized: Boolean = false,
+    val assignmentVersion: Int = 0,
 ) {
     val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
         && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
         && signingKeyAlias.isNotBlank()
         && allowedSenderIds.isNotEmpty() && !credentialRevoked
+        && paymentProvider.equals("TELEBIRR", ignoreCase = true)
+        && receivingBankAccountId != null && receivingBankAccountId > 0
+        && assignmentVersion >= 0
+
+    val receivingAssignmentConfigured: Boolean get() =
+        assignmentVersion > 0 && ((authorizedSubscriptionId != null) xor singleSimAuthorized)
+
+    fun acceptsReceivingSubscription(subscriptionId: Long?): Boolean =
+        if (authorizedSubscriptionId != null) {
+            subscriptionId == authorizedSubscriptionId
+        } else {
+            singleSimAuthorized
+        }
+
 }
 
 class AppContainer(context: Context) {
@@ -56,6 +75,13 @@ class AppContainer(context: Context) {
                 keyAlias,
                 senders,
                 it.optBoolean("credentialRevoked", false),
+                it.optString("paymentProvider").takeIf(String::isNotBlank),
+                it.optLong("receivingBankAccountId").takeIf { accountId -> accountId > 0 },
+                if (it.isNull("authorizedSubscriptionId")) null
+                else it.optLong("authorizedSubscriptionId", -1L)
+                    .takeIf { subscriptionId -> subscriptionId >= 0 },
+                it.optBoolean("singleSimAuthorized", false),
+                it.optInt("assignmentVersion", 0),
             )
             if (loadedConfig.signingKeyAlias.isNotBlank()
                 && !crypto.hasSigningKey(loadedConfig.signingKeyAlias)) {
@@ -77,6 +103,16 @@ class AppContainer(context: Context) {
         require(config.credentialKeyId.matches(Regex("[0-9a-f]{64}"))) { "A registered device key is required" }
         require(config.signingKeyAlias.isNotBlank()) { "The Android Keystore signing key is unavailable" }
         require(crypto.hasSigningKey(config.signingKeyAlias)) { "The Android Keystore signing key is unavailable" }
+        require(config.paymentProvider.equals("TELEBIRR", ignoreCase = true)) {
+            "The backend must assign the TELEBIRR provider"
+        }
+        require(config.receivingBankAccountId != null && config.receivingBankAccountId > 0) {
+            "The backend must assign a receiving account"
+        }
+        require(config.assignmentVersion >= 0) { "Invalid receiving assignment version" }
+        require(config.authorizedSubscriptionId == null || config.authorizedSubscriptionId >= 0) {
+            "Invalid receiving subscription identifier"
+        }
         val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
         require(senders.isNotEmpty()) { "At least one provider sender ID must be configured" }
         persistConfig(config.copy(
@@ -85,6 +121,31 @@ class AppContainer(context: Context) {
             credentialRevoked = false,
         ))
         recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    fun applyServerAssignment(
+        assignmentVersion: Int,
+        paymentProvider: String,
+        receivingBankAccountId: Long,
+        receivingSubscriptionId: Long?,
+        singleSimAuthorized: Boolean,
+    ) {
+        val current = config() ?: return
+        require(assignmentVersion >= current.assignmentVersion) { "Stale receiving assignment response" }
+        require(paymentProvider.equals("TELEBIRR", ignoreCase = true) && receivingBankAccountId > 0L) {
+            "Invalid receiving assignment response"
+        }
+        require(receivingSubscriptionId == null || receivingSubscriptionId >= 0L) {
+            "Invalid receiving subscription identifier"
+        }
+        persistConfig(current.copy(
+            paymentProvider = paymentProvider,
+            receivingBankAccountId = receivingBankAccountId,
+            authorizedSubscriptionId = receivingSubscriptionId,
+            singleSimAuthorized = singleSimAuthorized,
+            assignmentVersion = assignmentVersion,
+        ))
+        recordDiagnostic("RECEIVING_ASSIGNMENT_REFRESHED")
     }
 
     fun markCredentialRevoked() {
@@ -157,6 +218,13 @@ class AppContainer(context: Context) {
     fun lastSuccessfulSync(): Long? =
         preferences.getLong("last_successful_sync_utc", -1L).takeIf { it >= 0L }
 
+    fun recordSuccessfulHeartbeat(atUtc: Long = System.currentTimeMillis()) {
+        preferences.edit { putLong("last_successful_heartbeat_utc", atUtc) }
+    }
+
+    fun lastSuccessfulHeartbeat(): Long? =
+        preferences.getLong("last_successful_heartbeat_utc", -1L).takeIf { it >= 0L }
+
     private fun persistConfig(config: GatewayConfig) {
         val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
         val json = JSONObject()
@@ -166,6 +234,11 @@ class AppContainer(context: Context) {
             .put("signingKeyAlias", config.signingKeyAlias)
             .put("allowedSenderIds", senders)
             .put("credentialRevoked", config.credentialRevoked)
+            .put("paymentProvider", config.paymentProvider)
+            .put("receivingBankAccountId", config.receivingBankAccountId)
+            .put("authorizedSubscriptionId", config.authorizedSubscriptionId)
+            .put("singleSimAuthorized", config.singleSimAuthorized)
+            .put("assignmentVersion", config.assignmentVersion)
             .toString()
             .toByteArray(Charsets.UTF_8)
         preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }

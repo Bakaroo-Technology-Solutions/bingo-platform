@@ -40,6 +40,13 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         // Android supplies all segments of this multipart SMS in the same PDU group.
         val body = messages.joinToString("") { it.messageBody.orEmpty() }
         if (body.isBlank()) return
+        val subscriptionId = intent.extras?.get(EXTRA_SUBSCRIPTION)?.let { value ->
+            when (value) {
+                is Long -> value
+                is Int -> value.toLong()
+                else -> null
+            }
+        }?.takeIf { it >= 0L }
         val receivedAt = messages.maxOfOrNull { it.timestampMillis }?.takeIf { it > 0 }
             ?: System.currentTimeMillis()
         val parsed = parserRegistry.parse(sender, body, receivedAt)
@@ -61,24 +68,48 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val fingerprint = app.crypto.fingerprint(payment.stableFingerprintMaterial())
+                val fingerprint = app.crypto.fingerprint(
+                    payment.stableFingerprintMaterial(config.receivingBankAccountId),
+                )
+                val subscriptionAuthorized = config.receivingAssignmentConfigured
+                    && config.acceptsReceivingSubscription(subscriptionId)
+                val exceptionCode = when {
+                    subscriptionAuthorized -> null
+                    !config.receivingAssignmentConfigured -> "RECEIVING_ASSIGNMENT_UNAVAILABLE"
+                    else -> "AMBIGUOUS_RECEIVING_SIM"
+                }
                 val record = PaymentEvent(UUID.randomUUID().toString(), fingerprint,
-                    app.crypto.encrypt(payment.toGatewayPayload().encode()), receivedAtUtc = System.currentTimeMillis())
+                    app.crypto.encrypt(payment.toGatewayPayload().copy(
+                        assignmentVersion = config.assignmentVersion,
+                        deviceSubscriptionId = subscriptionId,
+                    ).encode()),
+                    status = if (subscriptionAuthorized) "QUEUED" else "REVIEW_REQUIRED",
+                    receivedAtUtc = System.currentTimeMillis(),
+                    lastErrorCode = exceptionCode,
+                )
                 if (app.database.events().insert(record) != -1L) {
-                    val upload = OneTimeWorkRequestBuilder<GatewaySyncWorker>()
-                        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                        .build()
-                    WorkManager.getInstance(context).enqueueUniqueWork(
-                        GatewaySyncWorker.UPLOAD_WORK,
-                        ExistingWorkPolicy.APPEND_OR_REPLACE,
-                        upload,
-                    )
+                    if (subscriptionAuthorized) {
+                        val upload = OneTimeWorkRequestBuilder<GatewaySyncWorker>()
+                            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                            .build()
+                        WorkManager.getInstance(context).enqueueUniqueWork(
+                            GatewaySyncWorker.UPLOAD_WORK,
+                            ExistingWorkPolicy.APPEND_OR_REPLACE,
+                            upload,
+                        )
+                    } else {
+                        app.recordDiagnostic(exceptionCode ?: "RECEIVING_ASSIGNMENT_UNAVAILABLE")
+                    }
                 }
             } catch (_: Exception) {
                 app.recordDiagnostic("LOCAL_EVENT_STORE_FAILED")
                 android.util.Log.w("PaymentSmsReceiver", "PAYMENT_EVENT_LOCAL_STORE_FAILED")
             } finally { pending.finish() }
         }
+    }
+
+    private companion object {
+        const val EXTRA_SUBSCRIPTION = "subscription"
     }
 }

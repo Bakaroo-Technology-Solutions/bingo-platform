@@ -168,12 +168,40 @@ class PaymentMessageParsingTest {
     }
 
     @Test
-    fun productionRegistryHasNoTelebirrParserUntilVerifiedSamplesAreAvailable() {
-        assertFalse(PaymentMessageParserRegistry.production.hasProviderParsers)
-        assertEquals(
-            PaymentParserResult.Unrecognized,
-            PaymentMessageParserRegistry.production.parse("TELEBIRR", successfulFixture(), 8L),
+    fun productionRegistryParsesTheConfiguredIncomingTelebirrTemplateWithoutRetainingOtherFields() {
+        val result = PaymentMessageParserRegistry.production.parse("TEST-SENDER", telebirrFixture(), 8L)
+        assertTrue(result is PaymentParserResult.Parsed)
+        val event = (result as PaymentParserResult.Parsed).event
+
+        assertEquals("TEST-REF-123456", event.transactionReference)
+        assertEquals("TESTREF123456", event.normalizedTransactionReference)
+        assertEquals("1250.00", event.amount.toPlainString())
+        assertEquals("ETB", event.currency)
+        assertEquals("+251911223344", event.payerPhoneNumber)
+        assertEquals(Instant.parse("2026-04-15T09:30:00Z"), event.transactionTimestampUtc)
+        assertEquals(8L, event.smsReceivedAtUtc)
+        assertEquals("TELEBIRR", event.provider)
+        assertEquals("INCOMING", event.toGatewayPayload().transactionDirection)
+        assertNull(event.recipientIdentifier)
+    }
+
+    @Test
+    fun productionRegistryIgnoresOutgoingOtpBalanceAndPersonalMessages() {
+        val ignoredMessages = listOf(
+            "You have sent ETB 50.00 to Test Receiver. Transaction number is TEST-OUT-9." to
+                PaymentParserResult.Ignored(PaymentMessageClassification.OUTGOING_PAYMENT),
+            "Your current E-Money Account balance is ETB 500.00." to
+                PaymentParserResult.Ignored(PaymentMessageClassification.BALANCE_NOTIFICATION),
+            "Your OTP code is 123456." to
+                PaymentParserResult.Ignored(PaymentMessageClassification.AUTHENTICATION_MESSAGE),
+            "Hello, are we meeting today?" to PaymentParserResult.Unrecognized,
         )
+        ignoredMessages.forEach { (message, expected) ->
+            assertEquals(
+                expected,
+                PaymentMessageParserRegistry.production.parse("TEST-SENDER", message, 9L),
+            )
+        }
     }
 
     @Test
@@ -198,6 +226,17 @@ class PaymentMessageParsingTest {
             "ref=TEST-REF-123456; normalized=TESTREF123456; amount=1,250.00; currency=ETB; " +
             "direction=INCOMING; result=SUCCESS; reversal=false; payer=٠٩١١٢٢٣٣٤٤; " +
             "recipient=TEST-ACCOUNT; time=2026-04-15 12:30"
+
+    private fun telebirrFixture(): String = """
+        Dear Test Recipient
+        You have received ETB 1,250.00 from Test Sender
+        (0911 223 344) on 15/04/2026 12:30:00.
+        Your transaction number is TEST-REF-123456.
+        Your current E-Money Account balance is ETB 5,000.00.
+        To download your payment information please click this link : https://receipt.invalid/test
+        Thank you for using telebirr
+        Ethio telecom
+    """.trimIndent()
 
     private class SyntheticClassifier : PaymentMessageClassifier {
         override fun classify(sender: String?, message: String): PaymentMessageClassification =

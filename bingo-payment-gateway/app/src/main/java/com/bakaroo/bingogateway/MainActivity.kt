@@ -53,9 +53,10 @@ class MainActivity : ComponentActivity() {
         var pendingEnrollmentKey by remember { mutableStateOf(app.pendingEnrollmentKey()) }
         var confirmRotateCredential by remember { mutableStateOf(false) }
         var events by remember { mutableStateOf(emptyList<PaymentEvent>()) }
-        var counts by remember { mutableStateOf(intArrayOf(0, 0, 0, 0)) }
+        var counts by remember { mutableStateOf(intArrayOf(0, 0, 0, 0, 0)) }
         var lastEventDelivery by remember { mutableStateOf<Long?>(null) }
         var lastSuccessfulSync by remember { mutableStateOf(app.lastSuccessfulSync()) }
+        var lastSuccessfulHeartbeat by remember { mutableStateOf(app.lastSuccessfulHeartbeat()) }
         var diagnostic by remember { mutableStateOf(app.lastDiagnostic()) }
         var message by remember { mutableStateOf("") }
         var confirmClearCredentials by remember { mutableStateOf(false) }
@@ -64,10 +65,17 @@ class MainActivity : ComponentActivity() {
 
         suspend fun refresh() {
             val dao = app.database.events()
-            counts = intArrayOf(dao.totalCount(), dao.queuedCount(), dao.deliveredCount(), dao.failedCount())
+            counts = intArrayOf(
+                dao.totalCount(),
+                dao.queuedCount(),
+                dao.deliveredCount(),
+                dao.failedCount(),
+                dao.reviewRequiredCount(),
+            )
             events = dao.recent(30)
             lastEventDelivery = dao.lastDeliveredAt()
             lastSuccessfulSync = app.lastSuccessfulSync()
+            lastSuccessfulHeartbeat = app.lastSuccessfulHeartbeat()
             config = app.config()
             diagnostic = app.lastDiagnostic()
             smsGranted = ContextCompat.checkSelfPermission(
@@ -132,6 +140,11 @@ class MainActivity : ComponentActivity() {
                                             val enrolledConfig = GatewayConfig(
                                                 enrollmentUrl, enrollment.deviceId, enrollment.credentialKeyId,
                                                 signingKey.alias, configuredSenders,
+                                                paymentProvider = enrollment.paymentProvider,
+                                                receivingBankAccountId = enrollment.receivingBankAccountId,
+                                                authorizedSubscriptionId = enrollment.receivingSubscriptionId,
+                                                singleSimAuthorized = enrollment.singleSimAuthorized,
+                                                assignmentVersion = enrollment.assignmentVersion,
                                             )
                                             withContext(Dispatchers.IO) { app.saveConfig(enrolledConfig) }
                                             app.clearPendingEnrollmentKey(deleteKey = false)
@@ -172,19 +185,56 @@ class MainActivity : ComponentActivity() {
                         Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
                     } }
                 }
+                if (config?.receivingBankAccountId != null) {
+                    item {
+                        Card {
+                            Column(
+                                Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("Receiving account assignment", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "${config?.paymentProvider} • account ID ${config?.receivingBankAccountId}",
+                                )
+                                Text("Assignment version ${config?.assignmentVersion}")
+                                Text(
+                                    config?.authorizedSubscriptionId?.let { "Authorized SIM subscription ID: $it" }
+                                        ?: if (config?.singleSimAuthorized == true) {
+                                            "Administrator-authorized single-SIM device"
+                                        } else {
+                                            "No unambiguous receiving SIM assignment"
+                                        },
+                                )
+                                if (config?.receivingAssignmentConfigured != true) {
+                                    Text(
+                                        "Ask an Admin to assign a receiving SIM or explicitly authorize a single-SIM device. " +
+                                            "Events are held for review until this is configured.",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                } else {
+                                    Text("Receiving assignment is controlled by an Admin and refreshed by signed heartbeat.")
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Gateway status", style = MaterialTheme.typography.titleLarge)
+                        Text("Connection: ${if (isOnline()) "Online" else "Offline"}")
                         Text("Registration: ${when {
                             config?.credentialRevoked == true -> "CREDENTIAL REVOKED"
                             config?.configured == true -> "ENROLLED"
                             else -> "NOT PROVISIONED"
                         }}")
-                        Text("Network: ${if (isOnline()) "Online" else "Offline"}")
-                        Text("Events retained (30 days): ${counts[0]}   Queued: ${counts[1]}")
-                        Text("Delivered: ${counts[2]}   Queued with failures: ${counts[3]}")
+                        Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
+                        Text("App version: ${BuildConfig.VERSION_NAME}")
+                        Text("Received payment candidates: ${counts[0]}")
+                        Text("Pending upload: ${counts[1]}   Delivered: ${counts[2]}")
+                        Text("Failed delivery: ${counts[3]}   Review exceptions: ${counts[4]}")
                         Text("Last successful synchronization: ${lastSuccessfulSync?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Text("Last event delivery: ${lastEventDelivery?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
+                        Text("Last heartbeat: ${lastSuccessfulHeartbeat?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { enqueueSync(heartbeat = true); message = "Sync and heartbeat queued" }) { Text("Sync now") }
                             OutlinedButton(onClick = { enqueueSync(heartbeat = false); message = "Retry queued events" }) { Text("Retry queue") }

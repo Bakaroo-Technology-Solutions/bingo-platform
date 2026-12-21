@@ -57,4 +57,21 @@ class PaymentEventDaoTest {
             context.deleteDatabase(databaseName)
         }
     }
+
+    @Test fun receivingSimExceptionsRemainLocalAndAreNotQueuedForDelivery() = runBlocking {
+        val dao = db.events()
+        val exception = PaymentEvent(
+            "exception-event",
+            "exception-fingerprint",
+            byteArrayOf(1, 2, 3),
+            status = "REVIEW_REQUIRED",
+            receivedAtUtc = 10,
+            lastErrorCode = "AMBIGUOUS_RECEIVING_SIM",
+        )
+
+        assertNotEquals(-1L, dao.insert(exception))
+        assertEquals(1, dao.reviewRequiredCount())
+        assertEquals(0, dao.queuedCount())
+        assertEquals("AMBIGUOUS_RECEIVING_SIM", dao.recent(1).single().lastErrorCode)
+    }
 }

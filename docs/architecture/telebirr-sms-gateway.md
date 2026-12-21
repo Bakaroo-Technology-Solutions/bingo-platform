@@ -387,12 +387,13 @@ Endpoints live in the existing Spring Boot application. Device credentials are P
 
 ### Device operations
 
-- `POST /api/v1/admin/payment-gateway/enrollments` — Admin-only; creates a ten-minute invitation for an active Telebirr receiving account. Returns the random enrollment token only at creation; only its SHA-256 hash is stored.
-- `POST /api/v1/payment-gateway/enrollments` — accepts invitation token, device label/app version and a P-256 X.509 public key. Under a row lock, consumes the invitation once and returns the server device ID/key fingerprint; no private key is uploaded or returned.
+- `POST /api/v1/admin/payment-gateway/enrollments` — Admin-only; creates a ten-minute invitation for an active Telebirr receiving account and either an authorized subscription ID or explicit single-SIM authorization. Returns the random enrollment token only at creation; only its SHA-256 hash is stored.
+- `POST /api/v1/payment-gateway/enrollments` — accepts invitation token, device label/app version and a P-256 X.509 public key. Under a row lock, consumes the invitation once and returns the server device ID/key fingerprint and assignment version/SIM scope; no private key is uploaded or returned.
 - `GET /api/v1/admin/payment-gateway/devices` — Admin-only inventory with separate authorization/credential status and heartbeat-derived online/offline health.
 - `POST /api/v1/admin/payment-gateway/devices/{deviceId}/suspend|activate|revoke` — Admin-only lifecycle controls. Device changes and enrollment/rotation write immutable V118 audit rows.
-- `POST /api/v1/payment-gateway/devices/{deviceId}/heartbeat` — signed app version, pending queue count, connectivity, SMS permission, and last client sync. Backend receipt time is authoritative for heartbeat age.
-- `POST /api/v1/payment-gateway/devices/{deviceId}/events` and `.../events:batch` — individually signed events or a bounded batch. Provider/account scope is derived from the authenticated device, not caller-supplied account data. Batch responses include one `ACCEPTED`, `DUPLICATE`, `REJECTED`, `CONFLICT`, or `RETRY` result per item; only durable accepts/identical retries appear in `durablyAcceptedEventIds`.
+- `POST /api/v1/admin/payment-gateway/devices/{deviceId}/assignment` — Admin-only account/SIM reassignment with a required reason. Assignment history is versioned and audited; old events remain bound to their historical account.
+- `POST /api/v1/payment-gateway/devices/{deviceId}/heartbeat` — signed app version, pending queue count, connectivity, SMS permission, and last client sync; response includes the current assignment. Backend receipt time is authoritative for heartbeat age.
+- `POST /api/v1/payment-gateway/devices/{deviceId}/events` and `.../events:batch` — individually signed events or a bounded batch. Provider/account scope is derived from the authenticated device's assignment history, not caller-supplied account data. Each event binds an assignment version, SIM subscription ID when exposed by Android, and SMS-received time; mismatched SIMs or out-of-window versions are rejected. Batch responses include one `ACCEPTED`, `DUPLICATE`, `REJECTED`, `CONFLICT`, or `RETRY` result per item; only durable accepts/identical retries appear in `durablyAcceptedEventIds`.
 - `POST /api/v1/payment-gateway/devices/{deviceId}/credential:rotate` — current-key-signed P-256 key rotation. The old key is kept only for a five-minute recovery period to retry a lost rotation response.
 
 The immutable gateway audit table stores actor/system IDs and credential fingerprints, but no raw invitation token, private key, or SMS text. The request signing key is protected by Android Keystore; hardware-backed storage and hardware attestation are not guaranteed on every compatible device. MDM custody/attestation and physical-device behavior remain operational requirements.
@@ -413,7 +414,9 @@ The immutable gateway audit table stores actor/system IDs and credential fingerp
     "currency": "ETB",
     "providerTransactionTimestamp": "UTC-instant-or-null",
     "smsReceivedTimestamp": "UTC-instant",
-    "parserVersion": "telebirr-sms-v1"
+    "parserVersion": "telebirr-sms-v1",
+    "assignmentVersion": 1,
+    "deviceSubscriptionId": 7
   }]
 }
 ```

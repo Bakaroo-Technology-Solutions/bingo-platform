@@ -54,17 +54,35 @@ class GatewayEnrollmentApi(
                 "GATEWAY_ENROLLMENT_RESPONSE_TOO_LARGE",
             )
             val json = JSONObject(bytes.toString(Charsets.UTF_8))
-            val deviceId = json.getString("deviceIdentifier")
-            val keyId = json.getString("credentialKeyId")
+            val deviceId = json.optString("deviceIdentifier")
+            val keyId = json.optString("credentialKeyId")
+            val provider = json.optString("paymentProvider")
+            val receivingAccountId = json.optLong("receivingBankAccountId", -1L)
+            val assignmentVersion = json.optInt("assignmentVersion", 0)
+            val receivingSubscriptionId = if (json.isNull("receivingSubscriptionId")) null
+                else json.optLong("receivingSubscriptionId", -1L).takeIf { it >= 0L }
+            val singleSimAuthorized = json.optBoolean("singleSimAuthorized", false)
             if (!deviceId.matches(Regex("[0-9a-fA-F-]{36}")) || keyId != signingKey.keyId
-                || json.optString("status") != "ACTIVE") {
+                || json.optString("status") != "ACTIVE"
+                || !provider.equals("TELEBIRR", ignoreCase = true)
+                || receivingAccountId <= 0L || assignmentVersion < 1
+                || (receivingSubscriptionId != null) == singleSimAuthorized) {
                 throw IllegalStateException("GATEWAY_ENROLLMENT_RESPONSE_INVALID")
             }
-            EnrollmentResult(deviceId, keyId)
+            EnrollmentResult(deviceId, keyId, provider, receivingAccountId, assignmentVersion,
+                receivingSubscriptionId, singleSimAuthorized)
         }
     }
 
-    data class EnrollmentResult(val deviceId: String, val credentialKeyId: String)
+    data class EnrollmentResult(
+        val deviceId: String,
+        val credentialKeyId: String,
+        val paymentProvider: String,
+        val receivingBankAccountId: Long,
+        val assignmentVersion: Int,
+        val receivingSubscriptionId: Long?,
+        val singleSimAuthorized: Boolean,
+    )
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 16 * 1024L

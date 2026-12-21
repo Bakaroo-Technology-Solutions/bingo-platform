@@ -13,6 +13,8 @@ data class EventPayload(
     val eventKind: String = "PAYMENT",
     val transactionDirection: String = "INCOMING",
     val payerPhoneNumber: String? = null,
+    val assignmentVersion: Int = 0,
+    val deviceSubscriptionId: Long? = null,
 ) {
     fun encode(): ByteArray = JSONObject().put("providerReference", providerReference)
         .put("normalizedReference", normalizedReference).put("amount", amount).put("currency", currency)
@@ -22,6 +24,8 @@ data class EventPayload(
         .put("eventKind", eventKind)
         .put("transactionDirection", transactionDirection)
         .put("payerPhoneNumber", payerPhoneNumber ?: JSONObject.NULL)
+        .put("assignmentVersion", assignmentVersion)
+        .put("deviceSubscriptionId", deviceSubscriptionId ?: JSONObject.NULL)
         .toString().toByteArray(Charsets.UTF_8)
 
     companion object {
@@ -37,6 +41,8 @@ data class EventPayload(
                 it.optString("eventKind", "PAYMENT").ifBlank { "PAYMENT" },
                 it.optString("transactionDirection", "INCOMING").ifBlank { "INCOMING" },
                 if (it.isNull("payerPhoneNumber")) null else it.getString("payerPhoneNumber"),
+                it.optInt("assignmentVersion", 0),
+                if (it.isNull("deviceSubscriptionId")) null else it.getLong("deviceSubscriptionId"),
             )
         }
     }

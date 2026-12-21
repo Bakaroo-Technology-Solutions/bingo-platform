@@ -9,6 +9,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResult;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventSubmissionResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHeartbeatRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHeartbeatResponse;
 import com.bakaroo.bingo.backend.feature.wallet.security.GatewayDevicePrincipal;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayEnrollmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayEventService;
@@ -63,12 +64,12 @@ public class PaymentGatewayController {
 
     @PostMapping("/devices/{deviceIdentifier}/heartbeat")
     @PreAuthorize("hasRole('PAYMENT_GATEWAY')")
-    public void heartbeat(
+    public PaymentGatewayHeartbeatResponse heartbeat(
             @AuthenticationPrincipal GatewayDevicePrincipal principal,
             @PathVariable String deviceIdentifier,
             @Valid @RequestBody PaymentGatewayHeartbeatRequest request) {
         requirePathDevice(principal, deviceIdentifier);
-        eventService.acceptHeartbeat(principal, request);
+        return eventService.acceptHeartbeat(principal, request);
     }
 
     @PostMapping("/devices/{deviceIdentifier}/credential:rotate")

@@ -53,6 +53,7 @@ public class PaymentGatewayRequestAuthenticationService {
 
         GatewayRow device = jdbc.query("""
                 select id, device_identifier, receiving_bank_account_id, payment_provider,
+                       assignment_version, receiving_subscription_id, single_sim_authorized,
                        status, credential_key_id, credential_public_key, previous_credential_key_id,
                        previous_credential_public_key, previous_credential_expires_at
                 from payment_gateway_devices
@@ -65,7 +66,10 @@ public class PaymentGatewayRequestAuthenticationService {
                         result.getBytes("credential_public_key"), result.getString("previous_credential_key_id"),
                         result.getBytes("previous_credential_public_key"),
                         result.getTimestamp("previous_credential_expires_at") == null ? null
-                                : result.getTimestamp("previous_credential_expires_at").toInstant())
+                                : result.getTimestamp("previous_credential_expires_at").toInstant(),
+                        result.getInt("assignment_version"),
+                        result.getObject("receiving_subscription_id", Long.class),
+                        result.getBoolean("single_sim_authorized"))
                 : null, deviceIdentifier);
         boolean currentCredential = device != null
                 && MessageDigest.isEqual(bytes(device.keyId()), bytes(keyId));
@@ -104,7 +108,8 @@ public class PaymentGatewayRequestAuthenticationService {
         }
 
         return new GatewayDevicePrincipal(device.id(), device.deviceIdentifier(),
-                device.receivingBankAccountId(), device.paymentProvider(), device.keyId(), keyId);
+                device.receivingBankAccountId(), device.paymentProvider(), device.keyId(), keyId,
+                device.assignmentVersion(), device.receivingSubscriptionId(), device.singleSimAuthorized());
     }
 
     @Transactional
@@ -168,6 +173,7 @@ public class PaymentGatewayRequestAuthenticationService {
 
     private record GatewayRow(Long id, String deviceIdentifier, Long receivingBankAccountId,
             String paymentProvider, String status, String keyId, byte[] publicKey,
-            String previousKeyId, byte[] previousPublicKey, Instant previousExpiresAt) {
+            String previousKeyId, byte[] previousPublicKey, Instant previousExpiresAt,
+            int assignmentVersion, Long receivingSubscriptionId, boolean singleSimAuthorized) {
     }
 }

@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayExceptionActionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOverviewResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOperationalAlertResponse;
@@ -163,7 +164,7 @@ public class AdminPaymentGatewayController {
             @Valid @RequestBody PaymentGatewayProviderReportImportRequest request) {
         IdempotentResult<PaymentGatewayProviderReportImportResponse> result =
                 providerReportImport.importReport(principal.getUser(), request, idempotencyKey);
-        return ResponseEntity.status(result.status()).body(result.body());
+        return ResponseEntity.status(result.statusCode()).body(result.body());
     }
 
     @PostMapping("/devices/{deviceIdentifier}/suspend")
@@ -176,6 +177,13 @@ public class AdminPaymentGatewayController {
     public void activate(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String deviceIdentifier) {
         service.setDeviceStatus(principal, deviceIdentifier, "ACTIVE");
+    }
+
+    @PostMapping("/devices/{deviceIdentifier}/assignment")
+    public void updateAssignment(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String deviceIdentifier,
+            @Valid @RequestBody PaymentGatewayAssignmentRequest request) {
+        service.updateAssignment(principal, deviceIdentifier, request);
     }
 
     @PostMapping("/devices/{deviceIdentifier}/revoke")

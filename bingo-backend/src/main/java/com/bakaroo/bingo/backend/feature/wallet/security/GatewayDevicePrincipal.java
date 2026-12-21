@@ -6,5 +6,8 @@ public record GatewayDevicePrincipal(
         Long receivingBankAccountId,
         String paymentProvider,
         String credentialKeyId,
-        String authenticatedKeyId) {
+        String authenticatedKeyId,
+        int assignmentVersion,
+        Long receivingSubscriptionId,
+        boolean singleSimAuthorized) {
 }

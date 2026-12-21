@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEnrollmentRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEnrollmentResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationRequest;
@@ -47,6 +48,7 @@ public class PaymentGatewayEnrollmentService {
             BingoUserPrincipal principal,
             PaymentGatewayInvitationRequest request) {
         User actor = requireAdmin(principal);
+        requireSimAssignment(request.receivingSubscriptionId(), request.singleSimAuthorized());
         ReceivingAccount account = jdbc.query("""
                 select bank_name, currency, active
                 from deposit_receiving_bank_accounts
@@ -74,15 +76,19 @@ public class PaymentGatewayEnrollmentService {
         jdbc.update("""
                 insert into payment_gateway_enrollment_invitations
                     (invitation_identifier, token_hash, payment_provider, display_name, receiving_bank_account_id,
-                     expires_at, created_by_user_id, created_at)
-                values (?, ?, 'TELEBIRR', ?, ?, ?, ?, ?)
+                     receiving_subscription_id, single_sim_authorized, expires_at, created_by_user_id, created_at)
+                values (?, ?, 'TELEBIRR', ?, ?, ?, ?, ?, ?, ?)
                 """, invitationId, tokenHash, request.displayName().trim(), request.receivingBankAccountId(),
+                request.receivingSubscriptionId(), request.singleSimAuthorized(),
                 Timestamp.from(expiresAt), actor.getId(), Timestamp.from(now));
         writeAudit(null, actor.getId(), null, "INVITATION_CREATED", "TELEBIRR",
                 request.receivingBankAccountId(), null,
-                "{\"invitationIdentifier\":\"" + invitationId + "\"}", now);
+                "{\"invitationIdentifier\":\"" + invitationId + "\",\"receivingSubscriptionId\":"
+                        + request.receivingSubscriptionId() + ",\"singleSimAuthorized\":"
+                        + request.singleSimAuthorized() + "}", now);
         return new PaymentGatewayInvitationResponse(invitationId, enrollmentToken, "TELEBIRR",
-                request.receivingBankAccountId(), expiresAt, request.displayName().trim());
+                request.receivingBankAccountId(), expiresAt, request.displayName().trim(),
+                request.receivingSubscriptionId(), request.singleSimAuthorized());
     }
 
     @Transactional
@@ -99,15 +105,18 @@ public class PaymentGatewayEnrollmentService {
 
         Instant now = Instant.now();
         Invitation invitation = jdbc.query("""
-                    select id, payment_provider, display_name, receiving_bank_account_id,
-                           created_by_user_id, expires_at, used_at
+                    select id, invitation_identifier, payment_provider, display_name, receiving_bank_account_id,
+                           receiving_subscription_id, single_sim_authorized, created_by_user_id, expires_at, used_at
                     from payment_gateway_enrollment_invitations
                     where token_hash=?
                     for update
                     """, result -> result.next()
-                    ? new Invitation(result.getLong("id"), result.getString("payment_provider"),
-                            result.getString("display_name"),
-                            result.getLong("receiving_bank_account_id"), result.getLong("created_by_user_id"),
+                    ? new Invitation(result.getLong("id"), result.getString("invitation_identifier"),
+                            result.getString("payment_provider"), result.getString("display_name"),
+                            result.getLong("receiving_bank_account_id"),
+                            result.getObject("receiving_subscription_id", Long.class),
+                            result.getBoolean("single_sim_authorized"),
+                            result.getLong("created_by_user_id"),
                             result.getTimestamp("expires_at").toInstant(),
                             result.getTimestamp("used_at") == null ? null : result.getTimestamp("used_at").toInstant())
                     : null, sha256(rawToken));
@@ -139,13 +148,15 @@ public class PaymentGatewayEnrollmentService {
         try {
             jdbc.update("""
                     insert into payment_gateway_devices
-                        (device_identifier, display_name, payment_provider, receiving_bank_account_id, status,
+                        (device_identifier, display_name, payment_provider, receiving_bank_account_id,
+                         assignment_version, receiving_subscription_id, single_sim_authorized, status,
                          application_version, registered_at, credential_type, credential_key_id,
                          credential_fingerprint, credential_public_key, credential_generation,
                          registered_by_user_id, created_at, updated_at)
-                    values (?, ?, ?, ?, 'ACTIVE', ?, ?, 'EC_P256', ?, ?, ?, 1, ?, ?, ?)
+                    values (?, ?, ?, ?, 1, ?, ?, 'ACTIVE', ?, ?, 'EC_P256', ?, ?, ?, 1, ?, ?, ?)
                     """, deviceIdentifier, displayName, invitation.paymentProvider(),
-                    invitation.receivingBankAccountId(), request.applicationVersion().trim(),
+                    invitation.receivingBankAccountId(), invitation.receivingSubscriptionId(),
+                    invitation.singleSimAuthorized(), request.applicationVersion().trim(),
                     Timestamp.from(now), keyId, keyId, publicKey, invitation.createdByUserId(),
                     Timestamp.from(now), Timestamp.from(now));
             deviceId = jdbc.queryForObject("select last_insert_id()", Long.class);
@@ -163,11 +174,24 @@ public class PaymentGatewayEnrollmentService {
             throw invalidInvitation();
         }
 
-        writeAudit(deviceId, invitation.createdByUserId(), null, "DEVICE_REGISTERED",
+        jdbc.update("""
+                insert into payment_gateway_device_assignments
+                    (device_id, assignment_version, payment_provider, receiving_bank_account_id,
+                     receiving_subscription_id, single_sim_authorized, valid_from, changed_by_user_id, created_at)
+                values (?, 1, ?, ?, ?, ?, ?, ?, ?)
+                """, deviceId, invitation.paymentProvider(), invitation.receivingBankAccountId(),
+                invitation.receivingSubscriptionId(), invitation.singleSimAuthorized(),
+                Timestamp.from(now), invitation.createdByUserId(), Timestamp.from(now));
+
+        writeAudit(deviceId, null, "GATEWAY_ENROLLMENT", "DEVICE_REGISTERED",
                 invitation.paymentProvider(), invitation.receivingBankAccountId(), keyId,
-                "{\"applicationVersion\":\"" + safeJson(request.applicationVersion()) + "\"}", now);
+                "{\"invitationIdentifier\":\"" + invitation.invitationIdentifier()
+                        + "\",\"invitationCreatorUserId\":" + invitation.createdByUserId()
+                        + ",\"assignmentVersion\":1,\"applicationVersion\":\""
+                        + safeJson(request.applicationVersion()) + "\"}", now);
         return new PaymentGatewayEnrollmentResponse(deviceIdentifier, keyId,
-                invitation.paymentProvider(), invitation.receivingBankAccountId(), "ACTIVE");
+                invitation.paymentProvider(), invitation.receivingBankAccountId(), 1,
+                invitation.receivingSubscriptionId(), invitation.singleSimAuthorized(), "ACTIVE");
     }
 
     @Transactional(readOnly = true)
@@ -176,6 +200,7 @@ public class PaymentGatewayEnrollmentService {
         Instant onlineAfter = now.minus(Duration.ofMinutes(5));
         return jdbc.query("""
                 select device_identifier, display_name, payment_provider, receiving_bank_account_id,
+                       assignment_version, receiving_subscription_id, single_sim_authorized,
                        status, credential_type, credential_key_id, application_version, last_heartbeat_at,
                        last_successful_event_delivery_at, pending_event_count, registered_at, revoked_at
                 from payment_gateway_devices
@@ -190,6 +215,9 @@ public class PaymentGatewayEnrollmentService {
                     result.getString("display_name"),
                     result.getString("payment_provider"),
                     result.getLong("receiving_bank_account_id"),
+                    result.getInt("assignment_version"),
+                    result.getObject("receiving_subscription_id", Long.class),
+                    result.getBoolean("single_sim_authorized"),
                     status,
                     key == null ? "NOT_ENROLLED" : ("REVOKED".equals(status) ? "REVOKED" : "ACTIVE"),
                     heartbeat != null && heartbeat.toInstant().isAfter(onlineAfter) ? "ONLINE" : "OFFLINE",
@@ -200,6 +228,91 @@ public class PaymentGatewayEnrollmentService {
                     result.getTimestamp("registered_at").toInstant(),
                     result.getTimestamp("revoked_at") == null ? null : result.getTimestamp("revoked_at").toInstant());
         });
+    }
+
+    @Transactional
+    public void updateAssignment(
+            BingoUserPrincipal principal,
+            String deviceIdentifier,
+            PaymentGatewayAssignmentRequest request) {
+        User actor = requireAdmin(principal);
+        requireSimAssignment(request.receivingSubscriptionId(), request.singleSimAuthorized());
+        AssignmentForUpdate assignment = jdbc.query("""
+                select id, payment_provider, receiving_bank_account_id, assignment_version, status
+                from payment_gateway_devices
+                where device_identifier=?
+                for update
+                """, result -> result.next()
+                ? new AssignmentForUpdate(result.getLong("id"), result.getString("payment_provider"),
+                        result.getLong("receiving_bank_account_id"), result.getInt("assignment_version"),
+                        result.getString("status"))
+                : null, deviceIdentifier);
+        if (assignment == null) {
+            throw new NotFoundException("GATEWAY_DEVICE_NOT_FOUND", "Payment gateway device not found");
+        }
+        if ("REVOKED".equals(assignment.status())) {
+            throw new ConflictException("GATEWAY_DEVICE_REVOKED",
+                    "A revoked device cannot receive a new assignment");
+        }
+        if (assignment.version() == Integer.MAX_VALUE) {
+            throw new ConflictException("GATEWAY_ASSIGNMENT_VERSION_EXHAUSTED",
+                    "The gateway assignment version cannot be incremented");
+        }
+        ReceivingAccount account = jdbc.query("""
+                select bank_name, currency, active
+                from deposit_receiving_bank_accounts
+                where id=?
+                for update
+                """, result -> result.next()
+                ? new ReceivingAccount(result.getString("bank_name"), result.getString("currency"),
+                        result.getBoolean("active"))
+                : null, request.receivingBankAccountId());
+        if (account == null) {
+            throw new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
+        }
+        if (!account.active() || !"ETB".equals(account.currency())
+                || !"TELEBIRR".equalsIgnoreCase(account.bankName())) {
+            throw new ConflictException("GATEWAY_ACCOUNT_NOT_ELIGIBLE",
+                    "The selected active Telebirr receiving account cannot enroll a gateway");
+        }
+        int nextVersion = assignment.version() + 1;
+        Instant now = Instant.now();
+        int closed = jdbc.update("""
+                update payment_gateway_device_assignments
+                set valid_until=?
+                where device_id=? and assignment_version=? and valid_until is null
+                """, Timestamp.from(now), assignment.id(), assignment.version());
+        if (closed != 1) {
+            throw new ConflictException("GATEWAY_ASSIGNMENT_HISTORY_INVALID",
+                    "The current gateway assignment could not be safely closed");
+        }
+        int deviceUpdated = jdbc.update("""
+                update payment_gateway_devices
+                set receiving_bank_account_id=?, payment_provider='TELEBIRR', assignment_version=?,
+                    receiving_subscription_id=?, single_sim_authorized=?, updated_at=?
+                where id=? and assignment_version=?
+                """, request.receivingBankAccountId(), nextVersion, request.receivingSubscriptionId(),
+                request.singleSimAuthorized(), Timestamp.from(now), assignment.id(), assignment.version());
+        if (deviceUpdated != 1) {
+            throw new ConflictException("GATEWAY_ASSIGNMENT_CONCURRENT_CHANGE",
+                    "The gateway assignment changed before this update could be applied");
+        }
+        jdbc.update("""
+                insert into payment_gateway_device_assignments
+                    (device_id, assignment_version, payment_provider, receiving_bank_account_id,
+                     receiving_subscription_id, single_sim_authorized, valid_from, changed_by_user_id, created_at)
+                values (?, ?, 'TELEBIRR', ?, ?, ?, ?, ?, ?)
+                """, assignment.id(), nextVersion, request.receivingBankAccountId(),
+                request.receivingSubscriptionId(), request.singleSimAuthorized(),
+                Timestamp.from(now), actor.getId(), Timestamp.from(now));
+        writeAudit(assignment.id(), actor.getId(), null, "ACCOUNT_ASSIGNMENT_CHANGED",
+                "TELEBIRR", request.receivingBankAccountId(), null,
+                "{\"previousReceivingBankAccountId\":" + assignment.accountId()
+                        + ",\"previousAssignmentVersion\":" + assignment.version()
+                        + ",\"assignmentVersion\":" + nextVersion
+                        + ",\"receivingSubscriptionId\":" + request.receivingSubscriptionId()
+                        + ",\"singleSimAuthorized\":" + request.singleSimAuthorized()
+                        + ",\"reason\":\"" + safeJson(request.reason().trim()) + "\"}", now);
     }
 
     @Transactional
@@ -325,6 +438,13 @@ public class PaymentGatewayEnrollmentService {
         return actor;
     }
 
+    private void requireSimAssignment(Long subscriptionId, boolean singleSimAuthorized) {
+        if ((subscriptionId != null) == singleSimAuthorized) {
+            throw new BadRequestException("GATEWAY_SIM_ASSIGNMENT_REQUIRED",
+                    "Choose one receiving subscription ID or explicitly authorize a single-SIM device");
+        }
+    }
+
     private void writeAudit(Long deviceId, Long actorId, String actorSystem, String action, String provider,
             Long accountId, String fingerprint, String metadata, Instant occurredAt) {
         jdbc.update("""
@@ -384,11 +504,20 @@ public class PaymentGatewayEnrollmentService {
     private record ReceivingAccount(String bankName, String currency, boolean active) {
     }
 
-    private record Invitation(long id, String paymentProvider, String displayName, long receivingBankAccountId,
+    private record Invitation(long id, String invitationIdentifier, String paymentProvider, String displayName,
+            long receivingBankAccountId, Long receivingSubscriptionId, boolean singleSimAuthorized,
             Long createdByUserId, Instant expiresAt, Instant usedAt) {
     }
 
     private record DeviceForAudit(Long id, String provider, Long accountId, String status, String keyId,
             byte[] publicKey, String previousKeyId, Instant previousExpiresAt) {
+    }
+
+    private record AssignmentForUpdate(
+            Long id,
+            String provider,
+            Long accountId,
+            int version,
+            String status) {
     }
 }

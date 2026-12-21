@@ -36,18 +36,36 @@ class GatewaySyncWorker(appContext: android.content.Context, params: WorkerParam
                         container.recordDiagnostic("EVENT_DECRYPTION_FAILED")
                         return Result.failure()
                     }
+                    if (payload.assignmentVersion < 1) {
+                        dao.reviewRequired(event.eventId, "ASSIGNMENT_VERSION_MISSING")
+                        container.recordDiagnostic("QUEUED_EVENT_ASSIGNMENT_UNBOUND")
+                        continue
+                    }
                     payloads += event to payload
                 }
-                val acked = withContext(Dispatchers.IO) { GatewayApi(config).upload(payloads) }
+                if (payloads.isEmpty()) {
+                    processedBatches++
+                    continue
+                }
+                val upload = withContext(Dispatchers.IO) { GatewayApi(config).upload(payloads) }
                 val now = System.currentTimeMillis()
-                currentBatch.filter { it.eventId in acked }.forEach { dao.delivered(it.eventId, now) }
-                if (currentBatch.all { it.eventId in acked }) {
+                payloads.map { it.first }.filter { it.eventId in upload.durablyAcceptedEventIds }
+                    .forEach { dao.delivered(it.eventId, now) }
+                upload.permanentRejections.forEach { (eventId, code) ->
+                    dao.reviewRequired(eventId, code)
+                    container.recordDiagnostic("EVENT_REQUIRES_ADMIN_REVIEW")
+                }
+                if (upload.durablyAcceptedEventIds.isNotEmpty()
+                    && payloads.all { it.first.eventId in upload.durablyAcceptedEventIds }) {
                     container.recordSuccessfulSync(now)
                 }
-                currentBatch.filter { it.eventId !in acked }.forEach {
+                val unresolved = payloads.map { it.first }
+                    .filter { it.eventId !in upload.durablyAcceptedEventIds
+                        && it.eventId !in upload.permanentRejections }
+                unresolved.forEach {
                     dao.failedAttempt(it.eventId, "GATEWAY_ACK_PENDING")
                 }
-                if (currentBatch.any { it.eventId !in acked }) {
+                if (unresolved.isNotEmpty()) {
                     container.recordDiagnostic("GATEWAY_ACK_PENDING")
                     return Result.retry()
                 }
@@ -59,8 +77,17 @@ class GatewaySyncWorker(appContext: android.content.Context, params: WorkerParam
             }
             if (inputData.getBoolean(KEY_HEARTBEAT, false)) {
                 val body = heartbeat(container)
-                withContext(Dispatchers.IO) { GatewayApi(config).heartbeat(body) }
-                container.recordSuccessfulSync()
+                val assignment = withContext(Dispatchers.IO) { GatewayApi(config).heartbeat(body) }
+                container.applyServerAssignment(
+                    assignment.assignmentVersion,
+                    assignment.paymentProvider,
+                    assignment.receivingBankAccountId,
+                    assignment.receivingSubscriptionId,
+                    assignment.singleSimAuthorized,
+                )
+                val heartbeatAt = System.currentTimeMillis()
+                container.recordSuccessfulHeartbeat(heartbeatAt)
+                container.recordSuccessfulSync(heartbeatAt)
             }
             Result.success()
         } catch (e: GatewayHttpException) {

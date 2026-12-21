@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
   Dialog,
@@ -12,6 +13,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
@@ -45,6 +47,7 @@ import {
   retryPaymentGatewayMatching,
   updateDepositAutomationControl,
   updatePaymentGatewayDevice,
+  updatePaymentGatewayAssignment,
 } from "../../api/admin";
 import type {
   DepositClaimResponse,
@@ -205,8 +208,12 @@ function DevicePanel() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState("");
   const [deviceName, setDeviceName] = useState("");
+  const [subscriptionIdText, setSubscriptionIdText] = useState("");
+  const [singleSimAuthorized, setSingleSimAuthorized] = useState(true);
   const [invitation, setInvitation] = useState<Awaited<ReturnType<typeof createPaymentGatewayInvitation>> | null>(null);
   const [actionDevice, setActionDevice] = useState<PaymentGatewayDeviceResponse | null>(null);
+  const [assignmentDevice, setAssignmentDevice] = useState<PaymentGatewayDeviceResponse | null>(null);
+  const [assignmentReason, setAssignmentReason] = useState("");
   const [deviceAction, setDeviceAction] = useState<"suspend" | "activate" | "revoke" | null>(null);
   const [auditDevice, setAuditDevice] = useState<string | null>(null);
   const accounts = useQuery({
@@ -223,8 +230,27 @@ function DevicePanel() {
     enabled: auditDevice !== null,
   });
   const createInvitation = useMutation({
-    mutationFn: () => createPaymentGatewayInvitation(deviceName.trim(), Number(selectedAccount)),
+    mutationFn: () => createPaymentGatewayInvitation(
+      deviceName.trim(),
+      Number(selectedAccount),
+      subscriptionIdText.trim() ? Number(subscriptionIdText) : null,
+      singleSimAuthorized,
+    ),
     onSuccess: (response) => setInvitation(response),
+  });
+  const updateAssignment = useMutation({
+    mutationFn: () => updatePaymentGatewayAssignment(
+      assignmentDevice!.deviceIdentifier,
+      Number(selectedAccount),
+      subscriptionIdText.trim() ? Number(subscriptionIdText) : null,
+      singleSimAuthorized,
+      assignmentReason.trim(),
+    ),
+    onSuccess: async () => {
+      setAssignmentDevice(null);
+      setAssignmentReason("");
+      await client.invalidateQueries({ queryKey: ["payment-gateway-devices"] });
+    },
   });
   const updateDevice = useMutation({
     mutationFn: () => updatePaymentGatewayDevice(actionDevice!.deviceIdentifier, deviceAction!),
@@ -243,8 +269,14 @@ function DevicePanel() {
     setInvitation(null);
     setSelectedAccount("");
     setDeviceName("");
+    setSubscriptionIdText("");
+    setSingleSimAuthorized(true);
     createInvitation.reset();
   };
+  const subscriptionId = subscriptionIdText.trim() ? Number(subscriptionIdText) : null;
+  const validSimAssignment = subscriptionId === null
+    ? singleSimAuthorized
+    : Number.isSafeInteger(subscriptionId) && subscriptionId >= 0 && !singleSimAuthorized;
 
   return (
     <Stack spacing={2}>
@@ -273,7 +305,12 @@ function DevicePanel() {
                     <Typography fontWeight={600}>{device.displayName}</Typography>
                     <Typography variant="caption" color="text.secondary">{device.deviceIdentifier}</Typography>
                   </TableCell>
-                  <TableCell>{device.paymentProvider}<Typography display="block" variant="caption">#{device.receivingBankAccountId}</Typography></TableCell>
+                  <TableCell>{device.paymentProvider}<Typography display="block" variant="caption">
+                    #{device.receivingBankAccountId} · {t("Assignment")} {device.assignmentVersion}
+                    {device.receivingSubscriptionId == null
+                      ? device.singleSimAuthorized ? ` · ${t("Authorized single-SIM")}` : ""
+                      : ` · ${t("SIM")} ${device.receivingSubscriptionId}`}
+                  </Typography></TableCell>
                   <TableCell><Chip size="small" label={t(device.deviceStatus)} /></TableCell>
                   <TableCell><Chip size="small" label={t(device.credentialStatus)} /></TableCell>
                   <TableCell><Chip size="small" color={device.healthStatus === "ONLINE" ? "success" : "default"} label={t(device.healthStatus)} /></TableCell>
@@ -284,6 +321,16 @@ function DevicePanel() {
                   <TableCell>
                     <Stack direction="row" flexWrap="wrap">
                       <Button size="small" onClick={() => setAuditDevice(device.deviceIdentifier)}>{t("Audit history")}</Button>
+                      {device.deviceStatus !== "REVOKED" ? (
+                        <Button size="small" onClick={() => {
+                          setAssignmentDevice(device);
+                          setSelectedAccount(String(device.receivingBankAccountId ?? ""));
+                          setSubscriptionIdText(device.receivingSubscriptionId == null ? "" : String(device.receivingSubscriptionId));
+                          setSingleSimAuthorized(device.singleSimAuthorized);
+                          setAssignmentReason("");
+                          updateAssignment.reset();
+                        }}>{t("Change assignment")}</Button>
+                      ) : null}
                       {device.deviceStatus === "ACTIVE"
                         ? <Button size="small" color="warning" onClick={() => openAction(device, "suspend")}>{t("Suspend")}</Button>
                         : device.deviceStatus === "DISABLED"
@@ -328,6 +375,21 @@ function DevicePanel() {
                   ))}
                 </Select>
               </FormControl>
+              <TextField
+                label={t("Receiving SIM subscription ID")}
+                type="number"
+                value={subscriptionIdText}
+                onChange={(event) => {
+                  setSubscriptionIdText(event.target.value);
+                  if (event.target.value.trim()) setSingleSimAuthorized(false);
+                }}
+                inputProps={{ min: 0, step: 1 }}
+                helperText={t("Leave blank only when the authorized device has one SIM.")}
+              />
+              <FormControlLabel
+                control={<Checkbox checked={singleSimAuthorized} onChange={(event) => setSingleSimAuthorized(event.target.checked)} />}
+                label={t("Explicitly authorize single-SIM routing")}
+              />
               {accounts.isError ? <Alert severity="error">{getUserFacingErrorMessage(accounts.error) ?? t("Unable to load receiving accounts.")}</Alert> : null}
               {accounts.data?.length === 0 ? <Alert severity="info">{t("No receiving accounts are available for gateway assignment.")}</Alert> : null}
             </Stack>
@@ -335,9 +397,54 @@ function DevicePanel() {
         </DialogContent>
         <DialogActions>
           <Button onClick={closeInvitation}>{invitation ? t("Close") : t("Cancel")}</Button>
-          {!invitation ? <Button variant="contained" disabled={!selectedAccount || !deviceName.trim() || createInvitation.isPending} onClick={() => createInvitation.mutate()}>
+          {!invitation ? <Button variant="contained" disabled={!selectedAccount || !deviceName.trim() || !validSimAssignment || createInvitation.isPending} onClick={() => createInvitation.mutate()}>
             {createInvitation.isPending ? t("Creating...") : t("Generate invitation")}
           </Button> : null}
+        </DialogActions>
+      </Dialog>
+      <Dialog open={assignmentDevice !== null} onClose={() => setAssignmentDevice(null)} fullWidth maxWidth="sm">
+        <DialogTitle>{t("Change receiving assignment")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography>{assignmentDevice?.displayName}</Typography>
+            <FormControl fullWidth>
+              <InputLabel>{t("Receiving account")}</InputLabel>
+              <Select value={selectedAccount} label={t("Receiving account")} onChange={(event) => setSelectedAccount(event.target.value)}>
+                {(accounts.data ?? []).filter((account) => account.active && account.playerDepositsEnabled).map((account) => (
+                  <MenuItem key={account.id} value={String(account.id)}>
+                    {account.bankName} · {account.accountHolderName} · {account.maskedAccountNumber}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              label={t("Receiving SIM subscription ID")}
+              type="number"
+              value={subscriptionIdText}
+              onChange={(event) => {
+                setSubscriptionIdText(event.target.value);
+                if (event.target.value.trim()) setSingleSimAuthorized(false);
+              }}
+              inputProps={{ min: 0, step: 1 }}
+              helperText={t("Leave blank only when the authorized device has one SIM.")}
+            />
+            <FormControlLabel
+              control={<Checkbox checked={singleSimAuthorized} onChange={(event) => setSingleSimAuthorized(event.target.checked)} />}
+              label={t("Explicitly authorize single-SIM routing")}
+            />
+            <TextField label={t("Reason for assignment change")} value={assignmentReason}
+              onChange={(event) => setAssignmentReason(event.target.value)} required multiline inputProps={{ maxLength: 500 }} />
+            {updateAssignment.error ? <Alert severity="error">
+              {getUserFacingErrorMessage(updateAssignment.error) ?? t("Unable to update receiving assignment.")}
+            </Alert> : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAssignmentDevice(null)}>{t("Cancel")}</Button>
+          <Button variant="contained" disabled={!selectedAccount || !validSimAssignment || !assignmentReason.trim() || updateAssignment.isPending}
+            onClick={() => updateAssignment.mutate()}>
+            {updateAssignment.isPending ? t("Saving...") : t("Save assignment")}
+          </Button>
         </DialogActions>
       </Dialog>
       <Dialog open={actionDevice !== null} onClose={() => { setActionDevice(null); setDeviceAction(null); }}>

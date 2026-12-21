@@ -5,5 +5,8 @@ public record PaymentGatewayEnrollmentResponse(
         String credentialKeyId,
         String paymentProvider,
         Long receivingBankAccountId,
+        int assignmentVersion,
+        Long receivingSubscriptionId,
+        boolean singleSimAuthorized,
         String status) {
 }

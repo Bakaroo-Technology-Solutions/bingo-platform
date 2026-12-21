@@ -8,5 +8,16 @@ public record PaymentGatewayInvitationResponse(
         String paymentProvider,
         Long receivingBankAccountId,
         Instant expiresAt,
-        String displayName) {
+        String displayName,
+        Long receivingSubscriptionId,
+        boolean singleSimAuthorized) {
+
+    @Override
+    public String toString() {
+        return "PaymentGatewayInvitationResponse[invitationIdentifier=" + invitationIdentifier
+                + ", enrollmentToken=[REDACTED], paymentProvider=" + paymentProvider
+                + ", receivingBankAccountId=" + receivingBankAccountId + ", expiresAt=" + expiresAt
+                + ", displayName=" + displayName + ", receivingSubscriptionId="
+                + receivingSubscriptionId + ", singleSimAuthorized=" + singleSimAuthorized + "]";
+    }
 }

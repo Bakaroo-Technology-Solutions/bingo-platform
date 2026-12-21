@@ -146,6 +146,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
         jdbc.update("delete from payment_gateway_events where gateway_device_id in "
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
+        jdbc.update("delete from payment_gateway_device_assignments where device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_devices where registered_by_user_id=?", admin.getId());
         jdbc.update("delete from deposit_receiving_bank_accounts where id in (?,?)", accountId, otherAccountId);
         Set<Long> userIds = new java.util.HashSet<>(playerIds);
@@ -160,6 +162,16 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(invitationBody(accountId)))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", playerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        "displayName", "Invalid SIM assignment",
+                        "receivingBankAccountId", accountId,
+                        "paymentProvider", "TELEBIRR",
+                        "singleSimAuthorized", false))))
+                .andExpect(status().isBadRequest());
 
         JsonNode expired = issueInvitation();
         jdbc.update("update payment_gateway_enrollment_invitations set expires_at=? where invitation_identifier=?",
@@ -250,6 +262,23 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 signed.keyId(), signed.timestamp(), signed.nonce(), "AAAA");
         mockMvc.perform(gatewayRequest(invalidSignature, body)).andExpect(status().isUnauthorized());
 
+        String suspendedBody = eventBody(UUID.randomUUID().toString(), "SUSPENDED-" + runId);
+        SignedRequest suspendedRequest = signPost(path, suspendedBody, keys,
+                device.get("credentialKeyId").asText());
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/suspend")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(gatewayRequest(suspendedRequest, suspendedBody))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/activate")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+        String reactivatedBody = eventBody(UUID.randomUUID().toString(), "REACTIVATED-" + runId);
+        mockMvc.perform(gatewayRequest(
+                signPost(path, reactivatedBody, keys, device.get("credentialKeyId").asText()),
+                reactivatedBody))
+                .andExpect(status().isOk());
+
         String wrongAccountBody = eventBody(UUID.randomUUID().toString(), "OTHER-" + runId)
                 .replace("\"source\"", "\"receivingBankAccountId\":" + otherAccountId + ",\"source\"");
         SignedRequest wrongAccount = signPost(path, wrongAccountBody, keys, device.get("credentialKeyId").asText());
@@ -268,6 +297,11 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .header(PaymentGatewayAuthenticationFilter.DEVICE_HEADER, deviceId)
                 .header(PaymentGatewayAuthenticationFilter.KEY_ID_HEADER, device.get("credentialKeyId").asText()))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(post(path)
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/revoke")
                 .header("Authorization", adminToken))
@@ -276,6 +310,76 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 keys, device.get("credentialKeyId").asText());
         mockMvc.perform(gatewayRequest(afterRevocation, afterRevocation.body()))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void assignmentChangesRetainHistoryAndValidateQueuedEventsAgainstTheirOriginalSimAndAccount()
+            throws Exception {
+        JsonNode invitation = issueInvitation(accountId, 17L, false);
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events";
+
+        Instant beforeReassignment = Instant.now().minusSeconds(1);
+        ObjectNode oldAssignmentEvent = (ObjectNode) eventNode(
+                UUID.randomUUID().toString(), "OLD-ASSIGNMENT-" + runId);
+        oldAssignmentEvent.put("assignmentVersion", 1);
+        oldAssignmentEvent.put("deviceSubscriptionId", 17L);
+        oldAssignmentEvent.put("smsReceivedTimestamp", beforeReassignment.toString());
+
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/assignment")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        "receivingBankAccountId", otherAccountId,
+                        "receivingSubscriptionId", 22,
+                        "singleSimAuthorized", false,
+                        "reason", "Synthetic assignment change test"))))
+                .andExpect(status().isOk());
+
+        assertEquals(2, jdbc.queryForObject(
+                "select assignment_version from payment_gateway_devices where device_identifier=?",
+                Integer.class, deviceId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from payment_gateway_device_assignments "
+                        + "where device_id=(select id from payment_gateway_devices where device_identifier=?) "
+                        + "and assignment_version=1 and valid_until is not null",
+                Integer.class, deviceId));
+
+        String oldEventBody = objectMapper.writeValueAsString(oldAssignmentEvent);
+        assertEquals("ACCEPTED", submitSingle(path, oldEventBody, keys,
+                device.get("credentialKeyId").asText()));
+        assertEquals(accountId, jdbc.queryForObject(
+                "select receiving_bank_account_id from payment_gateway_events where event_identifier=?",
+                Long.class, oldAssignmentEvent.get("eventId").asText()));
+        assertEquals(17L, jdbc.queryForObject(
+                "select device_subscription_id from payment_gateway_events where event_identifier=?",
+                Long.class, oldAssignmentEvent.get("eventId").asText()));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from payment_gateway_audit_events where device_id="
+                        + "(select id from payment_gateway_devices where device_identifier=?) "
+                        + "and action='ACCOUNT_ASSIGNMENT_CHANGED' and actor_user_id=?",
+                Integer.class, deviceId, admin.getId()));
+
+        ObjectNode wrongSimEvent = (ObjectNode) eventNode(
+                UUID.randomUUID().toString(), "WRONG-SIM-" + runId);
+        wrongSimEvent.put("assignmentVersion", 2);
+        wrongSimEvent.put("deviceSubscriptionId", 17L);
+        String wrongSimResult = submitSingle(path, objectMapper.writeValueAsString(wrongSimEvent), keys,
+                device.get("credentialKeyId").asText());
+        assertEquals("REJECTED", wrongSimResult);
+        assertEquals(0, eventCount(wrongSimEvent.get("eventId").asText()));
+
+        ObjectNode wrongVersionEvent = (ObjectNode) eventNode(
+                UUID.randomUUID().toString(), "WRONG-VERSION-" + runId);
+        wrongVersionEvent.put("assignmentVersion", 1);
+        wrongVersionEvent.put("deviceSubscriptionId", 17L);
+        String wrongVersionResult = submitSingle(path,
+                objectMapper.writeValueAsString(wrongVersionEvent), keys,
+                device.get("credentialKeyId").asText());
+        assertEquals("REJECTED", wrongVersionResult);
+        assertEquals(0, eventCount(wrongVersionEvent.get("eventId").asText()));
     }
 
     @Test
@@ -293,6 +397,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         String conflictingIdBody = body.replace("25.00", "26.00");
         assertEquals("CONFLICT",
                 submitSingle(path, conflictingIdBody, keys, device.get("credentialKeyId").asText()));
+        ObjectNode conflictingSimBody = (ObjectNode) objectMapper.readTree(body);
+        conflictingSimBody.put("deviceSubscriptionId", 0L);
+        assertEquals("CONFLICT",
+                submitSingle(path, conflictingSimBody.toString(), keys, device.get("credentialKeyId").asText()));
         String duplicateReferenceBody = objectMapper.writeValueAsString(
                 eventNode(UUID.randomUUID().toString(), "ONE-" + runId));
         assertEquals("CONFLICT",
@@ -377,6 +485,35 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void rollsBackTheEventWhenMatchingOutboxPersistenceFails() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events";
+        String eventId = UUID.randomUUID().toString();
+        String body = objectMapper.writeValueAsString(eventNode(eventId, "ROLLBACK-" + runId));
+        String triggerName = "test_gateway_outbox_failure_" + UUID.randomUUID().toString().replace("-", "");
+
+        jdbc.execute("create trigger " + triggerName
+                + " before insert on payment_gateway_matching_outbox for each row "
+                + "signal sqlstate '45000' set message_text='forced test failure'");
+        try {
+            assertEquals("RETRY",
+                    submitSingle(path, body, keys, device.get("credentialKeyId").asText()));
+        } finally {
+            jdbc.execute("drop trigger if exists " + triggerName);
+        }
+
+        assertEquals(0, eventCount(eventId));
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where e.event_identifier=?
+                """, Integer.class, eventId));
+    }
+
+    @Test
     void matchingOutboxRecoversDurablyAcceptedEventsAfterAnInterruptedTrigger() throws Exception {
         JsonNode invitation = issueInvitation();
         KeyPair keys = newKeyPair();
@@ -415,7 +552,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         TestGateway gateway = registerGateway();
         String reference = "DEPOSIT-FIRST-" + runId;
         Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
-                player.getNormalizedPhone());
+                null);
         String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
                 player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
 
@@ -604,8 +741,14 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 {"applicationVersion":"0.1.0","pendingEventCount":0,"connectivity":"ONLINE",
                  "smsPermissionGranted":true,"lastSuccessfulSync":null}
                 """;
-        mockMvc.perform(gatewayRequest(signPost(heartbeatPath, heartbeat, rotatedKey, newKeyId), heartbeat))
-                .andExpect(status().isOk());
+        MvcResult heartbeatResponse = mockMvc.perform(
+                gatewayRequest(signPost(heartbeatPath, heartbeat, rotatedKey, newKeyId), heartbeat))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode assignment = objectMapper.readTree(heartbeatResponse.getResponse().getContentAsString());
+        assertEquals(1, assignment.get("assignmentVersion").asInt());
+        assertEquals(accountId.longValue(), assignment.get("receivingBankAccountId").asLong());
+        assertTrue(assignment.get("singleSimAuthorized").asBoolean());
         mockMvc.perform(gatewayRequest(signPost(heartbeatPath, heartbeat, originalKey, oldKeyId), heartbeat))
                 .andExpect(status().isOk());
     }
@@ -618,10 +761,15 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     private JsonNode issueInvitation() throws Exception {
+        return issueInvitation(accountId, null, true);
+    }
+
+    private JsonNode issueInvitation(Long receivingAccountId, Long subscriptionId, boolean singleSimAuthorized)
+            throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
                 .header("Authorization", adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(invitationBody(accountId)))
+                .content(invitationBody(receivingAccountId, subscriptionId, singleSimAuthorized)))
                 .andExpect(status().isOk())
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString());
@@ -703,6 +851,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .put("amount", amount)
                 .put("currency", "ETB")
                 .put("parserVersion", "test-v1");
+        event.put("assignmentVersion", 1);
         if (payerPhone == null) {
             event.putNull("payerPhoneNumber");
         } else {
@@ -800,10 +949,22 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     private String invitationBody(Long receivingAccountId) throws Exception {
-        return objectMapper.writeValueAsString(java.util.Map.of(
-                "displayName", "Gateway " + runId,
-                "receivingBankAccountId", receivingAccountId,
-                "paymentProvider", "TELEBIRR"));
+        return invitationBody(receivingAccountId, null, true);
+    }
+
+    private String invitationBody(Long receivingAccountId, Long subscriptionId, boolean singleSimAuthorized)
+            throws Exception {
+        ObjectNode invitation = objectMapper.createObjectNode()
+                .put("displayName", "Gateway " + runId)
+                .put("receivingBankAccountId", receivingAccountId)
+                .put("paymentProvider", "TELEBIRR")
+                .put("singleSimAuthorized", singleSimAuthorized);
+        if (subscriptionId == null) {
+            invitation.putNull("receivingSubscriptionId");
+        } else {
+            invitation.put("receivingSubscriptionId", subscriptionId);
+        }
+        return objectMapper.writeValueAsString(invitation);
     }
 
     private User saveUser(UserRole role, String label) {

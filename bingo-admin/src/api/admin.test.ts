@@ -10,6 +10,7 @@ import {
   paymentGatewayDevices,
   paymentGatewayEvents,
   createPaymentGatewayInvitation,
+  updatePaymentGatewayAssignment,
   resolvePaymentGatewayException,
   retryPaymentGatewayMatching,
   depositAutomationControl,
@@ -562,7 +563,8 @@ describe("admin API client", () => {
       sort: "receivedAt",
       direction: "desc",
     });
-    await createPaymentGatewayInvitation("Front Desk Phone", 17);
+    await createPaymentGatewayInvitation("Front Desk Phone", 17, null, true);
+    await updatePaymentGatewayAssignment("gateway-01", 18, 22, false, "Replacement company SIM");
     await resolvePaymentGatewayException("PAYMENT_EVENT", 8, "RESOLVED", "Reviewed evidence");
     await retryPaymentGatewayMatching(51);
     await depositAutomationControl();
@@ -585,7 +587,18 @@ describe("admin API client", () => {
       displayName: "Front Desk Phone",
       receivingBankAccountId: 17,
       paymentProvider: "TELEBIRR",
+      receivingSubscriptionId: null,
+      singleSimAuthorized: true,
     });
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/devices/gateway-01/assignment",
+      {
+        receivingBankAccountId: 18,
+        receivingSubscriptionId: 22,
+        singleSimAuthorized: false,
+        reason: "Replacement company SIM",
+      },
+    );
     expect(httpMock.post).toHaveBeenCalledWith(
       "/api/v1/admin/payment-gateway/exceptions/PAYMENT_EVENT/8/resolve",
       { action: "RESOLVED", reason: "Reviewed evidence" },

@@ -32,8 +32,9 @@ class GatewayEnrollmentApiTest {
     fun enrollmentSendsInvitationOnlyInHttpsJsonBody() {
         val deviceId = UUID.randomUUID().toString()
         val requestSeen = AtomicBoolean(false)
+        val receivingAccountId = 42L
         val client = fakeClient(
-            """{"deviceIdentifier":"$deviceId","credentialKeyId":"${signingKey.keyId}","status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$deviceId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":$receivingAccountId,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
         ) { request ->
             requestSeen.set(true)
             assertEquals("https", request.url.scheme)
@@ -52,7 +53,29 @@ class GatewayEnrollmentApiTest {
         )
 
         assertEquals(deviceId, result.deviceId)
+        assertEquals("TELEBIRR", result.paymentProvider)
+        assertEquals(receivingAccountId, result.receivingBankAccountId)
+        assertEquals(1, result.assignmentVersion)
+        assertTrue(result.singleSimAuthorized)
         assertTrue(requestSeen.get())
+    }
+
+    @Test
+    fun enrollmentRejectsResponseWithoutAnAuthorizedTelebirrReceivingAccount() {
+        val deviceId = UUID.randomUUID().toString()
+        val client = fakeClient(
+            """{"deviceIdentifier":"$deviceId","credentialKeyId":"${signingKey.keyId}","status":"ACTIVE"}""",
+        ) {}
+
+        assertThrows(IllegalStateException::class.java) {
+            GatewayEnrollmentApi(client).enroll(
+                "https://gateway.example.test",
+                "single-use-test-token",
+                "Test gateway",
+                "0.1.0",
+                signingKey,
+            )
+        }
     }
 
     @Test

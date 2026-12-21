@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventBatchResp
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResult;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHeartbeatRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHeartbeatResponse;
 import com.bakaroo.bingo.backend.feature.wallet.security.GatewayDevicePrincipal;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import jakarta.validation.ConstraintViolation;
@@ -79,15 +80,16 @@ public class PaymentGatewayEventService {
     private PaymentGatewayEventResult acceptOne(
             GatewayDevicePrincipal principal, PaymentGatewayEventRequest event) {
         long startedAt = System.nanoTime();
+        metrics.received();
         try {
             if (event == null) {
-                metrics.rejected();
+                recordRejected(principal);
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(null, "INVALID_EVENT");
             }
             Set<ConstraintViolation<PaymentGatewayEventRequest>> violations = validator.validate(event);
             if (!violations.isEmpty()) {
-                metrics.rejected();
+                recordRejected(principal);
                 if (violations.stream().anyMatch(this::isParsingViolation)) {
                     metrics.parsingFailure();
                 }
@@ -95,25 +97,25 @@ public class PaymentGatewayEventService {
             }
             if (!referenceNormalizer.canonicalize(event.providerTransactionReference())
                     .equals(event.normalizedTransactionReference())) {
-                metrics.rejected();
+                recordRejected(principal);
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(event.eventId(), "REFERENCE_NORMALIZATION_MISMATCH");
             }
             if ("PAYMENT".equals(event.eventKind()) && !"INCOMING".equals(event.transactionDirection())) {
-                metrics.rejected();
+                recordRejected(principal);
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(event.eventId(), "PAYMENT_NOT_INCOMING");
             }
             if (event.payerPhoneNumber() != null && !event.payerPhoneNumber().isBlank()
                     && !phoneFingerprints.isConfigured()) {
-                metrics.rejected();
+                recordRejected(principal);
                 return PaymentGatewayEventResult.rejected(event.eventId(), "PAYER_FINGERPRINT_UNAVAILABLE");
             }
             try {
                 PersistedEvent persisted = eventTransaction.execute(
                         status -> persist(principal, event));
                 if (persisted == null) {
-                    metrics.rejected();
+                    recordRejected(principal);
                     return PaymentGatewayEventResult.rejected(event.eventId(), "INGESTION_FAILED");
                 }
                 if (persisted.result().durablyAccepted()) {
@@ -124,22 +126,33 @@ public class PaymentGatewayEventService {
                     }
                 } else if ("CONFLICT".equals(persisted.result().status())) {
                     metrics.conflict();
+                    metrics.deviceDeliveryFailure(deviceIdentifier(principal));
                 } else {
                     metrics.rejected();
+                    metrics.deviceDeliveryFailure(deviceIdentifier(principal));
                 }
                 return persisted.result();
             } catch (DuplicateKeyException duplicate) {
-                PaymentGatewayEventResult result = resolveUniqueRace(principal, event);
-                recordMetric(result);
-                return result;
+                try {
+                    PaymentGatewayEventResult result = resolveUniqueRace(principal, event);
+                    recordMetric(result, principal);
+                    return result;
+                } catch (DataAccessException unavailable) {
+                    metrics.retryableFailure();
+                    metrics.deviceDeliveryFailure(deviceIdentifier(principal));
+                    log.warn("Payment gateway event {} could not be resolved after a uniqueness race; retry required",
+                            event.eventId());
+                    return PaymentGatewayEventResult.retry(event.eventId());
+                }
             } catch (RejectedEventException rejected) {
-                metrics.rejected();
+                recordRejected(principal);
                 return PaymentGatewayEventResult.rejected(event.eventId(), rejected.code());
             } catch (BadRequestException invalidPhone) {
-                metrics.rejected();
+                recordRejected(principal);
                 return PaymentGatewayEventResult.rejected(event.eventId(), "INVALID_PAYER_PHONE");
             } catch (DataAccessException unavailable) {
                 metrics.retryableFailure();
+                metrics.deviceDeliveryFailure(deviceIdentifier(principal));
                 log.warn("Payment gateway event {} could not be durably stored; retry required", event.eventId());
                 return PaymentGatewayEventResult.retry(event.eventId());
             }
@@ -150,7 +163,20 @@ public class PaymentGatewayEventService {
 
     private PersistedEvent persist(GatewayDevicePrincipal principal, PaymentGatewayEventRequest event) {
         requireCurrentDevice(principal);
-        if (!isReceivingAccountActive(principal.receivingBankAccountId())) {
+        Assignment assignment = findAssignment(principal.id(), event.assignmentVersion());
+        if (assignment == null) {
+            return new PersistedEvent(
+                    PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_ASSIGNMENT_VERSION_INVALID"));
+        }
+        if (!isAssignedAtEventTime(assignment, event)) {
+            return new PersistedEvent(
+                    PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_ASSIGNMENT_TIME_INVALID"));
+        }
+        if (!isAssignedSubscription(assignment, event.deviceSubscriptionId())) {
+            return new PersistedEvent(
+                    PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_SIM_ASSIGNMENT_MISMATCH"));
+        }
+        if (!isReceivingAccountActive(assignment.receivingBankAccountId())) {
             return new PersistedEvent(
                     PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_RECEIVING_ACCOUNT_INACTIVE"));
         }
@@ -160,7 +186,7 @@ public class PaymentGatewayEventService {
                 phoneFingerprints.create(event.payerPhoneNumber(), now);
         ExistingEvent existing = findExisting(event.eventId());
         if (existing != null) {
-            if (!sameDelivery(existing, principal, event, payerFingerprint)) {
+            if (!sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
                 return new PersistedEvent(
                         PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_EVENT_IDENTIFIER_CONFLICT"));
             }
@@ -174,7 +200,7 @@ public class PaymentGatewayEventService {
                   and normalized_transaction_reference=? and event_kind=?
                 for update
                 """, result -> result.next() ? result.getString(1) : null,
-                principal.paymentProvider(), principal.receivingBankAccountId(),
+                assignment.paymentProvider(), assignment.receivingBankAccountId(),
                 event.normalizedTransactionReference(), event.eventKind());
         if (conflictingReference != null) {
             Long existingEventId = jdbc.query("""
@@ -183,7 +209,7 @@ public class PaymentGatewayEventService {
                       and normalized_transaction_reference=? and event_kind=?
                     for update
                     """, result -> result.next() ? result.getLong(1) : null,
-                    principal.paymentProvider(), principal.receivingBankAccountId(),
+                    assignment.paymentProvider(), assignment.receivingBankAccountId(),
                     event.normalizedTransactionReference(), event.eventKind());
             if (existingEventId != null) {
                 recordConflictingPaymentReference(existingEventId);
@@ -195,16 +221,19 @@ public class PaymentGatewayEventService {
         jdbc.update("""
                 insert into payment_gateway_events
                     (event_identifier, gateway_device_id, payment_provider, receiving_bank_account_id,
+                     assignment_version, device_subscription_id,
                      provider_transaction_reference, normalized_transaction_reference, event_kind,
                      transaction_direction, payer_phone_fingerprint, payer_phone_fingerprint_key_id,
                      payer_phone_fingerprint_expires_at,
                      amount, currency, provider_transaction_at, sms_received_at, backend_received_at,
                      ingestion_status, parsing_status, matching_status, verification_status,
                      settlement_status, message_fingerprint, parser_version, created_at, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
                         'UNMATCHED', 'UNVERIFIED', 'UNKNOWN', ?, ?, ?, ?)
-                """, event.eventId(), principal.id(), principal.paymentProvider(),
-                principal.receivingBankAccountId(), event.providerTransactionReference().trim(),
+                """, event.eventId(), principal.id(), assignment.paymentProvider(),
+                assignment.receivingBankAccountId(), assignment.version(),
+                event.deviceSubscriptionId(),
+                event.providerTransactionReference().trim(),
                 event.normalizedTransactionReference(), event.eventKind(), event.transactionDirection(),
                 payerFingerprint == null ? null : payerFingerprint.value(),
                 payerFingerprint == null ? null : payerFingerprint.keyId(),
@@ -246,14 +275,29 @@ public class PaymentGatewayEventService {
     private PaymentGatewayEventResult resolveUniqueRace(
             GatewayDevicePrincipal principal, PaymentGatewayEventRequest event) {
         return eventTransaction.execute(status -> {
+            try {
+                requireCurrentDevice(principal);
+            } catch (RejectedEventException rejected) {
+                return PaymentGatewayEventResult.rejected(event.eventId(), rejected.code());
+            }
+            Assignment assignment = findAssignment(principal.id(), event.assignmentVersion());
+            if (assignment == null) {
+                return PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_ASSIGNMENT_VERSION_INVALID");
+            }
+            if (!isAssignedAtEventTime(assignment, event)) {
+                return PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_ASSIGNMENT_TIME_INVALID");
+            }
+            if (!isAssignedSubscription(assignment, event.deviceSubscriptionId())) {
+                return PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_SIM_ASSIGNMENT_MISMATCH");
+            }
             ExistingEvent existing = findExisting(event.eventId());
             if (existing != null) {
                 PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint =
                         phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
-                if (sameDelivery(existing, principal, event, payerFingerprint)) {
+                if (sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
+                    markSuccessfulDelivery(principal, Instant.now());
                     return PaymentGatewayEventResult.duplicate(event.eventId());
                 }
-                recordConflictingPaymentReference(existing.id());
                 return PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_EVENT_IDENTIFIER_CONFLICT");
             }
             Long eventWithReference = jdbc.query("""
@@ -262,7 +306,7 @@ public class PaymentGatewayEventService {
                       and normalized_transaction_reference=? and event_kind=?
                     for update
                     """, result -> result.next() ? result.getLong(1) : null,
-                    principal.paymentProvider(), principal.receivingBankAccountId(),
+                    assignment.paymentProvider(), assignment.receivingBankAccountId(),
                     event.normalizedTransactionReference(), event.eventKind());
             if (eventWithReference != null) {
                 recordConflictingPaymentReference(eventWithReference);
@@ -301,24 +345,37 @@ public class PaymentGatewayEventService {
                 """, paymentEventId);
     }
 
-    private void recordMetric(PaymentGatewayEventResult result) {
+    private void recordMetric(PaymentGatewayEventResult result, GatewayDevicePrincipal principal) {
         if ("DUPLICATE".equals(result.status())) {
             metrics.duplicate();
         } else if ("CONFLICT".equals(result.status())) {
             metrics.conflict();
+            metrics.deviceDeliveryFailure(deviceIdentifier(principal));
         } else {
             metrics.rejected();
+            metrics.deviceDeliveryFailure(deviceIdentifier(principal));
         }
+    }
+
+    private void recordRejected(GatewayDevicePrincipal principal) {
+        metrics.rejected();
+        metrics.deviceDeliveryFailure(deviceIdentifier(principal));
+    }
+
+    private String deviceIdentifier(GatewayDevicePrincipal principal) {
+        return principal == null ? null : principal.deviceIdentifier();
     }
 
     private boolean isParsingViolation(ConstraintViolation<PaymentGatewayEventRequest> violation) {
         return Set.of("eventKind", "providerTransactionReference", "normalizedTransactionReference",
-                "transactionDirection", "amount", "currency", "parserVersion", "messageFingerprint")
+                "transactionDirection", "amount", "currency", "parserVersion", "messageFingerprint",
+                "assignmentVersion")
                 .contains(violation.getPropertyPath().toString());
     }
 
     @Transactional
-    public void acceptHeartbeat(GatewayDevicePrincipal principal, PaymentGatewayHeartbeatRequest heartbeat) {
+    public PaymentGatewayHeartbeatResponse acceptHeartbeat(
+            GatewayDevicePrincipal principal, PaymentGatewayHeartbeatRequest heartbeat) {
         try {
             requireCurrentDevice(principal);
         } catch (RejectedEventException rejected) {
@@ -336,6 +393,9 @@ public class PaymentGatewayEventService {
             throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
                     "GATEWAY_DEVICE_NOT_ACTIVE", "The gateway device is not active");
         }
+        return new PaymentGatewayHeartbeatResponse(principal.assignmentVersion(), principal.paymentProvider(),
+                principal.receivingBankAccountId(), principal.receivingSubscriptionId(),
+                principal.singleSimAuthorized());
     }
 
     private void requireCurrentDevice(GatewayDevicePrincipal principal) {
@@ -343,20 +403,57 @@ public class PaymentGatewayEventService {
             throw new RejectedEventException("GATEWAY_DEVICE_NOT_ACTIVE");
         }
         DeviceState current = jdbc.query("""
-                select status, credential_key_id, receiving_bank_account_id, payment_provider
+                select status, credential_key_id, receiving_bank_account_id, payment_provider,
+                       assignment_version, receiving_subscription_id, single_sim_authorized
                 from payment_gateway_devices
                 where id=?
                 for update
                 """, result -> result.next()
                 ? new DeviceState(result.getString("status"), result.getString("credential_key_id"),
-                        result.getLong("receiving_bank_account_id"), result.getString("payment_provider"))
+                        result.getLong("receiving_bank_account_id"), result.getString("payment_provider"),
+                        result.getInt("assignment_version"),
+                        result.getObject("receiving_subscription_id", Long.class),
+                        result.getBoolean("single_sim_authorized"))
                 : null, principal.id());
         if (current == null || !"ACTIVE".equals(current.status())
                 || !Objects.equals(principal.credentialKeyId(), current.keyId())
                 || !Objects.equals(principal.receivingBankAccountId(), current.accountId())
-                || !Objects.equals(principal.paymentProvider(), current.provider())) {
+                || !Objects.equals(principal.paymentProvider(), current.provider())
+                || principal.assignmentVersion() != current.assignmentVersion()
+                || !Objects.equals(principal.receivingSubscriptionId(), current.receivingSubscriptionId())
+                || principal.singleSimAuthorized() != current.singleSimAuthorized()) {
             throw new RejectedEventException("GATEWAY_DEVICE_NOT_ACTIVE");
         }
+    }
+
+    private Assignment findAssignment(Long deviceId, int version) {
+        return jdbc.query("""
+                select assignment_version, payment_provider, receiving_bank_account_id,
+                       receiving_subscription_id, single_sim_authorized, valid_from, valid_until
+                from payment_gateway_device_assignments
+                where device_id=? and assignment_version=?
+                """, result -> result.next()
+                ? new Assignment(result.getInt("assignment_version"), result.getString("payment_provider"),
+                        result.getLong("receiving_bank_account_id"),
+                        result.getObject("receiving_subscription_id", Long.class),
+                        result.getBoolean("single_sim_authorized"),
+                        result.getTimestamp("valid_from").toInstant(),
+                        instant(result.getTimestamp("valid_until")))
+                : null, deviceId, version);
+    }
+
+    private boolean isAssignedAtEventTime(Assignment assignment, PaymentGatewayEventRequest event) {
+        Instant receivedAt = event.smsReceivedTimestamp();
+        return !receivedAt.isBefore(assignment.validFrom())
+                && (assignment.validUntil() == null || receivedAt.isBefore(assignment.validUntil()))
+                && !receivedAt.isAfter(Instant.now().plus(5, ChronoUnit.MINUTES));
+    }
+
+    private boolean isAssignedSubscription(Assignment assignment, Long deviceSubscriptionId) {
+        if (assignment.receivingSubscriptionId() != null) {
+            return Objects.equals(assignment.receivingSubscriptionId(), deviceSubscriptionId);
+        }
+        return assignment.singleSimAuthorized();
     }
 
     private boolean isReceivingAccountActive(Long accountId) {
@@ -372,6 +469,7 @@ public class PaymentGatewayEventService {
     private ExistingEvent findExisting(String eventId) {
         return jdbc.query("""
                 select id, gateway_device_id, payment_provider, receiving_bank_account_id,
+                       assignment_version, device_subscription_id,
                        provider_transaction_reference, normalized_transaction_reference, event_kind,
                        transaction_direction, payer_phone_fingerprint, payer_phone_fingerprint_key_id,
                        amount, currency, provider_transaction_at, sms_received_at, message_fingerprint,
@@ -383,6 +481,8 @@ public class PaymentGatewayEventService {
                 ? new ExistingEvent(result.getLong("id"), result.getLong("gateway_device_id"),
                         result.getString("payment_provider"),
                         result.getLong("receiving_bank_account_id"),
+                        result.getInt("assignment_version"),
+                        result.getObject("device_subscription_id", Long.class),
                         result.getString("provider_transaction_reference"),
                         result.getString("normalized_transaction_reference"), result.getString("event_kind"),
                         result.getString("transaction_direction"),
@@ -396,11 +496,15 @@ public class PaymentGatewayEventService {
     }
 
     private boolean sameDelivery(ExistingEvent existing, GatewayDevicePrincipal principal,
+            Assignment assignment,
             PaymentGatewayEventRequest event,
             PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint) {
         return Objects.equals(existing.deviceId(), principal.id())
-                && Objects.equals(existing.provider(), principal.paymentProvider())
-                && Objects.equals(existing.accountId(), principal.receivingBankAccountId())
+                && Objects.equals(existing.provider(), assignment.paymentProvider())
+                && Objects.equals(existing.accountId(), assignment.receivingBankAccountId())
+                && existing.assignmentVersion() == assignment.version()
+                && Objects.equals(existing.deviceSubscriptionId(), event.deviceSubscriptionId())
+                && event.assignmentVersion() == assignment.version()
                 && Objects.equals(existing.reference(), event.providerTransactionReference().trim())
                 && Objects.equals(existing.normalizedReference(), event.normalizedTransactionReference())
                 && Objects.equals(existing.eventKind(), event.eventKind())
@@ -432,10 +536,17 @@ public class PaymentGatewayEventService {
         return value == null ? null : value.toInstant();
     }
 
-    private record DeviceState(String status, String keyId, Long accountId, String provider) {
+    private record DeviceState(String status, String keyId, Long accountId, String provider,
+            int assignmentVersion, Long receivingSubscriptionId, boolean singleSimAuthorized) {
     }
 
-    private record ExistingEvent(Long id, Long deviceId, String provider, Long accountId, String reference,
+    private record Assignment(int version, String paymentProvider, Long receivingBankAccountId,
+            Long receivingSubscriptionId, boolean singleSimAuthorized, Instant validFrom, Instant validUntil) {
+    }
+
+    private record ExistingEvent(Long id, Long deviceId, String provider, Long accountId, int assignmentVersion,
+            Long deviceSubscriptionId,
+            String reference,
             String normalizedReference, String eventKind, String direction, String payerPhoneFingerprint,
             String payerPhoneFingerprintKeyId, BigDecimal amount, String currency, Instant providerAt,
             Instant smsAt, String fingerprint, String parserVersion) {

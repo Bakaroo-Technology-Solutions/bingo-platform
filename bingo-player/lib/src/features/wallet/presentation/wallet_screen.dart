@@ -16,6 +16,7 @@ import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_withdrawal_storage.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
 import 'package:bingo_player/src/features/wallet/domain/deposit_validation.dart';
+import 'package:bingo_player/src/features/wallet/domain/telebirr_deposit_sms_parser.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
@@ -90,6 +91,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   Timer? _walletRefreshTimer;
   bool _isWalletVisible = false;
   bool _isAppActive = true;
+  bool _skipNextBalanceRefresh = false;
   int _selectedTabIndex = 0;
   late final TabController _tabController = TabController(
     length: 4,
@@ -125,7 +127,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     final isVisible = TickerMode.valuesOf(context).enabled;
     if (isVisible && !_isWalletVisible) {
       _isWalletVisible = true;
-      _refreshWalletData();
+      if (_skipNextBalanceRefresh) {
+        _skipNextBalanceRefresh = false;
+      } else {
+        _refreshWalletData();
+      }
       unawaited(_refreshCurrentProfile());
     } else if (!isVisible) {
       _isWalletVisible = false;
@@ -149,8 +155,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     super.dispose();
   }
 
-  void _refreshWalletData() {
-    ref.invalidate(walletBalanceProvider);
+  void _refreshWalletData({bool refreshBalance = true}) {
+    if (refreshBalance) ref.invalidate(walletBalanceProvider);
     ref.invalidate(walletTransactionsProvider(_transactionPage));
     ref.invalidate(walletDepositsProvider(_depositPage));
     ref.invalidate(walletTransfersProvider);
@@ -159,18 +165,23 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   }
 
   Future<void> _openDepositSubmission() async {
+    _skipNextBalanceRefresh = true;
     final submitted = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const DepositSubmissionScreen()),
     );
+    _skipNextBalanceRefresh = false;
     if (submitted == true && mounted) {
-      _refreshWalletData();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.depositSubmissionReceived,
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _refreshWalletData(refreshBalance: false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)!.depositSubmissionReceived,
+            ),
           ),
-        ),
-      );
+        );
+      });
     }
   }
 
@@ -359,6 +370,10 @@ class DepositSubmissionScreen extends ConsumerStatefulWidget {
       _DepositSubmissionScreenState();
 }
 
+enum _DepositEntryMethod { pasteSms, manual }
+
+enum _DepositSmsParseState { none, complete, partial, failed }
+
 class _DepositSubmissionScreenState
     extends ConsumerState<DepositSubmissionScreen> {
   bool _restoringPendingDeposit = true;
@@ -366,10 +381,18 @@ class _DepositSubmissionScreenState
   bool _pendingDepositRestoreStarted = false;
   bool _submittingDeposit = false;
   int? _selectedReceivingAccountId;
+  _DepositEntryMethod _entryMethod = _DepositEntryMethod.pasteSms;
+  _DepositSmsParseState _smsParseState = _DepositSmsParseState.none;
+  bool _hasParsedValues = false;
+  bool _parsedValuesEdited = false;
+  bool _clearingSmsInput = false;
+  bool _updatingExtractedFields = false;
+  String? _parsedAmount;
+  String? _parsedReference;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
   final _depositReferenceController = TextEditingController();
-  final _depositPayerPhoneController = TextEditingController();
+  final _depositSmsController = TextEditingController();
   DepositRequest? _pendingDeposit;
   String? _pendingDepositIdempotencyKey;
   bool _depositOutcomeUnknown = false;
@@ -379,6 +402,8 @@ class _DepositSubmissionScreenState
   @override
   void initState() {
     super.initState();
+    _depositAmountController.addListener(_handleParsedValueEdit);
+    _depositReferenceController.addListener(_handleParsedValueEdit);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final userId = ref.read(authSessionControllerProvider).session?.user.id;
@@ -397,12 +422,6 @@ class _DepositSubmissionScreenState
   Future<void> _restorePendingDeposit(int userId) async {
     if (_pendingDepositRestoreStarted) return;
     _pendingDepositRestoreStarted = true;
-    final registeredPhone = ref
-        .read(authSessionControllerProvider)
-        .session
-        ?.user
-        .phoneNumber
-        .trim();
     setState(() {
       _restoringPendingDeposit = true;
       _pendingDepositRestoreFailed = false;
@@ -418,13 +437,10 @@ class _DepositSubmissionScreenState
         _pendingDepositIdempotencyKey = pending?.idempotencyKey;
         _depositOutcomeUnknown = pending != null;
         if (pending != null) {
+          _entryMethod = _DepositEntryMethod.manual;
           _depositAmountController.text = pending.request.submittedCashAmount
               .toString();
           _depositReferenceController.text = pending.request.telebirrReference;
-          _depositPayerPhoneController.text =
-              pending.request.payerPhoneNumber ?? '';
-        } else if (registeredPhone != null && registeredPhone.isNotEmpty) {
-          _depositPayerPhoneController.text = registeredPhone;
         }
       });
     } catch (_) {
@@ -446,15 +462,100 @@ class _DepositSubmissionScreenState
   void dispose() {
     _depositAmountController.dispose();
     _depositReferenceController.dispose();
-    _depositPayerPhoneController.dispose();
+    _depositSmsController.dispose();
     super.dispose();
+  }
+
+  void _handleParsedValueEdit() {
+    if (_updatingExtractedFields) return;
+    if (_hasParsedValues) {
+      if (!_parsedValuesEdited &&
+          (_depositAmountController.text.trim() != _parsedAmount ||
+              _depositReferenceController.text.trim() != _parsedReference)) {
+        setState(() => _parsedValuesEdited = true);
+      }
+      return;
+    }
+    if (_entryMethod == _DepositEntryMethod.pasteSms &&
+        (_depositAmountController.text.isNotEmpty ||
+            _depositReferenceController.text.isNotEmpty)) {
+      _clearingSmsInput = true;
+      _depositSmsController.clear();
+      _clearingSmsInput = false;
+      setState(() {
+        _entryMethod = _DepositEntryMethod.manual;
+        _smsParseState = _DepositSmsParseState.none;
+      });
+    }
+  }
+
+  void _handleSmsInputChanged(String value) {
+    if (_clearingSmsInput ||
+        value.trim().isEmpty ||
+        _smsParseState == _DepositSmsParseState.none) {
+      return;
+    }
+    setState(() {
+      _smsParseState = _DepositSmsParseState.none;
+      _hasParsedValues = false;
+      _parsedValuesEdited = false;
+      _parsedAmount = null;
+      _parsedReference = null;
+      _depositAmountController.clear();
+      _depositReferenceController.clear();
+    });
+  }
+
+  void _extractDepositDetails() {
+    final parsed = parseOutgoingTelebirrDepositSms(_depositSmsController.text);
+    _clearingSmsInput = true;
+    _depositSmsController.clear();
+    _clearingSmsInput = false;
+    setState(() {
+      _depositError = null;
+      _depositApiError = null;
+      _hasParsedValues = false;
+      _parsedValuesEdited = false;
+      _updatingExtractedFields = true;
+      _depositAmountController.text = parsed.amount ?? '';
+      _depositReferenceController.text = parsed.transactionReference ?? '';
+      _updatingExtractedFields = false;
+      _parsedAmount = parsed.amount;
+      _parsedReference = parsed.transactionReference;
+      _hasParsedValues = parsed.hasAnyDetails;
+      _parsedValuesEdited = false;
+      _smsParseState = parsed.isComplete
+          ? _DepositSmsParseState.complete
+          : parsed.hasAnyDetails
+          ? _DepositSmsParseState.partial
+          : _DepositSmsParseState.failed;
+      if (!parsed.hasAnyDetails) _entryMethod = _DepositEntryMethod.manual;
+    });
+  }
+
+  void _selectEntryMethod(_DepositEntryMethod method) {
+    if (method == _entryMethod) return;
+    if (method == _DepositEntryMethod.manual &&
+        _depositSmsController.text.isNotEmpty) {
+      _clearingSmsInput = true;
+      _depositSmsController.clear();
+      _clearingSmsInput = false;
+      _smsParseState = _DepositSmsParseState.none;
+      _hasParsedValues = false;
+      _parsedValuesEdited = false;
+      _parsedAmount = null;
+      _parsedReference = null;
+      _depositAmountController.clear();
+      _depositReferenceController.clear();
+    }
+    setState(() => _entryMethod = method);
   }
 
   void _cancelDeposit() {
     if (_depositOutcomeUnknown && _pendingDeposit != null) return;
     _depositAmountController.clear();
     _depositReferenceController.clear();
-    _depositPayerPhoneController.clear();
+    _depositSmsController.clear();
     Navigator.of(context).pop(false);
   }
 
@@ -482,9 +583,6 @@ class _DepositSubmissionScreenState
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
-      payerPhoneNumber: _depositPayerPhoneController.text.trim().isEmpty
-          ? null
-          : _depositPayerPhoneController.text.trim(),
     );
     _pendingDepositIdempotencyKey = const Uuid().v4();
     _depositOutcomeUnknown = false;
@@ -542,7 +640,7 @@ class _DepositSubmissionScreenState
         _depositError = null;
         _depositAmountController.clear();
         _depositReferenceController.clear();
-        _depositPayerPhoneController.clear();
+        _depositSmsController.clear();
         _submittingDeposit = false;
       });
       await WidgetsBinding.instance.endOfFrame;
@@ -675,6 +773,7 @@ class _DepositSubmissionScreenState
         !_restoringPendingDeposit &&
         !_pendingDepositRestoreFailed &&
         !_depositOutcomeUnknown;
+    final depositEntryMessages = _depositEntryMessages(localizations);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -861,6 +960,76 @@ class _DepositSubmissionScreenState
                 localizations.depositSubmitPaymentDetailsTitle,
               ),
               const SizedBox(height: PlayerSpacing.sm),
+              Text(
+                localizations.depositSubmissionMethodLabel,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: PlayerSpacing.xs),
+              SegmentedButton<_DepositEntryMethod>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: _DepositEntryMethod.pasteSms,
+                    icon: const Icon(Icons.content_paste_rounded),
+                    label: Text(localizations.depositPasteSmsMethod),
+                  ),
+                  ButtonSegment(
+                    value: _DepositEntryMethod.manual,
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: Text(localizations.depositManualMethod),
+                  ),
+                ],
+                selected: {_entryMethod},
+                onSelectionChanged: isFormEnabled
+                    ? (selection) => _selectEntryMethod(selection.first)
+                    : null,
+              ),
+              if (_entryMethod == _DepositEntryMethod.pasteSms) ...[
+                const SizedBox(height: PlayerSpacing.sm),
+                Text(
+                  localizations.depositSmsPasteHelp,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: PlayerSpacing.xs),
+                TextField(
+                  key: const ValueKey('deposit-sms-paste-area'),
+                  controller: _depositSmsController,
+                  enabled: isFormEnabled,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 4000,
+                  onChanged: _handleSmsInputChanged,
+                  decoration: InputDecoration(
+                    labelText: localizations.depositSmsPasteLabel,
+                    alignLabelWithHint: true,
+                    counterText: '',
+                  ),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('deposit-sms-extract-button'),
+                    onPressed: isFormEnabled ? _extractDepositDetails : null,
+                    icon: const Icon(Icons.manage_search_rounded),
+                    label: Text(localizations.depositSmsExtractAction),
+                  ),
+                ),
+              ],
+              for (
+                var index = 0;
+                index < depositEntryMessages.length;
+                index++
+              ) ...[
+                const SizedBox(height: PlayerSpacing.xs),
+                Text(
+                  depositEntryMessages[index],
+                  key: ValueKey('deposit-entry-source-message-$index'),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: colorScheme.tertiary),
+                ),
+              ],
+              const SizedBox(height: PlayerSpacing.sm),
               Form(
                 key: _depositFormKey,
                 child: Column(
@@ -954,30 +1123,6 @@ class _DepositSubmissionScreenState
                       ),
                       validator: (value) =>
                           depositReferenceError(value ?? '', localizations),
-                    ),
-                    const SizedBox(height: PlayerSpacing.sm),
-                    TextFormField(
-                      key: const ValueKey('deposit-payer-phone-field'),
-                      controller: _depositPayerPhoneController,
-                      enabled: isFormEnabled,
-                      keyboardType: TextInputType.phone,
-                      maxLength: 40,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: PlayerSpacing.sm,
-                          vertical: 12,
-                        ),
-                        labelText: localizations.depositPayerPhoneLabel,
-                        helperText: localizations.depositPayerPhoneHelp,
-                        errorText: fieldErrorMessage(
-                          _depositApiError,
-                          'payerPhoneNumber',
-                          localizations,
-                        ),
-                      ),
-                      validator: (value) =>
-                          depositPayerPhoneError(value ?? '', localizations),
                     ),
                     if (_depositError != null) ...[
                       const SizedBox(height: PlayerSpacing.sm),
@@ -1077,6 +1222,25 @@ class _DepositSubmissionScreenState
         ),
       ],
     );
+  }
+
+  List<String> _depositEntryMessages(AppLocalizations localizations) {
+    final messages = <String>[];
+    if (_smsParseState == _DepositSmsParseState.failed) {
+      messages.add(localizations.depositSmsParsingFailed);
+    } else if (_smsParseState == _DepositSmsParseState.partial) {
+      messages.add(localizations.depositSmsPartialDetails);
+    }
+
+    if (_hasParsedValues &&
+        (_entryMethod == _DepositEntryMethod.manual || _parsedValuesEdited)) {
+      messages.add(localizations.depositSmsEditedManual);
+    } else if (_smsParseState == _DepositSmsParseState.complete) {
+      messages.add(localizations.depositSmsParsedUnverified);
+    } else if (_entryMethod == _DepositEntryMethod.manual) {
+      messages.add(localizations.depositManualClaimNotice);
+    }
+    return messages;
   }
 
   Widget _buildDepositStepHeader(BuildContext context, int step, String title) {

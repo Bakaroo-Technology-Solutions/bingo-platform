@@ -63,6 +63,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
             jdbc.update("delete from deposit_payment_matches where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
             jdbc.update("delete from payment_gateway_events where gateway_device_id=?", deviceId);
+            jdbc.update("delete from payment_gateway_device_assignments where device_id=?", deviceId);
             jdbc.update("delete from payment_gateway_devices where id=?", deviceId);
         }
         if (playerId != null) {
@@ -86,6 +87,8 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from flyway_schema_history where version='120' and success=true", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version='121' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='124' and success=true", Integer.class));
 
         insertEvent("event-a", "same-reference", accountId);
         assertThrows(DataIntegrityViolationException.class,
@@ -107,6 +110,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
             insertEvent("event-c", "same-reference", otherAccountId, otherDevice);
         } finally {
             jdbc.update("delete from payment_gateway_events where gateway_device_id=?", otherDevice);
+            jdbc.update("delete from payment_gateway_device_assignments where device_id=?", otherDevice);
             jdbc.update("delete from payment_gateway_devices where id=?", otherDevice);
         }
     }
@@ -286,12 +290,19 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
 
     private long createDevice(long receivingAccountId) {
         String identifier = "gateway-" + suffix + "-" + receivingAccountId;
+        Timestamp registeredAt = now();
         jdbc.update("insert into payment_gateway_devices (device_identifier,display_name,payment_provider,"
-                        + "receiving_bank_account_id,status,registered_at,registered_by_user_id,created_at,updated_at) "
-                        + "values (?,?,'TELEBIRR',?,'ACTIVE',?,?,?,?)",
-                identifier, "Test gateway", receivingAccountId, now(), staffOneId, now(), now());
-        return jdbc.queryForObject("select id from payment_gateway_devices where device_identifier=?",
+                        + "receiving_bank_account_id,assignment_version,single_sim_authorized,status,registered_at,"
+                        + "registered_by_user_id,created_at,updated_at) "
+                        + "values (?,?,'TELEBIRR',?,1,true,'ACTIVE',?,?,?,?)",
+                identifier, "Test gateway", receivingAccountId, registeredAt, staffOneId, registeredAt, registeredAt);
+        Long id = jdbc.queryForObject("select id from payment_gateway_devices where device_identifier=?",
                 Long.class, identifier);
+        jdbc.update("insert into payment_gateway_device_assignments (device_id,assignment_version,payment_provider,"
+                        + "receiving_bank_account_id,single_sim_authorized,valid_from,changed_by_user_id,created_at) "
+                        + "values (?,1,'TELEBIRR',?,true,?,?,?)",
+                id, receivingAccountId, registeredAt, staffOneId, registeredAt);
+        return id;
     }
 
     private long createClaim(String label) {

@@ -240,8 +240,12 @@ public class WalletService {
                     DepositClaim existingClaim = depositClaimRepository
                             .findByNormalizedTelebirrReference(normalizedReference).orElse(null);
                     Instant submittedAt = Instant.now();
+                    String payerPhoneNumber = request.payerPhoneNumber();
+                    if (payerPhoneNumber == null || payerPhoneNumber.isBlank()) {
+                        payerPhoneNumber = player.getNormalizedPhone();
+                    }
                     Fingerprint payerFingerprint = phoneFingerprints.create(
-                            request.payerPhoneNumber(), submittedAt);
+                            payerPhoneNumber, submittedAt);
                     if (existingClaim != null) {
                         boolean competing = !existingClaim.getPlayer().getId().equals(player.getId())
                                 || existingClaim.getSubmittedCashAmount().compareTo(submittedAmount) != 0

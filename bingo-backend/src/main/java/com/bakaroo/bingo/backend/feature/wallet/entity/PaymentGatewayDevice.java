@@ -29,6 +29,15 @@ public class PaymentGatewayDevice {
     @Column(name = "receiving_bank_account_id", nullable = false)
     private Long receivingBankAccountId;
 
+    @Column(name = "assignment_version", nullable = false)
+    private Integer assignmentVersion;
+
+    @Column(name = "receiving_subscription_id")
+    private Long receivingSubscriptionId;
+
+    @Column(name = "single_sim_authorized", nullable = false)
+    private Boolean singleSimAuthorized;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
@@ -85,6 +94,9 @@ public class PaymentGatewayDevice {
     public String getDisplayName() { return displayName; }
     public String getPaymentProvider() { return paymentProvider; }
     public Long getReceivingBankAccountId() { return receivingBankAccountId; }
+    public Integer getAssignmentVersion() { return assignmentVersion; }
+    public Long getReceivingSubscriptionId() { return receivingSubscriptionId; }
+    public Boolean getSingleSimAuthorized() { return singleSimAuthorized; }
     public String getStatus() { return status; }
     public String getApplicationVersion() { return applicationVersion; }
     public Instant getLastHeartbeatAt() { return lastHeartbeatAt; }

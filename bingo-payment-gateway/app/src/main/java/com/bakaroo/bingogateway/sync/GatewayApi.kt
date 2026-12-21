@@ -31,8 +31,8 @@ class GatewayApi(
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    fun upload(events: List<Pair<PaymentEvent, EventPayload>>): Set<String> {
-        if (events.isEmpty()) return emptySet()
+    fun upload(events: List<Pair<PaymentEvent, EventPayload>>): UploadResult {
+        if (events.isEmpty()) return UploadResult(emptySet(), emptyMap())
         val items = JSONArray()
         events.forEach { (event, payload) -> items.put(JSONObject()
             .put("eventId", event.eventId).put("messageFingerprint", event.fingerprint)
@@ -46,14 +46,17 @@ class GatewayApi(
             .put("amount", payload.amount).put("currency", payload.currency)
             .put("providerTransactionTimestamp", payload.providerTimestampUtc ?: JSONObject.NULL)
             .put("smsReceivedTimestamp", payload.smsReceivedTimestampUtc)
-            .put("parserVersion", payload.parserVersion)) }
+            .put("parserVersion", payload.parserVersion)
+            .put("assignmentVersion", payload.assignmentVersion)
+            .put("deviceSubscriptionId", payload.deviceSubscriptionId ?: JSONObject.NULL)) }
         return post("/api/v1/payment-gateway/devices/${config.deviceId}/events:batch", JSONObject().put("events", items)).use { response ->
             if (!response.isSuccessful) throw GatewayHttpException(response.code, "GATEWAY_HTTP_${response.code}")
             // Server must return only IDs durably committed in its inbox. 2xx without this list is not an ACK.
             val body = response.body
             val encodedBody = readBoundedResponseBody(body, MAX_ACK_BYTES, "GATEWAY_ACK_TOO_LARGE")
             if (encodedBody.isEmpty()) throw IllegalStateException("GATEWAY_ACK_MISSING")
-            val acked = JSONObject(encodedBody.toString(Charsets.UTF_8)).optJSONArray("durablyAcceptedEventIds")
+            val responseJson = JSONObject(encodedBody.toString(Charsets.UTF_8))
+            val acked = responseJson.optJSONArray("durablyAcceptedEventIds")
                 ?: throw IllegalStateException("GATEWAY_ACK_MISSING")
             val acceptedIds = (0 until acked.length())
                 .mapNotNull { acked.optString(it).takeIf(String::isNotBlank) }
@@ -62,13 +65,51 @@ class GatewayApi(
             if (!submittedIds.containsAll(acceptedIds)) {
                 throw IllegalStateException("GATEWAY_ACK_CONTAINS_UNKNOWN_EVENT")
             }
-            acceptedIds
+            val results = responseJson.optJSONArray("results")
+                ?: throw IllegalStateException("GATEWAY_RESULTS_MISSING")
+            val rejected = mutableMapOf<String, String>()
+            val resultIds = mutableSetOf<String>()
+            for (index in 0 until results.length()) {
+                val item = results.optJSONObject(index) ?: throw IllegalStateException("GATEWAY_RESULTS_INVALID")
+                val eventId = item.optString("eventId").takeIf(String::isNotBlank)
+                    ?: throw IllegalStateException("GATEWAY_RESULTS_INVALID")
+                if (!submittedIds.contains(eventId) || !resultIds.add(eventId)) {
+                    throw IllegalStateException("GATEWAY_RESULTS_INVALID")
+                }
+                when (item.optString("status")) {
+                    "ACCEPTED", "DUPLICATE" -> if (eventId !in acceptedIds) {
+                        throw IllegalStateException("GATEWAY_ACK_INCOMPLETE")
+                    }
+                    "REJECTED", "CONFLICT" -> rejected[eventId] =
+                        item.optString("errorCode").takeIf(String::isNotBlank) ?: "GATEWAY_EVENT_REJECTED"
+                }
+            }
+            if (resultIds != submittedIds || !resultIds.containsAll(acceptedIds)) {
+                throw IllegalStateException("GATEWAY_ACK_INCOMPLETE")
+            }
+            UploadResult(acceptedIds, rejected)
         }
     }
 
-    fun heartbeat(body: JSONObject) {
+    fun heartbeat(body: JSONObject): GatewayAssignmentSnapshot {
         post("/api/v1/payment-gateway/devices/${config.deviceId}/heartbeat", body).use { response ->
             if (!response.isSuccessful) throw GatewayHttpException(response.code, "GATEWAY_HTTP_${response.code}")
+            val bytes = readBoundedResponseBody(response.body, MAX_ACK_BYTES, "GATEWAY_HEARTBEAT_TOO_LARGE")
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            val assignment = GatewayAssignmentSnapshot(
+                json.optInt("assignmentVersion", 0),
+                json.optString("paymentProvider"),
+                json.optLong("receivingBankAccountId", -1L),
+                if (json.isNull("receivingSubscriptionId")) null
+                else json.optLong("receivingSubscriptionId", -1L).takeIf { it >= 0L },
+                json.optBoolean("singleSimAuthorized", false),
+            )
+            if (assignment.assignmentVersion < 1
+                || !assignment.paymentProvider.equals("TELEBIRR", ignoreCase = true)
+                || assignment.receivingBankAccountId <= 0L) {
+                throw IllegalStateException("GATEWAY_HEARTBEAT_ASSIGNMENT_INVALID")
+            }
+            return assignment
         }
     }
 
@@ -124,6 +165,19 @@ class GatewayApi(
         private const val MAX_ACK_BYTES = 64 * 1024L
     }
 }
+
+data class UploadResult(
+    val durablyAcceptedEventIds: Set<String>,
+    val permanentRejections: Map<String, String>,
+)
+
+data class GatewayAssignmentSnapshot(
+    val assignmentVersion: Int,
+    val paymentProvider: String,
+    val receivingBankAccountId: Long,
+    val receivingSubscriptionId: Long?,
+    val singleSimAuthorized: Boolean,
+)
 
 fun interface RequestSigner {
     fun sign(alias: String, canonicalRequest: ByteArray): ByteArray
