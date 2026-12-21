@@ -260,6 +260,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 walletTransferPolicyRepository.deleteAll();
                 walletWithdrawalPolicyRepository.deleteAll();
                 walletDepositPolicyRepository.deleteAll();
+                jdbcTemplate.update("delete from deposit_payment_claim_conflicts");
                 depositClaimRepository.deleteAll();
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();

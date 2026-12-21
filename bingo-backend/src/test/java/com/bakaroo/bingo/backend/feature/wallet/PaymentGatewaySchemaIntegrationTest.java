@@ -128,7 +128,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                         + "created_at,updated_at,verification_status) values (?,?,?,?,?,?,?,?,'VERIFIED')",
                 eventId("verified-sms"), deviceId, "TELEBIRR", accountId, ref("verified-ref"), now(), now(), now()));
 
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into payment_gateway_events (event_identifier,gateway_device_id,payment_provider,"
                         + "receiving_bank_account_id,backend_received_at,created_at,updated_at,"
                         + "payer_phone_fingerprint,payer_phone_fingerprint_key_id) "
@@ -175,7 +175,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                         + "evidence_source,created_at,payment_event_id,verification_method) "
                         + "values (?,null,'MATCHED','SMS_MATCH',? ,?,'MANUAL_STATEMENT')",
                 claimId, verifiedAt, eventId));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into deposit_verification_attempts (deposit_claim_id,reviewer_user_id,outcome,"
                         + "evidence_source,created_at,verification_method) "
                         + "values (?,null,'NOT_MATCHED','MANUAL_REVIEW',?,'MANUAL_STATEMENT')",
