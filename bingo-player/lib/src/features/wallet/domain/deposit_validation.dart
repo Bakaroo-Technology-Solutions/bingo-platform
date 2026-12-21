@@ -14,6 +14,28 @@ String? depositReferenceError(String value, AppLocalizations l10n) {
   return null;
 }
 
+String? depositPayerPhoneError(String value, AppLocalizations l10n) {
+  final phone = value.trim();
+  if (phone.isEmpty) return null;
+  if (phone.length > 40 ||
+      !RegExp(r'^\+?[0-9][0-9\s().-]{7,38}$').hasMatch(phone)) {
+    return l10n.errorInvalidPhone;
+  }
+
+  var digits = phone.replaceAll(RegExp(r'[\s().-]'), '');
+  if (digits.startsWith('+')) digits = digits.substring(1);
+  if (digits.length == 12 && digits.startsWith('251')) {
+    digits = digits.substring(3);
+  } else if (digits.length == 10 && digits.startsWith('0')) {
+    digits = digits.substring(1);
+  }
+  if (digits.length != 9 ||
+      !(digits.startsWith('9') || digits.startsWith('7'))) {
+    return l10n.errorInvalidPhone;
+  }
+  return null;
+}
+
 String? depositAmountError(
   String value, {
   required String minimum,

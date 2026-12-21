@@ -1,0 +1,144 @@
+package com.bakaroo.bingogateway.sync
+
+import com.bakaroo.bingogateway.GatewayConfig
+import com.bakaroo.bingogateway.data.EventPayload
+import com.bakaroo.bingogateway.data.PaymentEvent
+import com.bakaroo.bingogateway.security.CryptoVault
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import org.json.JSONArray
+import org.json.JSONObject
+import okio.Buffer
+import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.UUID
+import java.nio.charset.StandardCharsets
+
+class GatewayApi(
+    private val config: GatewayConfig,
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build(),
+    private val requestSigner: RequestSigner = RequestSigner { alias, bytes -> CryptoVault().sign(alias, bytes) },
+) {
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    fun upload(events: List<Pair<PaymentEvent, EventPayload>>): Set<String> {
+        if (events.isEmpty()) return emptySet()
+        val items = JSONArray()
+        events.forEach { (event, payload) -> items.put(JSONObject()
+            .put("eventId", event.eventId).put("messageFingerprint", event.fingerprint)
+            .put("source", SOURCE)
+            .put("verificationStatus", VERIFICATION_STATUS)
+            .put("eventKind", payload.eventKind)
+            .put("transactionDirection", payload.transactionDirection)
+            .put("payerPhoneNumber", payload.payerPhoneNumber ?: JSONObject.NULL)
+            .put("providerTransactionReference", payload.providerReference)
+            .put("normalizedTransactionReference", payload.normalizedReference)
+            .put("amount", payload.amount).put("currency", payload.currency)
+            .put("providerTransactionTimestamp", payload.providerTimestampUtc ?: JSONObject.NULL)
+            .put("smsReceivedTimestamp", payload.smsReceivedTimestampUtc)
+            .put("parserVersion", payload.parserVersion)) }
+        return post("/api/v1/payment-gateway/devices/${config.deviceId}/events:batch", JSONObject().put("events", items)).use { response ->
+            if (!response.isSuccessful) throw GatewayHttpException(response.code, "GATEWAY_HTTP_${response.code}")
+            // Server must return only IDs durably committed in its inbox. 2xx without this list is not an ACK.
+            val body = response.body
+            val encodedBody = readBoundedResponseBody(body, MAX_ACK_BYTES, "GATEWAY_ACK_TOO_LARGE")
+            if (encodedBody.isEmpty()) throw IllegalStateException("GATEWAY_ACK_MISSING")
+            val acked = JSONObject(encodedBody.toString(Charsets.UTF_8)).optJSONArray("durablyAcceptedEventIds")
+                ?: throw IllegalStateException("GATEWAY_ACK_MISSING")
+            val acceptedIds = (0 until acked.length())
+                .mapNotNull { acked.optString(it).takeIf(String::isNotBlank) }
+                .toSet()
+            val submittedIds = events.map { it.first.eventId }.toSet()
+            if (!submittedIds.containsAll(acceptedIds)) {
+                throw IllegalStateException("GATEWAY_ACK_CONTAINS_UNKNOWN_EVENT")
+            }
+            acceptedIds
+        }
+    }
+
+    fun heartbeat(body: JSONObject) {
+        post("/api/v1/payment-gateway/devices/${config.deviceId}/heartbeat", body).use { response ->
+            if (!response.isSuccessful) throw GatewayHttpException(response.code, "GATEWAY_HTTP_${response.code}")
+        }
+    }
+
+    fun rotateCredential(publicKeyBase64: String): String {
+        val path = "/api/v1/payment-gateway/devices/${config.deviceId}/credential:rotate"
+        return post(path, JSONObject().put("publicKeyBase64", publicKeyBase64)).use { response ->
+            if (!response.isSuccessful) throw GatewayHttpException(response.code, "GATEWAY_HTTP_${response.code}")
+            val body = response.body
+            val bytes = readBoundedResponseBody(body, MAX_ACK_BYTES, "GATEWAY_ACK_TOO_LARGE")
+            JSONObject(bytes.toString(Charsets.UTF_8)).getString("credentialKeyId")
+        }
+    }
+
+    private fun post(path: String, json: JSONObject) : okhttp3.Response {
+        val timestamp = System.currentTimeMillis().toString()
+        val nonce = UUID.randomUUID().toString()
+        val body = json.toString().toByteArray(StandardCharsets.UTF_8)
+        val keyId = config.credentialKeyId
+        val requestBuilder = Request.Builder()
+            .url(config.backendUrl.trimEnd('/') + path)
+            .header("Accept", "application/json")
+            .post(body.toRequestBody(jsonType))
+        val canonical = canonicalRequest("POST", requestBuilder.build().url.encodedPath,
+            timestamp, nonce, keyId, body)
+        val signature = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(requestSigner.sign(config.signingKeyAlias, canonical))
+        val request = requestBuilder
+            .header("X-Gateway-Device-Id", config.deviceId)
+            .header("X-Gateway-Key-Id", keyId)
+            .header("X-Gateway-Timestamp", timestamp)
+            .header("X-Gateway-Nonce", nonce)
+            .header("X-Gateway-Signature", signature)
+            .build()
+        return http.newCall(request).execute()
+    }
+
+    private fun canonicalRequest(
+        method: String,
+        path: String,
+        timestamp: String,
+        nonce: String,
+        keyId: String,
+        body: ByteArray,
+    ): ByteArray {
+        val bodyHash = MessageDigest.getInstance("SHA-256").digest(body)
+            .joinToString("") { "%02x".format(it) }
+        return "$method\n$path\n$timestamp\n$nonce\n$keyId\n$bodyHash".toByteArray(StandardCharsets.UTF_8)
+    }
+
+    companion object {
+        const val SOURCE = "TELEBIRR_SMS_UNTRUSTED"
+        const val VERIFICATION_STATUS = "UNVERIFIED"
+        private const val MAX_ACK_BYTES = 64 * 1024L
+    }
+}
+
+fun interface RequestSigner {
+    fun sign(alias: String, canonicalRequest: ByteArray): ByteArray
+}
+
+class GatewayHttpException(val status: Int, val safeCode: String) : Exception(safeCode)
+
+internal fun readBoundedResponseBody(body: ResponseBody, maxBytes: Long, errorCode: String): ByteArray {
+    if (body.contentLength() > maxBytes) throw IllegalStateException(errorCode)
+    val source = body.source()
+    val buffer = Buffer()
+    while (buffer.size <= maxBytes) {
+        val remaining = maxBytes + 1 - buffer.size
+        if (source.read(buffer, remaining) == -1L) break
+    }
+    if (buffer.size > maxBytes) throw IllegalStateException(errorCode)
+    return buffer.readByteArray()
+}

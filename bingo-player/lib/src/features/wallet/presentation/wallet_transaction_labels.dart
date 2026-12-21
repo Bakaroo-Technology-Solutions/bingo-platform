@@ -25,6 +25,46 @@ String walletTransactionTypeLabel(
   };
 }
 
+String depositClaimStatusLabel(
+  AppLocalizations localizations,
+  DepositClaim deposit,
+) {
+  switch (deposit.status) {
+    case 'APPROVED':
+      return localizations.depositStatusApproved;
+    case 'REJECTED':
+      return localizations.depositStatusRejected;
+    case 'COMPLETION_PENDING':
+      return localizations.depositStatusVerificationInProgress;
+    case 'PENDING':
+      return deposit.verificationMode == 'SMS_ASSISTED'
+          ? localizations.depositStatusPaymentMatched
+          : localizations.depositStatusWaitingForPayment;
+    default:
+      return localizations.statusPending;
+  }
+}
+
+String depositClaimStatusDescription(
+  AppLocalizations localizations,
+  DepositClaim deposit,
+) {
+  switch (deposit.status) {
+    case 'APPROVED':
+      return localizations.depositStatusApprovedDescription;
+    case 'REJECTED':
+      return localizations.depositStatusRejectedDescription;
+    case 'COMPLETION_PENDING':
+      return localizations.depositStatusVerificationDescription;
+    case 'PENDING':
+      return deposit.verificationMode == 'SMS_ASSISTED'
+          ? localizations.depositStatusMatchedDescription
+          : localizations.depositStatusWaitingDescription;
+    default:
+      return localizations.depositStatusWaitingDescription;
+  }
+}
+
 String walletTransactionDisplayLabel(
   AppLocalizations localizations,
   WalletTransaction entry,

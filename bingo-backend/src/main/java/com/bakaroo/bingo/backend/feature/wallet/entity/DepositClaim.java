@@ -46,9 +46,22 @@ public class DepositClaim {
     @Column(name = "normalized_telebirr_reference", nullable = false, length = 120)
     private String normalizedTelebirrReference;
 
+    @Column(name = "payer_phone_fingerprint", length = 64)
+    private String payerPhoneFingerprint;
+
+    @Column(name = "payer_phone_fingerprint_key_id", length = 40)
+    private String payerPhoneFingerprintKeyId;
+
+    @Column(name = "payer_phone_fingerprint_expires_at")
+    private Instant payerPhoneFingerprintExpiresAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 40)
     private DepositClaimStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification_mode", nullable = false, length = 24)
+    private DepositVerificationMode verificationMode = DepositVerificationMode.MANUAL;
 
     @Column(name = "submitted_at", nullable = false)
     private Instant submittedAt;
@@ -99,6 +112,22 @@ public class DepositClaim {
             String operationId,
             Instant submittedAt,
             Long receivingBankAccountId) {
+        return create(player, submittedCashAmount, currency, conversionRateSnapshot, calculatedCreditAmount,
+                normalizedTelebirrReference, operationId, submittedAt, receivingBankAccountId, null, null, null);
+    }
+
+    public static DepositClaim create(User player,
+            BigDecimal submittedCashAmount,
+            String currency,
+            BigDecimal conversionRateSnapshot,
+            BigDecimal calculatedCreditAmount,
+            String normalizedTelebirrReference,
+            String operationId,
+            Instant submittedAt,
+            Long receivingBankAccountId,
+            String payerPhoneFingerprint,
+            String payerPhoneFingerprintKeyId,
+            Instant payerPhoneFingerprintExpiresAt) {
         DepositClaim claim = new DepositClaim();
         claim.player = player;
         claim.receivingBankAccountId = receivingBankAccountId;
@@ -107,7 +136,11 @@ public class DepositClaim {
         claim.conversionRateSnapshot = conversionRateSnapshot;
         claim.calculatedCreditAmount = calculatedCreditAmount;
         claim.normalizedTelebirrReference = normalizedTelebirrReference;
+        claim.payerPhoneFingerprint = payerPhoneFingerprint;
+        claim.payerPhoneFingerprintKeyId = payerPhoneFingerprintKeyId;
+        claim.payerPhoneFingerprintExpiresAt = payerPhoneFingerprintExpiresAt;
         claim.status = DepositClaimStatus.PENDING;
+        claim.verificationMode = DepositVerificationMode.MANUAL;
         claim.operationId = operationId;
         claim.submittedAt = submittedAt;
         return claim;
@@ -156,8 +189,28 @@ public class DepositClaim {
         return normalizedTelebirrReference;
     }
 
+    public String getPayerPhoneFingerprint() {
+        return payerPhoneFingerprint;
+    }
+
+    public String getPayerPhoneFingerprintKeyId() {
+        return payerPhoneFingerprintKeyId;
+    }
+
+    public Instant getPayerPhoneFingerprintExpiresAt() {
+        return payerPhoneFingerprintExpiresAt;
+    }
+
     public DepositClaimStatus getStatus() {
         return status;
+    }
+
+    public DepositVerificationMode getVerificationMode() {
+        return verificationMode;
+    }
+
+    public void setVerificationMode(DepositVerificationMode verificationMode) {
+        this.verificationMode = verificationMode;
     }
 
     public void setStatus(DepositClaimStatus status) {

@@ -30,6 +30,7 @@ class PendingDeposit {
         submittedCashAmount: request['submittedCashAmount'] as num,
         currency: request['currency'] as String,
         telebirrReference: request['telebirrReference'] as String,
+        payerPhoneNumber: request['payerPhoneNumber'] as String?,
       ),
       idempotencyKey: json['idempotencyKey'] as String,
     );

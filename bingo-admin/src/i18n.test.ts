@@ -18,6 +18,24 @@ describe("Admin translations", () => {
     expect(tigrinyaKeys).toEqual(englishKeys);
   });
 
+  it("translates gateway management navigation and financial-safety labels", () => {
+    const labels = [
+      "nav.paymentGateways",
+      "Gateway Devices",
+      "Unmatched Payments",
+      "Device name",
+      "UNMATCHED",
+      "UNVERIFIED",
+      "SMS parsing and matching are operational evidence only. Verification and deposit posting are separate steps.",
+    ];
+    for (const language of ["am", "ti"] as const) {
+      const translate = i18n.getFixedT(language);
+      for (const label of labels) {
+        expect(translate(label), `${language}.${label}`).not.toBe(label);
+      }
+    }
+  });
+
   it("removes cash-prize copy from every Admin locale", () => {
     for (const language of ["en", "am", "ti"] as const) {
       const keys = Object.keys(i18n.getResourceBundle(language, "translation"));

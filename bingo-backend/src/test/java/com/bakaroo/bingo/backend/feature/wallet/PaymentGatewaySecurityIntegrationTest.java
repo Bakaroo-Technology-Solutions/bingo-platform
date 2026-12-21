@@ -1,0 +1,838 @@
+package com.bakaroo.bingo.backend.feature.wallet;
+
+import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
+import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
+import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayRequestAuthenticationService;
+import com.bakaroo.bingo.backend.feature.wallet.security.PaymentGatewayAuthenticationFilter;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingRecoveryJob;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingProcessor;
+import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired UserRepository users;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired EthiopianPhoneNormalizer phoneNormalizer;
+    @Autowired JwtService jwtService;
+    @Autowired PaymentGatewayMatchingRecoveryJob matchingRecoveryJob;
+    @Autowired PaymentGatewayMatchingProcessor matchingProcessor;
+    @Autowired WalletService walletService;
+
+    private User admin;
+    private User player;
+    private final List<User> additionalPlayers = new ArrayList<>();
+    private final List<Long> depositClaimIds = new ArrayList<>();
+    private String adminToken;
+    private String playerToken;
+    private Long accountId;
+    private Long otherAccountId;
+    private final String runId = UUID.randomUUID().toString().replace("-", "");
+    private final String sourceAddress = "198.51.100." + (Integer.parseInt(runId.substring(0, 2), 16) % 254 + 1);
+
+    @BeforeEach
+    void setUp() {
+        admin = saveUser(UserRole.ADMIN, "gateway-admin");
+        player = saveUser(UserRole.PLAYER, "gateway-player");
+        adminToken = "Bearer " + jwtService.generateToken(admin);
+        String playerSessionId = jwtService.newPlayerSessionId();
+        player.startPlayerSession(playerSessionId, jwtService.tokenExpiresAt());
+        player = users.save(player);
+        playerToken = "Bearer " + jwtService.generateToken(player, playerSessionId);
+        accountId = createAccount(admin.getId(), "Telebirr");
+        otherAccountId = createAccount(admin.getId(), "Telebirr");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        if (admin == null) return;
+        List<Long> playerIds = new ArrayList<>();
+        if (player != null) playerIds.add(player.getId());
+        additionalPlayers.forEach(user -> playerIds.add(user.getId()));
+        for (Long playerId : playerIds) {
+            jdbc.update("delete from payment_gateway_exceptions where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_payment_claim_conflicts where competing_player_id=? "
+                    + "or existing_deposit_claim_id in (select id from deposit_claims where player_id=?)",
+                    playerId, playerId);
+            jdbc.update("delete from deposit_payment_match_selections where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_payment_matches where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_verification_attempts where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_accounting_journals where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_claims where player_id=?", playerId);
+            jdbc.update("delete from idempotency_records where actor_id=?", playerId);
+        }
+        for (Long claimId : depositClaimIds) {
+            jdbc.update("delete from notification_events where event_key=?", "deposit:" + claimId + ":submitted");
+        }
+        jdbc.update("delete from payment_gateway_exceptions where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from deposit_payment_match_selections where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from deposit_payment_matches where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from payment_gateway_enrollment_invitations where created_by_user_id=?", admin.getId());
+        jdbc.update("delete from payment_gateway_request_nonces where device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
+        jdbc.update("delete from payment_gateway_rate_windows where device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
+        jdbc.update("delete from payment_gateway_exceptions where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from payment_gateway_matching_outbox where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
+        jdbc.update("delete from payment_gateway_devices where registered_by_user_id=?", admin.getId());
+        jdbc.update("delete from deposit_receiving_bank_accounts where id in (?,?)", accountId, otherAccountId);
+        Set<Long> userIds = new java.util.HashSet<>(playerIds);
+        userIds.add(admin.getId());
+        users.deleteAllByIdInBatch(userIds);
+    }
+
+    @Test
+    void onlyAdminsCanIssueInvitationsAndInvitationsExpireAndAreSingleUse() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", playerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invitationBody(accountId)))
+                .andExpect(status().isForbidden());
+
+        JsonNode expired = issueInvitation();
+        jdbc.update("update payment_gateway_enrollment_invitations set expires_at=? where invitation_identifier=?",
+                Timestamp.from(Instant.now().minusSeconds(1)), expired.get("invitationIdentifier").asText());
+        mockMvc.perform(enrollmentRequest(expired.get("enrollmentToken").asText(), newKeyPair()))
+                .andExpect(status().isConflict());
+
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        assertEquals("Gateway " + runId, invitation.get("displayName").asText());
+        mockMvc.perform(enrollmentRequest(invitation.get("enrollmentToken").asText(), keys, "Unassigned phone"))
+                .andExpect(status().isConflict());
+        MvcResult enrolled = mockMvc.perform(enrollmentRequest(
+                invitation.get("enrollmentToken").asText(), keys))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode response = objectMapper.readTree(enrolled.getResponse().getContentAsString());
+        assertFalse(response.has("publicKeyBase64"));
+        assertFalse(response.has("enrollmentToken"));
+        mockMvc.perform(enrollmentRequest(invitation.get("enrollmentToken").asText(), keys))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void gatewayManagementReadsAreAdminOnlyAndExposeOverviewEventsAndDeviceAudit() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/overview")
+                .header("Authorization", playerToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/overview")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/events")
+                .header("Authorization", adminToken)
+                .param("page", "0")
+                .param("size", "20"))
+                .andExpect(status().isOk());
+
+        JsonNode invitation = issueInvitation();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), newKeyPair());
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/devices/"
+                + device.get("deviceIdentifier").asText() + "/audit")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void concurrentEnrollmentConsumesInvitationAtMostOnce() throws Exception {
+        JsonNode invitation = issueInvitation();
+        String token = invitation.get("enrollmentToken").asText();
+        KeyPair firstKey = newKeyPair();
+        KeyPair secondKey = newKeyPair();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> enrollConcurrently(token, firstKey, ready, start));
+            var second = executor.submit(() -> enrollConcurrently(token, secondKey, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int firstStatus = first.get(30, TimeUnit.SECONDS);
+            int secondStatus = second.get(30, TimeUnit.SECONDS);
+            assertNotEquals(firstStatus, secondStatus);
+            assertTrue(Set.of(200, 409).contains(firstStatus));
+            assertTrue(Set.of(200, 409).contains(secondStatus));
+        }
+    }
+
+    @Test
+    void signedRequestsBindPayloadAndDeviceAccountAndRespectRevocationAndRouteIsolation() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events:batch";
+        String eventId = UUID.randomUUID().toString();
+        String body = eventBody(eventId, "UNIQUE-" + runId);
+        SignedRequest signed = signPost(path, body, keys, device.get("credentialKeyId").asText());
+
+        mockMvc.perform(gatewayRequest(signed, body)).andExpect(status().isOk());
+        assertEquals(accountId, jdbc.queryForObject(
+                "select receiving_bank_account_id from payment_gateway_events where event_identifier=?",
+                Long.class, eventId));
+        mockMvc.perform(gatewayRequest(signed, body)).andExpect(status().isConflict());
+
+        String changedBody = body.replace("25.00", "26.00");
+        mockMvc.perform(gatewayRequest(signed, changedBody)).andExpect(status().isUnauthorized());
+        SignedRequest invalidSignature = new SignedRequest(signed.path(), signed.body(), signed.deviceId(),
+                signed.keyId(), signed.timestamp(), signed.nonce(), "AAAA");
+        mockMvc.perform(gatewayRequest(invalidSignature, body)).andExpect(status().isUnauthorized());
+
+        String wrongAccountBody = eventBody(UUID.randomUUID().toString(), "OTHER-" + runId)
+                .replace("\"source\"", "\"receivingBankAccountId\":" + otherAccountId + ",\"source\"");
+        SignedRequest wrongAccount = signPost(path, wrongAccountBody, keys, device.get("credentialKeyId").asText());
+        MvcResult wrongAccountResult = mockMvc.perform(gatewayRequest(wrongAccount, wrongAccountBody)).andReturn();
+        if (wrongAccountResult.getResponse().getStatus() == 200) {
+            String wrongEventId = objectMapper.readTree(wrongAccountBody).get("events").get(0)
+                    .get("eventId").asText();
+            assertEquals(accountId, jdbc.queryForObject(
+                    "select receiving_bank_account_id from payment_gateway_events where event_identifier=?",
+                    Long.class, wrongEventId));
+        } else {
+            assertTrue(wrongAccountResult.getResponse().getStatus() >= 400);
+        }
+
+        mockMvc.perform(post("/api/v1/admin/deposits")
+                .header(PaymentGatewayAuthenticationFilter.DEVICE_HEADER, deviceId)
+                .header(PaymentGatewayAuthenticationFilter.KEY_ID_HEADER, device.get("credentialKeyId").asText()))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/revoke")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+        SignedRequest afterRevocation = signPost(path, eventBody(UUID.randomUUID().toString(), "REVOKED-" + runId),
+                keys, device.get("credentialKeyId").asText());
+        mockMvc.perform(gatewayRequest(afterRevocation, afterRevocation.body()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void individualRetriesAreIdempotentAndConflictsDoNotCreateAnotherPaymentRecord() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events";
+        String eventId = UUID.randomUUID().toString();
+        String body = objectMapper.writeValueAsString(eventNode(eventId, "ONE-" + runId));
+
+        assertEquals("ACCEPTED", submitSingle(path, body, keys, device.get("credentialKeyId").asText()));
+        assertEquals("DUPLICATE", submitSingle(path, body, keys, device.get("credentialKeyId").asText()));
+        String conflictingIdBody = body.replace("25.00", "26.00");
+        assertEquals("CONFLICT",
+                submitSingle(path, conflictingIdBody, keys, device.get("credentialKeyId").asText()));
+        String duplicateReferenceBody = objectMapper.writeValueAsString(
+                eventNode(UUID.randomUUID().toString(), "ONE-" + runId));
+        assertEquals("CONFLICT",
+                submitSingle(path, duplicateReferenceBody, keys, device.get("credentialKeyId").asText()));
+
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from payment_gateway_events where event_identifier=?", Integer.class, eventId));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where e.event_identifier=?
+                """, Integer.class, eventId));
+    }
+
+    @Test
+    void concurrentIdenticalEventsPersistAndAcknowledgeExactlyOnce() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String path = "/api/v1/payment-gateway/devices/" + device.get("deviceIdentifier").asText()
+                + "/events:batch";
+        String eventId = UUID.randomUUID().toString();
+        String body = eventBody(eventId, "CONCURRENT-" + runId);
+        String keyId = device.get("credentialKeyId").asText();
+        SignedRequest firstRequest = signPost(path, body, keys, keyId);
+        SignedRequest secondRequest = signPost(path, body, keys, keyId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> submitConcurrently(firstRequest, body, ready, start));
+            var second = executor.submit(() -> submitConcurrently(secondRequest, body, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            List<String> statuses = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter("ACCEPTED"::equals).count());
+            assertEquals(1, statuses.stream().filter("DUPLICATE"::equals).count());
+        }
+        assertEquals(1, eventCount(eventId));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where e.event_identifier=?
+                """, Integer.class, eventId));
+    }
+
+    @Test
+    void batchReturnsEveryEventResultAndCommitsValidEventsIndependently() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events:batch";
+        String acceptedId = UUID.randomUUID().toString();
+        String invalidId = UUID.randomUUID().toString();
+        String invalidCurrencyId = UUID.randomUUID().toString();
+        String secondAcceptedId = UUID.randomUUID().toString();
+        ArrayNode events = objectMapper.createArrayNode()
+                .add(eventNode(acceptedId, "BATCH-ONE-" + runId))
+                .add(eventNode(invalidId, "BATCH-INVALID-" + runId))
+                .add(eventNode(invalidCurrencyId, "BATCH-CURRENCY-" + runId))
+                .add(eventNode(secondAcceptedId, "BATCH-TWO-" + runId));
+        ((ObjectNode) events.get(1)).put("amount", "0.00");
+        ((ObjectNode) events.get(2)).put("currency", "USD");
+        String body = objectMapper.writeValueAsString(objectMapper.createObjectNode().set("events", events));
+        SignedRequest signed = signPost(path, body, keys, device.get("credentialKeyId").asText());
+
+        MvcResult result = mockMvc.perform(gatewayRequest(signed, body)).andExpect(status().isOk()).andReturn();
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+        JsonNode eventResults = response.get("results");
+        assertEquals(4, eventResults.size());
+        assertEquals("ACCEPTED", eventResults.get(0).get("status").asText());
+        assertEquals("REJECTED", eventResults.get(1).get("status").asText());
+        assertEquals("INVALID_EVENT", eventResults.get(1).get("errorCode").asText());
+        assertEquals("REJECTED", eventResults.get(2).get("status").asText());
+        assertEquals("ACCEPTED", eventResults.get(3).get("status").asText());
+        assertEquals(2, response.get("durablyAcceptedEventIds").size());
+        assertEquals(1, eventCount(acceptedId));
+        assertEquals(0, eventCount(invalidId));
+        assertEquals(0, eventCount(invalidCurrencyId));
+        assertEquals(1, eventCount(secondAcceptedId));
+    }
+
+    @Test
+    void matchingOutboxRecoversDurablyAcceptedEventsAfterAnInterruptedTrigger() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events:batch";
+        String eventId = UUID.randomUUID().toString();
+        String body = eventBody(eventId, "RECOVER-" + runId);
+        SignedRequest signed = signPost(path, body, keys, device.get("credentialKeyId").asText());
+        mockMvc.perform(gatewayRequest(signed, body)).andExpect(status().isOk());
+
+        jdbc.update("""
+                update payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                set o.status='RETRY', o.available_at=?, e.matching_status='UNMATCHED'
+                where e.event_identifier=?
+                """, Timestamp.from(Instant.now().minusSeconds(1)), eventId);
+        matchingRecoveryJob.recoverPendingMatches();
+
+        assertEquals("COMPLETED", jdbc.queryForObject("""
+                select o.status from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where e.event_identifier=?
+                """, String.class, eventId));
+        assertEquals("UNVERIFIED", jdbc.queryForObject(
+                "select verification_status from payment_gateway_events where event_identifier=?",
+                String.class, eventId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='PAYMENT_GATEWAY_EVENT' and reference_id=?",
+                Integer.class, jdbc.queryForObject(
+                        "select id from payment_gateway_events where event_identifier=?", Long.class, eventId)));
+    }
+
+    @Test
+    void matchesWhenDepositPrecedesPaymentWithoutVerifyingOrCrediting() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "DEPOSIT-FIRST-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone());
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+
+        assertEquals("MATCHED", matchingStatus(eventId));
+        assertEquals("SMS_ASSISTED", jdbc.queryForObject(
+                "select verification_mode from deposit_claims where id=?", String.class, claimId));
+        assertEquals("UNVERIFIED", eventString(eventId, "verification_status"));
+        assertEquals("UNKNOWN", eventString(eventId, "settlement_status"));
+        assertEquals("PENDING", jdbc.queryForObject(
+                "select status from deposit_claims where id=?", String.class, claimId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from deposit_payment_match_selections where deposit_claim_id=? and payment_event_id="
+                        + "(select id from payment_gateway_events where event_identifier=?)",
+                Integer.class, claimId, eventId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                Integer.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
+    void requeuesAnEarlierPaymentWhenItsDepositArrivesLater() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "PAYMENT-FIRST-" + runId;
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("31.25"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("UNMATCHED", matchingStatus(eventId));
+        assertEquals("COMPLETED", outboxStatus(eventId));
+
+        Long claimId = createDeposit(reference, new BigDecimal("31.25"), accountId, player,
+                player.getNormalizedPhone());
+
+        assertEquals("MATCHED", matchingStatus(eventId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from deposit_payment_match_selections where deposit_claim_id=?",
+                Integer.class, claimId));
+        assertEquals("COMPLETED", outboxStatus(eventId));
+    }
+
+    @Test
+    void exactCandidateChecksAmountPayerAccountAndRequiredTimingData() throws Exception {
+        TestGateway gateway = registerGateway();
+        String amountReference = "AMOUNT-MISMATCH-" + runId;
+        createDeposit(amountReference, new BigDecimal("25.00"), accountId, player, player.getNormalizedPhone());
+        String amountEvent = submitGatewayEvent(gateway, amountReference, new BigDecimal("26.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("AMOUNT_MISMATCH", eventString(amountEvent, "exception_code"));
+
+        String payerReference = "PAYER-MISMATCH-" + runId;
+        createDeposit(payerReference, new BigDecimal("25.00"), accountId, player, player.getNormalizedPhone());
+        String payerEvent = submitGatewayEvent(gateway, payerReference, new BigDecimal("25.00"),
+                "251922334455", "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("PAYER_MISMATCH", eventString(payerEvent, "exception_code"));
+
+        String accountReference = "ACCOUNT-MISMATCH-" + runId;
+        createDeposit(accountReference, new BigDecimal("25.00"), otherAccountId, player,
+                player.getNormalizedPhone());
+        String accountEvent = submitGatewayEvent(gateway, accountReference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("ACCOUNT_MISMATCH", eventString(accountEvent, "exception_code"));
+
+        String missingReference = "MISSING-PAYER-" + runId;
+        createDeposit(missingReference, new BigDecimal("25.00"), accountId, player, null);
+        String missingEvent = submitGatewayEvent(gateway, missingReference, new BigDecimal("25.00"),
+                null, "PAYMENT", "INCOMING", null);
+        assertEquals("MISSING_MATCH_DATA", eventString(missingEvent, "exception_code"));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_payment_match_selections where payment_event_id="
+                        + "(select id from payment_gateway_events where event_identifier=?)",
+                Integer.class, missingEvent));
+    }
+
+    @Test
+    void competingDepositReferenceClaimsRequireReviewInsteadOfChoosingTheFirstPlayer() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "COMPETING-CLAIMS-" + runId;
+        createDeposit(reference, new BigDecimal("25.00"), accountId, player, player.getNormalizedPhone());
+        User otherPlayer = saveUser(UserRole.PLAYER, "competing-player");
+        additionalPlayers.add(otherPlayer);
+        assertThrows(ConflictException.class, () -> createDeposit(reference, new BigDecimal("25.00"),
+                accountId, otherPlayer, otherPlayer.getNormalizedPhone()));
+
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+
+        assertEquals("COMPETING_CLAIM", eventString(eventId, "exception_code"));
+        assertEquals("EXCEPTION", matchingStatus(eventId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from deposit_payment_claim_conflicts where normalized_transaction_reference=? "
+                        + "and status='OPEN'", Integer.class,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference)));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_payment_match_selections where payment_event_id="
+                        + "(select id from payment_gateway_events where event_identifier=?)",
+                Integer.class, eventId));
+    }
+
+    @Test
+    void aReversalInvalidatesAnUnverifiedCandidateAndCannotCreditTheWallet() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "REVERSAL-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("20.00"), accountId, player,
+                player.getNormalizedPhone());
+        String paymentId = submitGatewayEvent(gateway, reference, new BigDecimal("20.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("MATCHED", matchingStatus(paymentId));
+
+        String reversalId = submitGatewayEvent(gateway, reference, new BigDecimal("20.00"),
+                player.getNormalizedPhone(), "REVERSAL", "OUTGOING", Instant.now().minusSeconds(5));
+
+        assertEquals("EXCEPTION", matchingStatus(paymentId));
+        assertEquals("PAYMENT_REVERSED", eventString(paymentId, "exception_code"));
+        assertEquals("PAYMENT_REVERSED", eventString(reversalId, "exception_code"));
+        assertEquals("UNVERIFIED", eventString(paymentId, "verification_status"));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
+    void concurrentMatchingAttemptsReserveExactlyOnePaymentForOneDeposit() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "MATCH-CONCURRENCY-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone());
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        Long paymentId = jdbc.queryForObject(
+                "select id from payment_gateway_events where event_identifier=?", Long.class, eventId);
+        Long outboxId = jdbc.queryForObject(
+                "select id from payment_gateway_matching_outbox where payment_event_id=?",
+                Long.class, paymentId);
+        jdbc.update("delete from deposit_payment_match_selections where deposit_claim_id=?", claimId);
+        jdbc.update("delete from deposit_payment_matches where payment_event_id=?", paymentId);
+        jdbc.update("update payment_gateway_events set matching_status='UNMATCHED', exception_code=NULL where id=?",
+                paymentId);
+        jdbc.update("update payment_gateway_matching_outbox set status='PENDING', available_at=? where id=?",
+                Timestamp.from(Instant.now().minusSeconds(1)), outboxId);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> processConcurrently(outboxId, ready, start));
+            var second = executor.submit(() -> processConcurrently(outboxId, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        }
+
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from deposit_payment_match_selections where deposit_claim_id=? and payment_event_id=?",
+                Integer.class, claimId, paymentId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from deposit_payment_matches where deposit_claim_id=? and payment_event_id=? "
+                        + "and matching_result='EXACT'", Integer.class, claimId, paymentId));
+        assertEquals("MATCHED", matchingStatus(eventId));
+    }
+
+    @Test
+    void credentialRotationIsSignedAndCanBeSafelyRetried() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair originalKey = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), originalKey);
+        String deviceId = device.get("deviceIdentifier").asText();
+        String oldKeyId = device.get("credentialKeyId").asText();
+        KeyPair rotatedKey = newKeyPair();
+        String path = "/api/v1/payment-gateway/devices/" + deviceId + "/credential:rotate";
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "publicKeyBase64", Base64.getEncoder().encodeToString(rotatedKey.getPublic().getEncoded())));
+        SignedRequest initial = signPost(path, body, originalKey, oldKeyId);
+        MvcResult rotated = mockMvc.perform(gatewayRequest(initial, body))
+                .andExpect(status().isOk())
+                .andReturn();
+        String newKeyId = objectMapper.readTree(rotated.getResponse().getContentAsString())
+                .get("credentialKeyId").asText();
+        assertNotEquals(oldKeyId, newKeyId);
+
+        SignedRequest retry = signPost(path, body, originalKey, oldKeyId);
+        mockMvc.perform(gatewayRequest(retry, body)).andExpect(status().isOk());
+        String heartbeatPath = "/api/v1/payment-gateway/devices/" + deviceId + "/heartbeat";
+        String heartbeat = """
+                {"applicationVersion":"0.1.0","pendingEventCount":0,"connectivity":"ONLINE",
+                 "smsPermissionGranted":true,"lastSuccessfulSync":null}
+                """;
+        mockMvc.perform(gatewayRequest(signPost(heartbeatPath, heartbeat, rotatedKey, newKeyId), heartbeat))
+                .andExpect(status().isOk());
+        mockMvc.perform(gatewayRequest(signPost(heartbeatPath, heartbeat, originalKey, oldKeyId), heartbeat))
+                .andExpect(status().isOk());
+    }
+
+    private int enrollConcurrently(String token, KeyPair keyPair, CountDownLatch ready, CountDownLatch start)
+            throws Exception {
+        ready.countDown();
+        start.await();
+        return mockMvc.perform(enrollmentRequest(token, keyPair)).andReturn().getResponse().getStatus();
+    }
+
+    private JsonNode issueInvitation() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invitationBody(accountId)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private JsonNode enroll(String token, KeyPair keys) throws Exception {
+        MvcResult result = mockMvc.perform(enrollmentRequest(token, keys))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private MockHttpServletRequestBuilder enrollmentRequest(String token, KeyPair keys) throws Exception {
+        return enrollmentRequest(token, keys, "Gateway " + runId);
+    }
+
+    private MockHttpServletRequestBuilder enrollmentRequest(String token, KeyPair keys, String displayName)
+            throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "enrollmentToken", token,
+                "displayName", displayName,
+                "applicationVersion", "0.1.0",
+                "publicKeyBase64", Base64.getEncoder().encodeToString(keys.getPublic().getEncoded())));
+        return post("/api/v1/payment-gateway/enrollments")
+                .with(request -> { request.setRemoteAddr(sourceAddress); return request; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private MockHttpServletRequestBuilder gatewayRequest(SignedRequest signed, String body) {
+        return post(signed.path())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(PaymentGatewayAuthenticationFilter.DEVICE_HEADER, signed.deviceId())
+                .header(PaymentGatewayAuthenticationFilter.KEY_ID_HEADER, signed.keyId())
+                .header(PaymentGatewayAuthenticationFilter.TIMESTAMP_HEADER, signed.timestamp())
+                .header(PaymentGatewayAuthenticationFilter.NONCE_HEADER, signed.nonce())
+                .header(PaymentGatewayAuthenticationFilter.SIGNATURE_HEADER, signed.signature())
+                .content(body);
+    }
+
+    private SignedRequest signPost(String path, String body, KeyPair keyPair, String keyId) throws Exception {
+        String timestamp = Long.toString(System.currentTimeMillis());
+        String nonce = UUID.randomUUID().toString();
+        byte[] requestBody = body.getBytes(StandardCharsets.UTF_8);
+        byte[] canonical = PaymentGatewayRequestAuthenticationService.canonicalRequest(
+                "POST", path, timestamp, nonce, keyId, requestBody);
+        Signature signer = Signature.getInstance("SHA256withECDSA");
+        signer.initSign(keyPair.getPrivate());
+        signer.update(canonical);
+        String signature = Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign());
+        String deviceId = path.split("/")[5];
+        return new SignedRequest(path, body, deviceId, keyId, timestamp, nonce, signature);
+    }
+
+    private String eventBody(String eventId, String reference) {
+        return objectMapper.createObjectNode()
+                .set("events", objectMapper.createArrayNode().add(eventNode(eventId, reference)))
+                .toString();
+    }
+
+    private JsonNode eventNode(String eventId, String reference) {
+        return eventNode(eventId, reference, new BigDecimal("25.00"), null,
+                "PAYMENT", "INCOMING", null);
+    }
+
+    private JsonNode eventNode(String eventId, String reference, BigDecimal amount, String payerPhone,
+            String eventKind, String direction, Instant providerAt) {
+        ObjectNode event = objectMapper.createObjectNode()
+                .put("eventId", eventId)
+                .put("messageFingerprint", "a".repeat(64))
+                .put("source", "TELEBIRR_SMS_UNTRUSTED")
+                .put("verificationStatus", "UNVERIFIED")
+                .put("eventKind", eventKind)
+                .put("transactionDirection", direction)
+                .put("providerTransactionReference", reference)
+                .put("normalizedTransactionReference",
+                        com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                                .canonicalize(reference))
+                .put("amount", amount)
+                .put("currency", "ETB")
+                .put("parserVersion", "test-v1");
+        if (payerPhone == null) {
+            event.putNull("payerPhoneNumber");
+        } else {
+            event.put("payerPhoneNumber", payerPhone);
+        }
+        if (providerAt == null) {
+            event.putNull("providerTransactionTimestamp");
+        } else {
+            event.put("providerTransactionTimestamp", providerAt.toString());
+        }
+        event.put("smsReceivedTimestamp", Instant.now().toString());
+        return event;
+    }
+
+    private TestGateway registerGateway() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        return new TestGateway(enroll(invitation.get("enrollmentToken").asText(), keys), keys);
+    }
+
+    private String submitGatewayEvent(TestGateway gateway, String reference, BigDecimal amount,
+            String payerPhone, String eventKind, String direction, Instant providerAt) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String path = "/api/v1/payment-gateway/devices/" + gateway.device().get("deviceIdentifier").asText()
+                + "/events";
+        String body = objectMapper.writeValueAsString(eventNode(eventId, reference, amount,
+                payerPhone, eventKind, direction, providerAt));
+        String keyId = gateway.device().get("credentialKeyId").asText();
+        MvcResult result = mockMvc.perform(gatewayRequest(signPost(path, body, gateway.keys(), keyId), body))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("ACCEPTED", objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("result").get("status").asText());
+        return eventId;
+    }
+
+    private Long createDeposit(String reference, BigDecimal amount, Long receivingAccountId,
+            User depositPlayer, String payerPhone) {
+        var result = walletService.submitDeposit(new BingoUserPrincipal(depositPlayer),
+                new DepositClaimRequest(receivingAccountId, amount, "ETB", reference, payerPhone),
+                UUID.randomUUID().toString());
+        depositClaimIds.add(result.body().id());
+        return result.body().id();
+    }
+
+    private String matchingStatus(String eventId) {
+        return eventString(eventId, "matching_status");
+    }
+
+    private String outboxStatus(String eventId) {
+        return jdbc.queryForObject("""
+                select o.status from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where e.event_identifier=?
+                """, String.class, eventId);
+    }
+
+    private String eventString(String eventId, String column) {
+        return jdbc.queryForObject("select " + column
+                + " from payment_gateway_events where event_identifier=?", String.class, eventId);
+    }
+
+    private boolean processConcurrently(Long outboxId, CountDownLatch ready, CountDownLatch start) {
+        ready.countDown();
+        try {
+            start.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while synchronizing matching test", interrupted);
+        }
+        return matchingProcessor.process(outboxId);
+    }
+
+    private int eventCount(String eventId) {
+        return jdbc.queryForObject(
+                "select count(*) from payment_gateway_events where event_identifier=?", Integer.class, eventId);
+    }
+
+    private String submitSingle(String path, String body, KeyPair keys, String keyId) throws Exception {
+        SignedRequest signed = signPost(path, body, keys, keyId);
+        MvcResult response = mockMvc.perform(gatewayRequest(signed, body)).andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(response.getResponse().getContentAsString())
+                .get("result").get("status").asText();
+    }
+
+    private String submitConcurrently(SignedRequest signed, String body,
+            CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        start.await();
+        MvcResult response = mockMvc.perform(gatewayRequest(signed, body))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(response.getResponse().getContentAsString())
+                .get("results").get(0).get("status").asText();
+    }
+
+    private String invitationBody(Long receivingAccountId) throws Exception {
+        return objectMapper.writeValueAsString(java.util.Map.of(
+                "displayName", "Gateway " + runId,
+                "receivingBankAccountId", receivingAccountId,
+                "paymentProvider", "TELEBIRR"));
+    }
+
+    private User saveUser(UserRole role, String label) {
+        String phone = "09" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        return users.save(User.create(phoneNormalizer.normalize(phone), label,
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now()));
+    }
+
+    private Long createAccount(Long userId, String bankName) {
+        jdbc.update("""
+                insert into deposit_receiving_bank_accounts
+                    (bank_name, account_number_ciphertext, masked_account_number, account_holder_name,
+                     currency, active, player_deposits_enabled, created_by_user_id, updated_by_user_id,
+                     created_at, updated_at)
+                values (?, 'synthetic-ciphertext', '****1234', 'Gateway Test', 'ETB', true, true, ?, ?, ?, ?)
+                """, bankName, userId, userId, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+        return jdbc.queryForObject("select last_insert_id()", Long.class);
+    }
+
+    private KeyPair newKeyPair() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        return generator.generateKeyPair();
+    }
+
+    private record SignedRequest(String path, String body, String deviceId, String keyId, String timestamp,
+            String nonce, String signature) {
+    }
+
+    private record TestGateway(JsonNode device, KeyPair keys) {
+    }
+}

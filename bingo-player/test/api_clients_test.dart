@@ -171,6 +171,7 @@ void main() {
           'calculatedCreditAmount': 25.5,
           'normalizedTelebirrReference': 'AB123',
           'status': 'PENDING',
+          'verificationMode': 'SMS_ASSISTED',
           'submittedAt': '2026-05-01T10:00:00Z',
         };
         final result = await WalletApi(dio).submitDeposit(
@@ -179,11 +180,13 @@ void main() {
             submittedCashAmount: 25.5,
             currency: 'ETB',
             telebirrReference: 'AB123',
+            payerPhoneNumber: '0911 223 344',
           ),
           'deposit-key',
         );
 
         expect(result.id, 9);
+        expect(result.verificationMode, 'SMS_ASSISTED');
         expect(adapter.requests.single.path, '/api/v1/wallet/deposits');
         expect(
           adapter.requests.single.headers['Idempotency-Key'],
@@ -194,6 +197,7 @@ void main() {
           'submittedCashAmount': 25.5,
           'currency': 'ETB',
           'telebirrReference': 'AB123',
+          'payerPhoneNumber': '0911 223 344',
         });
       },
     );

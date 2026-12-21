@@ -5,7 +5,10 @@ import com.bakaroo.bingo.backend.common.validation.ReportRangeValidator;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPaymentEvidenceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
@@ -17,6 +20,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliati
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
+import com.bakaroo.bingo.backend.feature.wallet.service.DepositAutomationControlService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import jakarta.validation.Valid;
 import java.time.Instant;
@@ -43,10 +47,27 @@ public class AdminDepositController {
 
     private final WalletService walletService;
     private final DepositFinancialService depositFinancialService;
+    private final DepositAutomationControlService automationControlService;
 
-    public AdminDepositController(WalletService walletService, DepositFinancialService depositFinancialService) {
+    public AdminDepositController(WalletService walletService, DepositFinancialService depositFinancialService,
+            DepositAutomationControlService automationControlService) {
         this.walletService = walletService;
         this.depositFinancialService = depositFinancialService;
+        this.automationControlService = automationControlService;
+    }
+
+    @GetMapping("/automation-control")
+    @PreAuthorize("hasRole('ADMIN')")
+    public DepositAutomationControlResponse automationControl() {
+        return automationControlService.current();
+    }
+
+    @PostMapping("/automation-control")
+    @PreAuthorize("hasRole('ADMIN')")
+    public DepositAutomationControlResponse updateAutomationControl(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody DepositAutomationControlRequest request) {
+        return automationControlService.update(principal.getUser(), request);
     }
 
     @GetMapping
@@ -60,6 +81,12 @@ public class AdminDepositController {
     @GetMapping("/{id}")
     public DepositClaimResponse get(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal) {
         return walletService.getAdminDeposit(id, principal);
+    }
+
+    @GetMapping("/{id}/payment-evidence")
+    public List<DepositPaymentEvidenceResponse> paymentEvidence(@PathVariable Long id,
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return depositFinancialService.paymentEvidence(id, principal);
     }
 
     @GetMapping("/report")

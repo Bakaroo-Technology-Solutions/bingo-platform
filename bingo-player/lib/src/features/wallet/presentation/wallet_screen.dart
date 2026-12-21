@@ -162,7 +162,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     final submitted = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const DepositSubmissionScreen()),
     );
-    if (submitted == true && mounted) _refreshWalletData();
+    if (submitted == true && mounted) {
+      _refreshWalletData();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.depositSubmissionReceived,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _openTransferSubmission(String currency) async {
@@ -213,6 +222,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
         return;
       }
       ref.invalidate(walletBalanceProvider);
+      ref.invalidate(walletDepositsProvider(_depositPage));
+      ref.invalidate(walletTransactionsProvider(_transactionPage));
     });
     final referralCode = session?.user.referralCode ?? '';
     final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
@@ -314,6 +325,10 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                             depositsAsync.asData?.value.content.length == 10,
                         onPrev: () => setState(() => _depositPage -= 1),
                         onNext: () => setState(() => _depositPage += 1),
+                        onRefresh: () {
+                          ref.invalidate(walletDepositsProvider(_depositPage));
+                          ref.invalidate(walletBalanceProvider);
+                        },
                         localizations: localizations,
                       ),
                       _TransfersPane(
@@ -350,9 +365,11 @@ class _DepositSubmissionScreenState
   bool _pendingDepositRestoreFailed = false;
   bool _pendingDepositRestoreStarted = false;
   bool _submittingDeposit = false;
+  int? _selectedReceivingAccountId;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
   final _depositReferenceController = TextEditingController();
+  final _depositPayerPhoneController = TextEditingController();
   DepositRequest? _pendingDeposit;
   String? _pendingDepositIdempotencyKey;
   bool _depositOutcomeUnknown = false;
@@ -380,6 +397,12 @@ class _DepositSubmissionScreenState
   Future<void> _restorePendingDeposit(int userId) async {
     if (_pendingDepositRestoreStarted) return;
     _pendingDepositRestoreStarted = true;
+    final registeredPhone = ref
+        .read(authSessionControllerProvider)
+        .session
+        ?.user
+        .phoneNumber
+        .trim();
     setState(() {
       _restoringPendingDeposit = true;
       _pendingDepositRestoreFailed = false;
@@ -398,6 +421,10 @@ class _DepositSubmissionScreenState
           _depositAmountController.text = pending.request.submittedCashAmount
               .toString();
           _depositReferenceController.text = pending.request.telebirrReference;
+          _depositPayerPhoneController.text =
+              pending.request.payerPhoneNumber ?? '';
+        } else if (registeredPhone != null && registeredPhone.isNotEmpty) {
+          _depositPayerPhoneController.text = registeredPhone;
         }
       });
     } catch (_) {
@@ -419,6 +446,7 @@ class _DepositSubmissionScreenState
   void dispose() {
     _depositAmountController.dispose();
     _depositReferenceController.dispose();
+    _depositPayerPhoneController.dispose();
     super.dispose();
   }
 
@@ -426,20 +454,37 @@ class _DepositSubmissionScreenState
     if (_depositOutcomeUnknown && _pendingDeposit != null) return;
     _depositAmountController.clear();
     _depositReferenceController.clear();
+    _depositPayerPhoneController.clear();
     Navigator.of(context).pop(false);
   }
 
-  Future<void> _confirmDeposit(String currency) async {
+  Future<void> _confirmDeposit(
+    String currency, {
+    int? receivingBankAccountId,
+    required bool receivingAccountRequired,
+  }) async {
     if (_restoringPendingDeposit || _pendingDepositRestoreFailed) return;
     if (_depositOutcomeUnknown && _pendingDeposit != null) {
       await _submitPendingDeposit();
       return;
     }
+    if (receivingAccountRequired && receivingBankAccountId == null) {
+      setState(
+        () => _depositError = AppLocalizations.of(
+          context,
+        )!.depositReceivingAccountRequired,
+      );
+      return;
+    }
     if (!_depositFormKey.currentState!.validate()) return;
     _pendingDeposit = DepositRequest(
+      receivingBankAccountId: receivingBankAccountId,
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
+      payerPhoneNumber: _depositPayerPhoneController.text.trim().isEmpty
+          ? null
+          : _depositPayerPhoneController.text.trim(),
     );
     _pendingDepositIdempotencyKey = const Uuid().v4();
     _depositOutcomeUnknown = false;
@@ -497,6 +542,7 @@ class _DepositSubmissionScreenState
         _depositError = null;
         _depositAmountController.clear();
         _depositReferenceController.clear();
+        _depositPayerPhoneController.clear();
         _submittingDeposit = false;
       });
       await WidgetsBinding.instance.endOfFrame;
@@ -544,7 +590,6 @@ class _DepositSubmissionScreenState
             .trim()
             .isNotEmpty ??
         false;
-
     return PopScope<bool>(
       canPop:
           !_submittingDeposit &&
@@ -600,6 +645,17 @@ class _DepositSubmissionScreenState
     bool paymentInstructionsReady,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
+    final telebirrAccounts = (receivingAccountsAsync.asData?.value ?? [])
+        .where((account) => account.bankName.toLowerCase() == 'telebirr')
+        .toList(growable: false);
+    final selectedReceivingAccountId = _effectiveReceivingAccountId(
+      telebirrAccounts,
+    );
+    final selectedReceivingAccount = selectedReceivingAccountId == null
+        ? null
+        : telebirrAccounts.singleWhere(
+            (account) => account.id == selectedReceivingAccountId,
+          );
     final minimum = formatCurrencyAmount(
       balance.minimumDepositAmount,
       null,
@@ -728,13 +784,7 @@ class _DepositSubmissionScreenState
                     ),
                   ],
                 ),
-                data: (accounts) {
-                  final telebirrAccounts = accounts
-                      .where(
-                        (account) =>
-                            account.bankName.toLowerCase() == 'telebirr',
-                      )
-                      .toList(growable: false);
+                data: (_) {
                   if (telebirrAccounts.isEmpty) {
                     return Padding(
                       padding: const EdgeInsets.symmetric(
@@ -748,16 +798,49 @@ class _DepositSubmissionScreenState
                   }
                   return Column(
                     children: [
-                      for (
-                        var index = 0;
-                        index < telebirrAccounts.length;
-                        index++
-                      ) ...[
-                        if (index > 0) const SizedBox(height: PlayerSpacing.xs),
+                      if (telebirrAccounts.length > 1) ...[
+                        DropdownButtonFormField<int>(
+                          key: ValueKey(
+                            'deposit-account-selector-$selectedReceivingAccountId',
+                          ),
+                          initialValue: selectedReceivingAccountId,
+                          decoration: InputDecoration(
+                            labelText: localizations.depositReceivingAccount,
+                          ),
+                          items: telebirrAccounts
+                              .map(
+                                (account) => DropdownMenuItem<int>(
+                                  value: account.id,
+                                  child: Text(_telebirrRecipientLabel(account)),
+                                ),
+                              )
+                              .toList(growable: false),
+                          onChanged: isFormEnabled
+                              ? (value) => setState(() {
+                                  _selectedReceivingAccountId = value;
+                                  _depositError = null;
+                                })
+                              : null,
+                        ),
+                        const SizedBox(height: PlayerSpacing.xs),
+                      ],
+                      if (selectedReceivingAccount != null)
                         _buildTelebirrRecipientRow(
-                          telebirrAccounts[index],
+                          selectedReceivingAccount,
                           localizations,
                         ),
+                      if (telebirrAccounts.length > 1 &&
+                          selectedReceivingAccountId == null) ...[
+                        for (final account in telebirrAccounts)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: PlayerSpacing.xs,
+                            ),
+                            child: _buildTelebirrRecipientRow(
+                              account,
+                              localizations,
+                            ),
+                          ),
                       ],
                     ],
                   );
@@ -872,6 +955,30 @@ class _DepositSubmissionScreenState
                       validator: (value) =>
                           depositReferenceError(value ?? '', localizations),
                     ),
+                    const SizedBox(height: PlayerSpacing.sm),
+                    TextFormField(
+                      key: const ValueKey('deposit-payer-phone-field'),
+                      controller: _depositPayerPhoneController,
+                      enabled: isFormEnabled,
+                      keyboardType: TextInputType.phone,
+                      maxLength: 40,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: PlayerSpacing.sm,
+                          vertical: 12,
+                        ),
+                        labelText: localizations.depositPayerPhoneLabel,
+                        helperText: localizations.depositPayerPhoneHelp,
+                        errorText: fieldErrorMessage(
+                          _depositApiError,
+                          'payerPhoneNumber',
+                          localizations,
+                        ),
+                      ),
+                      validator: (value) =>
+                          depositPayerPhoneError(value ?? '', localizations),
+                    ),
                     if (_depositError != null) ...[
                       const SizedBox(height: PlayerSpacing.sm),
                       Text(
@@ -901,7 +1008,11 @@ class _DepositSubmissionScreenState
                           _pendingDepositRestoreFailed ||
                           !paymentInstructionsReady
                       ? null
-                      : () => _confirmDeposit(balance.currency),
+                      : () => _confirmDeposit(
+                          balance.currency,
+                          receivingBankAccountId: selectedReceivingAccountId,
+                          receivingAccountRequired: telebirrAccounts.length > 1,
+                        ),
                   child: _submittingDeposit
                       ? const SizedBox(
                           width: 20,
@@ -1043,6 +1154,18 @@ class _DepositSubmissionScreenState
         ],
       ),
     );
+  }
+
+  int? _effectiveReceivingAccountId(
+    List<DepositReceivingAccount> telebirrAccounts,
+  ) {
+    if (_selectedReceivingAccountId != null &&
+        telebirrAccounts.any(
+          (account) => account.id == _selectedReceivingAccountId,
+        )) {
+      return _selectedReceivingAccountId;
+    }
+    return telebirrAccounts.length == 1 ? telebirrAccounts.single.id : null;
   }
 
   String _telebirrRecipientLabel(DepositReceivingAccount account) {
@@ -2498,6 +2621,7 @@ class _DepositsPane extends StatelessWidget {
     required this.canGoNext,
     required this.onPrev,
     required this.onNext,
+    required this.onRefresh,
     required this.localizations,
   });
 
@@ -2507,6 +2631,7 @@ class _DepositsPane extends StatelessWidget {
   final bool canGoNext;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final VoidCallback onRefresh;
   final AppLocalizations localizations;
 
   @override
@@ -2518,12 +2643,14 @@ class _DepositsPane extends StatelessWidget {
         message:
             userFacingApiError(error, localizations) ??
             localizations.errorGeneric,
+        onAction: onRefresh,
       ),
       data: (result) {
         if (result.content.isEmpty) {
           return AppStatusView(
             title: localizations.emptyState,
             message: localizations.depositHistoryEmpty,
+            onAction: onRefresh,
           );
         }
         return Column(
@@ -2533,9 +2660,20 @@ class _DepositsPane extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      localizations.depositHistoryTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            localizations.depositHistoryTitle,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: onRefresh,
+                          tooltip: localizations.refresh,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     for (final entry in result.content)
@@ -2559,14 +2697,22 @@ class _DepositsPane extends StatelessWidget {
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                             ),
-                            Text(
-                              entry.displayStatus,
-                              style: Theme.of(context).textTheme.labelSmall,
+                            Flexible(
+                              child: Text(
+                                depositClaimStatusLabel(localizations, entry),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
                             ),
                           ],
                         ),
                         subtitle: Text(
-                          '${entry.normalizedTelebirrReference}\n${entry.paymentInstructions?.providerName ?? localizations.statusPending}',
+                          '${entry.normalizedTelebirrReference}\n'
+                          '${entry.paymentInstructions?.providerName ?? localizations.statusPending} · '
+                          '${EthiopianDateTime.deviceDateTime(entry.submittedAt, languageCode: Localizations.localeOf(context).languageCode)}\n'
+                          '${depositClaimStatusDescription(localizations, entry)}',
                         ),
                       ),
                   ],

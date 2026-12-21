@@ -104,6 +104,7 @@ const navGroups = [
       { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
       { to: "/finance/ledger", label: "nav.financeLedger", icon: "audit" },
+      { to: "/payment-gateways/overview", label: "nav.paymentGateways", icon: "analytics", adminOnly: true },
       { to: "/finance/prize-credit-control", label: "nav.prizeCreditControl", icon: "wallet", adminOnly: true },
     ],
   },
@@ -150,6 +151,7 @@ const supportRestrictedNavPaths = new Set([
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
   "/finance/ledger",
+  "/payment-gateways/overview",
   "/game-policy/scheduled-start",
   "/finance/prize-credit-control",
   "/game-policy/private-games",
@@ -244,6 +246,7 @@ function isNavItemActive(pathname: string, itemPath: string) {
 
 const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parentTo?: string }> = [
   { match: /^\/dashboard$/, title: "nav.dashboard" },
+  { match: /^\/payment-gateways(?:\/.*)?$/, title: "nav.paymentGateways", parent: "nav.finance", parentTo: "/payment-gateways/overview" },
   { match: /^\/player-app$/, title: "nav.playerApp", parent: "nav.administration" },
   { match: /^\/notifications(?:\/.*)?$/, title: "nav.notifications" },
   { match: /^\/sessions\/new$/, title: "Create session", parent: "nav.sessions", parentTo: "/sessions" },

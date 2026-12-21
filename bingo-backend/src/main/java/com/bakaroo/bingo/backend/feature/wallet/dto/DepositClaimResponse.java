@@ -16,6 +16,7 @@ public record DepositClaimResponse(
         BigDecimal calculatedCreditAmount,
         String normalizedTelebirrReference,
         String status,
+        String verificationMode,
         Instant submittedAt,
         Long reviewedBy,
         Instant reviewedAt,

@@ -6,6 +6,14 @@ import {
   approveWinClaim,
   adminPrizeEntitlement,
   deposits,
+  paymentGatewayOverview,
+  paymentGatewayDevices,
+  paymentGatewayEvents,
+  createPaymentGatewayInvitation,
+  resolvePaymentGatewayException,
+  retryPaymentGatewayMatching,
+  depositAutomationControl,
+  updateDepositAutomationControl,
   depositStatementEntries,
   remediateDepositReceivingAccount,
   listSessions,
@@ -96,6 +104,16 @@ describe("admin API client", () => {
     expect(httpMock.patch).toHaveBeenCalledWith(
       "/api/v1/admin/scheduled-processes/report-artifact-cleanup",
       { enabled: false, reason: "Retention review" },
+    );
+  });
+
+  it("loads payment gateway evidence for an authorized deposit review", async () => {
+    httpMock.get.mockResolvedValueOnce({ data: [] });
+
+    await adminApi.depositPaymentEvidence(32);
+
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/deposits/32/payment-evidence",
     );
   });
 
@@ -531,6 +549,55 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/messages", { body: "Reply" }, { headers: { "Idempotency-Key": "reply-key" } });
     expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/notes", { body: "Note" }, { headers: { "Idempotency-Key": "note-key" } });
     expect(httpMock.put).toHaveBeenCalledWith("/api/v1/admin/support/tickets/12/status", statusBody, { headers: { "Idempotency-Key": "status-key" } });
+  });
+
+  it("uses the Admin gateway endpoints for real metrics, paginated events, enrollment, and audited controls", async () => {
+    await paymentGatewayOverview();
+    await paymentGatewayDevices();
+    await paymentGatewayEvents({
+      query: "TX-27",
+      matchingStatus: "UNMATCHED",
+      page: 1,
+      size: 25,
+      sort: "receivedAt",
+      direction: "desc",
+    });
+    await createPaymentGatewayInvitation("Front Desk Phone", 17);
+    await resolvePaymentGatewayException("PAYMENT_EVENT", 8, "RESOLVED", "Reviewed evidence");
+    await retryPaymentGatewayMatching(51);
+    await depositAutomationControl();
+    await updateDepositAutomationControl(true, "Emergency pause");
+
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/overview");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/devices");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/events", {
+      params: {
+        query: "TX-27",
+        matchingStatus: "UNMATCHED",
+        verificationStatus: undefined,
+        page: 1,
+        size: 25,
+        sort: "receivedAt",
+        direction: "desc",
+      },
+    });
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/enrollments", {
+      displayName: "Front Desk Phone",
+      receivingBankAccountId: 17,
+      paymentProvider: "TELEBIRR",
+    });
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/exceptions/PAYMENT_EVENT/8/resolve",
+      { action: "RESOLVED", reason: "Reviewed evidence" },
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/events/51/retry-matching",
+    );
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/deposits/automation-control");
+    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/deposits/automation-control", {
+      paused: true,
+      reason: "Emergency pause",
+    });
   });
 
   it("searches sessions and their tickets through the support lookup endpoints", async () => {

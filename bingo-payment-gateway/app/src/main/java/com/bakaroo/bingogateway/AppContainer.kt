@@ -1,0 +1,188 @@
+package com.bakaroo.bingogateway
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.room.Room
+import androidx.core.content.edit
+import com.bakaroo.bingogateway.data.GatewayDatabase
+import com.bakaroo.bingogateway.security.CryptoVault
+import org.json.JSONObject
+import org.json.JSONArray
+import java.net.URI
+import java.util.Base64
+import java.util.Locale
+
+data class GatewayConfig(
+    val backendUrl: String,
+    val deviceId: String,
+    val credentialKeyId: String,
+    val signingKeyAlias: String,
+    val allowedSenderIds: Set<String>,
+    val credentialRevoked: Boolean = false,
+) {
+    val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
+        && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
+        && signingKeyAlias.isNotBlank()
+        && allowedSenderIds.isNotEmpty() && !credentialRevoked
+}
+
+class AppContainer(context: Context) {
+    val crypto = CryptoVault()
+    val database: GatewayDatabase = Room.databaseBuilder(context, GatewayDatabase::class.java, "gateway-events.db").build()
+    private val preferences = context.getSharedPreferences("gateway-config", Context.MODE_PRIVATE)
+    private val configKey = "encrypted_config_v1"
+    private val pendingRotationKey = "encrypted_pending_rotation_v1"
+    private val pendingEnrollmentKey = "encrypted_pending_enrollment_v1"
+
+    fun config(): GatewayConfig? = runCatching {
+        val stored = preferences.getString(configKey, null) ?: return null
+        JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(stored)), Charsets.UTF_8)).let {
+            val keyAlias = it.optString("signingKeyAlias")
+            if (keyAlias.isBlank() && it.optString("credential").isNotBlank()) {
+                preferences.edit { remove(configKey) }
+                recordDiagnostic("LEGACY_BEARER_CREDENTIAL_CLEARED")
+                return@let null
+            }
+            if (keyAlias.isBlank() && !it.optBoolean("credentialRevoked", false)) return@let null
+            val storedSenders = it.optJSONArray("allowedSenderIds") ?: JSONArray()
+            val senders = (0 until storedSenders.length())
+                .mapNotNull { index -> normalizeSender(storedSenders.optString(index)) }
+                .toSet()
+            val loadedConfig = GatewayConfig(
+                it.getString("url"),
+                it.getString("deviceId"),
+                it.optString("credentialKeyId"),
+                keyAlias,
+                senders,
+                it.optBoolean("credentialRevoked", false),
+            )
+            if (loadedConfig.signingKeyAlias.isNotBlank()
+                && !crypto.hasSigningKey(loadedConfig.signingKeyAlias)) {
+                recordDiagnostic("SIGNING_KEY_UNAVAILABLE")
+                loadedConfig.copy(signingKeyAlias = "")
+            } else {
+                loadedConfig
+            }
+        }
+    }.onFailure { recordDiagnostic("CONFIG_DECRYPTION_FAILED") }.getOrNull()
+
+    fun saveConfig(config: GatewayConfig) {
+        val uri = URI(config.backendUrl.trim())
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+            && uri.userInfo == null && uri.query == null && uri.fragment == null) {
+            "Backend URL must be a valid HTTPS URL"
+        }
+        require(config.deviceId.matches(Regex("[A-Za-z0-9._-]{3,80}"))) { "Invalid device identifier" }
+        require(config.credentialKeyId.matches(Regex("[0-9a-f]{64}"))) { "A registered device key is required" }
+        require(config.signingKeyAlias.isNotBlank()) { "The Android Keystore signing key is unavailable" }
+        require(crypto.hasSigningKey(config.signingKeyAlias)) { "The Android Keystore signing key is unavailable" }
+        val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
+        require(senders.isNotEmpty()) { "At least one provider sender ID must be configured" }
+        persistConfig(config.copy(
+            backendUrl = uri.toString().trimEnd('/'),
+            allowedSenderIds = senders,
+            credentialRevoked = false,
+        ))
+        recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    fun markCredentialRevoked() {
+        config()?.let { current ->
+            current.signingKeyAlias.takeIf(String::isNotBlank)?.let(crypto::deleteSigningKey)
+            persistConfig(current.copy(signingKeyAlias = "", credentialRevoked = true))
+        }
+        clearPendingRotation()
+        clearPendingEnrollmentKey()
+        recordDiagnostic("CREDENTIAL_REVOKED_BY_SERVER")
+    }
+
+    fun clearLocalCredentials() {
+        config()?.signingKeyAlias?.takeIf(String::isNotBlank)?.let(crypto::deleteSigningKey)
+        clearPendingRotation()
+        clearPendingEnrollmentKey()
+        preferences.edit { remove(configKey) }
+        recordDiagnostic("LOCAL_CREDENTIALS_CLEARED")
+    }
+
+    fun savePendingRotation(key: CryptoVault.SigningKey) {
+        saveSigningKey(pendingRotationKey, key)
+    }
+
+    fun pendingRotation(): CryptoVault.SigningKey? = loadSigningKey(pendingRotationKey)
+
+    fun clearPendingRotation(deleteKey: Boolean = true) {
+        if (deleteKey) pendingRotation()?.let { crypto.deleteSigningKey(it.alias) }
+        preferences.edit { remove(pendingRotationKey) }
+    }
+
+    fun savePendingEnrollmentKey(key: CryptoVault.SigningKey) {
+        saveSigningKey(pendingEnrollmentKey, key)
+    }
+
+    fun pendingEnrollmentKey(): CryptoVault.SigningKey? = loadSigningKey(pendingEnrollmentKey)
+
+    fun clearPendingEnrollmentKey(deleteKey: Boolean = true) {
+        if (deleteKey) pendingEnrollmentKey()?.let { crypto.deleteSigningKey(it.alias) }
+        preferences.edit { remove(pendingEnrollmentKey) }
+    }
+
+    private fun saveSigningKey(storageKey: String, key: CryptoVault.SigningKey) {
+        val json = JSONObject().put("keyId", key.keyId).put("alias", key.alias)
+            .put("publicKey", key.publicKeyBase64).toString().toByteArray(Charsets.UTF_8)
+        preferences.edit {
+            putString(storageKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+        }
+    }
+
+    private fun loadSigningKey(storageKey: String): CryptoVault.SigningKey? = runCatching {
+        val encoded = preferences.getString(storageKey, null) ?: return null
+        val json = JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(encoded)), Charsets.UTF_8))
+        CryptoVault.SigningKey(json.getString("keyId"), json.getString("alias"), json.getString("publicKey"))
+            .takeIf { crypto.hasSigningKey(it.alias) }
+    }.onFailure { recordDiagnostic("PENDING_KEY_UNAVAILABLE") }.getOrNull()
+
+    fun recordDiagnostic(code: String) {
+        if (code.matches(Regex("[A-Z0-9_]{1,64}"))) {
+            preferences.edit { putString("last_safe_diagnostic", code) }
+        }
+    }
+
+    fun lastDiagnostic(): String? = preferences.getString("last_safe_diagnostic", null)
+
+    fun recordSuccessfulSync(atUtc: Long = System.currentTimeMillis()) {
+        preferences.edit { putLong("last_successful_sync_utc", atUtc) }
+    }
+
+    fun lastSuccessfulSync(): Long? =
+        preferences.getLong("last_successful_sync_utc", -1L).takeIf { it >= 0L }
+
+    private fun persistConfig(config: GatewayConfig) {
+        val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
+        val json = JSONObject()
+            .put("url", config.backendUrl.trimEnd('/'))
+            .put("deviceId", config.deviceId)
+            .put("credentialKeyId", config.credentialKeyId)
+            .put("signingKeyAlias", config.signingKeyAlias)
+            .put("allowedSenderIds", senders)
+            .put("credentialRevoked", config.credentialRevoked)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }
+    }
+
+    companion object {
+        fun hasValidatedInternet(context: Context): Boolean {
+            val manager = context.getSystemService(ConnectivityManager::class.java)
+            val network = manager.activeNetwork ?: return false
+            val capabilities = manager.getNetworkCapabilities(network) ?: return false
+            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+
+        fun normalizeSender(sender: String?): String? =
+            sender?.trim()?.uppercase(Locale.ROOT)?.filter(Char::isLetterOrDigit)?.takeIf(String::isNotEmpty)
+    }
+}
+
+val Context.gateway: AppContainer get() = (applicationContext as GatewayApplication).container

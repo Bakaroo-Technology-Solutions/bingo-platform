@@ -36,6 +36,7 @@ import com.bakaroo.bingo.backend.feature.wallet.payment.PaymentProvider;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayPayerPhoneFingerprintService.Fingerprint;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -47,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -72,6 +74,9 @@ public class WalletService {
     private final WalletDepositPolicyService depositPolicyService;
     private final JdbcTemplate jdbc;
     private final NotificationEventService notificationEvents;
+    private final PaymentGatewayPayerPhoneFingerprintService phoneFingerprints;
+    private final PaymentGatewayClaimConflictRecorder claimConflictRecorder;
+    private final ApplicationEventPublisher applicationEvents;
 
     public WalletService(WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
@@ -85,7 +90,10 @@ public class WalletService {
             DepositBankAccountService depositBankAccountService,
             WalletDepositPolicyService depositPolicyService,
             JdbcTemplate jdbc,
-            NotificationEventService notificationEvents) {
+            NotificationEventService notificationEvents,
+            PaymentGatewayPayerPhoneFingerprintService phoneFingerprints,
+            PaymentGatewayClaimConflictRecorder claimConflictRecorder,
+            ApplicationEventPublisher applicationEvents) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.depositClaimRepository = depositClaimRepository;
@@ -99,6 +107,9 @@ public class WalletService {
         this.depositPolicyService = depositPolicyService;
         this.jdbc = jdbc;
         this.notificationEvents = notificationEvents;
+        this.phoneFingerprints = phoneFingerprints;
+        this.claimConflictRecorder = claimConflictRecorder;
+        this.applicationEvents = applicationEvents;
     }
 
     @Transactional
@@ -226,7 +237,24 @@ public class WalletService {
                     if (request.receivingBankAccountId() != null) {
                         depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
                     }
-                    if (depositClaimRepository.existsByNormalizedTelebirrReference(normalizedReference)) {
+                    DepositClaim existingClaim = depositClaimRepository
+                            .findByNormalizedTelebirrReference(normalizedReference).orElse(null);
+                    Instant submittedAt = Instant.now();
+                    Fingerprint payerFingerprint = phoneFingerprints.create(
+                            request.payerPhoneNumber(), submittedAt);
+                    if (existingClaim != null) {
+                        boolean competing = !existingClaim.getPlayer().getId().equals(player.getId())
+                                || existingClaim.getSubmittedCashAmount().compareTo(submittedAmount) != 0
+                                || !existingClaim.getCurrency().equals(request.currency())
+                                || !java.util.Objects.equals(existingClaim.getReceivingBankAccountId(),
+                                        request.receivingBankAccountId())
+                                || !java.util.Objects.equals(existingClaim.getPayerPhoneFingerprint(),
+                                        payerFingerprint == null ? null : payerFingerprint.value());
+                        if (competing) {
+                            claimConflictRecorder.record(existingClaim.getId(), normalizedReference, player.getId(),
+                                    submittedAmount, request.currency(), request.receivingBankAccountId(),
+                                    payerFingerprint, operationId);
+                        }
                         throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
                                 "That telebirr reference has already been submitted");
                     }
@@ -243,9 +271,13 @@ public class WalletService {
                             creditAmount,
                             normalizedReference,
                             operationId,
-                            Instant.now(),
-                            request.receivingBankAccountId());
+                            submittedAt,
+                            request.receivingBankAccountId(),
+                            payerFingerprint == null ? null : payerFingerprint.value(),
+                            payerFingerprint == null ? null : payerFingerprint.keyId(),
+                            payerFingerprint == null ? null : payerFingerprint.expiresAt());
                     claim = depositClaimRepository.save(claim);
+                    applicationEvents.publishEvent(new PaymentGatewayDepositSubmitted(claim.getId()));
 
                     notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
                             "deposit:" + claim.getId() + ":submitted", "DEPOSIT_SUBMITTED",
@@ -403,6 +435,7 @@ public class WalletService {
                 claim.getCalculatedCreditAmount(),
                 revealReference ? claim.getNormalizedTelebirrReference() : maskReference(claim.getNormalizedTelebirrReference()),
                 claim.getStatus().name(),
+                claim.getVerificationMode().name(),
                 claim.getSubmittedAt(),
                 claim.getReviewedBy() == null ? null : claim.getReviewedBy().getId(),
                 claim.getReviewedAt(),

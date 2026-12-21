@@ -80,6 +80,11 @@ app:
   qa:
     synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
+  payment-gateway:
+    payer-phone-fingerprint:
+      key-id: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_KEY_ID:v1}
+      secret: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_SECRET:}
+      retention-days: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_RETENTION_DAYS:30}
   jobs:
     enabled: ${APP_JOBS_ENABLED:true}
     live-draw-sweep-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_DELAY:1000}

@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
@@ -42,6 +43,7 @@ import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositRejectionReason;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositVerificationMode;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -59,6 +61,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletDepositPolicyRe
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransferRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
+import com.bakaroo.bingo.backend.feature.wallet.service.DepositAutomationControlService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
@@ -170,6 +173,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         DepositFinancialService depositFinancialService;
+
+        @Autowired
+        DepositAutomationControlService depositAutomationControlService;
 
         @Autowired
         DepositBankAccountService depositBankAccountService;
@@ -1646,6 +1652,59 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(new BigDecimal("60.00"),
                                 walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
                 assertEquals(1L, walletTransactionRepository.count());
+        }
+
+        @Test
+        void automaticVerifiedDepositCannotBeConfirmedWithoutTrustedVerificationSupport() {
+                User maker = financeUser("0911000193", Set.of(UserRole.SUPPORT));
+                Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
+                                depositRequest(new BigDecimal("25.00"), "ETB", "TBR-AUTO-UNAVAILABLE"),
+                                "auto-unavailable-deposit").body().id();
+                DepositClaim claim = depositClaimRepository.findById(depositId).orElseThrow();
+                claim.setVerificationMode(DepositVerificationMode.AUTOMATIC_VERIFIED);
+                depositClaimRepository.save(claim);
+                assertEquals("COMPLETION_PENDING", submitDepositApproval(depositId, maker,
+                                DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED,
+                                "auto-unavailable-approval").body().status());
+
+                ConflictException unavailable = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.confirmApproval(depositId,
+                                                new BingoUserPrincipal(adminUser), "auto-unavailable-confirm"));
+                assertEquals("AUTOMATIC_DEPOSIT_APPROVAL_UNAVAILABLE", unavailable.getCode());
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                                Integer.class, depositId));
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' "
+                                                + "and reference_id=?", Integer.class, depositId));
+                assertEquals(new BigDecimal("0.00"),
+                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void automationPauseIsAdminControlledAndNeverAdvertisesUnavailableAutomation() {
+                User support = financeUser("0911000194", Set.of(UserRole.SUPPORT));
+                depositAutomationControlService.update(adminUser,
+                                new DepositAutomationControlRequest(true, "Reset test control"));
+                assertTrue(depositAutomationControlService.current().paused());
+
+                ConflictException unauthorized = assertThrows(ConflictException.class,
+                                () -> depositAutomationControlService.update(support,
+                                                new DepositAutomationControlRequest(false, "Test attempt")));
+                assertEquals("DEPOSIT_AUTOMATION_ADMIN_REQUIRED", unauthorized.getCode());
+
+                try {
+                        var resumed = depositAutomationControlService.update(adminUser,
+                                        new DepositAutomationControlRequest(false, "Resume review testing"));
+                        assertFalse(resumed.paused());
+                        assertFalse(resumed.automaticApprovalAvailable());
+                        assertEquals(adminUser.getId(), resumed.updatedByUserId());
+                } finally {
+                        var paused = depositAutomationControlService.update(adminUser,
+                                        new DepositAutomationControlRequest(true, "Pause review testing"));
+                        assertTrue(paused.paused());
+                        assertFalse(paused.automaticApprovalAvailable());
+                }
         }
 
         @Test

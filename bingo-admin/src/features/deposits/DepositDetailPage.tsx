@@ -4,8 +4,8 @@ import { Alert, Box, Button, Card, CardContent, Divider, MenuItem, Stack, TextFi
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../api/session";
-import { approveDeposit, confirmDeposit, deposit, rejectDeposit } from "../../api/admin";
-import type { DepositApprovalReason, DepositRejectionReason } from "../../api/admin";
+import { approveDeposit, confirmDeposit, deposit, depositPaymentEvidence, rejectDeposit } from "../../api/admin";
+import type { DepositApprovalReason, DepositPaymentEvidenceResponse, DepositRejectionReason } from "../../api/admin";
 import { getFieldError, getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
@@ -70,6 +70,11 @@ export function DepositDetailPage() {
   const detail = useQuery({
     queryKey: ["deposit", id],
     queryFn: () => deposit(id),
+    enabled: validId,
+  });
+  const paymentEvidence = useQuery({
+    queryKey: ["deposit-payment-evidence", id],
+    queryFn: () => depositPaymentEvidence(id),
     enabled: validId,
   });
   const status = detail.data?.status;
@@ -165,6 +170,7 @@ export function DepositDetailPage() {
     [t("Player"), `${depositClaim.playerDisplayName || `${t("Player")} #${depositClaim.playerId}`} (#${depositClaim.playerId})`],
     [t("Phone number"), depositClaim.playerPhoneNumber ?? t("n/a")],
     [t("Submitted payment reference"), depositClaim.normalizedTelebirrReference],
+    [t("Verification mode"), t(depositClaim.verificationMode ?? "MANUAL")],
     [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
     [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
     [t("Conversion rate"), depositClaim.conversionRateSnapshot],
@@ -194,6 +200,24 @@ export function DepositDetailPage() {
     ...(depositClaim.paymentInstructions?.paymentInstructions
       ? [[t("Payment instructions"), depositClaim.paymentInstructions.paymentInstructions] as [string, string]]
       : []),
+  ];
+  const paymentEvidenceDetails = (evidence: DepositPaymentEvidenceResponse): Array<[string, string]> => [
+    [t("Payment event"), evidence.eventIdentifier],
+    [t("Payment provider"), evidence.paymentProvider],
+    [t("Event type"), t(evidence.eventKind)],
+    [t("Transaction direction"), t(evidence.transactionDirection)],
+    [t("Match result"), t(evidence.matchingResult)],
+    ...(evidence.matchingFailureReason
+      ? [[t("Matching exception"), t(evidence.matchingFailureReason)] as [string, string]]
+      : []),
+    [t("Payment amount"), formatCurrency(evidence.amount, evidence.currency)],
+    [t("Provider transaction time"), evidence.providerTransactionAt
+      ? formatDualCalendarDateTime(evidence.providerTransactionAt)
+      : t("n/a")],
+    [t("SMS received"), evidence.smsReceivedAt ? formatDualCalendarDateTime(evidence.smsReceivedAt) : t("n/a")],
+    [t("Backend received"), formatDualCalendarDateTime(evidence.backendReceivedAt)],
+    [t("Payment verification"), t(evidence.verificationStatus)],
+    [t("Settlement status"), t(evidence.settlementStatus)],
   ];
   const actionIncomplete = decision === "REJECT"
     ? !rejectionReason || reviewMutation.isPending
@@ -237,6 +261,23 @@ export function DepositDetailPage() {
             </Stack>
           </CardContent>
         </Card>
+        {depositClaim.verificationMode === "SMS_ASSISTED" ? (
+          <Alert severity="warning">
+            {t("SMS matching is supporting evidence only. Continue through the authorized deposit review; SMS does not verify payment or authorize wallet credit.")}
+          </Alert>
+        ) : null}
+        {paymentEvidence.isError ? (
+          <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => paymentEvidence.refetch()}>{t("Retry")}</Button>}>
+            {t("Payment matching evidence could not be loaded.")}
+          </Alert>
+        ) : null}
+        {paymentEvidence.data?.map((evidence) => (
+          <DetailSection
+            key={evidence.paymentEventId}
+            title={`${t("Gateway payment evidence")} #${evidence.paymentEventId}`}
+            items={paymentEvidenceDetails(evidence)}
+          />
+        ))}
         <Box sx={{
           display: "grid",
           gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) minmax(360px, 430px)" },

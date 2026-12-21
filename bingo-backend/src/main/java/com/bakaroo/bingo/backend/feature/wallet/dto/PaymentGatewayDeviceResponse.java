@@ -1,0 +1,19 @@
+package com.bakaroo.bingo.backend.feature.wallet.dto;
+
+import java.time.Instant;
+
+public record PaymentGatewayDeviceResponse(
+        String deviceIdentifier,
+        String displayName,
+        String paymentProvider,
+        Long receivingBankAccountId,
+        String deviceStatus,
+        String credentialStatus,
+        String healthStatus,
+        String applicationVersion,
+        Instant lastHeartbeatAt,
+        Instant lastSuccessfulEventDeliveryAt,
+        int pendingEventCount,
+        Instant registeredAt,
+        Instant revokedAt) {
+}

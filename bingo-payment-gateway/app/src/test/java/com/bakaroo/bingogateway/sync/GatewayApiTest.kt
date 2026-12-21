@@ -1,0 +1,135 @@
+package com.bakaroo.bingogateway.sync
+
+import com.bakaroo.bingogateway.GatewayConfig
+import com.bakaroo.bingogateway.data.EventPayload
+import com.bakaroo.bingogateway.data.PaymentEvent
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.runner.RunWith
+import org.junit.Test
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.security.MessageDigest
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicReference
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class GatewayApiTest {
+    private val config = GatewayConfig(
+        backendUrl = "https://gateway.example.test",
+        deviceId = "gateway-test-01",
+        credentialKeyId = "a".repeat(64),
+        signingKeyAlias = "synthetic-test-key",
+        allowedSenderIds = setOf("TELEBIRR"),
+    )
+    private val event = PaymentEvent(
+        eventId = "event-test-01",
+        fingerprint = "a".repeat(64),
+        encryptedPayload = byteArrayOf(1),
+        receivedAtUtc = 1_700_000_000_000L,
+    )
+    private val payload = EventPayload(
+        providerReference = "SYNTHETIC-123456",
+        normalizedReference = "SYNTHETIC123456",
+        amount = "25.00",
+        currency = "ETB",
+        providerTimestampUtc = null,
+        smsReceivedTimestampUtc = 1_700_000_000_000L,
+        payerPhoneNumber = "+251911223344",
+    )
+
+    @Test
+    fun uploadsUntrustedEvidenceAndReturnsOnlyDurablyAcceptedIds() {
+        val captured = AtomicReference<Request>()
+        val signedPayload = AtomicReference<Pair<String, ByteArray>>()
+        val api = apiWith(
+            responseBody = """{"durablyAcceptedEventIds":["event-test-01"]}""",
+            onRequest = captured::set,
+            onSigned = { alias, bytes -> signedPayload.set(alias to bytes) },
+        )
+
+        assertEquals(setOf("event-test-01"), api.upload(listOf(event to payload)))
+
+        val request = captured.get()
+        assertEquals(null, request.header("Authorization"))
+        assertEquals(config.deviceId, request.header("X-Gateway-Device-Id"))
+        assertEquals(config.credentialKeyId, request.header("X-Gateway-Key-Id"))
+        assertEquals("AQ", request.header("X-Gateway-Signature"))
+        assertEquals(
+            "/api/v1/payment-gateway/devices/gateway-test-01/events:batch",
+            request.url.encodedPath,
+        )
+        val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+        val uploadedEvent = JSONObject(body).getJSONArray("events").getJSONObject(0)
+        assertEquals(GatewayApi.SOURCE, uploadedEvent.getString("source"))
+        assertEquals(GatewayApi.VERIFICATION_STATUS, uploadedEvent.getString("verificationStatus"))
+        assertEquals(event.eventId, uploadedEvent.getString("eventId"))
+        assertEquals("INCOMING", uploadedEvent.getString("transactionDirection"))
+        assertEquals("+251911223344", uploadedEvent.getString("payerPhoneNumber"))
+        val expectedBodyHash = MessageDigest.getInstance("SHA-256").digest(body.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val canonical = String(signedPayload.get().second, StandardCharsets.UTF_8)
+        assertEquals(config.signingKeyAlias, signedPayload.get().first)
+        assertTrue(canonical.contains("\n${request.url.encodedPath}\n"))
+        assert(canonical.endsWith("\n${config.credentialKeyId}\n$expectedBodyHash"))
+    }
+
+    @Test
+    fun rejectsAcknowledgementsForEventsThatWereNotSubmitted() {
+        val api = apiWith("""{"durablyAcceptedEventIds":["unexpected-event"]}""")
+
+        assertThrows(IllegalStateException::class.java) {
+            api.upload(listOf(event to payload))
+        }
+    }
+
+    @Test
+    fun rejectsOversizedResponseWhenContentLengthIsUnknown() {
+        val body = object : ResponseBody() {
+            private val content = Buffer().writeUtf8("123456789")
+
+            override fun contentType() = "text/plain".toMediaType()
+            override fun contentLength() = -1L
+            override fun source() = content
+        }
+
+        assertThrows(IllegalStateException::class.java) {
+            readBoundedResponseBody(body, 8, "RESPONSE_TOO_LARGE")
+        }
+    }
+
+    private fun apiWith(
+        responseBody: String,
+        onRequest: (Request) -> Unit = {},
+        onSigned: (String, ByteArray) -> Unit = { _, _ -> },
+    ): GatewayApi {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                onRequest(request)
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(responseBody.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        return GatewayApi(config, client, RequestSigner { alias, bytes ->
+            onSigned(alias, bytes)
+            byteArrayOf(1)
+        })
+    }
+}

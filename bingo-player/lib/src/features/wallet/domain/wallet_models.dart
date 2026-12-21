@@ -308,6 +308,7 @@ class DepositClaim {
     required this.normalizedTelebirrReference,
     required this.status,
     required this.submittedAt,
+    this.verificationMode = 'MANUAL',
     this.reviewedBy,
     this.reviewedAt,
     this.reviewNote,
@@ -324,6 +325,7 @@ class DepositClaim {
   final String normalizedTelebirrReference;
   final String status;
   final DateTime submittedAt;
+  final String verificationMode;
   final int? reviewedBy;
   final DateTime? reviewedAt;
   final String? reviewNote;
@@ -344,6 +346,7 @@ class DepositClaim {
       normalizedTelebirrReference:
           json['normalizedTelebirrReference']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
+      verificationMode: json['verificationMode']?.toString() ?? 'MANUAL',
       submittedAt:
           tryParseApiInstant(json['submittedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
@@ -365,12 +368,14 @@ class DepositRequest {
     required this.submittedCashAmount,
     required this.currency,
     required this.telebirrReference,
+    this.payerPhoneNumber,
   });
 
   final int? receivingBankAccountId;
   final num submittedCashAmount;
   final String currency;
   final String telebirrReference;
+  final String? payerPhoneNumber;
 
   Map<String, dynamic> toJson() => {
     if (receivingBankAccountId != null)
@@ -378,6 +383,8 @@ class DepositRequest {
     'submittedCashAmount': submittedCashAmount,
     'currency': currency,
     'telebirrReference': telebirrReference,
+    if (payerPhoneNumber != null && payerPhoneNumber!.trim().isNotEmpty)
+      'payerPhoneNumber': payerPhoneNumber!.trim(),
   };
 }
 
