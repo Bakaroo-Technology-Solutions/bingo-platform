@@ -302,9 +302,14 @@ public class DepositFinancialService {
     }
 
     private boolean canVerifyClaim(User user, DepositClaim claim) {
-        return user.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
-                && (claim.getStatus() == DepositClaimStatus.PENDING && user.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && user.hasRole(UserRole.ADMIN));
+        if (!user.isActive() || claim.getReceivingBankAccountId() == null) {
+            return false;
+        }
+        if (claim.getStatus() == DepositClaimStatus.PENDING) {
+            return claim.getVerifiedBy() == null && user.hasRole(UserRole.SUPPORT);
+        }
+        return claim.getStatus() == DepositClaimStatus.REJECTED && user.hasRole(UserRole.ADMIN)
+                && (claim.getVerifiedBy() == null || !claim.getVerifiedBy().getId().equals(user.getId()));
     }
 
     private void requireNoOpenPaymentGatewayReview(Long depositId) {
