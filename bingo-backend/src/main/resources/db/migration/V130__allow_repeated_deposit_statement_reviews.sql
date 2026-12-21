@@ -17,5 +17,8 @@ WHERE statement_entry_id IS NOT NULL
   AND outcome = 'MATCHED'
 GROUP BY statement_entry_id, deposit_claim_id;
 
+CREATE INDEX ix_deposit_verification_statement_entry
+    ON deposit_verification_attempts (statement_entry_id);
+
 ALTER TABLE deposit_verification_attempts
     DROP INDEX uk_deposit_verification_statement;
