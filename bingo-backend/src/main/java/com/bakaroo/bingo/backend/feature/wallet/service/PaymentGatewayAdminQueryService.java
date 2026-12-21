@@ -203,8 +203,12 @@ public class PaymentGatewayAdminQueryService {
                 update payment_gateway_matching_outbox o
                 join payment_gateway_events e on e.id=o.payment_event_id
                 set o.status='PENDING', o.attempt_count=0, o.available_at=current_timestamp(6),
-                    o.last_error_code=null, o.updated_at=current_timestamp(6)
-                where e.id=? and e.matching_status='UNMATCHED' and o.status='COMPLETED'
+                    o.last_error_code=null, o.updated_at=current_timestamp(6),
+                    e.matching_status='UNMATCHED', e.exception_code=null, e.updated_at=current_timestamp(6)
+                where e.id=? and (
+                    (e.matching_status='UNMATCHED' and o.status='COMPLETED')
+                    or (e.matching_status='EXCEPTION' and e.exception_code='OTHER' and o.status='FAILED')
+                )
                 """, paymentEventId);
         if (updated != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

@@ -1259,6 +1259,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .content(requestJson))
                                 .andExpect(status().isCreated())
                                 .andExpect(jsonPath("$.status").value("PENDING"))
+                                .andExpect(jsonPath("$.paymentProgress").value("WAITING_FOR_PAYMENT"))
                                 .andExpect(jsonPath("$.receivingBankAccountId").value(receivingAccountId))
                                 .andExpect(jsonPath("$.normalizedTelebirrReference").value("*****3456"))
                                 .andExpect(jsonPath("$.paymentInstructions.providerName").value("Telebirr"))

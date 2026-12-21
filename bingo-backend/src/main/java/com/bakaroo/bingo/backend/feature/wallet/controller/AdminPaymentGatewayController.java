@@ -8,13 +8,27 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayExceptionActio
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOverviewResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOperationalAlertResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayReviewCaseResponse;
 import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayAdminQueryService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayEnrollmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayExceptionReviewService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayFinancialReconciliationService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthMonitor;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderReportImportService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayReconciliationService;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,13 +46,25 @@ public class AdminPaymentGatewayController {
     private final PaymentGatewayEnrollmentService service;
     private final PaymentGatewayExceptionReviewService exceptionReviewService;
     private final PaymentGatewayAdminQueryService queryService;
+    private final PaymentGatewayReconciliationService reconciliation;
+    private final PaymentGatewayFinancialReconciliationService financialReconciliation;
+    private final PaymentGatewayHealthMonitor healthMonitor;
+    private final PaymentGatewayProviderReportImportService providerReportImport;
 
     public AdminPaymentGatewayController(PaymentGatewayEnrollmentService service,
             PaymentGatewayExceptionReviewService exceptionReviewService,
-            PaymentGatewayAdminQueryService queryService) {
+            PaymentGatewayAdminQueryService queryService,
+            PaymentGatewayReconciliationService reconciliation,
+            PaymentGatewayFinancialReconciliationService financialReconciliation,
+            PaymentGatewayHealthMonitor healthMonitor,
+            PaymentGatewayProviderReportImportService providerReportImport) {
         this.service = service;
         this.exceptionReviewService = exceptionReviewService;
         this.queryService = queryService;
+        this.reconciliation = reconciliation;
+        this.financialReconciliation = financialReconciliation;
+        this.healthMonitor = healthMonitor;
+        this.providerReportImport = providerReportImport;
     }
 
     @PostMapping("/enrollments")
@@ -93,6 +119,51 @@ public class AdminPaymentGatewayController {
     public void retryMatching(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable long paymentEventId) {
         queryService.retryMatching(principal, paymentEventId);
+    }
+
+    @GetMapping("/reconciliation/runs")
+    public List<PaymentGatewayProcessingRunResponse> reconciliationRuns(
+            @RequestParam(required = false) String processKey,
+            @RequestParam(defaultValue = "20") int limit) {
+        return reconciliation.recentRuns(processKey, limit);
+    }
+
+    @PostMapping("/reconciliation/run")
+    public PaymentGatewayProcessingRunResponse runMatchingReconciliation(
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return reconciliation.runManualMatching(principal.getUser());
+    }
+
+    @GetMapping("/reconciliation/daily-report")
+    public PaymentGatewayDailyReconciliationResponse dailyReconciliation(
+            @RequestParam(required = false) LocalDate date) {
+        LocalDate reportDate = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
+        return financialReconciliation.get(reportDate);
+    }
+
+    @PostMapping("/reconciliation/daily-report/run")
+    public PaymentGatewayProcessingRunResponse runDailyReconciliation(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(required = false) LocalDate date) {
+        LocalDate reportDate = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
+        return reconciliation.runManualDailyReport(principal.getUser(), reportDate);
+    }
+
+    @GetMapping("/reconciliation/alerts")
+    public List<PaymentGatewayOperationalAlertResponse> reconciliationAlerts(
+            @RequestParam(defaultValue = "OPEN") String status,
+            @RequestParam(defaultValue = "100") int limit) {
+        return healthMonitor.alerts(status, limit);
+    }
+
+    @PostMapping("/provider-reports/import")
+    public ResponseEntity<PaymentGatewayProviderReportImportResponse> importProviderReport(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody PaymentGatewayProviderReportImportRequest request) {
+        IdempotentResult<PaymentGatewayProviderReportImportResponse> result =
+                providerReportImport.importReport(principal.getUser(), request, idempotencyKey);
+        return ResponseEntity.status(result.status()).body(result.body());
     }
 
     @PostMapping("/devices/{deviceIdentifier}/suspend")

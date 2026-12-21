@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentGatewayMatchingProcessor {
     private static final Duration CLOCK_SKEW = Duration.ofMinutes(5);
+    private static final int MAX_ATTEMPTS = 8;
 
     private final JdbcTemplate jdbc;
     private final PaymentGatewayPayerPhoneFingerprintService phoneFingerprints;
@@ -56,17 +57,45 @@ public class PaymentGatewayMatchingProcessor {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void scheduleRetry(long outboxId) {
+    public boolean scheduleRetry(long outboxId) {
         jdbc.update("""
                 update payment_gateway_matching_outbox
-                set status='RETRY',
+                set status=case when attempt_count + 1 >= ? then 'FAILED' else 'RETRY' end,
                     attempt_count=attempt_count + 1,
                     available_at=timestampadd(SECOND,
                         least(3600, 5 * pow(2, least(attempt_count, 10))), current_timestamp(6)),
                     last_error_code='MATCH_PROCESSING_FAILED',
                     updated_at=current_timestamp(6)
                 where id=? and status in ('PENDING','RETRY')
-                """, outboxId);
+                """, MAX_ATTEMPTS, outboxId);
+        RetryState state = jdbc.query("""
+                select status, payment_event_id from payment_gateway_matching_outbox where id=?
+                """, result -> result.next()
+                ? new RetryState(result.getString("status"), result.getLong("payment_event_id"))
+                : null, outboxId);
+        if (state == null || !"FAILED".equals(state.status())) {
+            return false;
+        }
+        recordException(state.eventId(), null, "OTHER");
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int recoverMissingOutboxEntries(int limit) {
+        return jdbc.update("""
+                insert ignore into payment_gateway_matching_outbox
+                    (payment_event_id, status, attempt_count, available_at, created_at, updated_at)
+                select e.id, 'PENDING', 0, current_timestamp(6), current_timestamp(6), current_timestamp(6)
+                from payment_gateway_events e
+                where e.ingestion_status='ACCEPTED' and e.parsing_status='PARSED'
+                  and e.matching_status='UNMATCHED' and e.verification_status='UNVERIFIED'
+                  and e.settlement_status='UNKNOWN'
+                  and not exists (
+                      select 1 from payment_gateway_matching_outbox o where o.payment_event_id=e.id
+                  )
+                order by e.id
+                limit ?
+                """, Math.max(1, Math.min(100, limit)));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -444,6 +473,9 @@ public class PaymentGatewayMatchingProcessor {
     }
 
     private record OutboxRow(long eventId, String status, Instant availableAt) {
+    }
+
+    private record RetryState(String status, long eventId) {
     }
 
     private record PaymentEvent(long id, String eventKind, String direction, String ingestionStatus,

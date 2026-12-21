@@ -172,6 +172,7 @@ void main() {
           'normalizedTelebirrReference': 'AB123',
           'status': 'PENDING',
           'verificationMode': 'SMS_ASSISTED',
+          'paymentProgress': 'PAYMENT_MATCHED',
           'submittedAt': '2026-05-01T10:00:00Z',
         };
         final result = await WalletApi(dio).submitDeposit(
@@ -187,6 +188,7 @@ void main() {
 
         expect(result.id, 9);
         expect(result.verificationMode, 'SMS_ASSISTED');
+        expect(result.paymentProgress, 'PAYMENT_MATCHED');
         expect(adapter.requests.single.path, '/api/v1/wallet/deposits');
         expect(
           adapter.requests.single.headers['Idempotency-Key'],

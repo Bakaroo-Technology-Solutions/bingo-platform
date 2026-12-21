@@ -455,7 +455,34 @@ public class WalletService {
                                 : maskReference(claim.getApprovalPaymentReference()),
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
-                claim.getApprovalSubmittedAt());
+                claim.getApprovalSubmittedAt(),
+                paymentProgress(claim));
+    }
+
+    private String paymentProgress(DepositClaim claim) {
+        if (claim.getStatus() != DepositClaimStatus.PENDING) {
+            return null;
+        }
+        return jdbc.queryForObject("""
+                select case
+                    when exists (
+                        select 1 from payment_gateway_exceptions
+                        where deposit_claim_id=? and status='OPEN'
+                    ) or exists (
+                        select 1 from deposit_payment_claim_conflicts
+                        where existing_deposit_claim_id=? and status='OPEN'
+                    ) then 'ADDITIONAL_REVIEW_REQUIRED'
+                    when exists (
+                        select 1 from deposit_payment_matches
+                        where deposit_claim_id=? and matching_result in ('EXACT', 'MANUAL_LINK')
+                    ) then 'PAYMENT_MATCHED'
+                    when exists (
+                        select 1 from deposit_payment_matches
+                        where deposit_claim_id=? and matching_result in ('MISMATCH', 'AMBIGUOUS')
+                    ) then 'ADDITIONAL_REVIEW_REQUIRED'
+                    else 'WAITING_FOR_PAYMENT'
+                end
+                """, String.class, claim.getId(), claim.getId(), claim.getId(), claim.getId());
     }
 
     private User requireFinanceViewer(BingoUserPrincipal principal) {

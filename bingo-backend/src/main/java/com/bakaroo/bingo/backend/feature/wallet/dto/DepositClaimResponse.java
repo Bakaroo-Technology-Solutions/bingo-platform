@@ -28,5 +28,6 @@ public record DepositClaimResponse(
         String approvalPaymentReference,
         String approvalReason,
         Long approvalMakerUserId,
-        Instant approvalSubmittedAt) {
+        Instant approvalSubmittedAt,
+        String paymentProgress) {
 }

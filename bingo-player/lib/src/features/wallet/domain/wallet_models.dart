@@ -309,6 +309,7 @@ class DepositClaim {
     required this.status,
     required this.submittedAt,
     this.verificationMode = 'MANUAL',
+    this.paymentProgress = 'WAITING_FOR_PAYMENT',
     this.reviewedBy,
     this.reviewedAt,
     this.reviewNote,
@@ -326,6 +327,7 @@ class DepositClaim {
   final String status;
   final DateTime submittedAt;
   final String verificationMode;
+  final String paymentProgress;
   final int? reviewedBy;
   final DateTime? reviewedAt;
   final String? reviewNote;
@@ -335,6 +337,7 @@ class DepositClaim {
       status == 'APPROVED' || status == 'REJECTED' ? status : 'PENDING';
 
   factory DepositClaim.fromJson(Map<String, dynamic> json) {
+    final verificationMode = json['verificationMode']?.toString() ?? 'MANUAL';
     return DepositClaim(
       id: (json['id'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString() ?? '',
@@ -346,7 +349,12 @@ class DepositClaim {
       normalizedTelebirrReference:
           json['normalizedTelebirrReference']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
-      verificationMode: json['verificationMode']?.toString() ?? 'MANUAL',
+      verificationMode: verificationMode,
+      paymentProgress:
+          json['paymentProgress']?.toString() ??
+          (verificationMode == 'SMS_ASSISTED'
+              ? 'PAYMENT_MATCHED'
+              : 'WAITING_FOR_PAYMENT'),
       submittedAt:
           tryParseApiInstant(json['submittedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),

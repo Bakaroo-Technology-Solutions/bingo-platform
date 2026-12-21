@@ -37,7 +37,10 @@ String depositClaimStatusLabel(
     case 'COMPLETION_PENDING':
       return localizations.depositStatusVerificationInProgress;
     case 'PENDING':
-      return deposit.verificationMode == 'SMS_ASSISTED'
+      return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
+          ? localizations.depositStatusAdditionalReview
+          : deposit.paymentProgress == 'PAYMENT_MATCHED' ||
+                deposit.verificationMode == 'SMS_ASSISTED'
           ? localizations.depositStatusPaymentMatched
           : localizations.depositStatusWaitingForPayment;
     default:
@@ -57,7 +60,10 @@ String depositClaimStatusDescription(
     case 'COMPLETION_PENDING':
       return localizations.depositStatusVerificationDescription;
     case 'PENDING':
-      return deposit.verificationMode == 'SMS_ASSISTED'
+      return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
+          ? localizations.depositStatusAdditionalReviewDescription
+          : deposit.paymentProgress == 'PAYMENT_MATCHED' ||
+                deposit.verificationMode == 'SMS_ASSISTED'
           ? localizations.depositStatusMatchedDescription
           : localizations.depositStatusWaitingDescription;
     default:

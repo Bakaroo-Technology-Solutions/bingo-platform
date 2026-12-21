@@ -77,7 +77,9 @@ public class ScheduledProcessHealthRegistry {
     public void degraded(String process, Instant at, String failureCode) {
         reference(process).updateAndGet(current -> new Heartbeat(
                 current.startedAt(), at, current.lastSucceededAt(), current.consecutiveFailures() + 1,
-                at, failureCode, durationMillis(current.startedAt(), at),
+                at, AUTOMATIC_CLAIM_SESSION_FAILURES.equals(failureCode)
+                        ? failureCode : "DEGRADED:" + failureCode,
+                durationMillis(current.startedAt(), at),
                 current.recordsProcessed(), current.backlog()));
     }
 

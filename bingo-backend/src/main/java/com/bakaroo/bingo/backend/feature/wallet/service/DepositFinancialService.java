@@ -938,7 +938,7 @@ public class DepositFinancialService {
                 claim.getApprovalPaymentReference() == null ? null : maskReference(claim.getApprovalPaymentReference()),
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
-                claim.getApprovalSubmittedAt());
+                claim.getApprovalSubmittedAt(), null);
     }
 
     private DepositStatementEntryResponse statementEntryResponse(BankStatement statement, boolean revealReference) {
