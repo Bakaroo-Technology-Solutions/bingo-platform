@@ -42,7 +42,7 @@ jobs:
           cache-dependency-path: bingo-payment-gateway/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
 
       - name: Run gateway unit tests and lint
         run: >-
