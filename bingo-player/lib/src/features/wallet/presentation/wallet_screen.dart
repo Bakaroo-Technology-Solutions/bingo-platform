@@ -166,22 +166,21 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
 
   Future<void> _openDepositSubmission() async {
     _skipNextBalanceRefresh = true;
-    final submitted = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const DepositSubmissionScreen()),
+    final route = MaterialPageRoute<bool>(
+      builder: (_) => const DepositSubmissionScreen(),
     );
+    final submitted = await Navigator.of(context).push<bool>(route);
     _skipNextBalanceRefresh = false;
+    await route.completed;
     if (submitted == true && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _refreshWalletData(refreshBalance: false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context)!.depositSubmissionReceived,
-            ),
+      _refreshWalletData(refreshBalance: false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.depositSubmissionReceived,
           ),
-        );
-      });
+        ),
+      );
     }
   }
 
