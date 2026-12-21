@@ -620,7 +620,6 @@ export const adminUiTigrinya = {
   "Receiving account validation": "ምርግጋጽ ሕሳብ ተቐባሊ",
   "Timestamp validation": "ምርግጋጽ ግዜ",
   "Transaction time": "ግዜ ልውውጥ",
-  MATCHED: "ተዛሚዱ",
   MISMATCH: "ኣይተዛመደን",
   NOT_CONFIRMED: "ኣይተረጋገጸን",
   NOT_ASSIGNED: "ኣይተመደበን",

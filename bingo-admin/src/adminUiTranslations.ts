@@ -1232,7 +1232,6 @@ export const adminUiTranslations = {
   "Receiving account validation": "የተቀባይ ሂሳብ ማረጋገጫ",
   "Timestamp validation": "የጊዜ ማረጋገጫ",
   "Transaction time": "የግብይት ጊዜ",
-  MATCHED: "ተዛምዷል",
   MISMATCH: "አልተዛመደም",
   NOT_CONFIRMED: "አልተረጋገጠም",
   NOT_ASSIGNED: "አልተመደበም",

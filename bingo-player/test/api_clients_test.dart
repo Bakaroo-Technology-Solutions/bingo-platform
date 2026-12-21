@@ -234,6 +234,7 @@ void main() {
           'submittedCashAmount': 25,
           'currency': 'ETB',
           'telebirrReference': 'AB123',
+          'submissionMethod': 'MANUAL',
         });
       },
     );

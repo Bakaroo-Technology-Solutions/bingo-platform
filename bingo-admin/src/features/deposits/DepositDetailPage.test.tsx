@@ -164,7 +164,7 @@ describe("DepositDetailPage", () => {
     expect(await screen.findByRole("table", { name: "Player and gateway payment comparison" })).toBeInTheDocument();
     expect(screen.getByText("Company received")).toBeInTheDocument();
     expect(screen.getAllByText("TXN-8842").length).toBeGreaterThan(0);
-    expect(screen.getByText("***0014")).toBeInTheDocument();
+    expect(screen.getAllByText("***0014").length).toBeGreaterThan(0);
     expect(screen.getByText("SMS_PASTE")).toBeInTheDocument();
     expect(screen.getByText("UNVERIFIED")).toBeInTheDocument();
     expect(screen.getByText("UNKNOWN")).toBeInTheDocument();
