@@ -1830,11 +1830,18 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 new DepositRejectionRequest(DepositRejectionReason.PAYMENT_REFERENCE_MISMATCH),
                                 "four-eyes-reject");
                 assertEquals(1, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
+                var adminReviewEntries = depositFinancialService.searchStatementEntries(adminReviewDepositId,
+                                new BingoUserPrincipal(adminUser), "TBR-FOUR-EYES-ADMIN",
+                                org.springframework.data.domain.PageRequest.of(0, 10));
+                assertEquals(adminReviewStatementEntryId, adminReviewEntries.getContent().get(0).id());
                 var adminVerification = depositFinancialService.verify(adminReviewDepositId,
                                 new BingoUserPrincipal(adminUser),
                                 new DepositVerificationRequest(adminReviewStatementEntryId));
                 assertEquals(adminUser.getId(), adminVerification.verifierUserId());
                 assertEquals(2, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
+                assertEquals(2, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_verification_attempts where statement_entry_id=?",
+                                Integer.class, adminReviewStatementEntryId));
                 var reopened = submitDepositApproval(adminReviewDepositId, secondAdmin,
                                 DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "four-eyes-reopen");
                 assertEquals("COMPLETION_PENDING", reopened.body().status());

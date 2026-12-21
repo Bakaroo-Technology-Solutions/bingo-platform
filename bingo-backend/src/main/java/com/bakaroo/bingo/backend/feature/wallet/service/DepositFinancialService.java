@@ -221,9 +221,8 @@ public class DepositFinancialService {
                 where s.currency=? and s.receiving_bank_account_id=?
                   and s.transaction_reference like concat('%', ?, '%')
                   and not exists (
-                      select 1 from deposit_verification_attempts v
-                      where v.statement_entry_id=s.id and v.outcome='MATCHED'
-                        and v.deposit_claim_id <> ?
+                      select 1 from deposit_statement_evidence_matches m
+                      where m.statement_entry_id=s.id and m.deposit_claim_id <> ?
                   )
                 order by s.transaction_date desc, s.id desc limit ? offset ?
                 """, (rs, row) -> new DepositStatementEntryResponse(rs.getLong("id"),
@@ -238,9 +237,8 @@ public class DepositFinancialService {
                 where s.currency=? and s.receiving_bank_account_id=?
                   and s.transaction_reference like concat('%', ?, '%')
                   and not exists (
-                      select 1 from deposit_verification_attempts v
-                      where v.statement_entry_id=s.id and v.outcome='MATCHED'
-                        and v.deposit_claim_id <> ?
+                      select 1 from deposit_statement_evidence_matches m
+                      where m.statement_entry_id=s.id and m.deposit_claim_id <> ?
                   )
                 """, Long.class, claim.getCurrency(), claim.getReceivingBankAccountId(), normalized,
                 depositId);
@@ -364,7 +362,8 @@ public class DepositFinancialService {
                     "A receiving account must be bound with supporting evidence before verification");
         }
 
-        BankStatement statement = input.statementEntryId() == null ? null : findStatement(input.statementEntryId());
+        BankStatement statement = input.statementEntryId() == null ? null
+                : findStatement(input.statementEntryId(), true);
         if (statement != null && statement.recordedByUserId().equals(verifier.getId())) {
             throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                     "A different staff member must verify recorded statement evidence");
@@ -380,6 +379,9 @@ public class DepositFinancialService {
                 ? (referenceNormalizer.normalize(input.paymentReference()).equals(claim.getNormalizedTelebirrReference())
                         ? "MATCHED" : "REFERENCE_MISMATCH")
                 : matchOutcome(claim, statement);
+        if ("MATCHED".equals(outcome) && statement != null) {
+            reserveStatementEvidence(depositId, statement.id());
+        }
         Long existingVerification = "MATCHED".equals(outcome)
                 ? statement == null ? findMatchedPlayerReferenceVerificationId(depositId)
                         : findMatchedStatementVerificationId(depositId, statement.id())
@@ -817,18 +819,42 @@ public class DepositFinancialService {
     }
 
     private BankStatement findStatement(Long id) {
-        return jdbc.query("""
+        return findStatement(id, false);
+    }
+
+    private BankStatement findStatement(Long id, boolean lockForVerification) {
+        String sql = """
                 select s.id, s.receiving_bank_account_id, s.transaction_reference, s.amount, s.currency,
                        s.transaction_date, s.settlement_state, s.source, s.synthetic, s.recorded_by_user_id
                 from deposit_bank_statement_entries s
                 where s.id=?
-                """, (rs, row) -> new BankStatement(rs.getLong("id"),
+                """ + (lockForVerification ? " for update" : "");
+        return jdbc.query(sql, (rs, row) -> new BankStatement(rs.getLong("id"),
                     rs.getLong("receiving_bank_account_id"), rs.getString("transaction_reference"),
                     rs.getBigDecimal("amount"), rs.getString("currency"), rs.getDate("transaction_date").toLocalDate(),
                     rs.getString("settlement_state"), rs.getString("source"), rs.getBoolean("synthetic"),
                     rs.getLong("recorded_by_user_id")), id).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("BANK_STATEMENT_ENTRY_NOT_FOUND",
                         "Bank statement entry not found"));
+    }
+
+    private void reserveStatementEvidence(Long depositId, Long statementEntryId) {
+        Long existingDepositId = jdbc.query("""
+                select deposit_claim_id from deposit_statement_evidence_matches
+                where statement_entry_id=? for update
+                """, rs -> rs.next() ? rs.getLong(1) : null, statementEntryId);
+        if (existingDepositId != null) {
+            if (!existingDepositId.equals(depositId)) {
+                throw new ConflictException("DEPOSIT_BANK_TRANSACTION_ALREADY_USED",
+                        "This bank transaction has already been matched to another deposit");
+            }
+            return;
+        }
+        jdbc.update("""
+                insert into deposit_statement_evidence_matches
+                (statement_entry_id, deposit_claim_id, matched_at)
+                values (?, ?, ?)
+                """, statementEntryId, depositId, Timestamp.from(Instant.now()));
     }
 
     private DepositVerificationResponse latestVerification(Long depositId) {
