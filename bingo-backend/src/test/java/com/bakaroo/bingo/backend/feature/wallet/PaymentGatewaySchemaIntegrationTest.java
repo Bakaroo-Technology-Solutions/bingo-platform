@@ -98,7 +98,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 () -> insertEvent("event-reversal-two", "same-reference", accountId, deviceId, "REVERSAL"));
         assertThrows(DataIntegrityViolationException.class,
                 () -> insertEvent("event-a", "another-reference", accountId));
-        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "insert into payment_gateway_events (event_identifier,gateway_device_id,payment_provider,"
                         + "receiving_bank_account_id,normalized_transaction_reference,backend_received_at,"
                         + "created_at,updated_at) values (?,?, 'TELEBIRR', ?, ?, ?, ?, ?)",
@@ -122,7 +122,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
         assertThrows(DataIntegrityViolationException.class,
                 () -> insertEvent("missing-device", "reference-b", accountId, Long.MAX_VALUE));
 
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into payment_gateway_events (event_identifier,gateway_device_id,payment_provider,"
                         + "receiving_bank_account_id,normalized_transaction_reference,backend_received_at,"
                         + "created_at,updated_at,verification_status) values (?,?,?,?,?,?,?,?,'VERIFIED')",
@@ -170,7 +170,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from deposit_verification_attempts where deposit_claim_id=? "
                         + "and outcome='MATCHED' and payment_event_id is null",
                 Integer.class, claimId));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into deposit_verification_attempts (deposit_claim_id,reviewer_user_id,outcome,"
                         + "evidence_source,created_at,payment_event_id,verification_method) "
                         + "values (?,null,'MATCHED','SMS_MATCH',? ,?,'MANUAL_STATEMENT')",

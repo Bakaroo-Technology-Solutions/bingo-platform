@@ -5,19 +5,42 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PaymentGatewayClaimConflictRecorder {
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate recordTransaction;
 
-    public PaymentGatewayClaimConflictRecorder(JdbcTemplate jdbc) {
+    public PaymentGatewayClaimConflictRecorder(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
+        this.recordTransaction = new TransactionTemplate(transactionManager);
+        this.recordTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(long existingClaimId, String normalizedReference, long competingPlayerId,
+            java.math.BigDecimal amount, String currency, Long receivingAccountId,
+            PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint, String operationId) {
+        Runnable persist = () -> recordTransaction.executeWithoutResult(status -> persist(
+                existingClaimId, normalizedReference, competingPlayerId, amount, currency, receivingAccountId,
+                payerFingerprint, operationId));
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            persist.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                persist.run();
+            }
+        });
+    }
+
+    private void persist(long existingClaimId, String normalizedReference, long competingPlayerId,
             java.math.BigDecimal amount, String currency, Long receivingAccountId,
             PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint, String operationId) {
         Instant now = Instant.now();

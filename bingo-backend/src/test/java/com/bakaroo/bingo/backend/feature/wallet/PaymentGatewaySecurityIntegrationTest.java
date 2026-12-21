@@ -159,6 +159,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("delete from idempotency_records where actor_id=?", admin.getId());
         Set<Long> userIds = new java.util.HashSet<>(playerIds);
         userIds.add(admin.getId());
+        for (Long userId : userIds) {
+            jdbc.update("delete from audit_log_entries where actor_user_id=?", userId);
+        }
         users.deleteAllByIdInBatch(userIds);
     }
 
