@@ -67,6 +67,11 @@ abstract class LiveGameRepository {
     required int size,
   });
 
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String pattern,
+    String idempotencyKey,
+  ) => throw UnimplementedError('Win claim submission is not available');
 }
 
 class GameRepository implements LiveGameRepository {
@@ -156,4 +161,10 @@ class GameRepository implements LiveGameRepository {
     return _api.getMyWinClaims(page: page, size: size);
   }
 
+  @override
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String pattern,
+    String idempotencyKey,
+  ) => _api.submitWinClaim(ticketId, pattern, idempotencyKey);
 }

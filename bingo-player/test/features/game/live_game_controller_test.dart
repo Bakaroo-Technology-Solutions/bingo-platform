@@ -718,6 +718,13 @@ class _FakeRepo implements LiveGameRepository {
   }
 
   @override
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String pattern,
+    String idempotencyKey,
+  ) async => throw StateError('Not used by this fake');
+
+  @override
   Future<PageResult<TicketResponse>> getMyTickets(
     int sessionId, {
     required int page,
@@ -860,6 +867,7 @@ class _NoopTransport implements LiveGameTransport {
     required String accessToken,
     required int sessionId,
     required void Function(LiveDrawEvent event) onDraw,
+    void Function()? onSessionChanged,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
   }) async {}

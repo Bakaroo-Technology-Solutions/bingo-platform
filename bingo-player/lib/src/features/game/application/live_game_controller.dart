@@ -78,6 +78,7 @@ class LiveGameState {
     this.claimPage,
     this.draws = const [],
     this.isPurchasingTicket = false,
+    this.isSubmittingWinClaim = false,
     this.purchaseOutcomeUncertain = false,
     this.purchaseRecoveryBlocked = false,
     this.pendingPurchaseIdempotencyKey,
@@ -102,6 +103,7 @@ class LiveGameState {
   final PageResult<WinClaimRecord>? claimPage;
   final List<LiveDrawEvent> draws;
   final bool isPurchasingTicket;
+  final bool isSubmittingWinClaim;
   final bool purchaseOutcomeUncertain;
   final bool purchaseRecoveryBlocked;
   final String? pendingPurchaseIdempotencyKey;
@@ -167,6 +169,7 @@ class LiveGameState {
     Object? claimPage = _stateUnset,
     Object? draws = _stateUnset,
     bool? isPurchasingTicket,
+    bool? isSubmittingWinClaim,
     bool? purchaseOutcomeUncertain,
     bool? purchaseRecoveryBlocked,
     Object? pendingPurchaseIdempotencyKey = _stateUnset,
@@ -195,6 +198,7 @@ class LiveGameState {
           : claimPage as PageResult<WinClaimRecord>?,
       draws: draws == _stateUnset ? this.draws : draws as List<LiveDrawEvent>,
       isPurchasingTicket: isPurchasingTicket ?? this.isPurchasingTicket,
+      isSubmittingWinClaim: isSubmittingWinClaim ?? this.isSubmittingWinClaim,
       purchaseOutcomeUncertain:
           purchaseOutcomeUncertain ?? this.purchaseOutcomeUncertain,
       purchaseRecoveryBlocked:
@@ -333,6 +337,86 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       return;
     }
     await _connectAndSync(isResume: true);
+  }
+
+  Future<WinClaimRecord?> submitSelectedWinClaim() async {
+    final ticket = state.selectedTicket;
+    final pattern = state.selectedClaimPattern;
+    if (_disposed ||
+        ticket == null ||
+        pattern == null ||
+        state.isSubmittingWinClaim ||
+        selectedClaimAlreadySubmitted) {
+      return null;
+    }
+    state = state.copyWith(
+      isSubmittingWinClaim: true,
+      errorMessage: null,
+      apiError: null,
+    );
+    try {
+      final claim = await _repository.submitWinClaim(
+        ticket.id,
+        pattern,
+        _uuid.v4(),
+      );
+      if (!claim.serverValidationPassed) {
+        state = state.copyWith(
+          errorMessage:
+              claim.serverValidationMessage ??
+              'The server could not verify this Bingo claim.',
+        );
+        return null;
+      }
+      final currentPage = state.claimPage;
+      final wasAlreadyPresent =
+          currentPage?.content.any((existing) => existing.id == claim.id) ??
+          false;
+      final configuredPageSize = currentPage?.size ?? 20;
+      final pageSize = configuredPageSize > 0 ? configuredPageSize : 20;
+      final claims = [
+        claim,
+        ...(currentPage?.content ?? const <WinClaimRecord>[])
+            .where((existing) => existing.id != claim.id)
+            .take(pageSize > 0 ? pageSize - 1 : 0),
+      ];
+      state = state.copyWith(
+        claimPage: PageResult(
+          content: claims,
+          page: currentPage?.page ?? 0,
+          size: pageSize,
+          totalElements: currentPage == null
+              ? claims.length
+              : currentPage.totalElements + (wasAlreadyPresent ? 0 : 1),
+          totalPages: currentPage == null
+              ? 1
+              : ((currentPage.totalElements + (wasAlreadyPresent ? 0 : 1)) /
+                        pageSize)
+                    .ceil(),
+          first: currentPage?.first ?? true,
+          last: currentPage?.last ?? true,
+        ),
+      );
+      unawaited(_refreshAfterWinClaim(ticket.id));
+      return claim;
+    } catch (error) {
+      if (_isAuthError(error)) {
+        await _expireSession(reason: _sessionExpiryReason(error));
+      }
+      state = state.copyWith(errorMessage: error.toString());
+      return null;
+    } finally {
+      if (!_disposed) state = state.copyWith(isSubmittingWinClaim: false);
+    }
+  }
+
+  Future<void> _refreshAfterWinClaim(int ticketId) async {
+    try {
+      await _loadSnapshotAndHistory(selectedTicketId: ticketId);
+    } catch (_) {
+      // The accepted claim is already stored locally; the regular live snapshot
+      // refresh can reconcile session state after a transient read failure.
+    }
   }
 
   bool _purchaseFlowInProgress = false;
@@ -817,10 +901,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   }
 
   void selectClaimPattern(String pattern) {
-    state = state.copyWith(
-      selectedClaimPattern: pattern,
-      errorMessage: null,
-    );
+    state = state.copyWith(selectedClaimPattern: pattern, errorMessage: null);
   }
 
   @override
@@ -886,7 +967,19 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
-        await _transport.disconnect();
+        if (state.isClaimWindowOpen) {
+          await _transport.connect(
+            uri: wsUri,
+            accessToken: authSession.accessToken,
+            sessionId: sessionId,
+            onDraw: _bufferIncomingDraw,
+            onSessionChanged: () => unawaited(_syncSnapshot()),
+            onError: _handleTransportError,
+            onDisconnected: _handleTransportDisconnected,
+          );
+        } else {
+          await _transport.disconnect();
+        }
         return;
       }
       _snapshotTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
@@ -897,6 +990,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         accessToken: authSession.accessToken,
         sessionId: sessionId,
         onDraw: _bufferIncomingDraw,
+        onSessionChanged: () => unawaited(_syncSnapshot()),
         onError: _handleTransportError,
         onDisconnected: _handleTransportDisconnected,
       );
@@ -961,7 +1055,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
-        await _transport.disconnect();
+        if (!state.isClaimWindowOpen) await _transport.disconnect();
       }
     } catch (error) {
       if (_isAuthError(error)) {

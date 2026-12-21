@@ -265,6 +265,13 @@ Future<LiveGameController> mount(
     ),
   );
   await tester.pump(const Duration(milliseconds: 300));
+  final bingoPromptClose = find.byKey(
+    const ValueKey('manual-bingo-claim-close'),
+  );
+  if (bingoPromptClose.evaluate().isNotEmpty) {
+    await tester.tap(bingoPromptClose);
+    await tester.pumpAndSettle();
+  }
   return controller;
 }
 
@@ -581,6 +588,7 @@ void main() {
     expect(board.hitTestable(), findsOneWidget);
     final title = find.byKey(const ValueKey('live-game-overview-title'));
     final ticketCount = find.byKey(const ValueKey('live-game-ticket-count'));
+    final ticketPrice = find.byKey(const ValueKey('live-game-ticket-price'));
     final prize = find.byKey(const ValueKey('live-game-prize'));
     expect(find.textContaining('Tickets: 1/1'), findsOneWidget);
     expect(find.textContaining('Prize: 2 ETB · 32 ETB'), findsOneWidget);
@@ -592,15 +600,24 @@ void main() {
       find.descendant(of: title, matching: find.textContaining('LINE')),
       findsNothing,
     );
-    final drawCount = find.byKey(const ValueKey('live-game-draw-count'));
-    expect(drawCount, findsOneWidget);
+    expect(find.byKey(const ValueKey('live-game-draw-count')), findsNothing);
+    expect(ticketPrice, findsOneWidget);
+    expect(find.text('Ticket price'), findsOneWidget);
+    expect(find.text('5 ETB'), findsOneWidget);
+    for (final summary in [ticketCount, ticketPrice, prize]) {
+      final label = tester.widget<Text>(
+        find.descendant(of: summary, matching: find.byType(Text)),
+      );
+      expect(label.maxLines, 1);
+      expect(label.softWrap, isFalse);
+    }
     expect(
-      tester.getTopLeft(ticketCount).dy,
-      lessThanOrEqualTo(tester.getTopLeft(prize).dy),
+      tester.getTopLeft(ticketCount).dx,
+      lessThan(tester.getTopLeft(prize).dx),
     );
     expect(
-      tester.getTopLeft(drawCount).dy,
-      greaterThanOrEqualTo(tester.getTopLeft(prize).dy),
+      tester.getTopLeft(prize).dx,
+      greaterThan(tester.getTopLeft(ticketCount).dx),
     );
     expect(find.text('Bonus'), findsNothing);
     expect(
@@ -837,7 +854,18 @@ void main() {
     await mount(tester, size: const Size(320, 800), count: 12, ownedCount: 2);
 
     expect(find.text('75-number game board'), findsNothing);
-    expect(find.text('12/75'), findsNothing);
+    expect(find.text('12/75'), findsOneWidget);
+    final callDrawCount = tester.getRect(
+      find.byKey(const ValueKey('current-call-draw-count')),
+    );
+    final currentCallBall = tester.getRect(
+      find.byKey(const ValueKey('current-call-number-ball')),
+    );
+    expect(callDrawCount.left, greaterThan(currentCallBall.right));
+    final drawCountText = tester.widget<Text>(
+      find.byKey(const ValueKey('current-call-draw-count')),
+    );
+    expect(drawCountText.style?.fontSize, 24);
     expect(find.byKey(const ValueKey('call-count-progress')), findsNothing);
     expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
     final currentNumber = tester.widget<Text>(
@@ -2068,7 +2096,7 @@ void main() {
     },
   );
 
-  testWidgets('winning status is server-confirmed without a claim button', (
+  testWidgets('winning status presents the manual Bingo claim action', (
     tester,
   ) async {
     final controller = await mount(tester, count: 0);
@@ -2091,7 +2119,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+      expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
       expect(
         find.byKey(const ValueKey('winning-ticket-message')),
         findsNothing,
@@ -2099,12 +2127,10 @@ void main() {
     }
     controller.state = state(21);
     await tester.pump();
-    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+    expect(find.byKey(const ValueKey('claim-bingo-button')), findsOneWidget);
     expect(find.text('You won LINE!'), findsOneWidget);
     expect(
-      find.text(
-        'The server is checking your winning ticket. Eligible claims are submitted automatically for staff review.',
-      ),
+      find.text('Press Bingo before the next number is drawn.'),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());

@@ -320,6 +320,23 @@ class GameApi {
     );
   }
 
+  Future<WinClaimRecord> submitWinClaim(
+    int ticketId,
+    String pattern,
+    String idempotencyKey,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/tickets/$ticketId/win-claims',
+        data: {'claimedPattern': pattern},
+        options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+      );
+      return WinClaimRecord.fromJson(response.data ?? const {});
+    } on DioException catch (error) {
+      throw mapDioError(error);
+    }
+  }
+
   Future<Set<int>> getMyUnclaimedWinSessionIds() async {
     final response = await _dio.get<List<dynamic>>('/api/v1/me/unclaimed-wins');
     return (response.data ?? const <dynamic>[])
@@ -328,5 +345,4 @@ class GameApi {
         .whereType<int>()
         .toSet();
   }
-
 }

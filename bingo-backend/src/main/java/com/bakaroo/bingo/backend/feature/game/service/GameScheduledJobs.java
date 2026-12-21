@@ -39,16 +39,14 @@ public class GameScheduledJobs {
             drawPolicyService.activateDuePolicies(executionAt);
             int sessionsStarted = bingoGameService.startDueScheduledSessions(executionAt);
             int drawsAdvanced = liveDrawService.advanceDueDraws(executionAt).size();
-            int automaticClaims = bingoGameService.submitAutomaticWinClaimsForSweep();
-            if (sessionsStarted > 0 || drawsAdvanced > 0 || automaticClaims > 0) {
+            if (sessionsStarted > 0 || drawsAdvanced > 0) {
                 log.info(
-                        "Completed live game sweep: sessionsStarted={}, drawsAdvanced={}, automaticClaims={}",
+                        "Completed live game sweep: sessionsStarted={}, drawsAdvanced={}",
                         sessionsStarted,
-                        drawsAdvanced,
-                        automaticClaims);
+                        drawsAdvanced);
             }
             processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(),
-                    (long) sessionsStarted + drawsAdvanced + automaticClaims, null);
+                    (long) sessionsStarted + drawsAdvanced, null);
         } catch (RuntimeException | Error failure) {
             processHealth.failed(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(), failure);
             throw failure;

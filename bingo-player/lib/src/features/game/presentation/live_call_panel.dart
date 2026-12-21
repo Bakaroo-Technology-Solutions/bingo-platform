@@ -4,6 +4,7 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
+import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/core/platform/player_notifications.dart';
 import 'package:flutter/material.dart';
 
@@ -15,6 +16,7 @@ class LiveCallPanel extends StatefulWidget {
     required this.isLive,
     required this.connected,
     required this.finished,
+    this.drawCount,
     this.completed = false,
     this.isWinner = false,
     this.onShowWinner,
@@ -35,6 +37,7 @@ class LiveCallPanel extends StatefulWidget {
   final bool isLive;
   final bool connected;
   final bool finished;
+  final int? drawCount;
   final bool completed;
   final bool isWinner;
   final VoidCallback? onShowWinner;
@@ -112,16 +115,15 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final latest = widget.draws.isEmpty ? null : widget.draws.last;
-    final timing = widget.finished
-        ? l.liveConnectionFinished
-        : !widget.connected
-        ? l.liveConnectionReconnecting
-        : !widget.isLive
-        ? l.liveConnectionPaused
-        : latest == null
-        ? l.waitingForFirstCall
-        : l.waitingForNextCall;
-
+    final drawCount = widget.drawCount ?? widget.draws.length;
+    final currentBallColor = latest == null
+        ? BingoGamePalette.green
+        : BingoNumberBoard.columnColors[(latest.numberDrawn - 1) ~/ 15];
+    final currentBallTextColor = latest == null
+        ? Colors.white
+        : currentBallColor.computeLuminance() > 0.179
+        ? Colors.black
+        : Colors.white;
     if (widget.completed) {
       return Column(
         key: const ValueKey('live-call-panel'),
@@ -172,114 +174,113 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       children: [
         SizedBox(
           key: const ValueKey('current-call-area'),
-          height: 96,
+          height: 76,
           child: SectionCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(
-              children: [
-                Semantics(
-                  liveRegion: true,
-                  label: latest == null
-                      ? l.waitingForFirstCall
-                      : '${l.currentNumber}: ${bingoLetter(latest.numberDrawn)} ${latest.numberDrawn}',
-                  child: ExcludeSemantics(
-                    child: AnimatedSwitcher(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 320),
-                      transitionBuilder: (child, animation) {
-                        final scale = Tween<double>(begin: .72, end: 1).animate(
-                          CurvedAnimation(
-                            parent: animation,
-                            curve: Curves.elasticOut,
-                          ),
-                        );
-                        return FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(scale: scale, child: child),
-                        );
-                      },
-                      child: KeyedSubtree(
-                        key: ValueKey(latest?.sequenceNo),
-                        child: CircleAvatar(
-                          key: const ValueKey('current-call-number-ball'),
-                          radius: 40,
-                          backgroundColor: BingoGamePalette.orange,
-                          foregroundColor: BingoGamePalette.ink,
-                          child: FittedBox(
-                            child: latest == null
-                                ? const Text(
-                                    '—',
-                                    style: TextStyle(fontSize: 28),
-                                  )
-                                : Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        bingoLetter(latest.numberDrawn),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelMedium
-                                            ?.copyWith(
-                                              color: BingoGamePalette.ink,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                      ),
-                                      Text(
-                                        '${latest.numberDrawn}',
-                                        key: const ValueKey(
-                                          'current-call-number',
-                                        ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .headlineLarge
-                                            ?.copyWith(
-                                              color: BingoGamePalette.ink,
-                                              fontSize: 34,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Center(
+              child: Semantics(
+                liveRegion: true,
+                label: latest == null
+                    ? l.waitingForFirstCall
+                    : '${l.currentNumber}: ${bingoLetter(latest.numberDrawn)} ${latest.numberDrawn}, ${l.drawCountLabel} $drawCount/75',
+                child: ExcludeSemantics(
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
-                        child: Text(
-                          l.currentNumber,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                              ),
+                      AnimatedSwitcher(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 320),
+                        transitionBuilder: (child, animation) {
+                          final scale = Tween<double>(begin: .72, end: 1)
+                              .animate(
+                                CurvedAnimation(
+                                  parent: animation,
+                                  curve: Curves.elasticOut,
+                                ),
+                              );
+                          return FadeTransition(
+                            opacity: animation,
+                            child: ScaleTransition(scale: scale, child: child),
+                          );
+                        },
+                        child: KeyedSubtree(
+                          key: ValueKey(latest?.sequenceNo),
+                          child: CircleAvatar(
+                            key: const ValueKey('current-call-number-ball'),
+                            radius: 30,
+                            backgroundColor: currentBallColor,
+                            foregroundColor: currentBallTextColor,
+                            child: FittedBox(
+                              child: latest == null
+                                  ? Text(
+                                      '—',
+                                      style: TextStyle(
+                                        color: currentBallTextColor,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          bingoLetter(latest.numberDrawn),
+                                          style: TextStyle(
+                                            color: currentBallTextColor,
+                                            fontSize: 20,
+                                            height: 1,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${latest.numberDrawn}',
+                                          key: const ValueKey(
+                                            'current-call-number',
+                                          ),
+                                          style: TextStyle(
+                                            color: currentBallTextColor,
+                                            fontSize: 30,
+                                            height: 1,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          timing,
-                          key: const ValueKey('call-timing'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: Theme.of(context).textTheme.labelSmall,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Semantics(
+                              label: '${l.drawCountLabel}: $drawCount/75',
+                              child: Text(
+                                '$drawCount/75',
+                                key: const ValueKey('current-call-draw-count'),
+                                maxLines: 1,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(
+                                      color:
+                                          Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? BingoGamePalette.blueLight
+                                          : BingoGamePalette.blue,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -298,24 +299,6 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                   child: Text(l.markCalledNumbers),
                 ),
               ],
-            ),
-          ),
-        if (widget.isLive && widget.drawIntervalSeconds != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              widget.periodicPauseEnabled &&
-                      widget.callsBetweenPauses != null &&
-                      widget.periodicPauseIntervalSeconds != null
-                  ? l.liveGameTimingPeriodic(
-                      widget.drawIntervalSeconds!,
-                      widget.callsBetweenPauses!,
-                      widget.periodicPauseIntervalSeconds!,
-                    )
-                  : l.liveGameTimingStandard(widget.drawIntervalSeconds!),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
             ),
           ),
       ],

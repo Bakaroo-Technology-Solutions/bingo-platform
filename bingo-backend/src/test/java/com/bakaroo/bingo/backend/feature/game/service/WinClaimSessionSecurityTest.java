@@ -110,27 +110,19 @@ class WinClaimSessionSecurityTest {
     }
 
     @Test
-    void playerClaimSubmissionIsDisabledBeforeSessionOrFinancialReads() {
+    void playerClaimSubmissionIsEvaluatedAfterIdempotencyAndTicketLookup() {
         User player = mock(User.class);
         when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
-        ConflictException failure = assertThrows(ConflictException.class,
-                () -> submitClaim(new BingoUserPrincipal(player)));
+        when(player.getId()).thenReturn(PLAYER_ID);
+        doAnswer(invocation -> {
+            Supplier<?> action = invocation.getArgument(6);
+            return action.get();
+        }).when(idempotencyService).execute(anyLong(), anyString(), anyString(), anyString(), anyInt(),
+                eq(WinClaimResponse.class), any());
 
-        assertEquals("WIN_CLAIMS_AUTOMATIC", failure.getCode());
-        verifyNoInteractions(gameSessionRepository, ticketRepository, winClaimRepository, drawEventRepository,
-                prizeEntitlementRepository, walletRepository, walletTransactionRepository);
-    }
-
-    @Test
-    void manualClaimSubmissionDoesNotCreateClaimOrAwardSideEffects() {
-        User player = mock(User.class);
-        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
-        ConflictException failure = assertThrows(ConflictException.class,
+        assertThrows(com.bakaroo.bingo.backend.common.exception.NotFoundException.class,
                 () -> submitClaim(new BingoUserPrincipal(player)));
-        assertEquals("WIN_CLAIMS_AUTOMATIC", failure.getCode());
-        verify(winClaimRepository, never()).save(any());
-        verifyNoInteractions(drawEventRepository, prizeEntitlementRepository, walletRepository,
-                walletTransactionRepository);
+        verify(ticketRepository).findById(TICKET_ID);
     }
 
     @Test

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GameWinnerServiceTest {
-    @Test void laterCompletedTicketsCannotWinEvenAfterEveryNumberIsCalled() {
+    @Test void allTicketsRemainEligibleAndSameWindowClaimsSplitOnlyAmongClaimants() {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());
@@ -25,6 +25,15 @@ class GameWinnerServiceTest {
         when(first.getId()).thenReturn(10L);
         when(later.getId()).thenReturn(11L);
         when(tied.getId()).thenReturn(12L);
+        var firstOwner = mock(com.bakaroo.bingo.backend.feature.user.entity.User.class);
+        var laterOwner = mock(com.bakaroo.bingo.backend.feature.user.entity.User.class);
+        var tiedOwner = mock(com.bakaroo.bingo.backend.feature.user.entity.User.class);
+        when(firstOwner.getId()).thenReturn(1L);
+        when(laterOwner.getId()).thenReturn(2L);
+        when(tiedOwner.getId()).thenReturn(1L);
+        when(first.getOwner()).thenReturn(firstOwner);
+        when(later.getOwner()).thenReturn(laterOwner);
+        when(tied.getOwner()).thenReturn(tiedOwner);
         String grid = "[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,34,50,65]]";
         when(first.getGridJson()).thenReturn(grid);
         when(tied.getGridJson()).thenReturn(grid);
@@ -36,23 +45,39 @@ class GameWinnerServiceTest {
             d.setSequenceNo(n); d.setNumberDrawn(n); calls.add(d);
         }
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
-        var service = new GameWinnerService(tickets,draws,mapper,sessions);
-        var result = service.winners(42L,BingoPatternType.LINE);
+        var claims = mock(WinClaimRepository.class);
+        var service = new GameWinnerService(tickets,draws,mapper,sessions,claims);
+        var result = service.eligibleWinners(42L,BingoPatternType.LINE,false);
         assertEquals(5,result.sequence());
-        assertEquals(List.of(10L,12L),result.ticketIds());
+        assertEquals(List.of(10L,12L,11L),result.ticketIds());
         var session = new GameSession();
         ReflectionTestUtils.setField(session,"id",42L);
         session.setAllowMultipleWinnersPerPrize(true);
         session.setPrizesSnapshotJson("[{\"prizeType\":\"LINE\",\"amount\":10.00,\"settlementPath\":\"PLAYER_WALLET\"}]");
         var claim = new WinClaim();
         claim.setSession(session); claim.setClaimedPattern(BingoPatternType.LINE);
-        claim.setDrawSequenceSnapshot(75); claim.setTicket(later);
+        claim.setDrawSequenceSnapshot(29); claim.setTicket(first);
+        WinClaim firstClaim = mock(WinClaim.class);
+        when(firstClaim.isServerValidationPassed()).thenReturn(true);
+        when(firstClaim.getClaimedPattern()).thenReturn(BingoPatternType.LINE);
+        when(firstClaim.getDrawSequenceSnapshot()).thenReturn(29);
+        when(firstClaim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
+        when(firstClaim.getTicket()).thenReturn(first);
+        WinClaim laterClaim = mock(WinClaim.class);
+        when(laterClaim.isServerValidationPassed()).thenReturn(true);
+        when(laterClaim.getClaimedPattern()).thenReturn(BingoPatternType.LINE);
+        when(laterClaim.getDrawSequenceSnapshot()).thenReturn(29);
+        when(laterClaim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
+        when(laterClaim.getTicket()).thenReturn(later);
+        when(claims.findBySessionIdOrderByCreatedAtDesc(42L)).thenReturn(List.of(firstClaim,laterClaim));
+        assertEquals(new BigDecimal("5.00"), service.share(claim));
+        claim.setTicket(later);
+        assertEquals(new BigDecimal("5.00"), service.share(claim));
+        claim.setTicket(tied);
         assertThrows(ConflictException.class, () -> service.share(claim));
-        claim.setTicket(first); assertEquals(new BigDecimal("5.00"),service.share(claim));
-        claim.setTicket(tied); assertEquals(new BigDecimal("5.00"),service.share(claim));
     }
 
-    @Test void disabledMultipleWinnersSelectsLowestTicketIdFromEarliestTie() {
+    @Test void singlePrizeConfigurationStillAllowsManualTieCandidates() {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());
@@ -76,26 +101,8 @@ class GameWinnerServiceTest {
         when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(calls);
 
         var result = new GameWinnerService(tickets, draws, mapper, sessions)
-                .winners(42L, BingoPatternType.LINE, false);
-        assertEquals(List.of(10L), result.ticketIds());
+                .eligibleWinners(42L, BingoPatternType.LINE, false);
+        assertEquals(List.of(10L, 11L), result.ticketIds());
     }
 
-    @Test void centAllocationAlwaysConservesPoolEvenForLargeTies() {
-        for (int count = 1; count <= 1000; count++) {
-            BigDecimal sum = BigDecimal.ZERO;
-            for (int index = 0; index < count; index++) {
-                BigDecimal share = GameWinnerService.split(new BigDecimal("1234.57"), count, index);
-                assertEquals(2, share.scale());
-                assertTrue(share.signum() > 0);
-                sum = sum.add(share);
-            }
-            assertEquals(new BigDecimal("1234.57"), sum);
-        }
-    }
-
-    @Test void leftoverCentsUseStableTicketOrder() {
-        assertEquals(new BigDecimal("3.34"), GameWinnerService.split(new BigDecimal("10.00"), 3, 0));
-        assertEquals(new BigDecimal("3.33"), GameWinnerService.split(new BigDecimal("10.00"), 3, 1));
-        assertEquals(new BigDecimal("3.33"), GameWinnerService.split(new BigDecimal("10.00"), 3, 2));
-    }
 }
