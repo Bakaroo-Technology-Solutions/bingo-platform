@@ -127,7 +127,11 @@ describe("DepositDetailPage", () => {
   });
 
   it("shows SMS matches as unverified evidence without bypassing the existing approval workflow", async () => {
-    depositMock.mockResolvedValue(claim("PENDING", { verificationMode: "SMS_ASSISTED" }));
+    depositMock.mockResolvedValue(claim("PENDING", {
+      verificationMode: "SMS_ASSISTED",
+      submissionMethod: "SMS_PASTE",
+      playerTransactionAt: "2026-10-20T15:07:22Z",
+    }));
     paymentEvidenceMock.mockResolvedValue([{
       paymentEventId: 91,
       eventIdentifier: "gateway-event-91",
@@ -145,12 +149,23 @@ describe("DepositDetailPage", () => {
       matchingStatus: "MATCHED",
       verificationStatus: "UNVERIFIED",
       settlementStatus: "UNKNOWN",
+      transactionReference: "TXN-8842",
+      receivingAccountId: 7,
+      payerPhoneMasked: "***0014",
+      payerValidationStatus: "MATCHED",
+      receivingAccountValidationStatus: "MATCHED",
+      timestampValidationStatus: "MATCHED",
     }]);
 
     render(<DepositDetailPage />, { wrapper });
 
     expect(await screen.findByText("SMS matching is supporting evidence only. Continue through the authorized deposit review; SMS does not verify payment or authorize wallet credit.")).toBeInTheDocument();
     expect(await screen.findByText("Gateway payment evidence #91")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Player and gateway payment comparison" })).toBeInTheDocument();
+    expect(screen.getByText("Company received")).toBeInTheDocument();
+    expect(screen.getAllByText("TXN-8842").length).toBeGreaterThan(0);
+    expect(screen.getByText("***0014")).toBeInTheDocument();
+    expect(screen.getByText("SMS_PASTE")).toBeInTheDocument();
     expect(screen.getByText("UNVERIFIED")).toBeInTheDocument();
     expect(screen.getByText("UNKNOWN")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Submit for independent confirmation" })).toBeInTheDocument();

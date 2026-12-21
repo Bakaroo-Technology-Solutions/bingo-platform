@@ -1397,6 +1397,9 @@ export interface DepositClaimResponse {
   approvalReason?: DepositApprovalReason | null;
   approvalMakerUserId?: number | null;
   approvalSubmittedAt?: string | null;
+  submissionMethod?: "MANUAL" | "SMS_PASTE";
+  recipientAccountSuffix?: string | null;
+  playerTransactionAt?: string | null;
 }
 
 export interface DepositPaymentEvidenceResponse {
@@ -1416,6 +1419,12 @@ export interface DepositPaymentEvidenceResponse {
   matchingStatus: string;
   verificationStatus: string;
   settlementStatus: string;
+  transactionReference: string | null;
+  receivingAccountId: number;
+  payerPhoneMasked: string | null;
+  payerValidationStatus: string;
+  receivingAccountValidationStatus: string;
+  timestampValidationStatus: string;
 }
 
 export interface PaymentGatewayOverviewResponse {
@@ -1473,6 +1482,8 @@ export interface PaymentGatewayEventResponse {
   depositId: number | null;
   depositOperationId: string | null;
   depositStatus: string | null;
+  parserStatus: string;
+  smsReceivedAt: string | null;
 }
 
 export interface PaymentGatewayEventQuery {
@@ -1480,6 +1491,9 @@ export interface PaymentGatewayEventQuery {
   provider?: string;
   matchingStatus?: string;
   verificationStatus?: string;
+  parsingStatus?: string;
+  from?: string;
+  to?: string;
   page: number;
   size: number;
   sort?: "receivedAt" | "amount" | "provider" | "reference";

@@ -377,6 +377,9 @@ class DepositRequest {
     required this.currency,
     required this.telebirrReference,
     this.payerPhoneNumber,
+    this.recipientAccountSuffix,
+    this.playerTransactionAt,
+    this.submissionMethod = 'MANUAL',
   });
 
   final int? receivingBankAccountId;
@@ -384,6 +387,9 @@ class DepositRequest {
   final String currency;
   final String telebirrReference;
   final String? payerPhoneNumber;
+  final String? recipientAccountSuffix;
+  final DateTime? playerTransactionAt;
+  final String submissionMethod;
 
   Map<String, dynamic> toJson() => {
     if (receivingBankAccountId != null)
@@ -391,8 +397,13 @@ class DepositRequest {
     'submittedCashAmount': submittedCashAmount,
     'currency': currency,
     'telebirrReference': telebirrReference,
+    'submissionMethod': submissionMethod,
     if (payerPhoneNumber != null && payerPhoneNumber!.trim().isNotEmpty)
       'payerPhoneNumber': payerPhoneNumber!.trim(),
+    if (recipientAccountSuffix != null)
+      'recipientAccountSuffix': recipientAccountSuffix,
+    if (playerTransactionAt != null)
+      'playerTransactionAt': playerTransactionAt!.toUtc().toIso8601String(),
   };
 }
 

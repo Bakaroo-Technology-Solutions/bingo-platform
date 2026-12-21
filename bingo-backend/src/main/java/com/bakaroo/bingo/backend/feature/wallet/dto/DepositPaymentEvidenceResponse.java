@@ -19,5 +19,11 @@ public record DepositPaymentEvidenceResponse(
         Instant backendReceivedAt,
         String matchingStatus,
         String verificationStatus,
-        String settlementStatus) {
+        String settlementStatus,
+        String transactionReference,
+        Long receivingAccountId,
+        String payerPhoneMasked,
+        String payerValidationStatus,
+        String receivingAccountValidationStatus,
+        String timestampValidationStatus) {
 }

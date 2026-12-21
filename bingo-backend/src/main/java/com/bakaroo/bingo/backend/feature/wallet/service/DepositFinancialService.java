@@ -309,6 +309,19 @@ public class DepositFinancialService {
                         || claim.getStatus() == DepositClaimStatus.REJECTED && user.hasRole(UserRole.ADMIN));
     }
 
+    private void requireNoOpenPaymentGatewayReview(Long depositId) {
+        Integer openReviews = jdbc.queryForObject("""
+                select (select count(*) from payment_gateway_exceptions
+                        where deposit_claim_id=? and status='OPEN')
+                     + (select count(*) from deposit_payment_claim_conflicts
+                        where existing_deposit_claim_id=? and status='OPEN')
+                """, Integer.class, depositId, depositId);
+        if (openReviews != null && openReviews > 0) {
+            throw new ConflictException("DEPOSIT_PAYMENT_REVIEW_REQUIRED",
+                    "Open payment or competing-claim evidence must be resolved before financial review");
+        }
+    }
+
     private DepositVerificationResponse verifyOnce(Long depositId, User verifier,
             DepositVerificationRequest input) {
         DepositClaim claim = claims.findByIdForUpdate(depositId)
@@ -326,6 +339,7 @@ public class DepositFinancialService {
             }
             throw new ConflictException("DEPOSIT_ALREADY_REVIEWED", "This deposit has already been posted");
         }
+        requireNoOpenPaymentGatewayReview(depositId);
         boolean adminReview = verifier.hasRole(UserRole.ADMIN)
                 && claim.getStatus() == DepositClaimStatus.REJECTED;
         if (verifier.hasRole(UserRole.ADMIN) && !verifier.hasRole(UserRole.SUPPORT) && !adminReview) {
@@ -443,6 +457,7 @@ public class DepositFinancialService {
                 HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
                     DepositClaim claim = claims.findByIdForUpdate(depositId)
                             .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
+                    requireNoOpenPaymentGatewayReview(depositId);
                     if (claim.getStatus() != DepositClaimStatus.PENDING
                             && claim.getStatus() != DepositClaimStatus.REJECTED) {
                         throw new ConflictException("DEPOSIT_ALREADY_REVIEWED",
@@ -501,6 +516,7 @@ public class DepositFinancialService {
                         throw new ConflictException("DEPOSIT_APPROVAL_NOT_PENDING",
                                 "Only an approval pending deposit can be confirmed");
                     }
+                    requireNoOpenPaymentGatewayReview(depositId);
                     if (claim.getVerificationMode() == DepositVerificationMode.AUTOMATIC_VERIFIED) {
                         throw new ConflictException("AUTOMATIC_DEPOSIT_APPROVAL_UNAVAILABLE",
                                 "Automatic verified approval is unavailable until trusted verification and policy authorization are configured");
@@ -652,17 +668,35 @@ public class DepositFinancialService {
 
     @Transactional(readOnly = true)
     public List<DepositPaymentEvidenceResponse> paymentEvidence(Long depositId, BingoUserPrincipal principal) {
-        requireFinanceStaff(principal.getUser());
-        if (!claims.existsById(depositId)) {
-            throw new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found");
-        }
+        User viewer = requireFinanceStaff(principal.getUser());
+        DepositClaim claim = claims.findById(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
+        boolean revealReference = canVerifyClaim(viewer, claim);
         return jdbc.query("""
                 select e.id, e.event_identifier, e.payment_provider, e.event_kind, e.transaction_direction,
+                       e.provider_transaction_reference, e.receiving_bank_account_id, e.payer_phone_masked,
                        e.amount, e.currency, m.matching_result, m.matching_failure_reason, m.matched_at,
                        e.provider_transaction_at, e.sms_received_at, e.backend_received_at,
-                       e.matching_status, e.verification_status, e.settlement_status
+                       e.matching_status, e.verification_status, e.settlement_status,
+                       case
+                         when m.matching_result='EXACT' then 'MATCHED'
+                         when m.matching_failure_reason='PAYER_MISMATCH' then 'MISMATCH'
+                         else 'NOT_CONFIRMED'
+                       end as payer_validation_status,
+                       case
+                         when d.receiving_bank_account_id is null then 'NOT_ASSIGNED'
+                         when d.receiving_bank_account_id=e.receiving_bank_account_id then 'MATCHED'
+                         else 'MISMATCH'
+                       end as account_validation_status,
+                       case
+                         when d.player_transaction_at is null then 'NOT_PROVIDED'
+                         when m.matching_failure_reason='INVALID_TRANSACTION_TIME' then 'MISMATCH'
+                         when m.matching_result='EXACT' then 'MATCHED'
+                         else 'NOT_CONFIRMED'
+                       end as timestamp_validation_status
                 from deposit_payment_matches m
                 join payment_gateway_events e on e.id=m.payment_event_id
+                join deposit_claims d on d.id=m.deposit_claim_id
                 where m.deposit_claim_id=?
                 order by m.matched_at desc, m.id desc
                 limit 20
@@ -673,7 +707,12 @@ public class DepositFinancialService {
                 rs.getString("matching_failure_reason"), instant(rs.getTimestamp("matched_at")),
                 instant(rs.getTimestamp("provider_transaction_at")), instant(rs.getTimestamp("sms_received_at")),
                 instant(rs.getTimestamp("backend_received_at")), rs.getString("matching_status"),
-                rs.getString("verification_status"), rs.getString("settlement_status")), depositId);
+                rs.getString("verification_status"), rs.getString("settlement_status"),
+                revealReference ? rs.getString("provider_transaction_reference")
+                        : maskReference(rs.getString("provider_transaction_reference")),
+                rs.getLong("receiving_bank_account_id"), rs.getString("payer_phone_masked"),
+                rs.getString("payer_validation_status"), rs.getString("account_validation_status"),
+                rs.getString("timestamp_validation_status")), depositId);
     }
 
     private DepositVerificationResponse withMaskedReference(DepositVerificationResponse row) {
@@ -938,7 +977,8 @@ public class DepositFinancialService {
                 claim.getApprovalPaymentReference() == null ? null : maskReference(claim.getApprovalPaymentReference()),
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
-                claim.getApprovalSubmittedAt(), null);
+                claim.getApprovalSubmittedAt(), null, claim.getSubmissionMethod().name(),
+                claim.getRecipientAccountSuffix(), claim.getPlayerTransactionAt());
     }
 
     private DepositStatementEntryResponse statementEntryResponse(BankStatement statement, boolean revealReference) {

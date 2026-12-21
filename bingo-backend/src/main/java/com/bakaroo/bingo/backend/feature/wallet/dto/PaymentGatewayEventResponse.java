@@ -21,5 +21,7 @@ public record PaymentGatewayEventResponse(
         String settlementStatus,
         Long depositId,
         String depositOperationId,
-        String depositStatus) {
+        String depositStatus,
+        String parserStatus,
+        Instant smsReceivedAt) {
 }

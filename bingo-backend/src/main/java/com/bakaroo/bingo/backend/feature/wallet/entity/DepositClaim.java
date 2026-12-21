@@ -55,6 +55,12 @@ public class DepositClaim {
     @Column(name = "payer_phone_fingerprint_expires_at")
     private Instant payerPhoneFingerprintExpiresAt;
 
+    @Column(name = "recipient_account_suffix", length = 4)
+    private String recipientAccountSuffix;
+
+    @Column(name = "player_transaction_at")
+    private Instant playerTransactionAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 40)
     private DepositClaimStatus status;
@@ -62,6 +68,10 @@ public class DepositClaim {
     @Enumerated(EnumType.STRING)
     @Column(name = "verification_mode", nullable = false, length = 24)
     private DepositVerificationMode verificationMode = DepositVerificationMode.MANUAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "submission_method", nullable = false, length = 16)
+    private DepositSubmissionMethod submissionMethod = DepositSubmissionMethod.MANUAL;
 
     @Column(name = "submitted_at", nullable = false)
     private Instant submittedAt;
@@ -128,6 +138,25 @@ public class DepositClaim {
             String payerPhoneFingerprint,
             String payerPhoneFingerprintKeyId,
             Instant payerPhoneFingerprintExpiresAt) {
+        return create(player, submittedCashAmount, currency, conversionRateSnapshot, calculatedCreditAmount,
+                normalizedTelebirrReference, operationId, submittedAt, receivingBankAccountId,
+                payerPhoneFingerprint, payerPhoneFingerprintKeyId, payerPhoneFingerprintExpiresAt, null, null);
+    }
+
+    public static DepositClaim create(User player,
+            BigDecimal submittedCashAmount,
+            String currency,
+            BigDecimal conversionRateSnapshot,
+            BigDecimal calculatedCreditAmount,
+            String normalizedTelebirrReference,
+            String operationId,
+            Instant submittedAt,
+            Long receivingBankAccountId,
+            String payerPhoneFingerprint,
+            String payerPhoneFingerprintKeyId,
+            Instant payerPhoneFingerprintExpiresAt,
+            String recipientAccountSuffix,
+            Instant playerTransactionAt) {
         DepositClaim claim = new DepositClaim();
         claim.player = player;
         claim.receivingBankAccountId = receivingBankAccountId;
@@ -139,6 +168,8 @@ public class DepositClaim {
         claim.payerPhoneFingerprint = payerPhoneFingerprint;
         claim.payerPhoneFingerprintKeyId = payerPhoneFingerprintKeyId;
         claim.payerPhoneFingerprintExpiresAt = payerPhoneFingerprintExpiresAt;
+        claim.recipientAccountSuffix = recipientAccountSuffix;
+        claim.playerTransactionAt = playerTransactionAt;
         claim.status = DepositClaimStatus.PENDING;
         claim.verificationMode = DepositVerificationMode.MANUAL;
         claim.operationId = operationId;
@@ -201,12 +232,28 @@ public class DepositClaim {
         return payerPhoneFingerprintExpiresAt;
     }
 
+    public String getRecipientAccountSuffix() {
+        return recipientAccountSuffix;
+    }
+
+    public Instant getPlayerTransactionAt() {
+        return playerTransactionAt;
+    }
+
     public DepositClaimStatus getStatus() {
         return status;
     }
 
     public DepositVerificationMode getVerificationMode() {
         return verificationMode;
+    }
+
+    public DepositSubmissionMethod getSubmissionMethod() {
+        return submissionMethod;
+    }
+
+    public void setSubmissionMethod(DepositSubmissionMethod submissionMethod) {
+        this.submissionMethod = submissionMethod == null ? DepositSubmissionMethod.MANUAL : submissionMethod;
     }
 
     public void setVerificationMode(DepositVerificationMode verificationMode) {

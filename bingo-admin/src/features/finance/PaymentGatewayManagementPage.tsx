@@ -57,8 +57,14 @@ import type {
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
+import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
-import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
+import {
+  currentCalendarPreference,
+  ethiopianDateInputToGregorianDate,
+  formatDeviceDateTime,
+  formatEthiopianDateInput,
+} from "../../utils/ethiopianDateTime";
 import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 type GatewaySection =
@@ -491,16 +497,26 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
   const query = params.get("query") ?? "";
   const matchingStatus = unmatchedOnly ? "UNMATCHED" : params.get("matchingStatus") ?? "";
   const verificationStatus = params.get("verificationStatus") ?? "";
+  const parsingStatus = params.get("parsingStatus") ?? "";
   const provider = params.get("provider") ?? "";
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
   const sort = (params.get("sort") ?? "receivedAt") as "receivedAt" | "amount" | "provider" | "reference";
   const direction = params.get("direction") === "asc" ? "asc" : "desc";
+  const calendarPreference = currentCalendarPreference();
   const events = useQuery({
-    queryKey: ["payment-gateway-events", query, provider, matchingStatus, verificationStatus, page, size],
+    queryKey: [
+      "payment-gateway-events", query, provider, matchingStatus, verificationStatus,
+      parsingStatus, from, to, page, size, sort, direction,
+    ],
     queryFn: () => paymentGatewayEvents({
       query: query || undefined,
       provider: provider || undefined,
       matchingStatus: matchingStatus || undefined,
       verificationStatus: verificationStatus || undefined,
+      parsingStatus: parsingStatus || undefined,
+      from: from || undefined,
+      to: to || undefined,
       page,
       size,
       sort,
@@ -543,8 +559,41 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
             <MenuItem value="UNVERIFIED">{t("UNVERIFIED")}</MenuItem>
           </Select>
         </FormControl>
+        <FormControl sx={{ minWidth: 170 }}>
+          <InputLabel>{t("Parser status")}</InputLabel>
+          <Select value={parsingStatus} label={t("Parser status")} onChange={(event) => update("parsingStatus", event.target.value)}>
+            <MenuItem value="">{t("All parser states")}</MenuItem>
+            {["RECEIVED", "PARSED", "FAILED", "UNKNOWN"].map((item) => <MenuItem key={item} value={item}>{t(item)}</MenuItem>)}
+          </Select>
+        </FormControl>
+        {calendarPreference === "ETHIOPIAN" ? (
+          <>
+            <EthiopianDatePicker
+              label={t("From date")}
+              value={from ? formatEthiopianDateInput(`${from}T12:00:00Z`) : ""}
+              onChange={(value) => update("from", ethiopianDateInputToGregorianDate(value) ?? "")}
+              clearable
+            />
+            <EthiopianDatePicker
+              label={t("To date")}
+              value={to ? formatEthiopianDateInput(`${to}T12:00:00Z`) : ""}
+              onChange={(value) => update("to", ethiopianDateInputToGregorianDate(value) ?? "")}
+              clearable
+            />
+          </>
+        ) : (
+          <>
+            <TextField label={t("From date")} type="date" value={from} onChange={(event) => update("from", event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField label={t("To date")} type="date" value={to} onChange={(event) => update("to", event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          </>
+        )}
         <Button onClick={() => void events.refetch()} disabled={events.isFetching}>{events.isFetching ? t("Refreshing") : t("Refresh")}</Button>
       </Stack>
+      <Typography variant="caption" color="text.secondary">
+        {t(calendarPreference === "ETHIOPIAN"
+          ? "Date filters use Ethiopian calendar days and convert to Gregorian UTC for search."
+          : "Date filters use UTC calendar days. Leave them blank to search all available history.")}
+      </Typography>
       {retryMatching.error ? <Alert severity="error">{getUserFacingErrorMessage(retryMatching.error) ?? t("Unable to queue matching retry.")}</Alert> : null}
       <QueryNotice pending={events.isPending} error={events.error} retry={() => void events.refetch()} />
       {events.data ? <>
@@ -559,6 +608,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                   onClick={() => updateSort("reference", sort === "reference" && direction === "asc" ? "desc" : "asc")}>{t("Transaction reference")}</TableSortLabel>
               </TableCell>
               <TableCell>{t("Payer phone")}</TableCell><TableCell>{t("Receiving account")}</TableCell>
+              <TableCell>{t("Parser status")}</TableCell>
               <TableCell align="right" sortDirection={sort === "amount" ? direction : false}>
                 <TableSortLabel active={sort === "amount"} direction={sort === "amount" ? direction : "asc"}
                   onClick={() => updateSort("amount", sort === "amount" && direction === "asc" ? "desc" : "asc")}>{t("Amount")}</TableSortLabel>
@@ -580,9 +630,13 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                 <TableCell>
                   {item.paymentAt ? formatDeviceDateTime(item.paymentAt) : "—"}
                   <Typography variant="caption" display="block" color="text.secondary">
-                    {t("Received")}: {formatDeviceDateTime(item.receivedAt)}
+                    {t("SMS received")}: {item.smsReceivedAt ? formatDeviceDateTime(item.smsReceivedAt) : t("Not available")}
+                  </Typography>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    {t("Backend received")}: {formatDeviceDateTime(item.receivedAt)}
                   </Typography>
                 </TableCell>
+                <TableCell><Chip size="small" label={t(item.parserStatus)} color={item.parserStatus === "PARSED" ? "success" : item.parserStatus === "FAILED" ? "error" : "default"} /></TableCell>
                 <TableCell>{item.deviceIdentifier}</TableCell>
                 <TableCell><Chip size="small" label={t(item.matchingStatus)} color={item.matchingStatus === "MATCHED" ? "success" : item.matchingStatus === "EXCEPTION" ? "error" : "warning"} /></TableCell>
                 <TableCell><Chip size="small" label={t(item.verificationStatus)} /></TableCell>
@@ -596,7 +650,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                 </TableCell>
                 {unmatchedOnly ? <TableCell><Button size="small" onClick={() => retryMatching.mutate(item.id)} disabled={retryMatching.isPending}>{t("Retry matching")}</Button></TableCell> : null}
               </TableRow>)}
-              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly ? 11 : 10} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
+              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly ? 12 : 11} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
             </TableBody>
           </Table>
         </Box>

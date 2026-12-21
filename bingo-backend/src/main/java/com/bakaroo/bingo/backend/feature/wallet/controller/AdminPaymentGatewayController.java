@@ -96,12 +96,15 @@ public class AdminPaymentGatewayController {
             @RequestParam(required = false) String provider,
             @RequestParam(required = false) String matchingStatus,
             @RequestParam(required = false) String verificationStatus,
+            @RequestParam(required = false) String parsingStatus,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "receivedAt") String sort,
             @RequestParam(defaultValue = "desc") String direction) {
-        return queryService.events(query, provider, matchingStatus, verificationStatus,
-                page, size, sort, direction);
+        return queryService.events(query, provider, matchingStatus, verificationStatus, parsingStatus,
+                from, to, page, size, sort, direction);
     }
 
     @GetMapping("/devices/{deviceIdentifier}/audit")

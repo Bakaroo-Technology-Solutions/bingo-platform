@@ -29,5 +29,8 @@ public record DepositClaimResponse(
         String approvalReason,
         Long approvalMakerUserId,
         Instant approvalSubmittedAt,
-        String paymentProgress) {
+        String paymentProgress,
+        String submissionMethod,
+        String recipientAccountSuffix,
+        Instant playerTransactionAt) {
 }

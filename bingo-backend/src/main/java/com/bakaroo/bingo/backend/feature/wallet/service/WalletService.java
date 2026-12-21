@@ -29,6 +29,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.WalletBalanceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletTransactionResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositSubmissionMethod;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -279,7 +280,11 @@ public class WalletService {
                             request.receivingBankAccountId(),
                             payerFingerprint == null ? null : payerFingerprint.value(),
                             payerFingerprint == null ? null : payerFingerprint.keyId(),
-                            payerFingerprint == null ? null : payerFingerprint.expiresAt());
+                            payerFingerprint == null ? null : payerFingerprint.expiresAt(),
+                            request.recipientAccountSuffix(),
+                            request.playerTransactionAt());
+                    claim.setSubmissionMethod(request.submissionMethod() == null
+                            ? DepositSubmissionMethod.MANUAL : request.submissionMethod());
                     claim = depositClaimRepository.save(claim);
                     applicationEvents.publishEvent(new PaymentGatewayDepositSubmitted(claim.getId()));
 
@@ -460,7 +465,10 @@ public class WalletService {
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
                 claim.getApprovalSubmittedAt(),
-                paymentProgress(claim));
+                paymentProgress(claim),
+                claim.getSubmissionMethod().name(),
+                claim.getRecipientAccountSuffix(),
+                claim.getPlayerTransactionAt());
     }
 
     private String paymentProgress(DepositClaim claim) {

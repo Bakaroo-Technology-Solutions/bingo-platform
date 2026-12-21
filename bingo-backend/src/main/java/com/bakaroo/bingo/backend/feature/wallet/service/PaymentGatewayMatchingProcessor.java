@@ -223,6 +223,13 @@ public class PaymentGatewayMatchingProcessor {
             recordException(event.id(), candidate.id(), "INVALID_TRANSACTION_TIME");
             return;
         }
+        if (candidate.playerTransactionAt() != null
+                && Duration.between(candidate.playerTransactionAt(), event.providerAt())
+                        .abs().compareTo(CLOCK_SKEW) > 0) {
+            recordMatchOnce(event.id(), candidate.id(), "MISMATCH", "INVALID_TRANSACTION_TIME");
+            recordException(event.id(), candidate.id(), "INVALID_TRANSACTION_TIME");
+            return;
+        }
         if (!"PENDING".equals(candidate.status())) {
             recordException(event.id(), candidate.id(), "OTHER");
             return;
@@ -234,6 +241,11 @@ public class PaymentGatewayMatchingProcessor {
             return;
         }
         if (!Objects.equals(candidate.receivingAccountId(), event.receivingAccountId())) {
+            recordMatchOnce(event.id(), candidate.id(), "MISMATCH", "ACCOUNT_MISMATCH");
+            recordException(event.id(), candidate.id(), "ACCOUNT_MISMATCH");
+            return;
+        }
+        if (!recipientAccountSuffixMatches(candidate)) {
             recordMatchOnce(event.id(), candidate.id(), "MISMATCH", "ACCOUNT_MISMATCH");
             recordException(event.id(), candidate.id(), "ACCOUNT_MISMATCH");
             return;
@@ -331,6 +343,7 @@ public class PaymentGatewayMatchingProcessor {
     private List<DepositCandidate> findCandidates(String normalizedReference) {
         return jdbc.query("""
                 select d.id, d.receiving_bank_account_id, d.submitted_cash_amount, d.currency, d.status,
+                       d.recipient_account_suffix, d.player_transaction_at, a.masked_account_number,
                        d.payer_phone_fingerprint, d.payer_phone_fingerprint_key_id,
                        d.payer_phone_fingerprint_expires_at, u.normalized_phone,
                        a.active as receiving_account_active,
@@ -344,7 +357,9 @@ public class PaymentGatewayMatchingProcessor {
                 """, (result, row) -> new DepositCandidate(result.getLong("id"),
                         nullableLong(result, "receiving_bank_account_id"),
                         result.getBigDecimal("submitted_cash_amount"), result.getString("currency"),
-                        result.getString("status"), result.getString("payer_phone_fingerprint"),
+                        result.getString("status"), result.getString("recipient_account_suffix"),
+                        instant(result.getTimestamp("player_transaction_at")),
+                        result.getString("masked_account_number"), result.getString("payer_phone_fingerprint"),
                         result.getString("payer_phone_fingerprint_key_id"),
                         instant(result.getTimestamp("payer_phone_fingerprint_expires_at")),
                         result.getString("normalized_phone"), result.getBoolean("receiving_account_active"),
@@ -378,6 +393,19 @@ public class PaymentGatewayMatchingProcessor {
         return !event.providerAt().isAfter(event.smsAt().plus(CLOCK_SKEW))
                 && !event.providerAt().isAfter(event.backendAt().plus(CLOCK_SKEW))
                 && !event.smsAt().isAfter(event.backendAt().plus(CLOCK_SKEW));
+    }
+
+    private boolean recipientAccountSuffixMatches(DepositCandidate candidate) {
+        if (candidate.recipientAccountSuffix() == null) {
+            return true;
+        }
+        if (candidate.maskedAccountNumber() == null) {
+            return false;
+        }
+        String accountDigits = candidate.maskedAccountNumber().replaceAll("[^0-9]", "");
+        return accountDigits.length() >= 4
+                && candidate.recipientAccountSuffix()
+                        .equals(accountDigits.substring(accountDigits.length() - 4));
     }
 
     private boolean sameAsAccountHolder(DepositCandidate candidate) {
@@ -487,8 +515,8 @@ public class PaymentGatewayMatchingProcessor {
     }
 
     private record DepositCandidate(long id, Long receivingAccountId, BigDecimal amount, String currency,
-            String status, String payerPhoneFingerprint, String payerPhoneFingerprintKeyId,
-            Instant payerPhoneFingerprintExpiresAt, String accountHolderPhone, boolean receivingAccountActive,
-            boolean receivingAccountDepositsEnabled) {
+            String status, String recipientAccountSuffix, Instant playerTransactionAt, String maskedAccountNumber,
+            String payerPhoneFingerprint, String payerPhoneFingerprintKeyId, Instant payerPhoneFingerprintExpiresAt,
+            String accountHolderPhone, boolean receivingAccountActive, boolean receivingAccountDepositsEnabled) {
     }
 }

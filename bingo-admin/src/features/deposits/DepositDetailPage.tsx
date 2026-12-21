@@ -1,11 +1,32 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Box, Button, Card, CardContent, Divider, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Divider,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../api/session";
 import { approveDeposit, confirmDeposit, deposit, depositPaymentEvidence, rejectDeposit } from "../../api/admin";
-import type { DepositApprovalReason, DepositPaymentEvidenceResponse, DepositRejectionReason } from "../../api/admin";
+import type {
+  DepositApprovalReason,
+  DepositClaimResponse,
+  DepositPaymentEvidenceResponse,
+  DepositRejectionReason,
+} from "../../api/admin";
 import { getFieldError, getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
@@ -48,6 +69,68 @@ function DetailSection({ title, items }: { title: string; items: Array<[string, 
               <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontWeight: 500 }}>{value}</Typography>
             </Box>
           ))}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PaymentEvidenceComparison({
+  claim,
+  evidence,
+  formatCurrency,
+}: {
+  claim: DepositClaimResponse;
+  evidence: DepositPaymentEvidenceResponse;
+  formatCurrency: (amount: number | string, currency: string) => string;
+}) {
+  const { t } = useTranslation();
+  const maskPhone = (value: string | null) => value
+    ? `***${value.replace(/\D/g, "").slice(-4)}`
+    : t("Not available");
+  const playerAmount = formatCurrency(claim.submittedCashAmount, claim.currency);
+  const eventAmount = formatCurrency(evidence.amount, evidence.currency);
+  const rows: Array<[string, string, string, string]> = [
+    [t("Transaction reference"), claim.normalizedTelebirrReference, evidence.transactionReference ?? t("Not available"), t(evidence.matchingResult)],
+    [t("Transfer amount"), playerAmount, eventAmount, t(evidence.matchingFailureReason === "AMOUNT_MISMATCH" ? "MISMATCH" : evidence.matchingResult === "EXACT" ? "MATCHED" : "NOT_CONFIRMED")],
+    [t("Currency"), claim.currency, evidence.currency, t(evidence.matchingFailureReason === "CURRENCY_MISMATCH" ? "MISMATCH" : evidence.matchingResult === "EXACT" ? "MATCHED" : "NOT_CONFIRMED")],
+    [t("Payer phone (masked)"), maskPhone(claim.playerPhoneNumber), evidence.payerPhoneMasked ?? t("Not available"), t(evidence.payerValidationStatus)],
+    [
+      t("Receiving account"),
+      claim.receivingBankAccountId == null ? t("Not assigned") : `#${claim.receivingBankAccountId}`,
+      `#${evidence.receivingAccountId}`,
+      t(evidence.receivingAccountValidationStatus),
+    ],
+    [
+      t("Transaction time"),
+      claim.playerTransactionAt ? formatDualCalendarDateTime(claim.playerTransactionAt) : t("Not provided"),
+      evidence.providerTransactionAt ? formatDualCalendarDateTime(evidence.providerTransactionAt) : t("Not available"),
+      t(evidence.timestampValidationStatus),
+    ],
+  ];
+
+  return (
+    <Card elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: 2, minWidth: 0 }}>
+      <CardContent>
+        <Typography variant="h6" sx={{ mb: 1.5 }}>{t("Payment comparison")}</Typography>
+        <Divider sx={{ mb: 2 }} />
+        <Box sx={{ overflowX: "auto" }}>
+          <Table size="small" aria-label={t("Player and gateway payment comparison")}>
+            <TableHead><TableRow>
+              <TableCell>{t("Field")}</TableCell>
+              <TableCell>{t("Player submitted")}</TableCell>
+              <TableCell>{t("Company received")}</TableCell>
+              <TableCell>{t("Validation result")}</TableCell>
+            </TableRow></TableHead>
+            <TableBody>{rows.map(([field, playerValue, eventValue, result]) => (
+              <TableRow key={field}>
+                <TableCell>{field}</TableCell>
+                <TableCell sx={{ overflowWrap: "anywhere" }}>{playerValue}</TableCell>
+                <TableCell sx={{ overflowWrap: "anywhere" }}>{eventValue}</TableCell>
+                <TableCell>{result}</TableCell>
+              </TableRow>
+            ))}</TableBody>
+          </Table>
         </Box>
       </CardContent>
     </Card>
@@ -170,6 +253,7 @@ export function DepositDetailPage() {
     [t("Player"), `${depositClaim.playerDisplayName || `${t("Player")} #${depositClaim.playerId}`} (#${depositClaim.playerId})`],
     [t("Phone number"), depositClaim.playerPhoneNumber ?? t("n/a")],
     [t("Submitted payment reference"), depositClaim.normalizedTelebirrReference],
+    [t("Submission method"), t(depositClaim.submissionMethod ?? "MANUAL")],
     [t("Verification mode"), t(depositClaim.verificationMode ?? "MANUAL")],
     [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
     [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
@@ -211,6 +295,11 @@ export function DepositDetailPage() {
       ? [[t("Matching exception"), t(evidence.matchingFailureReason)] as [string, string]]
       : []),
     [t("Payment amount"), formatCurrency(evidence.amount, evidence.currency)],
+    [t("Company transaction reference"), evidence.transactionReference ?? t("Not available")],
+    [t("Payer phone (masked)"), evidence.payerPhoneMasked ?? t("Not available")],
+    [t("Payer validation"), t(evidence.payerValidationStatus)],
+    [t("Receiving account validation"), t(evidence.receivingAccountValidationStatus)],
+    [t("Timestamp validation"), t(evidence.timestampValidationStatus)],
     [t("Provider transaction time"), evidence.providerTransactionAt
       ? formatDualCalendarDateTime(evidence.providerTransactionAt)
       : t("n/a")],
@@ -272,11 +361,13 @@ export function DepositDetailPage() {
           </Alert>
         ) : null}
         {paymentEvidence.data?.map((evidence) => (
-          <DetailSection
-            key={evidence.paymentEventId}
-            title={`${t("Gateway payment evidence")} #${evidence.paymentEventId}`}
-            items={paymentEvidenceDetails(evidence)}
-          />
+          <Stack key={evidence.paymentEventId} spacing={2}>
+            <PaymentEvidenceComparison claim={depositClaim} evidence={evidence} formatCurrency={formatCurrency} />
+            <DetailSection
+              title={`${t("Gateway payment evidence")} #${evidence.paymentEventId}`}
+              items={paymentEvidenceDetails(evidence)}
+            />
+          </Stack>
         ))}
         <Box sx={{
           display: "grid",

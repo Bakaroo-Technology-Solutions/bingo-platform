@@ -164,14 +164,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     ref.invalidate(walletDepositPaymentInstructionsProvider);
   }
 
-  Future<void> _openDepositSubmission() async {
+  Future<void> _openDepositSubmission(WalletBalance balance) async {
     _skipNextBalanceRefresh = true;
     final route = MaterialPageRoute<bool>(
-      builder: (_) => const DepositSubmissionScreen(),
+      builder: (_) => DepositSubmissionScreen(initialBalance: balance),
     );
     final submitted = await Navigator.of(context).push<bool>(route);
     _skipNextBalanceRefresh = false;
     await route.completed;
+    await WidgetsBinding.instance.endOfFrame;
     if (submitted == true && mounted) {
       _refreshWalletData(refreshBalance: false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -299,7 +300,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                       width: double.infinity,
                       child: FilledButton.icon(
                         key: const ValueKey('wallet-open-deposit-form-button'),
-                        onPressed: _openDepositSubmission,
+                        onPressed: () => _openDepositSubmission(balance),
                         icon: const Icon(Icons.add_rounded),
                         label: Text(localizations.submitDeposit),
                       ),
@@ -362,7 +363,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
 }
 
 class DepositSubmissionScreen extends ConsumerStatefulWidget {
-  const DepositSubmissionScreen({super.key});
+  const DepositSubmissionScreen({super.key, this.initialBalance});
+
+  final WalletBalance? initialBalance;
 
   @override
   ConsumerState<DepositSubmissionScreen> createState() =>
@@ -375,6 +378,7 @@ enum _DepositSmsParseState { none, complete, partial, failed }
 
 class _DepositSubmissionScreenState
     extends ConsumerState<DepositSubmissionScreen> {
+  AsyncValue<WalletBalance>? _refreshedBalance;
   bool _restoringPendingDeposit = true;
   bool _pendingDepositRestoreFailed = false;
   bool _pendingDepositRestoreStarted = false;
@@ -388,6 +392,8 @@ class _DepositSubmissionScreenState
   bool _updatingExtractedFields = false;
   String? _parsedAmount;
   String? _parsedReference;
+  String? _parsedRecipientAccountSuffix;
+  DateTime? _parsedTransactionTimestamp;
   final _depositFormKey = GlobalKey<FormState>();
   final _depositAmountController = TextEditingController();
   final _depositReferenceController = TextEditingController();
@@ -500,6 +506,8 @@ class _DepositSubmissionScreenState
       _parsedValuesEdited = false;
       _parsedAmount = null;
       _parsedReference = null;
+      _parsedRecipientAccountSuffix = null;
+      _parsedTransactionTimestamp = null;
       _depositAmountController.clear();
       _depositReferenceController.clear();
     });
@@ -521,6 +529,8 @@ class _DepositSubmissionScreenState
       _updatingExtractedFields = false;
       _parsedAmount = parsed.amount;
       _parsedReference = parsed.transactionReference;
+      _parsedRecipientAccountSuffix = parsed.recipientAccountSuffix;
+      _parsedTransactionTimestamp = parsed.transactionTimestamp;
       _hasParsedValues = parsed.hasAnyDetails;
       _parsedValuesEdited = false;
       _smsParseState = parsed.isComplete
@@ -544,6 +554,8 @@ class _DepositSubmissionScreenState
       _parsedValuesEdited = false;
       _parsedAmount = null;
       _parsedReference = null;
+      _parsedRecipientAccountSuffix = null;
+      _parsedTransactionTimestamp = null;
       _depositAmountController.clear();
       _depositReferenceController.clear();
     }
@@ -582,6 +594,16 @@ class _DepositSubmissionScreenState
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
+      recipientAccountSuffix: _hasParsedValues && !_parsedValuesEdited
+          ? _parsedRecipientAccountSuffix
+          : null,
+      playerTransactionAt: _hasParsedValues && !_parsedValuesEdited
+          ? _parsedTransactionTimestamp
+          : null,
+      submissionMethod: _entryMethod == _DepositEntryMethod.pasteSms &&
+              !_parsedValuesEdited
+          ? 'SMS_PASTE'
+          : 'MANUAL',
     );
     _pendingDepositIdempotencyKey = const Uuid().v4();
     _depositOutcomeUnknown = false;
@@ -664,7 +686,26 @@ class _DepositSubmissionScreenState
           // A definitive rejection cannot debit funds; a retry writes a fresh key.
         }
       }
-      if (!parsed.outcomeUnknown) ref.invalidate(walletBalanceProvider);
+      if (!parsed.outcomeUnknown) {
+        ref.invalidate(walletBalanceProvider);
+        if (widget.initialBalance != null) {
+          setState(() => _refreshedBalance = const AsyncLoading());
+          try {
+            final refreshedBalance = await ref.read(
+              walletBalanceProvider.future,
+            );
+            if (mounted) {
+              setState(() => _refreshedBalance = AsyncData(refreshedBalance));
+            }
+          } catch (refreshError, stackTrace) {
+            if (mounted) {
+              setState(
+                () => _refreshedBalance = AsyncError(refreshError, stackTrace),
+              );
+            }
+          }
+        }
+      }
     } finally {
       if (mounted && _submittingDeposit) {
         setState(() => _submittingDeposit = false);
@@ -675,7 +716,10 @@ class _DepositSubmissionScreenState
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    final balanceAsync = ref.watch(walletBalanceProvider);
+    final initialBalance = widget.initialBalance;
+    final balanceAsync = initialBalance == null
+        ? ref.watch(walletBalanceProvider)
+        : _refreshedBalance ?? AsyncValue.data(initialBalance);
     final paymentInstructionsAsync = ref.watch(
       walletDepositPaymentInstructionsProvider,
     );

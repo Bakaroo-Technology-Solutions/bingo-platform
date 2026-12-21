@@ -256,6 +256,53 @@ void main() {
         repository.requests.single.toJson().containsKey('payerPhoneNumber'),
         isFalse,
       );
+      expect(repository.requests.single.recipientAccountSuffix, isNull);
+      expect(repository.requests.single.playerTransactionAt, isNull);
+      expect(repository.requests.single.submissionMethod, 'MANUAL');
+    },
+  );
+
+  testWidgets(
+    'submits parsed recipient suffix and provider time as support data',
+    (tester) async {
+      final repository = _DepositRepository();
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-sms-paste-area')),
+        '''
+You have transferred ETB 25.00 to Sunset Bingo
+(0914708903) on 01/01/2026 10:20:30.
+Your transaction number is TBR-SUPPORT-123.
+''',
+      );
+      final extract = find.byKey(const ValueKey('deposit-sms-extract-button'));
+      await tester.ensureVisible(extract);
+      await tester.tap(extract);
+      await tester.pumpAndSettle();
+
+      final submit = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      final request = repository.requests.single;
+      expect(request.submittedCashAmount, 25);
+      expect(request.telebirrReference, 'TBR-SUPPORT-123');
+      expect(request.recipientAccountSuffix, '8903');
+      expect(request.playerTransactionAt, DateTime.utc(2026, 1, 1, 7, 20, 30));
+      expect(request.submissionMethod, 'SMS_PASTE');
+      expect(
+        request.toJson().values,
+        isNot(contains(contains('Sunset Bingo'))),
+      );
     },
   );
 
@@ -336,6 +383,7 @@ Ethio telecom
       expect(repository.calls, 1);
       expect(repository.requests.single.submittedCashAmount, 30);
       expect(repository.requests.single.telebirrReference, 'TBR-MANUAL');
+      expect(repository.requests.single.submissionMethod, 'MANUAL');
       expect(
         repository.requests.single.toJson().containsKey('payerPhoneNumber'),
         isFalse,

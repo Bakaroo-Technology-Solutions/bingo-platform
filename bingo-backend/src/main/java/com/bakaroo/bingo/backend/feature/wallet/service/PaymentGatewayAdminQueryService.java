@@ -8,9 +8,12 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOverviewResponse;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -78,10 +81,17 @@ public class PaymentGatewayAdminQueryService {
 
     @Transactional(readOnly = true)
     public PageResponse<PaymentGatewayEventResponse> events(
-            String query, String provider, String matchingStatus, String verificationStatus,
+            String query, String provider, String matchingStatus, String verificationStatus, String parsingStatus,
+            LocalDate from, LocalDate to,
             int page, int size, String sort, String direction) {
         if (page < 0 || size < 1 || size > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid payment event page");
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment event start date is after end date");
+        }
+        if (to != null && to.equals(LocalDate.MAX)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid payment event end date");
         }
         String orderBy = switch (sort == null ? "receivedAt" : sort) {
             case "amount" -> "e.amount";
@@ -115,19 +125,37 @@ public class PaymentGatewayAdminQueryService {
             where.append(" and e.verification_status=?");
             parameters.add(verificationStatus);
         }
+        if (parsingStatus != null && !parsingStatus.isBlank()) {
+            if (!Set.of("RECEIVED", "PARSED", "FAILED", "UNKNOWN").contains(parsingStatus)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid payment event parsing status");
+            }
+            where.append(" and e.parsing_status=?");
+            parameters.add(parsingStatus);
+        }
+        if (from != null) {
+            where.append(" and e.backend_received_at>=?");
+            parameters.add(Timestamp.from(from.atStartOfDay(ZoneOffset.UTC).toInstant()));
+        }
+        if (to != null) {
+            where.append(" and e.backend_received_at<?");
+            parameters.add(Timestamp.from(to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+        }
 
         Long total = jdbc.queryForObject("""
                 select count(*)
                 from payment_gateway_events e
                 left join deposit_payment_matches m on m.payment_event_id=e.id
                 left join deposit_claims d on d.id=m.deposit_claim_id
+                left join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
                 """ + where, Long.class, parameters.toArray());
         parameters.add(size);
         parameters.add((long) page * size);
         List<PaymentGatewayEventResponse> content = jdbc.query("""
                 select e.id, e.event_identifier, e.payment_provider,
                        e.normalized_transaction_reference, e.receiving_bank_account_id,
-                       e.amount, e.currency, e.provider_transaction_at, e.backend_received_at,
+                       e.payer_phone_masked, a.account_holder_name as receiving_account_name,
+                       e.amount, e.currency, e.provider_transaction_at, e.sms_received_at,
+                       e.backend_received_at, e.parsing_status,
                        e.gateway_device_id, gd.device_identifier, e.matching_status,
                        e.verification_status, e.settlement_status, d.id as deposit_id,
                        d.operation_id as deposit_operation_id, d.status as deposit_status
@@ -135,16 +163,20 @@ public class PaymentGatewayAdminQueryService {
                 join payment_gateway_devices gd on gd.id=e.gateway_device_id
                 left join deposit_payment_matches m on m.payment_event_id=e.id
                 left join deposit_claims d on d.id=m.deposit_claim_id
+                left join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
                 """ + where + " order by " + orderBy + " " + orderDirection + ", e.id desc limit ? offset ?",
                 (row, index) -> new PaymentGatewayEventResponse(
                         row.getLong("id"), row.getString("event_identifier"), row.getString("payment_provider"),
-                        mask(row.getString("normalized_transaction_reference")), null,
-                        row.getLong("receiving_bank_account_id"), null, row.getBigDecimal("amount"),
+                        mask(row.getString("normalized_transaction_reference")),
+                        row.getString("payer_phone_masked"),
+                        row.getLong("receiving_bank_account_id"), row.getString("receiving_account_name"),
+                        row.getBigDecimal("amount"),
                         row.getString("currency"), instant(row.getTimestamp("provider_transaction_at")),
                         row.getTimestamp("backend_received_at").toInstant(), row.getString("device_identifier"),
                         row.getString("matching_status"), row.getString("verification_status"),
                         row.getString("settlement_status"), nullableLong(row, "deposit_id"),
-                        row.getString("deposit_operation_id"), row.getString("deposit_status")),
+                        row.getString("deposit_operation_id"), row.getString("deposit_status"),
+                        row.getString("parsing_status"), instant(row.getTimestamp("sms_received_at"))),
                 parameters.toArray());
         long count = total == null ? 0 : total;
         int totalPages = (int) Math.ceil((double) count / size);

@@ -200,6 +200,7 @@ void main() {
           'currency': 'ETB',
           'telebirrReference': 'AB123',
           'payerPhoneNumber': '0911 223 344',
+          'submissionMethod': 'MANUAL',
         });
       },
     );

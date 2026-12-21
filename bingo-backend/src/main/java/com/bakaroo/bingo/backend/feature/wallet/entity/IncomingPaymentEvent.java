@@ -51,6 +51,9 @@ public class IncomingPaymentEvent {
     @Column(name = "payer_phone_fingerprint", length = 64)
     private String payerPhoneFingerprint;
 
+    @Column(name = "payer_phone_masked", length = 7)
+    private String payerPhoneMasked;
+
     @Column(name = "payer_phone_fingerprint_key_id", length = 40)
     private String payerPhoneFingerprintKeyId;
 
@@ -111,6 +114,7 @@ public class IncomingPaymentEvent {
     public BigDecimal getAmount() { return amount; }
     public String getCurrency() { return currency; }
     public String getPayerPhoneFingerprint() { return payerPhoneFingerprint; }
+    public String getPayerPhoneMasked() { return payerPhoneMasked; }
     public String getPayerPhoneFingerprintKeyId() { return payerPhoneFingerprintKeyId; }
     public Instant getPayerPhoneFingerprintExpiresAt() { return payerPhoneFingerprintExpiresAt; }
     public Instant getProviderTransactionAt() { return providerTransactionAt; }

@@ -223,12 +223,13 @@ public class PaymentGatewayEventService {
                     (event_identifier, gateway_device_id, payment_provider, receiving_bank_account_id,
                      assignment_version, device_subscription_id,
                      provider_transaction_reference, normalized_transaction_reference, event_kind,
-                     transaction_direction, payer_phone_fingerprint, payer_phone_fingerprint_key_id,
+                     transaction_direction, payer_phone_fingerprint, payer_phone_masked,
+                     payer_phone_fingerprint_key_id,
                      payer_phone_fingerprint_expires_at,
                      amount, currency, provider_transaction_at, sms_received_at, backend_received_at,
                      ingestion_status, parsing_status, matching_status, verification_status,
                      settlement_status, message_fingerprint, parser_version, created_at, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
                         'UNMATCHED', 'UNVERIFIED', 'UNKNOWN', ?, ?, ?, ?)
                 """, event.eventId(), principal.id(), assignment.paymentProvider(),
                 assignment.receivingBankAccountId(), assignment.version(),
@@ -236,6 +237,7 @@ public class PaymentGatewayEventService {
                 event.providerTransactionReference().trim(),
                 event.normalizedTransactionReference(), event.eventKind(), event.transactionDirection(),
                 payerFingerprint == null ? null : payerFingerprint.value(),
+                maskedPayerPhone(event.payerPhoneNumber()),
                 payerFingerprint == null ? null : payerFingerprint.keyId(),
                 payerFingerprint == null ? null : Timestamp.from(payerFingerprint.expiresAt()),
                 event.amount(), event.currency(),
@@ -259,6 +261,14 @@ public class PaymentGatewayEventService {
         markSuccessfulDelivery(principal, now);
         events.publishEvent(new PaymentGatewayEventAccepted(paymentEventId, outboxId));
         return new PersistedEvent(PaymentGatewayEventResult.accepted(event.eventId()));
+    }
+
+    private String maskedPayerPhone(String rawPhoneNumber) {
+        if (rawPhoneNumber == null || rawPhoneNumber.isBlank()) {
+            return null;
+        }
+        String digits = rawPhoneNumber.replaceAll("\\D", "");
+        return digits.length() < 4 ? null : "***" + digits.substring(digits.length() - 4);
     }
 
     private void markSuccessfulDelivery(GatewayDevicePrincipal principal, Instant now) {

@@ -6,6 +6,8 @@ import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -14,6 +16,7 @@ import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayRequestAut
 import com.bakaroo.bingo.backend.feature.wallet.security.PaymentGatewayAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingRecoveryJob;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingProcessor;
+import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,6 +75,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     @Autowired JwtService jwtService;
     @Autowired PaymentGatewayMatchingRecoveryJob matchingRecoveryJob;
     @Autowired PaymentGatewayMatchingProcessor matchingProcessor;
+    @Autowired DepositFinancialService depositFinancialService;
     @Autowired WalletService walletService;
 
     private User admin;
@@ -150,6 +154,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_devices where registered_by_user_id=?", admin.getId());
         jdbc.update("delete from deposit_receiving_bank_accounts where id in (?,?)", accountId, otherAccountId);
+        jdbc.update("delete from idempotency_records where actor_id=?", admin.getId());
         Set<Long> userIds = new java.util.HashSet<>(playerIds);
         userIds.add(admin.getId());
         users.deleteAllByIdInBatch(userIds);
@@ -595,6 +600,39 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void concurrentlyArrivingDepositAndPaymentEventuallyMatch() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "SIMULTANEOUS-ARRIVAL-" + runId;
+        Instant providerTime = Instant.now().minusSeconds(10);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var claim = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                        player.getNormalizedPhone());
+            });
+            var event = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                        player.getNormalizedPhone(), "PAYMENT", "INCOMING", providerTime);
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            Long claimId = claim.get(30, TimeUnit.SECONDS);
+            String eventId = event.get(30, TimeUnit.SECONDS);
+
+            matchingRecoveryJob.recoverPendingMatches();
+            assertEquals("MATCHED", matchingStatus(eventId));
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from deposit_payment_match_selections where deposit_claim_id=?",
+                    Integer.class, claimId));
+        }
+    }
+
+    @Test
     void exactCandidateChecksAmountPayerAccountAndRequiredTimingData() throws Exception {
         TestGateway gateway = registerGateway();
         String amountReference = "AMOUNT-MISMATCH-" + runId;
@@ -631,14 +669,16 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     void competingDepositReferenceClaimsRequireReviewInsteadOfChoosingTheFirstPlayer() throws Exception {
         TestGateway gateway = registerGateway();
         String reference = "COMPETING-CLAIMS-" + runId;
-        createDeposit(reference, new BigDecimal("25.00"), accountId, player, player.getNormalizedPhone());
+        Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone());
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("MATCHED", matchingStatus(eventId));
+
         User otherPlayer = saveUser(UserRole.PLAYER, "competing-player");
         additionalPlayers.add(otherPlayer);
         assertThrows(ConflictException.class, () -> createDeposit(reference, new BigDecimal("25.00"),
                 accountId, otherPlayer, otherPlayer.getNormalizedPhone()));
-
-        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
-                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
 
         assertEquals("COMPETING_CLAIM", eventString(eventId, "exception_code"));
         assertEquals("EXCEPTION", matchingStatus(eventId));
@@ -647,10 +687,70 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                         + "and status='OPEN'", Integer.class,
                 com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
                         .canonicalize(reference)));
-        assertEquals(0, jdbc.queryForObject(
+        assertEquals(1, jdbc.queryForObject(
                 "select count(*) from deposit_payment_match_selections where payment_event_id="
                         + "(select id from payment_gateway_events where event_identifier=?)",
                 Integer.class, eventId));
+        assertThrows(ConflictException.class, () -> depositFinancialService.approve(
+                claimId, new BingoUserPrincipal(admin),
+                new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
+                UUID.randomUUID().toString()));
+    }
+
+    @Test
+    void parsedRecipientSuffixAndTimestampAreSupportingMatchChecks() throws Exception {
+        TestGateway gateway = registerGateway();
+
+        String matchingReference = "SUPPORTING-EVIDENCE-" + runId;
+        Instant matchingTime = Instant.now().minusSeconds(10);
+        createDeposit(matchingReference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone(), "1234", matchingTime);
+        String matchingEvent = submitGatewayEvent(gateway, matchingReference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", matchingTime);
+        assertEquals("MATCHED", matchingStatus(matchingEvent));
+
+        String wrongRecipientReference = "WRONG-RECIPIENT-" + runId;
+        createDeposit(wrongRecipientReference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone(), "5678", matchingTime);
+        String wrongRecipientEvent = submitGatewayEvent(gateway, wrongRecipientReference,
+                new BigDecimal("25.00"), player.getNormalizedPhone(), "PAYMENT", "INCOMING", matchingTime);
+        assertEquals("ACCOUNT_MISMATCH", eventString(wrongRecipientEvent, "exception_code"));
+
+        String wrongTimeReference = "WRONG-PLAYER-TIME-" + runId;
+        Instant providerTime = Instant.now().minusSeconds(10);
+        createDeposit(wrongTimeReference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone(), "1234", providerTime.minusSeconds(6 * 60));
+        String wrongTimeEvent = submitGatewayEvent(gateway, wrongTimeReference, new BigDecimal("25.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", providerTime);
+        assertEquals("INVALID_TRANSACTION_TIME", eventString(wrongTimeEvent, "exception_code"));
+    }
+
+    @Test
+    void openGatewayConflictBlocksFinancialApproval() {
+        String reference = "APPROVAL-CONFLICT-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone());
+        User competingPlayer = saveUser(UserRole.PLAYER, "approval-conflict-player");
+        additionalPlayers.add(competingPlayer);
+        jdbc.update("""
+                insert into deposit_payment_claim_conflicts
+                    (normalized_transaction_reference, existing_deposit_claim_id, competing_player_id,
+                     contested_amount, currency, receiving_bank_account_id, operation_id, status, created_at)
+                values (?, ?, ?, 25.00, 'ETB', ?, ?, 'OPEN', ?)
+                """, com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference),
+                claimId, competingPlayer.getId(), accountId, UUID.randomUUID().toString(),
+                Timestamp.from(Instant.now()));
+
+        assertThrows(ConflictException.class, () -> depositFinancialService.approve(
+                claimId, new BingoUserPrincipal(admin),
+                new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
+                UUID.randomUUID().toString()));
+        assertEquals("PENDING", jdbc.queryForObject(
+                "select status from deposit_claims where id=?", String.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                Integer.class, claimId));
     }
 
     @Test
@@ -890,8 +990,14 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
     private Long createDeposit(String reference, BigDecimal amount, Long receivingAccountId,
             User depositPlayer, String payerPhone) {
+        return createDeposit(reference, amount, receivingAccountId, depositPlayer, payerPhone, null, null);
+    }
+
+    private Long createDeposit(String reference, BigDecimal amount, Long receivingAccountId,
+            User depositPlayer, String payerPhone, String recipientAccountSuffix, Instant playerTransactionAt) {
         var result = walletService.submitDeposit(new BingoUserPrincipal(depositPlayer),
-                new DepositClaimRequest(receivingAccountId, amount, "ETB", reference, payerPhone),
+                new DepositClaimRequest(receivingAccountId, amount, "ETB", reference, payerPhone,
+                        recipientAccountSuffix, playerTransactionAt),
                 UUID.randomUUID().toString());
         depositClaimIds.add(result.body().id());
         return result.body().id();
