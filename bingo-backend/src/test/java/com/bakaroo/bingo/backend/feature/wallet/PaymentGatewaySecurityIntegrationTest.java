@@ -1074,7 +1074,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     private User saveUser(UserRole role, String label) {
-        String phone = "09" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String phone = String.format(java.util.Locale.ROOT, "09%08d",
+                new java.security.SecureRandom().nextInt(100_000_000));
         return users.save(User.create(phoneNormalizer.normalize(phone), label,
                 passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now()));
     }

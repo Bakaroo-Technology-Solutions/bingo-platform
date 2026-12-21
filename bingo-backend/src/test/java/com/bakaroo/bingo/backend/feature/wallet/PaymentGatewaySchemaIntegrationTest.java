@@ -269,11 +269,14 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
     }
 
     private long createUser(String label) {
-        String phone = "+2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
-        jdbc.update("insert into users (normalized_phone,display_name,password_hash,status,created_at,updated_at) "
-                        + "values (?,?,?,'ACTIVE',?,?)",
+        String phone = "2519" + String.format(java.util.Locale.ROOT, "%08d",
+                new java.security.SecureRandom().nextInt(100_000_000));
+        String referralCode = UUID.randomUUID().toString().replace("-", "")
+                .substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        jdbc.update("insert into users (normalized_phone,display_name,password_hash,status,referral_code,"
+                        + "created_at,updated_at) values (?,?,?,'ACTIVE',?,?,?)",
                 phone,
-                label + suffix.substring(0, 6), "test-hash-not-a-credential", now(), now());
+                label + suffix.substring(0, 6), "test-hash-not-a-credential", referralCode, now(), now());
         return jdbc.queryForObject("select id from users where normalized_phone=?",
                 Long.class, phone);
     }
