@@ -73,6 +73,8 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                     + "(select id from deposit_claims where player_id=?)", playerId);
             jdbc.update("delete from deposit_payment_matches where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from payment_gateway_matching_outbox where payment_event_id in "
+                    + "(select id from payment_gateway_events where gateway_device_id=?)", deviceId);
             jdbc.update("delete from payment_gateway_events where gateway_device_id=?", deviceId);
             jdbc.update("delete from payment_gateway_device_assignments where device_id=?", deviceId);
             jdbc.update("delete from payment_gateway_devices where id=?", deviceId);

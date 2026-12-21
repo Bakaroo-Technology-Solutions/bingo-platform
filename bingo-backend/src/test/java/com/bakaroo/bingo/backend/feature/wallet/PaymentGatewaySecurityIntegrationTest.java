@@ -16,6 +16,7 @@ import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayRequestAut
 import com.bakaroo.bingo.backend.feature.wallet.security.PaymentGatewayAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingRecoveryJob;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingProcessor;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderSettingsService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -955,7 +956,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                                 .canonicalize(reference))
                 .put("amount", amount)
                 .put("currency", "ETB")
-                .put("parserVersion", "test-v1");
+                .put("parserVersion", PaymentGatewayProviderSettingsService.PARSER_VERSION);
         event.put("assignmentVersion", 1);
         if (payerPhone == null) {
             event.putNull("payerPhoneNumber");
