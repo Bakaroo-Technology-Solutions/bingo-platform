@@ -96,7 +96,7 @@ public class PaymentGatewayProviderReportImportService {
             NormalizedTransaction transaction = transactions.get(index);
             jdbc.update("""
                     insert into payment_gateway_provider_report_rows
-                        (import_id, row_number, normalized_transaction_reference, event_kind,
+                        (import_id, source_row_number, normalized_transaction_reference, event_kind,
                          transaction_direction, amount, currency, provider_transaction_at, created_at)
                     values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, importId, index + 1, transaction.reference(), transaction.eventKind(),

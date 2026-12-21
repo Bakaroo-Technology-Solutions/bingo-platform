@@ -115,7 +115,7 @@ CREATE INDEX ix_payment_gateway_provider_report_coverage
 CREATE TABLE payment_gateway_provider_report_rows (
     id BIGINT NOT NULL AUTO_INCREMENT,
     import_id BIGINT NOT NULL,
-    row_number INT NOT NULL,
+    source_row_number INT NOT NULL,
     normalized_transaction_reference VARCHAR(120) NOT NULL,
     event_kind VARCHAR(20) NOT NULL,
     transaction_direction VARCHAR(12) NOT NULL,
@@ -124,10 +124,10 @@ CREATE TABLE payment_gateway_provider_report_rows (
     provider_transaction_at TIMESTAMP(6) NOT NULL,
     created_at TIMESTAMP(6) NOT NULL,
     PRIMARY KEY (id),
-    CONSTRAINT uk_payment_gateway_provider_report_row UNIQUE (import_id, row_number),
+    CONSTRAINT uk_payment_gateway_provider_report_row UNIQUE (import_id, source_row_number),
     CONSTRAINT fk_payment_gateway_provider_report_row_import
         FOREIGN KEY (import_id) REFERENCES payment_gateway_provider_report_imports (id),
-    CONSTRAINT ck_payment_gateway_provider_report_row_number CHECK (row_number > 0),
+    CONSTRAINT ck_payment_gateway_provider_report_row_number CHECK (source_row_number > 0),
     CONSTRAINT ck_payment_gateway_provider_report_row_kind
         CHECK (event_kind IN ('PAYMENT', 'REVERSAL')),
     CONSTRAINT ck_payment_gateway_provider_report_row_direction

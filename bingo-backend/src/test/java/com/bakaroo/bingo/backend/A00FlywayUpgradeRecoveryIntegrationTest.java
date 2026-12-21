@@ -481,13 +481,14 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
         String phone = String.format(java.util.Locale.ROOT, "09%09d",
                 new java.security.SecureRandom().nextInt(1_000_000_000));
         String reference = ("V115" + suffix).toUpperCase(java.util.Locale.ROOT);
+        String referralCode = ("V" + suffix.substring(0, 5)).toUpperCase(java.util.Locale.ROOT);
         String depositOperation = UUID.randomUUID().toString();
         String walletOperation = UUID.randomUUID().toString();
         jdbc.update("""
                 insert into users (normalized_phone, display_name, password_hash, status, referral_code,
                                    created_at, updated_at)
                 values (?, 'V115 deposit fixture', 'not-a-login-hash', 'ACTIVE', ?, now(6), now(6))
-                """, phone, "V" + suffix.toUpperCase(java.util.Locale.ROOT));
+                """, phone, referralCode);
         Long playerId = jdbc.queryForObject(
                 "select id from users where normalized_phone=?", Long.class, phone);
         jdbc.update("""
