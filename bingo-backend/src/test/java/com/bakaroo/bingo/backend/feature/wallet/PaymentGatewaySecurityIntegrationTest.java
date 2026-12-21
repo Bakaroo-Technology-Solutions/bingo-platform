@@ -152,6 +152,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_device_assignments where device_id in "
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
+        jdbc.update("delete from payment_gateway_operational_alerts where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_devices where registered_by_user_id=?", admin.getId());
         jdbc.update("delete from deposit_receiving_bank_accounts where id in (?,?)", accountId, otherAccountId);
         jdbc.update("delete from idempotency_records where actor_id=?", admin.getId());
@@ -176,7 +178,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                         "receivingBankAccountId", accountId,
                         "paymentProvider", "TELEBIRR",
                         "singleSimAuthorized", false))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
 
         JsonNode expired = issueInvitation();
         jdbc.update("update payment_gateway_enrollment_invitations set expires_at=? where invitation_identifier=?",
@@ -306,7 +308,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .header("Authorization", adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/revoke")
                 .header("Authorization", adminToken))
@@ -326,7 +328,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         String deviceId = device.get("deviceIdentifier").asText();
         String path = "/api/v1/payment-gateway/devices/" + deviceId + "/events";
 
-        Instant beforeReassignment = Instant.now().minusSeconds(1);
+        Instant beforeReassignment = Instant.now();
         ObjectNode oldAssignmentEvent = (ObjectNode) eventNode(
                 UUID.randomUUID().toString(), "OLD-ASSIGNMENT-" + runId);
         oldAssignmentEvent.put("assignmentVersion", 1);

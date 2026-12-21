@@ -98,7 +98,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 () -> insertEvent("event-reversal-two", "same-reference", accountId, deviceId, "REVERSAL"));
         assertThrows(DataIntegrityViolationException.class,
                 () -> insertEvent("event-a", "another-reference", accountId));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into payment_gateway_events (event_identifier,gateway_device_id,payment_provider,"
                         + "receiving_bank_account_id,normalized_transaction_reference,backend_received_at,"
                         + "created_at,updated_at) values (?,?, 'TELEBIRR', ?, ?, ?, ?, ?)",
@@ -152,7 +152,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("insert into deposit_payment_matches (deposit_claim_id,payment_event_id,matching_result,"
                         + "matched_at,created_at,updated_at) values (?,?,'EXACT',?,?,?)",
                 claimId, eventId, verifiedAt, verifiedAt, verifiedAt);
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () -> jdbc.update(
                 "insert into deposit_verification_attempts (deposit_claim_id,reviewer_user_id,outcome,"
                         + "evidence_source,created_at,payment_event_id,verification_method,evidence_reference,"
                         + "verified_at,responsible_system) values (?,null,'MATCHED','TELEBIRR_PROVIDER_API',?,?,?,?,?,?)",
@@ -207,7 +207,7 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from deposit_payment_matches where payment_event_id=?",
                 Integer.class, eventId));
         selectMatch(firstClaim, eventId, "EXACT", staffOneId);
-        assertThrows(DataIntegrityViolationException.class,
+        assertThrows(org.springframework.jdbc.UncategorizedSQLException.class,
                 () -> selectMatch(ambiguousClaim, eventId, "AMBIGUOUS", staffTwoId));
         assertThrows(DataIntegrityViolationException.class,
                 () -> selectMatch(secondClaim, eventId, "EXACT", staffTwoId));

@@ -12,6 +12,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -535,7 +536,7 @@ public class PaymentGatewayEventService {
         if (stored == null || submitted == null) {
             return stored == submitted;
         }
-        return stored.equals(submitted.truncatedTo(ChronoUnit.MICROS));
+        return Duration.between(stored, submitted).abs().compareTo(Duration.ofNanos(1_000)) < 0;
     }
 
     private Timestamp timestamp(Instant value) {
