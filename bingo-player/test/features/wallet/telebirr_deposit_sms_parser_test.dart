@@ -78,7 +78,7 @@ Ethio telecom
 
     expect(parsed.amount, '150.00');
     expect(parsed.transactionReference, 'TEST000001');
-    expect(parsed.recipientPhoneMasked?.canonical, '2519****8787');
+    expect(parsed.recipientMaskedPhone?.canonical, '2519****8787');
     expect(parsed.recipientAccountSuffix, '8787');
     expect(parsed.transactionTimestamp, DateTime.utc(2026, 12, 20, 15, 58, 54));
   });

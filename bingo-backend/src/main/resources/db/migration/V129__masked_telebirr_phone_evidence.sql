@@ -19,7 +19,10 @@ ALTER TABLE deposit_payment_matches
 ALTER TABLE payment_gateway_provider_settings
     DROP CHECK ck_payment_gateway_provider_settings_parser,
     ADD CONSTRAINT ck_payment_gateway_provider_settings_parser
-        CHECK (supported_parser_version = 'telebirr-incoming-template-v2');
+        CHECK (supported_parser_version IN (
+            'telebirr-incoming-template-v1',
+            'telebirr-incoming-template-v2'
+        ));
 
 UPDATE payment_gateway_provider_settings
 SET supported_parser_version='telebirr-incoming-template-v2',
@@ -27,3 +30,8 @@ SET supported_parser_version='telebirr-incoming-template-v2',
     updated_at=UTC_TIMESTAMP(6)
 WHERE provider_name='TELEBIRR'
   AND supported_parser_version='telebirr-incoming-template-v1';
+
+ALTER TABLE payment_gateway_provider_settings
+    DROP CHECK ck_payment_gateway_provider_settings_parser,
+    ADD CONSTRAINT ck_payment_gateway_provider_settings_parser
+        CHECK (supported_parser_version = 'telebirr-incoming-template-v2');
