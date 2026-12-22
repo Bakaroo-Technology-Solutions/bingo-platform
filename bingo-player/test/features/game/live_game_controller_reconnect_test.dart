@@ -54,19 +54,38 @@ PageResult<TicketResponse> _ticketPage() {
   );
 }
 
-PageResult<WinClaimRecord> _claimPage() {
+PageResult<WinClaimRecord> _claimPage({
+  List<WinClaimRecord> content = const [],
+}) {
   return PageResult<WinClaimRecord>(
-    content: [],
+    content: content,
     page: 0,
     size: 20,
-    totalElements: 0,
-    totalPages: 0,
+    totalElements: content.length,
+    totalPages: content.isEmpty ? 0 : 1,
     first: true,
     last: true,
   );
 }
 
-GameSession _session({required String state}) {
+WinClaimRecord _claim(String status) => WinClaimRecord.fromJson({
+  'id': 900,
+  'ticketId': 101,
+  'sessionId': 42,
+  'claimantId': 7,
+  'claimedPattern': 'LINE',
+  'status': status,
+  'serverValidationPassed': true,
+  'drawSequenceSnapshot': 20,
+  'createdAt': '2026-01-01T00:00:00Z',
+  'updatedAt': '2026-01-02T00:00:00Z',
+});
+
+GameSession _session({
+  required String state,
+  DateTime? endedAt,
+  int claimWindowSeconds = 86400,
+}) {
   return GameSession(
     id: 42,
     roomId: 8,
@@ -75,8 +94,8 @@ GameSession _session({required String state}) {
     state: state,
     scheduledStartAt: DateTime.utc(2026, 1, 1, 12),
     startedAt: DateTime.utc(2026, 1, 1, 12),
-    endedAt: state == 'CLOSED' ? DateTime.now().toUtc() : null,
-    claimWindowSeconds: 86400,
+    endedAt: state == 'CLOSED' ? endedAt ?? DateTime.now().toUtc() : null,
+    claimWindowSeconds: claimWindowSeconds,
     ticketPrice: 100,
     currency: 'ETB',
     sessionCapacity: 20,
@@ -284,6 +303,79 @@ void main() {
         controller.state.connectionState,
         LiveGameConnectionState.finished,
       );
+    },
+  );
+
+  test('refreshes claim status after live socket reconnection', () async {
+    final repo = FakeLiveGameRepository(
+      session: _session(state: 'STARTED'),
+      ticketPage: _ticketPage(),
+      claimPage: _claimPage(content: [_claim('PENDING_REVIEW')]),
+      drawResponses: {0: const []},
+    );
+    final transport = FakeLiveGameTransport();
+    final controller = LiveGameController(
+      sessionId: 42,
+      repository: repo,
+      readAuthSession: _authenticatedState,
+      clearAuthSession: ({String? reason}) async {},
+      appConfig: const AppConfig(
+        apiBaseUrl: 'https://example.com',
+        apiBaseUrlLabel: 'API_BASE_URL',
+      ),
+      transport: transport,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final reconnected = Completer<void>();
+    transport.nextConnection = reconnected;
+    repo._claims[0] = _claim('REJECTED');
+    transport.triggerDisconnect();
+    await reconnected.future.timeout(const Duration(seconds: 2));
+
+    expect(transport.connectCount, 2);
+    expect(controller.state.claims.single.status, 'REJECTED');
+  });
+
+  test(
+    'refreshes expired-session claims after resume and app restart',
+    () async {
+      final repo = FakeLiveGameRepository(
+        session: _session(
+          state: 'CLOSED',
+          endedAt: DateTime.now().subtract(const Duration(days: 2)),
+          claimWindowSeconds: 0,
+        ),
+        ticketPage: _ticketPage(),
+        claimPage: _claimPage(content: [_claim('PENDING_REVIEW')]),
+        drawResponses: {0: const []},
+      );
+      LiveGameController createController() => LiveGameController(
+        sessionId: 42,
+        repository: repo,
+        readAuthSession: _authenticatedState,
+        clearAuthSession: ({String? reason}) async {},
+        appConfig: const AppConfig(
+          apiBaseUrl: 'https://example.com',
+          apiBaseUrlLabel: 'API_BASE_URL',
+        ),
+        transport: FakeLiveGameTransport(),
+      );
+      final controller = createController();
+      addTearDown(controller.dispose);
+      await controller.start();
+      expect(controller.state.claims.single.status, 'PENDING_REVIEW');
+
+      repo._claims[0] = _claim('APPROVED');
+      await controller.pause();
+      await controller.resume();
+      expect(controller.state.claims.single.status, 'APPROVED');
+
+      final restartedController = createController();
+      addTearDown(restartedController.dispose);
+      await restartedController.start();
+      expect(restartedController.state.claims.single.status, 'APPROVED');
     },
   );
 
@@ -538,6 +630,7 @@ class FakeLiveGameRepository implements LiveGameRepository {
   final List<WinClaimRecord> _claims;
   Object? getSessionError;
   int sessionRequests = 0;
+  int claimRequests = 0;
 
   @override
   Future<GameSession> getSession(int sessionId) async {
@@ -560,14 +653,21 @@ class FakeLiveGameRepository implements LiveGameRepository {
     required int page,
     required int size,
   }) async {
+    claimRequests++;
+    final start = page * size;
+    final end = (start + size).clamp(0, _claims.length);
+    final content = start >= _claims.length
+        ? <WinClaimRecord>[]
+        : _claims.sublist(start, end);
+    final totalPages = (_claims.length / size).ceil();
     return PageResult<WinClaimRecord>(
-      content: List<WinClaimRecord>.from(_claims),
+      content: content,
       page: page,
       size: size,
       totalElements: _claims.length,
-      totalPages: _claims.isEmpty ? 0 : 1,
-      first: true,
-      last: true,
+      totalPages: totalPages,
+      first: page == 0,
+      last: page + 1 >= totalPages,
     );
   }
 
@@ -626,6 +726,7 @@ class FakeLiveGameRepository implements LiveGameRepository {
 class FakeLiveGameTransport implements LiveGameTransport {
   int connectCount = 0;
   bool _isConnected = false;
+  Completer<void>? nextConnection;
   void Function(LiveDrawEvent event)? _onDraw;
   void Function(Object error)? _onError;
   void Function()? _onDisconnected;
@@ -648,6 +749,9 @@ class FakeLiveGameTransport implements LiveGameTransport {
     _onDraw = onDraw;
     _onError = onError;
     _onDisconnected = onDisconnected;
+    final connection = nextConnection;
+    nextConnection = null;
+    connection?.complete();
   }
 
   @override

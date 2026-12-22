@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   Alert,
   Box,
@@ -8,6 +8,7 @@ import {
   Chip,
   CircularProgress,
   FormControlLabel,
+  Link,
   Stack,
   Switch,
   Table,
@@ -21,6 +22,7 @@ import {
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import {
   scheduledProcesses,
   updateScheduledProcess,
@@ -38,6 +40,7 @@ function formatDuration(milliseconds: number | null) {
 
 function statusColor(status: ScheduledProcessItemResponse["status"]) {
   if (status === "FAILED" || status === "STALE" || status === "OVERDUE") return "error";
+  if (status === "DEGRADED") return "warning";
   if (status === "HEALTHY") return "success";
   return "default";
 }
@@ -125,6 +128,7 @@ export function ScheduledProcessesPage() {
                   </TableHead>
                   <TableBody>
                     {processes.data.processes.map(process => (
+                      <Fragment key={process.id}>
                       <TableRow key={process.id} hover>
                         <TableCell sx={{ minWidth: 250 }}>
                           <Typography fontWeight={650}>{t(process.name)}</Typography>
@@ -199,6 +203,42 @@ export function ScheduledProcessesPage() {
                           )}
                         </TableCell>
                       </TableRow>
+                      {process.automaticClaimSweep ? (
+                        <TableRow key={`${process.id}-claims`}>
+                          <TableCell colSpan={11}>
+                            <Stack spacing={1}>
+                              <Alert severity={process.automaticClaimSweep.status === "FAILED" ? "error" : process.automaticClaimSweep.status === "DEGRADED" ? "warning" : "info"}>
+                                {t("Automatic claim processing: {{status}}", { status: t(process.automaticClaimSweep.status) })}
+                                {" · "}{t("Sessions evaluated")}: {process.automaticClaimSweep.sessionsEvaluated}
+                                {" · "}{t("Succeeded")}: {process.automaticClaimSweep.successfulSessionEvaluations}
+                                {" · "}{t("Failed")}: {process.automaticClaimSweep.failedSessionEvaluations}
+                                {" · "}{t("Claims created")}: {process.automaticClaimSweep.automaticClaimsCreated}
+                                {" · "}{t("Eligible claims awaiting creation")}: {process.automaticClaimSweep.eligibleClaimsAwaitingCreation ?? "—"}
+                              </Alert>
+                              <Typography variant="caption" color="text.secondary">
+                                {t("Incomplete closed-session sweeps")}: {process.automaticClaimSweep.incompleteClosedSessionSweeps}
+                                {" · "}{t("Persistent failures")}: {process.automaticClaimSweep.persistentFailureSessionCount}
+                                {" · "}{t("Pending historical recoveries")}: {process.automaticClaimSweep.pendingHistoricalClaimRecoveryCount}
+                                {" · "}{t("Oldest outstanding claim")}: {formatDuration(process.automaticClaimSweep.oldestOutstandingAutomaticClaimAgeMillis)}
+                                {" · "}{t("Last successful claim processing")}: {displayTimestamp(process.automaticClaimSweep.lastSuccessfulProcessingAt)}
+                                {" · "}{t("Last evaluated draw sequence")}: {process.automaticClaimSweep.lastEvaluatedDrawSequence}
+                                {" · "}{t("Duration")}: {formatDuration(process.automaticClaimSweep.durationMillis)}
+                              </Typography>
+                              {process.automaticClaimSweep.failedSessions.map(failure => (
+                                <Typography key={failure.sessionId} variant="body2" color="error.main">
+                                  <Link component={RouterLink} to={`/sessions/${failure.sessionId}`}>
+                                    {t("Session #{{id}}", { id: failure.sessionId })}
+                                  </Link>: {failure.errorCode} — {t(failure.description)}
+                                  {" · "}{t("Consecutive failures")}: {failure.consecutiveFailures}
+                                  {" · "}{t("Draw sequence")}: {failure.lastDrawSequence ?? "—"}
+                                  {" · "}{t("First failed")}: {displayTimestamp(failure.firstFailedAt)}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                      </Fragment>
                     ))}
                   </TableBody>
                 </Table>

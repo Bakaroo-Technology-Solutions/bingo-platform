@@ -107,6 +107,10 @@ jobs:
         working-directory: bingo-admin
         run: npm ci
 
+      - name: Audit admin dependency tree
+        working-directory: bingo-admin
+        run: npm audit --audit-level=high
+
       - name: Run Admin lint, unit tests, typecheck, build, and Playwright discovery
         working-directory: bingo-admin
         run: node ../scripts/ci/run-component-checks.mjs admin --ci
@@ -153,6 +157,10 @@ jobs:
       - name: Install website dependencies
         working-directory: bingo-website
         run: npm ci
+
+      - name: Audit website dependency tree
+        working-directory: bingo-website
+        run: npm audit --audit-level=high
 
       - name: Check website
         working-directory: bingo-website

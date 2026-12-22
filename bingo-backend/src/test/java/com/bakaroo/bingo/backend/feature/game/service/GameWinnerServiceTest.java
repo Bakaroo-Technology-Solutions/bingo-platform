@@ -13,7 +13,70 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GameWinnerServiceTest {
-    @Test void allTicketsRemainEligibleAndSameWindowClaimsSplitOnlyAmongClaimants() {
+    @Test void batchEvaluationMatchesIndependentHistoricalEvaluationsAndLoadsSnapshotOnce() {
+        var tickets = mock(TicketRepository.class);
+        var draws = mock(DrawEventRepository.class);
+        var sessions = mock(GameSessionRepository.class);
+        var mapper = new GameSnapshotMapper(new ObjectMapper());
+        when(sessions.isClosedOrSettled(42L)).thenReturn(false);
+        String grid = "[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,34,50,65]]";
+        Ticket first = mock(Ticket.class);
+        Ticket tied = mock(Ticket.class);
+        when(first.getId()).thenReturn(10L);
+        when(tied.getId()).thenReturn(12L);
+        when(first.getGridJson()).thenReturn(grid);
+        when(tied.getGridJson()).thenReturn(grid);
+        when(tickets.findBySessionIdOrderByIdAsc(42L)).thenReturn(List.of(first, tied));
+        List<DrawEvent> history = new ArrayList<>();
+        for (int number = 1; number <= 75; number++) {
+            DrawEvent draw = new DrawEvent();
+            draw.setSequenceNo(number);
+            draw.setNumberDrawn(number);
+            history.add(draw);
+        }
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(history);
+
+        GameWinnerService service = new GameWinnerService(tickets, draws, mapper, sessions);
+        List<BingoPatternType> patterns = List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES,
+                BingoPatternType.FULL_HOUSE, BingoPatternType.FOUR_CORNERS);
+        var historicalResults = new java.util.EnumMap<BingoPatternType, GameWinnerService.Winners>(BingoPatternType.class);
+        for (BingoPatternType pattern : patterns) {
+            historicalResults.put(pattern, fullHistoricalReference(
+                    List.of(first, tied), history, mapper, pattern, true));
+        }
+
+        clearInvocations(tickets, draws);
+        var optimized = service.evaluate(42L, patterns, true, false);
+
+        assertEquals(historicalResults, optimized.winners());
+        verify(tickets, times(1)).findBySessionIdOrderByIdAsc(42L);
+        verify(draws, times(1)).findBySessionIdOrderBySequenceNoAsc(42L);
+        assertEquals(75, optimized.drawSequence());
+        assertEquals(75, optimized.calledNumbers().size());
+    }
+
+    private GameWinnerService.Winners fullHistoricalReference(List<Ticket> tickets, List<DrawEvent> history,
+            GameSnapshotMapper mapper, BingoPatternType pattern, boolean allowMultipleWinners) {
+        var cards = new java.util.LinkedHashMap<Long, BingoCard>();
+        for (Ticket ticket : tickets) {
+            cards.put(ticket.getId(), new BingoCard(mapper.readGrid(ticket.getGridJson())));
+        }
+        BingoPatternEvaluator evaluator = new BingoPatternEvaluator();
+        var called = new java.util.HashSet<Integer>();
+        for (DrawEvent draw : history) {
+            called.add(draw.getNumberDrawn());
+            List<Long> matching = cards.entrySet().stream()
+                    .filter(entry -> evaluator.matches(entry.getValue(), called, pattern))
+                    .map(java.util.Map.Entry::getKey).toList();
+            if (!matching.isEmpty()) {
+                return new GameWinnerService.Winners(draw.getSequenceNo(), allowMultipleWinners
+                        ? matching : List.of(matching.get(0)));
+            }
+        }
+        return new GameWinnerService.Winners(0, List.of());
+    }
+
+    @Test void laterCompletedTicketsCannotWinEvenAfterEveryNumberIsCalled() {
         var tickets = mock(TicketRepository.class);
         var draws = mock(DrawEventRepository.class);
         var mapper = new GameSnapshotMapper(new ObjectMapper());

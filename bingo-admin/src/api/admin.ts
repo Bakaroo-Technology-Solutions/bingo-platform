@@ -503,7 +503,7 @@ export interface ScheduledProcessItemResponse {
   name: string;
   enabled: boolean;
   adminControllable: boolean;
-  status: "DISABLED" | "RUNNING" | "FAILED" | "WAITING" | "OVERDUE" | "STALE" | "HEALTHY";
+  status: "DISABLED" | "RUNNING" | "FAILED" | "WAITING" | "OVERDUE" | "STALE" | "HEALTHY" | "DEGRADED";
   intervalMillis: number;
   nextExpectedAt: string | null;
   startedAt: string | null;
@@ -518,6 +518,38 @@ export interface ScheduledProcessItemResponse {
   updatedByUserId: number | null;
   configurationUpdatedAt: string | null;
   configurationReason: string | null;
+  automaticClaimSweep: AutomaticClaimSweepMetricsResponse | null;
+}
+
+export interface AutomaticClaimSessionFailureResponse {
+  sessionId: number;
+  consecutiveFailures: number;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  lastDrawSequence: number | null;
+  eligibleClaimsAwaitingCreation: number | null;
+  errorCode: string;
+  description: string;
+  durationMillis: number;
+}
+
+export interface AutomaticClaimSweepMetricsResponse {
+  status: "HEALTHY" | "DEGRADED" | "FAILED" | "DISABLED";
+  sessionsEvaluated: number;
+  successfulSessionEvaluations: number;
+  failedSessionEvaluations: number;
+  automaticClaimsCreated: number;
+  eligibleClaimsAwaitingCreation: number | null;
+  incompleteClosedSessionSweeps: number;
+  oldestOutstandingAutomaticClaimAt: string | null;
+  oldestOutstandingAutomaticClaimAgeMillis: number | null;
+  lastSuccessfulProcessingAt: string | null;
+  durationMillis: number | null;
+  lastEvaluatedDrawSequence: number;
+  pendingHistoricalClaimRecoveryCount: number;
+  failedSessionCount: number;
+  persistentFailureSessionCount: number;
+  failedSessions: AutomaticClaimSessionFailureResponse[];
 }
 
 export interface ScheduledProcessesResponse {

@@ -9,12 +9,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class ScheduledProcessHealthRegistry {
     public static final String GAME_DRAW_SWEEP = "game-draw-sweep";
+    public static final String AUTOMATIC_CLAIM_SWEEP = "automatic-claim-sweep";
     public static final String OVERDUE_WIN_SWEEP = "overdue-win-sweep";
+    public static final String AUTOMATIC_CLAIM_SESSION_FAILURES = "AUTOMATIC_CLAIM_SESSION_FAILURES";
+    public static final String AUTOMATIC_CLAIM_SWEEP_FAILED = "AUTOMATIC_CLAIM_SWEEP_FAILED";
 
     private static final Heartbeat EMPTY = new Heartbeat(null, null, null, 0, null, null, null, null, null);
     private final ConcurrentHashMap<String, AtomicReference<Heartbeat>> heartbeats = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ProcessDefinition> definitions = new ConcurrentHashMap<>();
     private final AtomicReference<OverdueWinSnapshot> overdueWins = new AtomicReference<>();
+    private final AtomicReference<AutomaticClaimSweepSnapshot> automaticClaimSweep =
+            new AtomicReference<>(new AutomaticClaimSweepSnapshot(null, 0, 0, 0, 0, 0L,
+                    0, 0, 0L, null, null));
 
     public Heartbeat heartbeat(String process) {
         return heartbeats.computeIfAbsent(process, ignored -> new AtomicReference<>(EMPTY)).get();
@@ -51,7 +57,7 @@ public class ScheduledProcessHealthRegistry {
     }
 
     public void failed(String process, Instant at) {
-        failed(process, at, null);
+        failed(process, at, (Throwable) null);
     }
 
     public void failed(String process, Instant at, Throwable failure) {
@@ -59,6 +65,43 @@ public class ScheduledProcessHealthRegistry {
                 current.startedAt(), at, current.lastSucceededAt(), current.consecutiveFailures() + 1,
                 at, failure == null ? null : failure.getClass().getSimpleName(),
                 durationMillis(current.startedAt(), at), current.recordsProcessed(), current.backlog()));
+    }
+
+    public void failed(String process, Instant at, String failureCode) {
+        reference(process).updateAndGet(current -> new Heartbeat(
+                current.startedAt(), at, current.lastSucceededAt(), current.consecutiveFailures() + 1,
+                at, failureCode, durationMillis(current.startedAt(), at),
+                current.recordsProcessed(), current.backlog()));
+    }
+
+    public void degraded(String process, Instant at, String failureCode) {
+        reference(process).updateAndGet(current -> new Heartbeat(
+                current.startedAt(), at, current.lastSucceededAt(), current.consecutiveFailures() + 1,
+                at, failureCode, durationMillis(current.startedAt(), at),
+                current.recordsProcessed(), current.backlog()));
+    }
+
+    public void recordAutomaticClaimSweep(int sessionsEvaluated, int successfulSessionEvaluations,
+            int failedSessionEvaluations, int claimsCreated, Long eligibleClaimsAwaitingCreation,
+            int incompleteClosedSessionSweeps, int lastEvaluatedDrawSequence, long durationMillis, Instant completedAt,
+            Instant lastSuccessfulProcessingAt) {
+        automaticClaimSweep.updateAndGet(current -> new AutomaticClaimSweepSnapshot(
+                completedAt,
+                sessionsEvaluated,
+                successfulSessionEvaluations,
+                failedSessionEvaluations,
+                claimsCreated,
+                eligibleClaimsAwaitingCreation,
+                incompleteClosedSessionSweeps,
+                lastEvaluatedDrawSequence,
+                durationMillis,
+                lastSuccessfulProcessingAt == null ? current.lastSuccessfulProcessingAt() : lastSuccessfulProcessingAt,
+                failedSessionEvaluations == 0 ? "HEALTHY"
+                        : successfulSessionEvaluations == 0 ? "FAILED" : "DEGRADED"));
+    }
+
+    public AutomaticClaimSweepSnapshot automaticClaimSweep() {
+        return automaticClaimSweep.get();
     }
 
     public void recordOverdueWins(int overdueWins, int stuckClosedSessions, Instant observedAt) {
@@ -87,4 +130,9 @@ public class ScheduledProcessHealthRegistry {
             Long recordsProcessed, Long backlog) { }
 
     public record OverdueWinSnapshot(int overdueWins, int stuckClosedSessions, Instant observedAt) { }
+
+    public record AutomaticClaimSweepSnapshot(Instant completedAt, int sessionsEvaluated,
+            int successfulSessionEvaluations, int failedSessionEvaluations, int claimsCreated,
+            Long eligibleClaimsAwaitingCreation, int incompleteClosedSessionSweeps,
+            int lastEvaluatedDrawSequence, long durationMillis, Instant lastSuccessfulProcessingAt, String status) { }
 }

@@ -6,4 +6,5 @@ public record ScheduledProcessItemResponse(String id, String name, boolean enabl
         String status, long intervalMillis, Instant nextExpectedAt, Instant startedAt, Instant completedAt,
         Instant lastSucceededAt, Instant lastFailedAt, String lastFailure, Long durationMillis,
         Long recordsProcessed, Long backlog, int consecutiveFailures, Long updatedByUserId,
-        Instant configurationUpdatedAt, String configurationReason) { }
+        Instant configurationUpdatedAt, String configurationReason,
+        AutomaticClaimSweepMetricsResponse automaticClaimSweep) { }

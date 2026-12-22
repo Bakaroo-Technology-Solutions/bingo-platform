@@ -23,6 +23,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSettlementReconciliationResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentResponse;
+import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentSummary;
+import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryProcessRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeEntitlementResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlResponse;
@@ -42,11 +45,13 @@ import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementReposit
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.service.GameDrawPolicyService;
 import com.bakaroo.bingo.backend.feature.game.service.GameSettlementReconciliationService;
+import com.bakaroo.bingo.backend.feature.game.service.HistoricalClaimRecoveryService;
 import com.bakaroo.bingo.backend.feature.game.service.PrizeCreditControlService;
 import com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
@@ -81,6 +86,7 @@ public class AdminGameController {
     private final PrizeEntitlementRepository prizeEntitlementRepository;
     private final PrizeCreditControlService prizeCreditControl;
     private final GameSettlementReconciliationService settlementReconciliation;
+    private final HistoricalClaimRecoveryService historicalClaimRecovery;
     private GameDrawPolicyService gameDrawPolicyService;
 
     @Autowired
@@ -90,7 +96,8 @@ public class AdminGameController {
             ScheduledSessionStartPolicyService scheduledSessionStartPolicy,
             PrivateGamePolicyService privateGamePolicy,
             PrizeCreditControlService prizeCreditControl,
-            GameSettlementReconciliationService settlementReconciliation) {
+            GameSettlementReconciliationService settlementReconciliation,
+            HistoricalClaimRecoveryService historicalClaimRecovery) {
         this.policy = policy;
         this.scheduledSessionStartPolicy = scheduledSessionStartPolicy;
         this.privateGamePolicy = privateGamePolicy;
@@ -98,6 +105,7 @@ public class AdminGameController {
         this.prizeEntitlementRepository = prizeEntitlementRepository;
         this.prizeCreditControl = prizeCreditControl;
         this.settlementReconciliation = settlementReconciliation;
+        this.historicalClaimRecovery = historicalClaimRecovery;
     }
 
     @Autowired(required = false)
@@ -108,7 +116,35 @@ public class AdminGameController {
     public AdminGameController(BingoGameService bingoGameService,
             PrizeEntitlementRepository prizeEntitlementRepository,
             com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties policy) {
-        this(bingoGameService, prizeEntitlementRepository, policy, null, null, null, null);
+        this(bingoGameService, prizeEntitlementRepository, policy, null, null, null, null, null);
+    }
+
+    @PostMapping("/historical-win-claim-recovery/assessments")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Create read-only historical win-claim assessments in a bounded batch")
+    public List<HistoricalClaimRecoveryAssessmentSummary> assessHistoricalWinClaims(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(defaultValue = "0") long afterSessionId,
+            @RequestParam(defaultValue = "20") int limit) {
+        return historicalClaimRecovery.assessNextBatch(principal, afterSessionId, limit);
+    }
+
+    @GetMapping("/historical-win-claim-recovery/assessments/{assessmentId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Read an audited historical win-claim assessment")
+    public HistoricalClaimRecoveryAssessmentResponse historicalWinClaimAssessment(
+            @PathVariable Long assessmentId) {
+        return historicalClaimRecovery.getAssessment(assessmentId);
+    }
+
+    @PostMapping("/historical-win-claim-recovery/assessments/{assessmentId}/process")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Recover missing claims from a reviewed assessment without crediting wallets")
+    public HistoricalClaimRecoveryAssessmentResponse processHistoricalWinClaimAssessment(
+            @PathVariable Long assessmentId,
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody HistoricalClaimRecoveryProcessRequest request) {
+        return historicalClaimRecovery.processAssessment(assessmentId, principal, request.reportSha256());
     }
 
     @GetMapping("/game-policy/scheduled-start")
@@ -363,7 +399,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/win-claims/{id}/reject")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<WinClaimResponse> rejectWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,

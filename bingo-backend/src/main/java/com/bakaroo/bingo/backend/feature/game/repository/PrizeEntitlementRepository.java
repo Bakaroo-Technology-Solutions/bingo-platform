@@ -51,6 +51,8 @@ public interface PrizeEntitlementRepository extends JpaRepository<PrizeEntitleme
 
     List<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId);
 
+    List<PrizeEntitlement> findBySessionId(Long sessionId);
+
     @EntityGraph(attributePaths = {"claimant", "winClaim", "session", "ticket"})
     Page<PrizeEntitlement> findByClaimantIdOrderByCreatedAtDesc(Long claimantId, Pageable pageable);
 

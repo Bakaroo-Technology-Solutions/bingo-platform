@@ -10,12 +10,15 @@
     "validate:links": "tsx scripts/validate-links.ts"
   },
   "dependencies": {
-    "astro": "^5.13.8"
+    "astro": "^7.5.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@types/node": "^22.18.7",
     "tsx": "^4.19.1",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@emnapi/runtime": "1.11.3"
   }
 }

@@ -170,7 +170,7 @@ public class GameLiveDrawService {
         if (currentSequence > 0 && winClaims != null && snapshots != null) {
             List<com.bakaroo.bingo.backend.feature.game.entity.WinClaim> accepted =
                     winClaims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
-                            .filter(claim -> claim.isServerValidationPassed()
+                            .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
                                     && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
                                             || claim.getStatus() == WinClaimStatus.APPROVED))
                             .toList();

@@ -179,7 +179,7 @@ describe("SessionCreatePage", () => {
           sessionCapacity: 90,
           maxTicketsPerPlayer: 8,
           ticketSalesCloseOnSessionStart: true,
-          allowMultipleWinnersPerPrize: true,
+          allowMultipleWinnersPerPrize: false,
         }),
         expect.any(String),
       ),

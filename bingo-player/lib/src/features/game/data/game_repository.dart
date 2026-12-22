@@ -15,6 +15,11 @@ final spectatorBoardProvider =
       return ref.watch(gameRepositoryProvider).getSpectatorBoard(sessionId);
     });
 
+final completedDrawHistoryProvider =
+    FutureProvider.family<List<LiveDrawEvent>, int>((ref, sessionId) {
+      return ref.watch(gameRepositoryProvider).getDraws(sessionId);
+    });
+
 final spectatorWinningPatternsProvider =
     FutureProvider.family<List<String>, int>((ref, sessionId) {
       return ref

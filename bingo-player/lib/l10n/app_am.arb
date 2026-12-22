@@ -386,7 +386,6 @@
   "completedGamesFilter": "የተጠናቀቁ",
   "noCompletedGames": "እስካሁን የተጠናቀቁ ጨዋታዎች የሉም።",
   "completedGamesEmptyBody": "የተጫወቷቸው ጨዋታዎች ከተጠናቀቁ በኋላ እዚህ ይታያሉ።",
-  "claimPrize": "ሽልማት ይጠይቁ",
   "claimAvailable": "ሽልማት መጠየቅ ይቻላል",
   "claimAvailableUntil": "ሽልማት እስከዚህ ጊዜ ድረስ መጠየቅ ይቻላል",
   "viewGame": "ጨዋታውን ይመልከቱ",
@@ -544,7 +543,6 @@
   "contractGapBody": "የአሁኑ API ለUI ማሳየት የሚችለውን ሁሉ አያቀርብም። መተግበሪያው የእውነተኛ backend መረጃ ብቻ ያሳያል እና የማይሞላውን ክፍት ቦታ ይጠቁማል።",
   "noTicketsPurchasedTitle": "ለዚህ ጨዋታ ቲኬት የለዎትም",
   "noTicketsPurchasedBody": "ለዚህ ጨዋታ የሚገዙት ቲኬቶች እዚህ ይታያሉ።",
-  "noClaimsForGame": "ለዚህ ጨዋታ ጥያቄ አላቀረቡም።",
   "ticketPreviewButton": "የቲኬት መረጃ",
   "ticketPreviewTitle": "የቲኬት መረጃ",
   "ticketPreviewLoadError": "የቲኬት መረጃን መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
@@ -798,7 +796,6 @@
   "liveGameDetails": "የጨዋታ ዝርዝሮች",
   "claimDialogDismiss": "እሺ",
   "winningTicketReady": "{pattern} አሸንፈዋል!",
-  "claimWaitingForWin": "ቲኬትዎ የማሸነፊያ ቅርጽ ሲያሟላ ቀጣዩ ቁጥር ከመጠራቱ በፊት ቢንጎን ይጫኑ።",
   "errorClaimPatternIncomplete": "ይህ ቲኬት የማሸነፊያውን ቅርጽ አላሟላም።",
   "@winningTicketReady": {
     "placeholders": {
@@ -808,6 +805,9 @@
     }
   },
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
+  "noBingoClaimResult": "ሁሉም 75 ቁጥሮች ከመውጣታቸው በፊት የተረጋገጠ የቢንጎ ጥያቄ አልነበረም።",
+  "claimPrize": "ሽልማት ይጠይቁ",
+  "claimWaitingForWin": "ቲኬትዎ አሸናፊ ቅርጽ ሲያሟላ ቀጣዩ ቁጥር ከመውጣቱ በፊት ቢንጎ ይጫኑ።",
   "winnerLabel": "አሸናፊ",
   "winningTicketTitle": "አሸናፊ ቲኬት",
   "winningTicketsTitle": "አሸናፊ ቲኬቶች",
@@ -1021,5 +1021,6 @@
   "notificationFrequencyLimitHours": "ቢበዛ በየ{hours} ሰዓቱ አንድ ጊዜ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
   "hideBalances": "ቀሪ ሂሳቦችን ደብቅ",
-  "showBalances": "ቀሪ ሂሳቦችን አሳይ"
+  "showBalances": "ቀሪ ሂሳቦችን አሳይ",
+  "noBingoWinnerTitle": "ምንም አሸናፊ አልተገኘም"
 }

@@ -7,6 +7,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The single policy for durable inbox visibility and optional channel delivery. */
 public final class NotificationEligibilityPolicy {
+    private static final java.util.Set<String> PUBLIC_GAME_ANNOUNCEMENTS = java.util.Set.of(
+            "NEXT_GAME_AVAILABLE", "GAME_AVAILABLE", "GAME_REGISTRATION_OPENED");
     private static final EnumSet<NotificationCategory> MANDATORY_HISTORY = EnumSet.of(
             NotificationCategory.DEPOSIT, NotificationCategory.WITHDRAWAL, NotificationCategory.WIN_CLAIM,
             NotificationCategory.PRIZE, NotificationCategory.WALLET, NotificationCategory.TICKET,
@@ -31,6 +33,11 @@ public final class NotificationEligibilityPolicy {
 
     public static boolean mandatoryHistory(NotificationCategory category) {
         return category != null && MANDATORY_HISTORY.contains(category);
+    }
+
+    /** Public discovery pushes have a dedicated explicit opt-in, independent of reminder preferences. */
+    public static boolean usesPublicGameOptIn(String eventType, NotificationChannel channel) {
+        return channel == NotificationChannel.PUSH && PUBLIC_GAME_ANNOUNCEMENTS.contains(eventType);
     }
 
     public static boolean allows(NotificationChannel channel, boolean eventDefault, boolean adminRule,
@@ -58,8 +65,10 @@ public final class NotificationEligibilityPolicy {
                 eventType, channel.name());
         Boolean ruleEnabled = value("select enabled from notification_rules where category=? and channel=?",
                 category.name(), channel.name());
-        Boolean preferenceEnabled = value("select enabled from notification_preferences where user_id=? and category=? and channel=?",
-                userId, category.name(), channel.name());
+        Boolean preferenceEnabled = usesPublicGameOptIn(eventType, channel)
+                ? value("select enabled from player_game_reminder_preferences where user_id=?", userId)
+                : value("select enabled from notification_preferences where user_id=? and category=? and channel=?",
+                        userId, category.name(), channel.name());
         // Missing in-app configuration retains the established visibility default; missing remote
         // configuration fails closed because delivery outside the durable inbox is optional.
         boolean optionalRemote = channel != NotificationChannel.IN_APP;

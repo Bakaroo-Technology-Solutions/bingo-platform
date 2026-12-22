@@ -4,6 +4,7 @@ import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_api.dart';
 import 'package:bingo_player/src/features/wallet/data/pending_wallet_mutation_storage.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
@@ -17,6 +18,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('refreshes the wallet balance after a claim notification', (
+    tester,
+  ) async {
+    final repository = _DepositRepository();
+    _setTestViewport(tester);
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+    final initialBalanceReads = repository.balanceCalls;
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WalletScreen)),
+    );
+    final userId = container
+        .read(authSessionControllerProvider)
+        .session!
+        .user
+        .id;
+
+    container
+        .read(notificationRealtimeEventProvider.notifier)
+        .state = NotificationRealtimeEvent(
+      userId: userId,
+      type: 'NOTIFICATION_CREATED',
+      notificationId: 900,
+      unreadCount: 1,
+      sequence: 1,
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(repository.balanceCalls, greaterThan(initialBalanceReads));
+  });
+
   testWidgets('shows deposit steps without the player phone number', (
     tester,
   ) async {

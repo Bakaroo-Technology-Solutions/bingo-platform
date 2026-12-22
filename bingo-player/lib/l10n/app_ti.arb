@@ -357,7 +357,6 @@
   "completedGamesFilter": "ዝተዛዘሙ",
   "noCompletedGames": "ገና ዝተዛዘመ ጸወታ የብልካን።",
   "completedGamesEmptyBody": "ዝተጻወትካዮም ጸወታታት ምስ ተዛዘሙ ኣብዚ ክረኣዩ እዮም።",
-  "claimPrize": "ሽልማት ሕተት",
   "claimAvailable": "ሽልማት ክትሓትት ትኽእል",
   "claimAvailableUntil": "ሽልማት ክትሓትት ትኽእል እስካብ",
   "viewGame": "ጸወታ ርአ",
@@ -511,7 +510,6 @@
   "contractGapBody": "እቲ ናይ ሕጂ API እቲ UI ከርእዮ ዝኽእል ኩሉ ገና ኣየቕርብን። እቲ ኣፕ ናይ ሓቂ ሓበሬታ ጥራይ ከርኢ፡ ዘይተሸፈነ ነገር ድማ ብንጹር ክገልጽ እዩ።",
   "noTicketsPurchasedTitle": "ነዚ ጸወታ ቲኬት የብልካን",
   "noTicketsPurchasedBody": "ነዚ ጸወታ እትገዝኦም ቲኬታት ኣብዚ ክረኣዩ እዮም።",
-  "noClaimsForGame": "ነዚ ጸወታ ጥርዓን ኣየቕረብካን።",
   "ticketPreviewButton": "ሓበሬታ ቲኬት",
   "ticketPreviewTitle": "ሓበሬታ ቲኬት",
   "ticketPreviewLoadError": "ሓበሬታ ቲኬት ክጽዕን ኣይከኣለን። ምትእስሳርካ ኣረጋግጽ እሞ እንደገና ፈትን።",
@@ -772,9 +770,11 @@
       }
     }
   },
-  "claimWaitingForWin": "ትኬትካ ናይ ዓወት ቅርጺ ምስ ኣማልአ፣ ቅድሚ እቲ ዝቕጽል ቁጽሪ ምጽዋዑ ቢንጎ ጠውቕ።",
   "errorClaimPatternIncomplete": "እዚ ቲኬት እቲ ዝዕወት ቅርጺ ኣየማልአን።",
   "ticketDidNotWin": "እዚ ቲኬት ኣብዚ ጸወታ ኣይተዓወተን።",
+  "noBingoClaimResult": "ኩሎም 75 ቁጽርታት ቅድሚ ምውጻኦም ዝተረጋገጸ ናይ ቢንጎ ሕቶ ኣይነበረን።",
+  "claimPrize": "ሽልማት ሕተት",
+  "claimWaitingForWin": "ቲኬትካ ዝዕወት ቅርጺ ምስ ኣማልአ፡ ቀጻሊ ቁጽሪ ቅድሚ ምውጽኡ ቢንጎ በል።",
   "winnerLabel": "ተዓዋቲ",
   "winningTicketTitle": "ዝዕወት ቲኬት",
   "winningTicketsTitle": "ዝዕወቱ ቲኬታት",
@@ -1021,5 +1021,6 @@
   "notificationFrequencyLimitHours": "ኣብ ነፍሲ ወከፍ {hours} ሰዓታት ሓደ ግዜ ጥራይ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
   "hideBalances": "ሚዛናት ሕባእ",
-  "showBalances": "ሚዛናት ኣርኢ"
+  "showBalances": "ሚዛናት ኣርኢ",
+  "noBingoWinnerTitle": "ሓደ እኳ ዓዋቲ ኣይተረኽበን"
 }

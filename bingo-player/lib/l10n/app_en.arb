@@ -356,7 +356,6 @@
   "completedGamesFilter": "Completed",
   "noCompletedGames": "No completed games yet.",
   "completedGamesEmptyBody": "Games you played will appear here after they end.",
-  "claimPrize": "Claim prize",
   "claimAvailable": "Claim available",
   "claimAvailableUntil": "Claim available until",
   "viewGame": "View game",
@@ -544,7 +543,6 @@
   "contractGapBody": "The current API does not expose everything the UI can show yet. The app will surface only real backend data and clearly label missing coverage.",
   "noTicketsPurchasedTitle": "No tickets for this game",
   "noTicketsPurchasedBody": "Tickets you buy for this game will appear here.",
-  "noClaimsForGame": "You have not submitted a claim for this game.",
   "ticketPreviewButton": "Ticket information",
   "ticketPreviewTitle": "Ticket information",
   "ticketPreviewLoadError": "Couldn't load ticket information. Check your connection and retry.",
@@ -798,7 +796,6 @@
   "liveGameDetails": "Game details",
   "claimDialogDismiss": "OK",
   "winningTicketReady": "You won {pattern}!",
-  "claimWaitingForWin": "Press Bingo when your ticket completes a winning pattern, before the next number is drawn.",
   "errorClaimPatternIncomplete": "This ticket has not completed the winning pattern.",
   "@winningTicketReady": {
     "placeholders": {
@@ -808,6 +805,9 @@
     }
   },
   "ticketDidNotWin": "This ticket did not win this game.",
+  "noBingoClaimResult": "No Bingo claim was confirmed before all 75 numbers were drawn.",
+  "claimPrize": "Claim prize",
+  "claimWaitingForWin": "Press Bingo when your ticket completes a winning pattern, before the next number is drawn.",
   "winnerLabel": "Winner",
   "winningTicketTitle": "Winning Ticket",
   "winningTicketsTitle": "Winning Tickets",
@@ -1021,5 +1021,6 @@
   "notificationFrequencyLimitHours": "At most once every {hours} hours",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
   "hideBalances": "Hide balances",
-  "showBalances": "Show balances"
+  "showBalances": "Show balances",
+  "noBingoWinnerTitle": "No winner found"
 }

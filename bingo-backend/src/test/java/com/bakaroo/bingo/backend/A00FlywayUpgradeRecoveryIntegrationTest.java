@@ -128,6 +128,82 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void upgradeFromV111StagesClosedSessionsWithoutRewritingFinancialRecords() {
+        TestDatabase testDatabase = requireIsolatedTestDatabase();
+        DataSource dataSource = new DriverManagerDataSource(
+                testDatabase.url(), testDatabase.username(), testDatabase.password());
+        Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .defaultSchema(DATABASE)
+                .schemas(DATABASE)
+                .cleanDisabled(false)
+                .load();
+        current.clean();
+        Flyway throughV111 = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .defaultSchema(DATABASE)
+                .schemas(DATABASE)
+                .target(MigrationVersion.fromVersion("111"))
+                .load();
+        throughV111.migrate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String roomName = "V111 recovery fixture " + UUID.randomUUID();
+        jdbc.update("""
+                insert into bingo_rooms
+                    (name, description, ticket_price, currency, timezone, schedule_rule,
+                     session_capacity, max_tickets_per_player, ticket_sales_close_on_session_start,
+                     allow_multiple_winners_per_prize, active, configured_patterns_json,
+                     configured_prizes_json, created_at, updated_at)
+                values (?, 'Migration fixture', 10.00, 'ETB', 'Africa/Addis_Ababa', '0 0 * * * *',
+                        10, 10, true, true, true, '[\"LINE\"]',
+                        '[{\"prizeType\":\"LINE\",\"amount\":10.00,\"settlementPath\":\"PLAYER_WALLET\"}]',
+                        UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                """, roomName);
+        Long roomId = jdbc.queryForObject("select id from bingo_rooms where name=?", Long.class, roomName);
+        jdbc.update("""
+                insert into bingo_sessions
+                    (room_id, session_name, state, scheduled_start_at, ticket_price_snapshot,
+                     currency_snapshot, session_capacity_snapshot, max_tickets_per_player_snapshot,
+                     ticket_sales_close_on_session_start, allow_multiple_winners_per_prize,
+                     patterns_snapshot_json, prizes_snapshot_json, created_at, updated_at)
+                values (?, 'Closed before V112', 'CLOSED', UTC_TIMESTAMP(6), 10.00,
+                        'ETB', 10, 10, true, true, '[\"LINE\"]',
+                        '[{\"prizeType\":\"LINE\",\"amount\":10.00,\"settlementPath\":\"PLAYER_WALLET\"}]',
+                        UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                """, roomId);
+        Long sessionId = jdbc.queryForObject(
+                "select id from bingo_sessions where room_id=? and session_name='Closed before V112'",
+                Long.class, roomId);
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*)
+                from information_schema.tables
+                where table_schema = ? and table_name = 'bingo_historical_claim_recovery_sessions'
+                """, Integer.class, DATABASE));
+
+        current.migrate();
+        assertDoesNotThrow(current::validate);
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from flyway_schema_history
+                where version='113' and success=true
+                """, Integer.class));
+        assertEquals("ASSESSMENT_REQUIRED", jdbc.queryForObject("""
+                select status from bingo_historical_claim_recovery_sessions where session_id=?
+                """, String.class, sessionId));
+        assertNotNull(jdbc.queryForObject("""
+                select automatic_claim_sweep_completed_at from bingo_sessions where id=?
+                """, java.sql.Timestamp.class, sessionId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from bingo_win_claims where session_id=?", Integer.class, sessionId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from bingo_prize_entitlements where session_id=?", Integer.class, sessionId));
+    }
+
+    @Test
     void upgradesPopulatedV13SchemaWithoutLosingPlayerAndWalletPrizeRows() {
         TestDatabase testDatabase = requireIsolatedTestDatabase();
         DataSource dataSource = new DriverManagerDataSource(

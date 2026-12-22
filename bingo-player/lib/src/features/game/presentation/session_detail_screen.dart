@@ -25,7 +25,9 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_ranking.dart';
+import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,7 +68,11 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       TickerMode.valuesOf(context).enabled;
 
-  void _maybeCelebrate(LiveGameState state, {required int? playerId}) {
+  void _maybeCelebrate(
+    LiveGameState state, {
+    required int? playerId,
+    SpectatorBoardResponse? completedBoard,
+  }) {
     final localizations = AppLocalizations.of(context)!;
     final session = state.session ?? widget.session;
     final sessionStatus = session.state.toUpperCase();
@@ -79,6 +85,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         state.isLoading ||
         playerId == null ||
         sessionStatus == 'CANCELLED' ||
+        (_isCompletedGame(session) &&
+            (completedBoard == null ||
+                (completedBoard.winningTickets.isEmpty &&
+                    completedBoard.winningPatterns.isEmpty))) ||
         (_isCompletedGame(session) && !_hasObservedLiveGame) ||
         _winKeys(playerWinningTickets).difference(_celebratedWins).isEmpty) {
       return;
@@ -103,6 +113,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
             .any(
               (claim) =>
                   claim.serverValidationPassed &&
+                  claim.playerInitiated &&
                   tickets.any(
                     (ticket) =>
                         ticket.id == claim.ticketId &&
@@ -123,15 +134,19 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
               final live = dialogRef.watch(
                 liveGameControllerProvider(widget.session.id),
               );
+              final dialogSession = live.session ?? latestSession;
+              final eligibleTickets = live.winningTickets
+                  .where((ticket) => ticket.ownerId == playerId)
+                  .toList(growable: false);
+              final allowsMultipleWinners =
+                  dialogSession.allowMultipleWinnersPerPrize ?? false;
               final liveWinners =
                   claimedWinners ??
-                  live.winningTickets
-                      .where((ticket) => ticket.ownerId == playerId)
-                      .toList(growable: false);
-              final dialogSession = live.session ?? latestSession;
+                  (allowsMultipleWinners
+                      ? eligibleTickets
+                      : eligibleTickets.take(1).toList(growable: false));
               if (!claimSubmitted &&
-                  _isCompletedGame(dialogSession) &&
-                  liveWinners.isEmpty) {
+                  (_isCompletedGame(dialogSession) || liveWinners.isEmpty)) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (context.mounted && Navigator.of(context).canPop()) {
                     Navigator.of(context).pop();
@@ -161,61 +176,111 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                                   liveWinners.isEmpty
                               ? null
                               : () async {
+                                  if (_isCompletedGame(dialogSession)) {
+                                    if (context.mounted) {
+                                      Navigator.of(context).pop();
+                                    }
+                                    return;
+                                  }
                                   setDialogState(() {
                                     submittingClaim = true;
                                     claimError = null;
                                   });
-                                  final winner = liveWinners.isEmpty
-                                      ? null
-                                      : liveWinners.first;
-                                  final pattern =
-                                      winner == null ||
-                                          winner.eligibleClaimPatterns.isEmpty
-                                      ? null
-                                      : winner.eligibleClaimPatterns.first;
-                                  final selected =
-                                      winner != null &&
-                                      pattern != null &&
-                                      await controller.selectTicketById(
-                                        winner.id,
-                                      );
-                                  if (selected) {
-                                    controller.selectClaimPattern(pattern);
+                                  final submittedTickets = <TicketResponse>[];
+                                  var lastClaimError =
+                                      localizations.claimWaitingForWin;
+                                  for (final ticket in liveWinners) {
+                                    for (final pattern
+                                        in ticket.eligibleClaimPatterns) {
+                                      final alreadySubmitted =
+                                          (dialogRef
+                                                      .read(
+                                                        liveGameControllerProvider(
+                                                          widget.session.id,
+                                                        ),
+                                                      )
+                                                      .claimPage
+                                                      ?.content ??
+                                                  const <WinClaimRecord>[])
+                                              .any(
+                                                (claim) =>
+                                                    claim.playerInitiated &&
+                                                    claim
+                                                        .serverValidationPassed &&
+                                                    claim.ticketId ==
+                                                        ticket.id &&
+                                                    claim.claimedPattern ==
+                                                        pattern,
+                                              );
+                                      if (alreadySubmitted) {
+                                        submittedTickets.add(ticket);
+                                        continue;
+                                      }
+                                      final selected = await controller
+                                          .selectTicketById(ticket.id);
+                                      if (!selected) {
+                                        final current = dialogRef.read(
+                                          liveGameControllerProvider(
+                                            widget.session.id,
+                                          ),
+                                        );
+                                        lastClaimError =
+                                            current.apiError?.userMessage(
+                                              localizations,
+                                            ) ??
+                                            current.errorMessage ??
+                                            lastClaimError;
+                                        continue;
+                                      }
+                                      controller.selectClaimPattern(pattern);
+                                      final claim = await controller
+                                          .submitSelectedWinClaim();
+                                      if (claim?.serverValidationPassed ==
+                                          true) {
+                                        submittedTickets.add(ticket);
+                                      } else {
+                                        final current = dialogRef.read(
+                                          liveGameControllerProvider(
+                                            widget.session.id,
+                                          ),
+                                        );
+                                        lastClaimError =
+                                            current.apiError?.userMessage(
+                                              localizations,
+                                            ) ??
+                                            current.errorMessage ??
+                                            lastClaimError;
+                                      }
+                                      if (!allowsMultipleWinners &&
+                                          submittedTickets.isNotEmpty) {
+                                        break;
+                                      }
+                                    }
+                                    if (!allowsMultipleWinners &&
+                                        submittedTickets.isNotEmpty) {
+                                      break;
+                                    }
                                   }
-                                  final claim = selected
-                                      ? await controller
-                                            .submitSelectedWinClaim()
-                                      : null;
-                                  final accepted =
-                                      claim?.serverValidationPassed == true;
+                                  final accepted = submittedTickets.isNotEmpty;
                                   if (!context.mounted) return;
                                   setDialogState(() {
                                     submittingClaim = false;
                                     claimSubmitted = accepted;
                                     claimError = claimSubmitted
                                         ? null
-                                        : dialogRef
-                                                  .read(
-                                                    liveGameControllerProvider(
-                                                      widget.session.id,
-                                                    ),
-                                                  )
-                                                  .errorMessage ??
-                                              localizations.claimWaitingForWin;
+                                        : lastClaimError;
                                   });
-                                  if (accepted && winner != null) {
+                                  if (accepted) {
                                     setDialogState(() {
                                       claimedWinners =
                                           List<TicketResponse>.unmodifiable([
-                                            winner,
+                                            ...submittedTickets,
                                           ]);
                                       confettiTrigger++;
                                     });
-                                    _celebratedWins.addAll(_winKeys([winner]));
-                                    // The existing winner announcement already
-                                    // contains the completed prize summary.
-                                    // Do not stack a second results dialog on it.
-                                    _completedResultsShown = true;
+                                    _celebratedWins.addAll(
+                                      _winKeys(liveWinners),
+                                    );
                                   }
                                 },
                           icon: submittingClaim
@@ -247,21 +312,54 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         _maybeCelebrate(
           latestState,
           playerId: ref.read(authSessionControllerProvider).session?.user.id,
+          completedBoard:
+              _isCompletedGame(latestState.session ?? widget.session)
+              ? ref
+                    .read(
+                      spectatorBoardProvider(
+                        (latestState.session ?? widget.session).id,
+                      ),
+                    )
+                    .valueOrNull
+              : null,
         );
-        _maybeShowCompletedResults(latestState);
+        _maybeShowCompletedResults(
+          latestState,
+          completedBoard:
+              _isCompletedGame(latestState.session ?? widget.session)
+              ? ref
+                    .read(
+                      spectatorBoardProvider(
+                        (latestState.session ?? widget.session).id,
+                      ),
+                    )
+                    .valueOrNull
+              : null,
+        );
       }
     });
   }
 
-  void _maybeShowCompletedResults(LiveGameState state) {
+  void _maybeShowCompletedResults(
+    LiveGameState state, {
+    SpectatorBoardResponse? completedBoard,
+  }) {
     final session = state.session ?? widget.session;
+    final noWinner =
+        completedBoard != null &&
+        completedBoard.winningTickets.isEmpty &&
+        completedBoard.winningPatterns.isEmpty;
     if (_completedResultsQueued ||
         _completedResultsShown ||
         !_isRouteAndTabVisible ||
-        !_hasObservedLiveGame ||
         !_isCompletedGame(session) ||
+        completedBoard == null ||
+        (!noWinner && !_hasObservedLiveGame) ||
         _celebrationQueued ||
-        _winKeys(state.winningTickets).difference(_celebratedWins).isNotEmpty) {
+        (!noWinner &&
+            _winKeys(
+              state.winningTickets,
+            ).difference(_celebratedWins).isNotEmpty)) {
       return;
     }
     _completedResultsQueued = true;
@@ -277,18 +375,27 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
         liveGameControllerProvider(widget.session.id),
       );
       final latestSession = latestState.session ?? widget.session;
-      if (!_hasObservedLiveGame ||
-          !_isCompletedGame(latestSession) ||
-          _winKeys(
-            latestState.winningTickets,
-          ).difference(_celebratedWins).isNotEmpty) {
+      if (!_isCompletedGame(latestSession)) {
         return;
       }
+      SpectatorBoardResponse latestBoard;
       try {
-        await ref.read(spectatorBoardProvider(session.id).future);
+        latestBoard = await ref.read(
+          spectatorBoardProvider(latestSession.id).future,
+        );
         if (!mounted) return;
       } catch (_) {
         // A later live-state refresh can retry the result lookup.
+        return;
+      }
+      final latestNoWinner =
+          latestBoard.winningTickets.isEmpty &&
+          latestBoard.winningPatterns.isEmpty;
+      if ((!latestNoWinner && !_hasObservedLiveGame) ||
+          (!latestNoWinner &&
+              _winKeys(
+                latestState.winningTickets,
+              ).difference(_celebratedWins).isNotEmpty)) {
         return;
       }
       _completedResultsShown = true;
@@ -301,11 +408,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     showDialog<void>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => _CompletedGameSummaryDialog(
-        sessionId: session.id,
-        calledNumbers: state.calledNumbers.toSet(),
-        latestNumber: state.draws.isEmpty ? null : state.draws.last.numberDrawn,
-      ),
+      builder: (_) => _CompletedGameSummaryDialog(sessionId: session.id),
     );
   }
 
@@ -380,20 +483,38 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final state = ref.watch(liveGameControllerProvider(widget.session.id));
     final session = state.session ?? widget.session;
     final loadedSession = state.session;
+    final isCompletedGame = _isCompletedGame(session);
+    final completedSpectatorBoard = isCompletedGame
+        ? ref.watch(spectatorBoardProvider(session.id)).valueOrNull
+        : null;
     if (!state.isLoading &&
         loadedSession != null &&
         _isLiveGame(loadedSession)) {
       _hasObservedLiveGame = true;
     }
-    _maybeCelebrate(state, playerId: playerId);
-    _maybeShowCompletedResults(state);
+    _maybeCelebrate(
+      state,
+      playerId: playerId,
+      completedBoard: completedSpectatorBoard,
+    );
+    _maybeShowCompletedResults(state, completedBoard: completedSpectatorBoard);
     final controller = ref.read(
       liveGameControllerProvider(widget.session.id).notifier,
     );
+    ref.listen(notificationRealtimeEventProvider, (previous, next) {
+      if (next == null ||
+          next.sequence == previous?.sequence ||
+          playerId == null ||
+          next.userId != playerId ||
+          (next.type != 'NOTIFICATION_CREATED' &&
+              next.type != 'REST_RECONCILE')) {
+        return;
+      }
+      unawaited(controller.refreshClaims());
+    });
     final purchasesEnabled = ref
         .watch(appConfigProvider)
         .playerTicketPurchasesEnabled;
-    final isCompletedGame = _isCompletedGame(session);
     final isPreGame = session.state == 'DRAFT' || session.state == 'OPEN';
     final normalizedSessionState = session.state.toUpperCase();
     final isActiveGame =
@@ -632,7 +753,12 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                               LiveGameConnectionState.connected,
                           finished: state.isTerminalSession,
                           completed: isCompletedGame,
-                          isWinner: state.winningTickets.isNotEmpty,
+                          isWinner: isCompletedGame
+                              ? (completedSpectatorBoard
+                                        ?.winningTickets
+                                        .isNotEmpty ??
+                                    false)
+                              : state.winningTickets.isNotEmpty,
                           onShowWinner: isCompletedGame
                               ? () => _showCompletedGameSummary(state)
                               : null,
@@ -851,12 +977,27 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
     }
     final onBoard = _visibleTickets(ticketList, preferences, state);
     final session = state.session;
-    final authoritativeDrawCount = (session?.drawCount ?? state.draws.length)
-        .clamp(0, 75)
-        .toInt();
-    final displayedDraws = state.draws
+    final completedBoard = widget.completed && session != null
+        ? ref.watch(spectatorBoardProvider(session.id)).valueOrNull
+        : null;
+    final completedDraws = widget.completed && session != null
+        ? ref.watch(completedDrawHistoryProvider(session.id)).valueOrNull
+        : null;
+    final authoritativeDrawCount =
+        (widget.completed && completedDraws != null
+                ? completedDraws.length
+                : session?.drawCount ?? state.draws.length)
+            .clamp(0, 75)
+            .toInt();
+    final displayedDraws = (completedDraws ?? state.draws)
         .where((draw) => draw.sequenceNo <= authoritativeDrawCount)
         .toList(growable: false);
+    final noClaimedWinner =
+        widget.completed &&
+        displayedDraws.length >= 75 &&
+        completedBoard != null &&
+        completedBoard.winningTickets.isEmpty &&
+        completedBoard.winningPatterns.isEmpty;
     final calledNumbers = displayedDraws
         .map((draw) => draw.numberDrawn)
         .toList(growable: false);
@@ -891,6 +1032,54 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
             session.currency,
             localizations.localeName,
           );
+    final overview = KeyedSubtree(
+      key: ValueKey('live-game-overview-${state.isTerminalSession}'),
+      child: ExpansionTile(
+        key: const ValueKey('live-game-overview'),
+        initiallyExpanded: true,
+        maintainState: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        title: Row(
+          key: const ValueKey('live-game-overview-title'),
+          children: [
+            _LiveSummaryLabel(
+              key: const ValueKey('live-game-ticket-count'),
+              label: localizations.ticketCountLabel,
+              value: '$registeredCardCount/$totalOwnedTicketCount',
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? BingoGamePalette.lime
+                  : BingoGamePalette.green,
+            ),
+            _LiveSummaryLabel(
+              key: const ValueKey('live-game-ticket-price'),
+              label: localizations.privateTicketPrice,
+              value: ticketPriceSummary,
+              color: BingoGamePalette.blue,
+            ),
+            _LiveSummaryLabel(
+              key: const ValueKey('live-game-prize'),
+              label: localizations.prizeLabel,
+              value: prizeSummary,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? BingoGamePalette.orangeLight
+                  : BingoGamePalette.orangeDark,
+            ),
+          ],
+        ),
+        children: [
+          BingoNumberBoard(
+            key: const ValueKey('live-game-number-board'),
+            calledNumbers: calledNumbers.toSet(),
+            latestNumber: displayedDraws.isEmpty
+                ? null
+                : displayedDraws.last.numberDrawn,
+            compactRows: true,
+            forceCompactRows: true,
+          ),
+        ],
+      ),
+    );
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
       child: Column(
@@ -917,7 +1106,9 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                 .toSet(),
             missedCallCount: missedCalls,
             completed: widget.completed,
-            isWinner: state.winningTickets.isNotEmpty,
+            isWinner: widget.completed
+                ? (completedBoard?.winningTickets.isNotEmpty ?? false)
+                : state.winningTickets.isNotEmpty,
             onShowWinner: widget.onShowWinner,
             onMarkMissedCalls: missedCalls == 0
                 ? null
@@ -940,54 +1131,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
             finished: state.isTerminalSession,
           ),
           const SizedBox(height: 8),
-          KeyedSubtree(
-            key: ValueKey('live-game-overview-${state.isTerminalSession}'),
-            child: ExpansionTile(
-              key: const ValueKey('live-game-overview'),
-              initiallyExpanded: true,
-              maintainState: true,
-              tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-              childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              title: Row(
-                key: const ValueKey('live-game-overview-title'),
-                children: [
-                  _LiveSummaryLabel(
-                    key: const ValueKey('live-game-ticket-count'),
-                    label: localizations.ticketCountLabel,
-                    value: '$registeredCardCount/$totalOwnedTicketCount',
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? BingoGamePalette.lime
-                        : BingoGamePalette.green,
-                  ),
-                  _LiveSummaryLabel(
-                    key: const ValueKey('live-game-ticket-price'),
-                    label: localizations.privateTicketPrice,
-                    value: ticketPriceSummary,
-                    color: BingoGamePalette.blue,
-                  ),
-                  _LiveSummaryLabel(
-                    key: const ValueKey('live-game-prize'),
-                    label: localizations.prizeLabel,
-                    value: prizeSummary,
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? BingoGamePalette.orangeLight
-                        : BingoGamePalette.orangeDark,
-                  ),
-                ],
-              ),
-              children: [
-                BingoNumberBoard(
-                  key: const ValueKey('live-game-number-board'),
-                  calledNumbers: calledNumbers.toSet(),
-                  latestNumber: displayedDraws.isEmpty
-                      ? null
-                      : displayedDraws.last.numberDrawn,
-                  compactRows: true,
-                  forceCompactRows: true,
-                ),
-              ],
-            ),
-          ),
+          overview,
           if (!state.isTerminalSession &&
               state.selectedTicket != null &&
               state.selectedTicket!.eligibleClaimPatterns.length > 1) ...[
@@ -1025,13 +1169,34 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         localizations: localizations,
         showAllTickets: true,
       ),
-      if (state.selectedTicket != null) ...[
+      if (!widget.completed && state.selectedTicket != null) ...[
         const SizedBox(height: 8),
         _ClaimCard(
           state: state,
           controller: controller,
           localizations: localizations,
           compact: true,
+        ),
+      ],
+    ];
+    final completedResultSection = <Widget>[
+      if (noClaimedWinner) ...[
+        const SizedBox(height: 8),
+        SectionCard(
+          key: const ValueKey('no-bingo-claim-result'),
+          child: SizedBox(
+            width: double.infinity,
+            child: Center(
+              child: Text(
+                localizations.noBingoClaimResult,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     ];
@@ -1053,6 +1218,11 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     header,
+                    if (widget.completed)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                        child: Column(children: completedResultSection),
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
                       child: Column(children: ticketSection),
@@ -1074,7 +1244,10 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                     key: const ValueKey('live-ticket-list-scroll'),
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-                    children: ticketSection,
+                    children: [
+                      if (widget.completed) ...completedResultSection,
+                      ...ticketSection,
+                    ],
                   ),
                 ),
               ),
@@ -2199,7 +2372,7 @@ List<String> _activePrizePatterns(LiveGameState state) =>
 Map<String, String> _ticketClaimStatuses(LiveGameState state) {
   final statuses = <String, String>{};
   final claims =
-      (state.claimPage?.content ?? const <WinClaimRecord>[])
+      state.claimRecords
           .where((claim) => claim.sessionId == state.session?.id)
           .toList()
         ..sort((a, b) {
@@ -2371,6 +2544,22 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
     final colors = Theme.of(context).colorScheme;
     final oneAwayNumbers = _oneAwayNumbers;
     final calledSet = calledNumbers.toSet();
+    final sessionStatus = state.session?.state.toUpperCase();
+    final isCompletedGame =
+        sessionStatus == 'CLOSED' || sessionStatus == 'SETTLED';
+    final winningPatternCells = isCompletedGame
+        ? {
+            for (final pattern in ticket.confirmedPrizes.keys)
+              ...TicketRanking.completedPatternCells(
+                ticket.grid,
+                calledSet,
+                pattern,
+              ),
+          }
+        : const <(int, int)>{};
+    final winningPatternColor = Theme.of(context).brightness == Brightness.dark
+        ? BingoGamePalette.winningPatternDark
+        : BingoGamePalette.winningPatternLight;
     final grid = LayoutBuilder(
       builder: (context, constraints) => Container(
         padding: const EdgeInsets.all(2),
@@ -2420,6 +2609,9 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
               isLatest: isLatest,
               localizations: localizations,
               markColor: BingoNumberBoard.columnColors[column],
+              highlightColor: winningPatternCells.contains((ticketRow, column))
+                  ? winningPatternColor
+                  : null,
               oneAwayPulse: oneAwayPulse,
               onTap:
                   !preferences.autoMarkEnabled &&
@@ -2575,6 +2767,25 @@ class _CompletedWinningTicketCard extends StatelessWidget {
                   ),
                 ]
               : response.winningTickets;
+          if (winningTickets.isEmpty && response.winningPatterns.isEmpty) {
+            return SectionCard(
+              key: const ValueKey('completed-game-no-bingo-claim'),
+              child: Column(
+                children: [
+                  _ResultsSectionHeading(
+                    headingKey: const ValueKey('completed-no-winner-title'),
+                    icon: Icons.info_outline_rounded,
+                    title: localizations.noBingoWinnerTitle,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    localizations.noBingoClaimResult,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            );
+          }
           if (winningTickets.isEmpty ||
               winningTickets.any(
                 (ticket) =>
@@ -2598,6 +2809,17 @@ class _CompletedWinningTicketCard extends StatelessWidget {
               const SizedBox(height: 12),
               for (var index = 0; index < winningTickets.length; index++) ...[
                 if (index > 0) const SizedBox(height: 12),
+                if (winningTickets[index].ticketCode.isNotEmpty) ...[
+                  Text(
+                    winningTickets[index].ticketCode,
+                    key: ValueKey('completed-winning-ticket-code-$index'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 _CompletedWinningTicketGrid(
                   ticketIndex: index,
                   grid: winningTickets[index].grid,
@@ -2615,20 +2837,15 @@ class _CompletedWinningTicketCard extends StatelessWidget {
 }
 
 class _CompletedGameSummaryDialog extends ConsumerWidget {
-  const _CompletedGameSummaryDialog({
-    required this.sessionId,
-    required this.calledNumbers,
-    required this.latestNumber,
-  });
+  const _CompletedGameSummaryDialog({required this.sessionId});
 
   final int sessionId;
-  final Set<int> calledNumbers;
-  final int? latestNumber;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final localizations = AppLocalizations.of(context)!;
     final board = ref.watch(spectatorBoardProvider(sessionId));
+    final drawHistory = ref.watch(completedDrawHistoryProvider(sessionId));
     return Dialog.fullscreen(
       key: const ValueKey('completed-game-summary'),
       child: Scaffold(
@@ -2641,43 +2858,65 @@ class _CompletedGameSummaryDialog extends ConsumerWidget {
             icon: const Icon(Icons.close),
           ),
         ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionCard(
-                key: const ValueKey('completed-game-number-board'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ResultsSectionHeading(
-                      headingKey: const ValueKey(
-                        'completed-number-board-title',
-                      ),
-                      icon: Icons.grid_view_rounded,
-                      title: localizations.fullGameBoardTitle,
-                    ),
-                    const SizedBox(height: 8),
-                    BingoNumberBoard(
-                      calledNumbers: calledNumbers,
-                      latestNumber: latestNumber,
-                      compactRows: true,
-                      forceCompactRows: true,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              _CompletedWinningTicketCard(
-                board: board,
-                calledNumbers: calledNumbers,
-                localizations: localizations,
-                onRetry: () =>
-                    ref.invalidate(spectatorBoardProvider(sessionId)),
-              ),
-            ],
+        body: drawHistory.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) => Center(
+            child: FilledButton.tonal(
+              onPressed: () =>
+                  ref.invalidate(completedDrawHistoryProvider(sessionId)),
+              child: Text(localizations.retry),
+            ),
           ),
+          data: (draws) {
+            final orderedDraws = [...draws]
+              ..sort(
+                (left, right) => left.sequenceNo.compareTo(right.sequenceNo),
+              );
+            final calledNumbers = orderedDraws
+                .map((draw) => draw.numberDrawn)
+                .toSet();
+            final latestNumber = orderedDraws.isEmpty
+                ? null
+                : orderedDraws.last.numberDrawn;
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SectionCard(
+                    key: const ValueKey('completed-game-number-board'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _ResultsSectionHeading(
+                          headingKey: const ValueKey(
+                            'completed-number-board-title',
+                          ),
+                          icon: Icons.grid_view_rounded,
+                          title: localizations.fullGameBoardTitle,
+                        ),
+                        const SizedBox(height: 8),
+                        BingoNumberBoard(
+                          calledNumbers: calledNumbers,
+                          latestNumber: latestNumber,
+                          compactRows: true,
+                          forceCompactRows: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _CompletedWinningTicketCard(
+                    board: board,
+                    calledNumbers: calledNumbers,
+                    localizations: localizations,
+                    onRetry: () =>
+                        ref.invalidate(spectatorBoardProvider(sessionId)),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -2832,6 +3071,14 @@ class _ClaimCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selectedClaim = controller.selectedClaim;
+    final claimMessage = selectedClaim == null
+        ? localizations.claimAutoSubmitting
+        : selectedClaim.status.toUpperCase() == 'PENDING_REVIEW'
+        ? localizations.claimSubmitted
+        : localizations.claimStatus(
+            localizedWinClaimStatus(localizations, selectedClaim),
+          );
     return SectionCard(
       padding: compact
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
@@ -2860,9 +3107,7 @@ class _ClaimCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     key: const ValueKey('claim-auto-submission-message'),
-                    controller.selectedClaimAlreadySubmitted
-                        ? localizations.claimSubmitted
-                        : localizations.claimAutoSubmitting,
+                    claimMessage,
                     textAlign: TextAlign.center,
                   ),
                 ],

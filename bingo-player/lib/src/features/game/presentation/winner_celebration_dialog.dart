@@ -1,10 +1,9 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
-import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
-/// Displays the full server-configured prize for each eligible ticket.
+/// Shows all of the player's eligible winning tickets in one claim dialog.
 class WinnerCelebrationDialog extends StatelessWidget {
   const WinnerCelebrationDialog({
     super.key,
@@ -25,58 +24,12 @@ class WinnerCelebrationDialog extends StatelessWidget {
   final Widget? claimAction;
   final String? claimError;
 
-  static String money(int minor, String currency, String localeName) {
-    final whole = minor.abs() ~/ 100;
-    final fractional = (minor.abs() % 100).toString().padLeft(2, '0');
-    final amount = '${minor < 0 ? '-' : ''}$whole.$fractional';
-    return formatCurrencyAmount(
-      amount,
-      currency,
-      localeName,
-      minimumFractionDigits: minor % 100 == 0 ? 0 : 2,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
-    // The claim is per player, not per eligible ticket. Keep one ticket row and
-    // display that player's full configured prize even if stale data contains
-    // duplicate eligible tickets or multiple matching tickets.
-    final sortedTickets = [...tickets]
-      ..sort((a, b) {
-        final aPrize = a.confirmedPrizes.values.fold<num>(0, (s, v) => s + v);
-        final bPrize = b.confirmedPrizes.values.fold<num>(0, (s, v) => s + v);
-        final byPrize = bPrize.compareTo(aPrize);
-        return byPrize != 0 ? byPrize : a.id.compareTo(b.id);
-      });
-    final ticket = sortedTickets.isEmpty ? null : sortedTickets.first;
-    final prizeRows = <_CelebrationPrizeRow>[];
-    if (ticket != null) {
-      prizeRows.add(
-        _CelebrationPrizeRow(
-          amountMinor: ticket.confirmedPrizes.values
-              .map((amount) => (amount * 100).round())
-              .fold<int>(0, (sum, amount) => sum + amount),
-          currency: ticket.prizeCurrency,
-          ticketCode: ticket.publicTicketCode,
-        ),
-      );
-    }
-    final totals = <String, int>{};
-    for (final prize in prizeRows) {
-      if (prize.amountMinor == null || prize.currency.isEmpty) continue;
-      totals.update(
-        prize.currency,
-        (value) => value + prize.amountMinor!,
-        ifAbsent: () => prize.amountMinor!,
-      );
-    }
-    final localeName = Localizations.localeOf(context).toLanguageTag();
-    final total = totals.entries
-        .map((e) => money(e.value, e.key, localeName))
-        .join('\n');
+    final winningTickets = [...tickets]
+      ..sort((a, b) => a.id.compareTo(b.id));
     return Dialog(
       key: const ValueKey('winner-celebration-dialog'),
       backgroundColor: colors.surfaceContainerHigh,
@@ -142,7 +95,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                         const SizedBox(height: 20),
                         Text(
                           l.celebrationWinningTickets(
-                            prizeRows.isEmpty ? 0 : 1,
+                            winningTickets.length,
                           ),
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -160,17 +113,6 @@ class WinnerCelebrationDialog extends StatelessWidget {
                             fontSize: 16,
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          total.isEmpty ? l.claimSubmitted : total,
-                          key: const ValueKey('celebration-grand-total'),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: colors.primary,
-                            fontSize: 38,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
                         const SizedBox(height: 20),
                         Container(
                           decoration: BoxDecoration(
@@ -182,7 +124,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                             children: [
                               for (
                                 var index = 0;
-                                index < prizeRows.length;
+                                index < winningTickets.length;
                                 index++
                               ) ...[
                                 if (index > 0)
@@ -204,30 +146,15 @@ class WinnerCelebrationDialog extends StatelessWidget {
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
-                                          prizeRows[index].ticketCode.isEmpty
+                                          winningTickets[index]
+                                                  .publicTicketCode
+                                                  .isEmpty
                                               ? l.celebrationPrize(index + 1)
-                                              : prizeRows[index].ticketCode,
+                                              : winningTickets[index]
+                                                    .publicTicketCode,
                                           style: TextStyle(
                                             color: colors.onSurface,
                                             fontSize: 16,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Text(
-                                          prizeRows[index].amountMinor == null
-                                              ? l.claimSubmitted
-                                              : money(
-                                                  prizeRows[index].amountMinor!,
-                                                  prizeRows[index].currency,
-                                                  localeName,
-                                                ),
-                                          textAlign: TextAlign.end,
-                                          style: TextStyle(
-                                            color: colors.primary,
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.bold,
                                           ),
                                         ),
                                       ),
@@ -248,29 +175,6 @@ class WinnerCelebrationDialog extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                         ],
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 12,
-                          children: [
-                            Text(
-                              l.celebrationTotal,
-                              style: TextStyle(
-                                color: colors.onSurfaceVariant,
-                                fontSize: 16,
-                              ),
-                            ),
-                            Text(
-                              total.isEmpty ? l.claimSubmitted : total,
-                              style: TextStyle(
-                                color: colors.primary,
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
                         Center(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -283,7 +187,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                             ),
                             child: Text(
                               l.celebrationTicketsWon(
-                                prizeRows.isEmpty ? 0 : 1,
+                                winningTickets.length,
                                 totalTickets,
                               ),
                               style: TextStyle(
@@ -354,18 +258,6 @@ class WinnerCelebrationDialog extends StatelessWidget {
       ),
     );
   }
-}
-
-class _CelebrationPrizeRow {
-  const _CelebrationPrizeRow({
-    required this.amountMinor,
-    required this.currency,
-    this.ticketCode = '',
-  });
-
-  final int? amountMinor;
-  final String currency;
-  final String ticketCode;
 }
 
 class _CelebrationConfettiPainter extends CustomPainter {

@@ -66,10 +66,53 @@ describe("Admin translations", () => {
     expect(i18n.getFixedT("am")("Cancellation is available until the first draw, even when tickets have been sold.")).not.toBe("Cancellation is available until the first draw, even when tickets have been sold.");
   });
 
+  it("translates prize-credit control and claim-restriction copy in both signed-in locales", () => {
+    const requiredKeys = [
+      "Prize credit control",
+      "Emergency control for prize approval and wallet crediting.",
+      "Prize credits are enabled",
+      "Prize credits are suspended",
+      "Validated claims can be approved. Approval credits the prize atomically to the player's transferable wallet balance.",
+      "Claims remain visible and may be rejected, but cannot be approved while credits are suspended. Resuming does not automatically approve claims or credit historical entitlements.",
+      "Last changed by {{actor}} on {{time}}",
+      "Admin #{{id}}",
+      "System",
+      "Control version {{version}}",
+      "Reason: {{reason}}",
+      "Change reason (required)",
+      "Suspend prize credits",
+      "Resume prize credits",
+      "Only Admins can change prize credit control.",
+      "Unable to load prize credit control.",
+      "Unable to update prize credit control.",
+      "Resume prize credits?",
+      "Suspend prize credits?",
+      "Resuming allows future claim approvals. Historical pending entitlements still require explicit recovery.",
+      "Suspending blocks claim approvals and prize credits until an Admin resumes this control.",
+      "Prize credits are suspended. This claim cannot be approved until an Admin resumes crediting.",
+      "View prize entitlement #",
+      "Cancel",
+      "Saving...",
+      "Confirm",
+    ];
+    const english = i18n.getResourceBundle("en", "translation");
+
+    for (const language of ["am", "ti"] as const) {
+      const translations = i18n.getResourceBundle(language, "translation");
+      for (const key of requiredKeys) {
+        expect(english, `en.${key}`).toHaveProperty(key);
+        expect(typeof translations[key], `${language}.${key}`).toBe("string");
+        expect(translations[key].trim(), `${language}.${key}`).not.toBe("");
+        expect(translations[key], `${language}.${key}`).not.toBe(key);
+      }
+    }
+  });
+
   it("translates the reported backend errors in Amharic for the shared API error handler", () => {
     const expectedTranslations = [
       "A different eligible staff member must verify this deposit. Assign it to another verifier.",
-      "Record a player claim or an expired-win disposition for each eligible win, then retry settlement.",
+      "Automatic claim processing has not resolved every eligible winning ticket. Retry or investigate claim recovery before settling the session.",
+      "Automatic claim processing or historical recovery is incomplete. Do not record an expired disposition; investigate or retry processing.",
       "Prize settlement is disabled by the environment setting. Ask an operator to enable the settlement gate, then retry.",
       "A different Admin must approve this resume request. Sign in with another eligible Admin account.",
       "This resume request is no longer current. Refresh the policy and review the latest request.",

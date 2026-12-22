@@ -46,6 +46,7 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.List;
 import java.util.Arrays;
@@ -105,7 +106,8 @@ class WinClaimSessionSecurityTest {
                 mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class),
                 mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class),
                 notificationEvents, mock(GameDrawPolicyService.class),
-                mock(PrizeCreditControlService.class), mock(GameSettlementReconciliationService.class));
+                mock(PrizeCreditControlService.class), mock(GameSettlementReconciliationService.class),
+                mock(HistoricalClaimReconciliationService.class), mock(AutomaticClaimSweepFailureStore.class));
 
     }
 
@@ -189,6 +191,33 @@ class WinClaimSessionSecurityTest {
     }
 
     @Test
+    void expiryDispositionCannotForfeitAWinBeforeAutomaticProcessingCompletes() {
+        User admin = mock(User.class);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        GameSession ticketSession = mock(GameSession.class);
+        when(ticketSession.getId()).thenReturn(SESSION_ID);
+        Ticket ticket = mock(Ticket.class);
+        when(ticket.getSession()).thenReturn(ticketSession);
+        when(ticketRepository.findById(TICKET_ID)).thenReturn(Optional.of(ticket));
+        lockedSession = mock(GameSession.class);
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(lockedSession));
+        when(lockedSession.getState()).thenReturn(GameSessionState.CLOSED);
+        when(lockedSession.getEndedAt()).thenReturn(Instant.now().minusSeconds(120));
+        when(lockedSession.getClaimWindowSeconds()).thenReturn(60L);
+        when(winClaimRepository.findByTicketIdAndClaimedPatternForUpdate(TICKET_ID, BingoPatternType.LINE))
+                .thenReturn(List.of());
+
+        ConflictException failure = assertThrows(ConflictException.class, () -> service.expireUnclaimedWin(
+                TICKET_ID, BingoPatternType.LINE, new BingoUserPrincipal(admin),
+                new WinClaimReviewRequest("System claim processing is incomplete")));
+
+        assertEquals("AUTOMATIC_CLAIM_PROCESSING_INCOMPLETE", failure.getCode());
+        verify(winClaimRepository, never()).save(any());
+        verify(prizeEntitlementRepository, never()).save(any());
+    }
+
+    @Test
     void claimantCannotReviewOwnClaim() {
         User admin = mock(User.class);
         when(admin.getId()).thenReturn(700L);
@@ -212,6 +241,40 @@ class WinClaimSessionSecurityTest {
         lockOrder.verify(winClaimRepository).findSessionIdById(334L);
         lockOrder.verify(gameSessionRepository).findByIdForUpdate(SESSION_ID);
         lockOrder.verify(winClaimRepository).findByIdForUpdate(334L);
+    }
+
+    @Test
+    void supportCannotRejectClaimsAtTheServiceBoundary() {
+        User support = mock(User.class);
+        when(support.isActive()).thenReturn(true);
+        when(support.hasRole(UserRole.ADMIN)).thenReturn(false);
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.reviewWinClaim(334L, new BingoUserPrincipal(support),
+                        new WinClaimReviewRequest("Support rejection is not authorized"), false));
+
+        verify(winClaimRepository, never()).findSessionIdById(any());
+    }
+
+    @Test
+    void serverValidationFailureCannotBeApproved() {
+        User admin = mock(User.class);
+        when(admin.isActive()).thenReturn(true);
+        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        GameSession locked = mock(GameSession.class);
+        WinClaim claim = mock(WinClaim.class);
+        when(claim.isServerValidationPassed()).thenReturn(false);
+        when(winClaimRepository.findSessionIdById(334L)).thenReturn(Optional.of(SESSION_ID));
+        when(winClaimRepository.findByIdForUpdate(334L)).thenReturn(Optional.of(claim));
+        when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(locked));
+        when(locked.getState()).thenReturn(GameSessionState.CLOSED);
+
+        ConflictException error = assertThrows(ConflictException.class, () -> service.reviewWinClaim(334L,
+                new BingoUserPrincipal(admin), new WinClaimReviewRequest("Approve invalid claim"), true));
+
+        assertEquals("SERVER_VALIDATION_FAILED", error.getCode());
+        verify(winClaimRepository, never()).save(any());
+        verify(prizeEntitlementRepository, never()).save(any());
     }
 
     @Test
