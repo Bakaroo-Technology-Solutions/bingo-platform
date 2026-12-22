@@ -130,7 +130,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
     private WinClaimResponse claim(Long ticket, User player) {
         return games.submitWinClaim(ticket, new BingoUserPrincipal(player),
-                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString());
+                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
     }
     private void approve(Long claim) {
         DrawEvent latest = draws.findTopBySessionIdOrderBySequenceNoDesc(session).orElseThrow();

@@ -54,6 +54,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1796,7 +1797,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 CountDownLatch ready = new CountDownLatch(2), go = new CountDownLatch(1);
                 java.util.concurrent.Callable<String> decision = () -> {
                         ready.countDown(); go.await(5, TimeUnit.SECONDS);
-                        try { bingoGameService.reviewWinClaim(claim.getId(), admin, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
+                        try { bingoGameService.reviewWinClaim(claim.id(), admin, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
                         catch (ConflictException failure) { return failure.getCode(); }
                 };
                 try {
