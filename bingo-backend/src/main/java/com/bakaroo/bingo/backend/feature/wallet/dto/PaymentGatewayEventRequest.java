@@ -28,8 +28,14 @@ public record PaymentGatewayEventRequest(
         @NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9._+-]+") String parserVersion,
         @Min(1) int assignmentVersion,
         @PositiveOrZero Long deviceSubscriptionId,
-        @Min(0) int providerConfigurationVersion,
+        @Min(0) Integer providerConfigurationVersion,
         Instant deviceCapturedTimestamp) {
+
+    public PaymentGatewayEventRequest {
+        if (providerConfigurationVersion == null) {
+            providerConfigurationVersion = 0;
+        }
+    }
 
     @Override
     public String toString() {

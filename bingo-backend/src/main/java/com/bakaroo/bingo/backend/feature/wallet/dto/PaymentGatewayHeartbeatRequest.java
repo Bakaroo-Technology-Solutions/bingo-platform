@@ -14,5 +14,11 @@ public record PaymentGatewayHeartbeatRequest(
         boolean smsPermissionGranted,
         Instant lastSuccessfulSync,
         @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9._+-]+") String parserVersion,
-        @Min(0) @Max(100_000) int unsupportedReversalCount) {
+        @Min(0) @Max(100_000) Integer unsupportedReversalCount) {
+
+    public PaymentGatewayHeartbeatRequest {
+        if (unsupportedReversalCount == null) {
+            unsupportedReversalCount = 0;
+        }
+    }
 }

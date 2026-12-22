@@ -419,7 +419,8 @@ public class DepositFinancialService {
             throw new ConflictException("DEPOSIT_SELF_VERIFICATION_DENIED",
                     "A player cannot verify their own deposit");
         }
-        if (!adminReview && claim.getStatus() != DepositClaimStatus.PENDING) {
+        if (!adminReview && claim.getStatus() != DepositClaimStatus.PENDING
+                && claim.getStatus() != DepositClaimStatus.COMPLETION_PENDING) {
             throw new ConflictException("DEPOSIT_NOT_VERIFIABLE", "Only unposted deposit claims can be verified");
         }
         boolean playerReferenceCheck = input.statementEntryId() == null

@@ -119,9 +119,12 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                     + "(select id from deposit_claims where player_id=?)", playerId);
             jdbc.update("delete from deposit_payment_matches where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
-            jdbc.update("delete from deposit_verification_attempts where deposit_claim_id in "
-                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_accounting_journal_lines where journal_id in "
+                    + "(select id from deposit_accounting_journals where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?))", playerId);
             jdbc.update("delete from deposit_accounting_journals where deposit_claim_id in "
+                    + "(select id from deposit_claims where player_id=?)", playerId);
+            jdbc.update("delete from deposit_verification_attempts where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
             jdbc.update("delete from deposit_claims where player_id=?", playerId);
             jdbc.update("delete from idempotency_records where actor_id=?", playerId);

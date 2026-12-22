@@ -242,7 +242,6 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from payment_gateway_operational_alerts");
                 jdbcTemplate.update("delete from payment_gateway_devices");
                 jdbcTemplate.update("delete from wallet_withdrawal_requests");
-                jdbcTemplate.update("delete from audit_log_entries");
                 jdbcTemplate.update("delete from deposit_claim_receiving_account_remediations");
                 jdbcTemplate.update("delete from deposit_accounting_journal_lines");
                 jdbcTemplate.update("delete from deposit_accounting_journals");
@@ -281,6 +280,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 idempotencyRecordRepository.deleteAll();
                 jdbcTemplate.update("update deposit_automation_control set updated_by_user_id = null where id = 1");
                 jdbcTemplate.update("update prize_settlement_control set updated_by_user_id = null where id = 1");
+                jdbcTemplate.update("delete from audit_log_entries");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();

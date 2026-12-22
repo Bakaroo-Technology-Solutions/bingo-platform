@@ -23,10 +23,7 @@ ALTER TABLE deposit_accounting_journals
             AND player_reference_match = false
             AND verifier_user_id <> approver_user_id
             AND (
-                (simulated = true
-                    AND (statement_recorded_by_user_id IS NULL
-                        OR (statement_recorded_by_user_id <> verifier_user_id
-                            AND statement_recorded_by_user_id <> approver_user_id)))
+                (simulated = true AND statement_recorded_by_user_id IS NULL)
                 OR (simulated = false
                     AND statement_recorded_by_user_id IS NOT NULL
                     AND statement_recorded_by_user_id <> verifier_user_id
