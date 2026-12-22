@@ -20,6 +20,7 @@ import androidx.work.*
 import com.bakaroo.bingogateway.data.PaymentEvent
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.sync.GatewaySyncWorker
+import com.bakaroo.bingogateway.sync.GatewayHeartbeatWorker
 import com.bakaroo.bingogateway.sync.GatewayApi
 import com.bakaroo.bingogateway.sync.GatewayEnrollmentApi
 import com.bakaroo.bingogateway.security.CryptoVault
@@ -38,6 +39,11 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFFB7522F))) { GatewayScreen() } }
     }
 
+    override fun onResume() {
+        super.onResume()
+        enqueueHeartbeat()
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun GatewayScreen() {
         val app = gateway
@@ -50,7 +56,7 @@ class MainActivity : ComponentActivity() {
         var pendingEnrollmentKey by remember { mutableStateOf(app.pendingEnrollmentKey()) }
         var confirmRotateCredential by remember { mutableStateOf(false) }
         var events by remember { mutableStateOf(emptyList<PaymentEvent>()) }
-        var counts by remember { mutableStateOf(intArrayOf(0, 0, 0, 0, 0)) }
+        var counts by remember { mutableStateOf(intArrayOf(0, 0, 0, 0, 0, 0, 0)) }
         var lastEventDelivery by remember { mutableStateOf<Long?>(null) }
         var lastSuccessfulSync by remember { mutableStateOf(app.lastSuccessfulSync()) }
         var lastSuccessfulHeartbeat by remember { mutableStateOf(app.lastSuccessfulHeartbeat()) }
@@ -65,9 +71,11 @@ class MainActivity : ComponentActivity() {
             counts = intArrayOf(
                 dao.totalCount(),
                 dao.queuedCount(),
-                dao.deliveredCount(),
                 dao.failedCount(),
+                dao.temporarilyBlockedCount(),
                 dao.reviewRequiredCount(),
+                dao.permanentlyInvalidCount(),
+                dao.deliveredCount(),
             )
             events = dao.recent(30)
             lastEventDelivery = dao.lastDeliveredAt()
@@ -240,8 +248,8 @@ class MainActivity : ComponentActivity() {
                         Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
                         Text("App version: ${BuildConfig.VERSION_NAME}")
                         Text("Received payment candidates: ${counts[0]}")
-                        Text("Pending upload: ${counts[1]}   Delivered: ${counts[2]}")
-                        Text("Failed delivery: ${counts[3]}   Review exceptions: ${counts[4]}")
+                        Text("Queued: ${counts[1]}   Retrying: ${counts[2]}   Temporarily blocked: ${counts[3]}")
+                        Text("Review required: ${counts[4]}   Permanently invalid: ${counts[5]}   Delivered: ${counts[6]}")
                         Text("Last successful synchronization: ${lastSuccessfulSync?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Text("Last event delivery: ${lastEventDelivery?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Text("Last heartbeat: ${lastSuccessfulHeartbeat?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
@@ -254,7 +262,18 @@ class MainActivity : ComponentActivity() {
                     } }
                 }
                 item { Text("Recent payment events (reference masked)", style = MaterialTheme.typography.titleLarge) }
-                items(events, key = { it.eventId }) { event -> EventRow(event, runCatching { EventPayload.decode(app.crypto.decrypt(event.encryptedPayload)) }.getOrNull()) }
+                items(events, key = { it.eventId }) { event ->
+                    EventRow(event, runCatching { EventPayload.decode(app.crypto.decrypt(event.encryptedPayload)) }.getOrNull()) {
+                        scope.launch {
+                            if (app.database.events().authorizedRetry(event.eventId) == 1) {
+                                message = "Authorized retry queued; original payment evidence is unchanged"
+                                enqueueSync(heartbeat = false)
+                            } else {
+                                message = "This event is not eligible for retry; Admin review is required"
+                            }
+                        }
+                    }
+                }
                 item { Text("Diagnostics: app ${BuildConfig.VERSION_NAME} • event payloads encrypted • SMS bodies are not retained", style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -334,7 +353,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun EventRow(event: PaymentEvent, payload: EventPayload?) {
+    @Composable private fun EventRow(event: PaymentEvent, payload: EventPayload?, onAuthorizedRetry: () -> Unit) {
         Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
             if (payload == null) {
                 Text("Payload unavailable; payment details cannot be displayed.")
@@ -345,12 +364,18 @@ class MainActivity : ComponentActivity() {
             Text("Reference: ${if (ref.length > 4) "••••${ref.takeLast(4)}" else "••••"}")
             Text("Received ${DateFormat.getDateTimeInstance().format(Date(event.receivedAtUtc))}")
             event.lastErrorCode?.let { Text("Last error: $it") }
+            if (event.status == "REVIEW_REQUIRED"
+                && event.lastErrorCode?.let { it in RECOVERABLE_REVIEW_CODES } == true) {
+                OutlinedButton(onClick = onAuthorizedRetry) { Text("Authorize retry with original evidence") }
+            }
         } }
     }
 
     private fun enqueueSync(heartbeat: Boolean) {
-        val request = OneTimeWorkRequestBuilder<GatewaySyncWorker>().setInputData(workDataOf(GatewaySyncWorker.KEY_HEARTBEAT to heartbeat))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        if (heartbeat) enqueueHeartbeat()
+        val request = OneTimeWorkRequestBuilder<GatewaySyncWorker>()
+            .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(this).enqueueUniqueWork(
             GatewaySyncWorker.UPLOAD_WORK,
@@ -359,7 +384,26 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun enqueueHeartbeat() {
+        val request = OneTimeWorkRequestBuilder<GatewayHeartbeatWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(this).enqueueUniqueWork(
+            GatewayHeartbeatWorker.WORK_NAME + "-foreground",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+
     private fun isOnline(): Boolean {
         return AppContainer.hasValidatedInternet(this)
+    }
+
+    companion object {
+        private val RECOVERABLE_REVIEW_CODES = setOf(
+            "GATEWAY_SIM_ASSIGNMENT_MISMATCH", "GATEWAY_ASSIGNMENT_VERSION_INVALID",
+            "GATEWAY_ASSIGNMENT_TIME_INVALID", "GATEWAY_RECEIVING_ACCOUNT_INACTIVE",
+            "GATEWAY_DEVICE_NOT_ACTIVE",
+        )
     }
 }

@@ -47,6 +47,16 @@ class GatewayConfigTest {
     }
 
     @Test
+    fun olderAssignmentOrProviderConfigurationSnapshotsAreRejected() {
+        val current = config.copy(assignmentVersion = 5, providerConfigurationVersion = 8)
+
+        assertTrue(current.acceptsSnapshotVersions(5, 8))
+        assertTrue(current.acceptsSnapshotVersions(6, 9))
+        assertFalse(current.acceptsSnapshotVersions(4, 8))
+        assertFalse(current.acceptsSnapshotVersions(5, 7))
+    }
+
+    @Test
     fun telebirrSenderMustMatchTheServerAllowlistExactlyWithoutPhoneNormalization() {
         val configured = config.copy(
             providerEnabled = true,

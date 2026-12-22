@@ -277,8 +277,7 @@ void main() {
         find.byKey(const ValueKey('deposit-sms-paste-area')),
         '''
 You have transferred ETB 25.00 to Sunset Bingo
-(2519****8903) on 01/01/2026 10:20:30.
-Your transaction number is TBR-SUPPORT-123.
+(2519****8903) on 01/01/2026 10:20:30. Your transaction number is TBR-SUPPORT-123.
 ''',
       );
       final extract = find.byKey(const ValueKey('deposit-sms-extract-button'));
@@ -320,8 +319,7 @@ Your transaction number is TBR-SUPPORT-123.
 
       const sms = '''
 Dear Sender Name
-You have transferred ETB 25.00 to Sunset Bingo (0914708903) on 01/01/2026 10:20:30.
-Your transaction number is TBR-123-ABC.
+You have transferred ETB 25.00 to Sunset Bingo (0914708903) on 01/01/2026 10:20:30. Your transaction number is TBR-123-ABC.
 The service fee is ETB 1.00 and 15% VAT on the service fee is ETB 0.15.
 Your current E-Money Account balance is ETB 500.00.
 To download your payment information please click this link : https://example.invalid/receipt

@@ -24,6 +24,7 @@ public record DepositClaimResponse(
         Long verifiedBy,
         Instant verifiedAt,
         Long statementRecordedByUserId,
+        boolean sufficientVerificationEvidence,
         PaymentInstructionsResponse paymentInstructions,
         String approvalPaymentReference,
         String approvalReason,

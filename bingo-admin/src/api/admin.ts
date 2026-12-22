@@ -1392,6 +1392,7 @@ export interface DepositClaimResponse {
   verifiedBy: number | null;
   verifiedAt: string | null;
   statementRecordedByUserId: number | null;
+  sufficientVerificationEvidence?: boolean;
   paymentInstructions: PaymentInstructionsResponse | null;
   approvalPaymentReference?: string | null;
   approvalReason?: DepositApprovalReason | null;
@@ -1431,14 +1432,17 @@ export interface PaymentGatewayOverviewResponse {
   registeredDevices: number;
   onlineDevices: number;
   offlineDevices: number;
+  staleDevices: number;
   suspendedDevices: number;
+  revokedDevices: number;
   paymentsReceivedToday: number;
   matchedPayments: number;
   verifiedPayments: number;
   automaticallyApprovedDeposits: number;
   pendingVerification: number;
   unmatchedPayments: number;
-  duplicatePaymentEvents: number | null;
+  duplicatePaymentDeliveries: number;
+  conflictingPaymentDeliveries: number;
   verificationExceptions: number;
   processingBacklog: number;
   lastSuccessfulSynchronizationAt: string | null;
@@ -1456,9 +1460,12 @@ export interface PaymentGatewayDeviceResponse {
   credentialStatus: string;
   healthStatus: string;
   applicationVersion: string | null;
+  reportedParserVersion: string | null;
   lastHeartbeatAt: string | null;
   lastSuccessfulEventDeliveryAt: string | null;
   pendingEventCount: number;
+    smsPermissionAvailable: boolean | null;
+    paymentUploadStalled: boolean;
   registeredAt: string;
   revokedAt: string | null;
 }
@@ -1484,6 +1491,9 @@ export interface PaymentGatewayEventResponse {
   depositStatus: string | null;
   parserStatus: string;
   smsReceivedAt: string | null;
+  parserVersion: string;
+  providerConfigurationVersion: number;
+  assignmentVersion: number;
 }
 
 export interface PaymentGatewayEventQuery {
@@ -1508,8 +1518,45 @@ export interface PaymentGatewayProviderSettings {
   providerTimezone: string;
   supportedParserVersion: string;
   configurationVersion: number;
+  supportedParserVersions: string[];
+  deprecatedParserVersions: string[];
   updatedByUserId: number | null;
   updatedAt: string;
+  supportedVerificationModes: string[];
+  automaticVerifiedAvailable: boolean;
+}
+
+export interface PaymentGatewayHealthSettings {
+  staleAfterMinutes: number;
+  offlineAfterMinutes: number;
+  extendedOfflineAfterMinutes: number;
+  uploadStalledAfterMinutes: number;
+  configurationVersion: number;
+  updatedByUserId: number | null;
+  updatedAt: string;
+  automaticMatchingEnabled: boolean;
+  matchingRetryBaseSeconds: number;
+  matchingMaxAttempts: number;
+  processingBacklogThreshold: number;
+  processingBacklogAgeSeconds: number;
+  queuedEventAlertThreshold: number;
+  heartbeatIntervalMinutes: number;
+}
+
+export async function paymentGatewayHealthSettings() {
+  const { data } = await http.get<PaymentGatewayHealthSettings>("/api/v1/admin/payment-gateway/health-settings");
+  return data;
+}
+
+export async function updatePaymentGatewayHealthSettings(settings: Omit<PaymentGatewayHealthSettings,
+  "configurationVersion" | "updatedByUserId" | "updatedAt" | "heartbeatIntervalMinutes"> & {
+    reason: string;
+    expectedConfigurationVersion: number;
+  }) {
+  const { data } = await http.post<PaymentGatewayHealthSettings>(
+    "/api/v1/admin/payment-gateway/health-settings", settings,
+  );
+  return data;
 }
 
 export interface PaymentGatewayDeviceAuditResponse {
@@ -1533,6 +1580,17 @@ export interface PaymentGatewayExceptionResponse {
   currency: string | null;
   receivingBankAccountId: number | null;
   openedAt: string;
+}
+
+export interface PaymentGatewayOperationalAlertResponse {
+  id: number;
+  alertType: string;
+  deviceIdentifier: string | null;
+  status: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrenceCount: number;
+  resolvedAt: string | null;
 }
 
 export interface DepositAutomationControlResponse {
@@ -1560,7 +1618,7 @@ export async function paymentGatewayProviderSettings() {
 
 export async function updatePaymentGatewayProviderSettings(
   settings: Pick<PaymentGatewayProviderSettings, "enabled" | "authorizedSmsSenderIdentifiers"
-    | "currency" | "providerTimezone" | "supportedParserVersion"> & { reason: string },
+    | "currency" | "providerTimezone" | "supportedParserVersion"> & { reason: string; expectedConfigurationVersion: number },
 ) {
   const { data } = await http.post<PaymentGatewayProviderSettings>(
     "/api/v1/admin/payment-gateway/provider-settings",
@@ -1594,6 +1652,13 @@ export async function paymentGatewayDeviceAudit(deviceIdentifier: string) {
 export async function paymentGatewayExceptions() {
   const { data } = await http.get<PaymentGatewayExceptionResponse[]>(
     "/api/v1/admin/payment-gateway/exceptions",
+  );
+  return data;
+}
+
+export async function paymentGatewayOperationalAlerts() {
+  const { data } = await http.get<PaymentGatewayOperationalAlertResponse[]>(
+    "/api/v1/admin/payment-gateway/reconciliation/alerts?status=OPEN&limit=100",
   );
   return data;
 }

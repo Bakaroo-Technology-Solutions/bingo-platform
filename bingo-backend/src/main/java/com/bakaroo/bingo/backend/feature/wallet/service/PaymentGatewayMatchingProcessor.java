@@ -15,19 +15,38 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentGatewayMatchingProcessor {
     private static final Duration CLOCK_SKEW = Duration.ofMinutes(5);
-    private static final int MAX_ATTEMPTS = 8;
-
     private final JdbcTemplate jdbc;
     private final PaymentGatewayPayerPhoneFingerprintService phoneFingerprints;
+    private final PaymentGatewayReferenceLockService referenceLocks;
+    private final PaymentGatewayHealthSettingsService settings;
 
     public PaymentGatewayMatchingProcessor(JdbcTemplate jdbc,
-            PaymentGatewayPayerPhoneFingerprintService phoneFingerprints) {
+            PaymentGatewayPayerPhoneFingerprintService phoneFingerprints,
+            PaymentGatewayReferenceLockService referenceLocks,
+            PaymentGatewayHealthSettingsService settings) {
         this.jdbc = jdbc;
         this.phoneFingerprints = phoneFingerprints;
+        this.referenceLocks = referenceLocks;
+        this.settings = settings;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean process(long outboxId) {
+        if (!settings.get().automaticMatchingEnabled()) {
+            return false;
+        }
+        String normalizedReference = jdbc.query("""
+                select e.normalized_transaction_reference
+                from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where o.id=?
+                """, rs -> rs.next() ? rs.getString(1) : null, outboxId);
+        if (normalizedReference == null) {
+            return false;
+        }
+        // Global order: normalized reference lock, then outbox, deposit claim,
+        // payment event and match selection rows.
+        referenceLocks.lock(normalizedReference);
         OutboxRow outbox = jdbc.query("""
                 select payment_event_id, status, available_at
                 from payment_gateway_matching_outbox
@@ -58,16 +77,27 @@ public class PaymentGatewayMatchingProcessor {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean scheduleRetry(long outboxId) {
+        var retryPolicy = settings.get();
+        String normalizedReference = jdbc.query("""
+                select e.normalized_transaction_reference
+                from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                where o.id=?
+                """, rs -> rs.next() ? rs.getString(1) : null, outboxId);
+        if (normalizedReference == null) {
+            return false;
+        }
+        referenceLocks.lock(normalizedReference);
         jdbc.update("""
                 update payment_gateway_matching_outbox
                 set status=case when attempt_count + 1 >= ? then 'FAILED' else 'RETRY' end,
                     attempt_count=attempt_count + 1,
                     available_at=timestampadd(SECOND,
-                        least(3600, 5 * pow(2, least(attempt_count, 10))), current_timestamp(6)),
+                        least(3600, ? * pow(2, least(attempt_count, 10))), current_timestamp(6)),
                     last_error_code='MATCH_PROCESSING_FAILED',
                     updated_at=current_timestamp(6)
                 where id=? and status in ('PENDING','RETRY')
-                """, MAX_ATTEMPTS, outboxId);
+                """, retryPolicy.matchingMaxAttempts(), retryPolicy.matchingRetryBaseSeconds(), outboxId);
         RetryState state = jdbc.query("""
                 select status, payment_event_id from payment_gateway_matching_outbox where id=?
                 """, result -> result.next()

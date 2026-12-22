@@ -14,9 +14,12 @@ public record PaymentGatewayDeviceResponse(
         String credentialStatus,
         String healthStatus,
         String applicationVersion,
+        String reportedParserVersion,
         Instant lastHeartbeatAt,
         Instant lastSuccessfulEventDeliveryAt,
         int pendingEventCount,
+        Boolean smsPermissionAvailable,
+        boolean paymentUploadStalled,
         Instant registeredAt,
         Instant revokedAt) {
 }

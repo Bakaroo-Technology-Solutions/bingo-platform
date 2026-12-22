@@ -12,6 +12,8 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,6 +35,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PaymentGatewayEventService {
+    // Accept older events already durable in a gateway queue before a parser upgrade.
+    private static final Set<String> SUPPORTED_INGESTION_PARSER_VERSIONS =
+            Set.copyOf(PaymentGatewayProviderSettingsService.SUPPORTED_PARSER_VERSIONS);
     private static final Logger log = LoggerFactory.getLogger(PaymentGatewayEventService.class);
     private final JdbcTemplate jdbc;
     private final Validator validator;
@@ -42,6 +47,7 @@ public class PaymentGatewayEventService {
     private final ApplicationEventPublisher events;
     private final TransactionTemplate eventTransaction;
     private final PaymentGatewayProviderSettingsService providerSettings;
+    private final PaymentGatewayReferenceLockService referenceLocks;
 
     public PaymentGatewayEventService(JdbcTemplate jdbc, Validator validator,
             PaymentGatewayOperationalMetrics metrics,
@@ -49,7 +55,8 @@ public class PaymentGatewayEventService {
             TelebirrReferenceNormalizer referenceNormalizer,
             ApplicationEventPublisher events,
             PlatformTransactionManager transactionManager,
-            PaymentGatewayProviderSettingsService providerSettings) {
+            PaymentGatewayProviderSettingsService providerSettings,
+            PaymentGatewayReferenceLockService referenceLocks) {
         this.jdbc = jdbc;
         this.validator = validator;
         this.metrics = metrics;
@@ -57,6 +64,7 @@ public class PaymentGatewayEventService {
         this.referenceNormalizer = referenceNormalizer;
         this.events = events;
         this.providerSettings = providerSettings;
+        this.referenceLocks = referenceLocks;
         this.eventTransaction = new TransactionTemplate(transactionManager);
         this.eventTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -91,14 +99,10 @@ public class PaymentGatewayEventService {
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(null, "INVALID_EVENT");
             }
-            var providerConfiguration = providerSettings.get();
-            if (!providerConfiguration.enabled()
-                    || principal == null
-                    || !PaymentGatewayProviderSettingsService.PROVIDER.equals(principal.paymentProvider())
-                    || !providerConfiguration.currency().equals(event.currency())
-                    || !providerConfiguration.supportedParserVersion().equals(event.parserVersion())) {
+            if (principal == null
+                    || !PaymentGatewayProviderSettingsService.PROVIDER.equals(principal.paymentProvider())) {
                 recordRejected(principal);
-                return PaymentGatewayEventResult.rejected(event.eventId(), "PROVIDER_CONFIGURATION_INVALID");
+                return PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_DEVICE_NOT_ACTIVE");
             }
             Set<ConstraintViolation<PaymentGatewayEventRequest>> violations = validator.validate(event);
             if (!violations.isEmpty()) {
@@ -182,6 +186,32 @@ public class PaymentGatewayEventService {
 
     private PersistedEvent persist(GatewayDevicePrincipal principal, PaymentGatewayEventRequest event) {
         requireCurrentDevice(principal);
+        referenceLocks.lock(event.normalizedTransactionReference());
+        ExistingEvent existingByDelivery = findExisting(event.eventId());
+        if (existingByDelivery != null) {
+            if (!Objects.equals(existingByDelivery.deviceId(), principal.id())) {
+                return new PersistedEvent(PaymentGatewayEventResult.conflict(
+                        event.eventId(), "GATEWAY_EVENT_ID_OWNERSHIP_CONFLICT"));
+            }
+            PaymentGatewayPayerPhoneFingerprintService.Fingerprint replayFingerprint =
+                    event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
+                            ? null : phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
+            String replayConflict = evidenceConflict(existingByDelivery, existingByDelivery.provider(),
+                    existingByDelivery.accountId(), event, replayFingerprint);
+            if (replayConflict != null) {
+                Assignment originalAssignment = findAssignment(principal.id(), existingByDelivery.assignmentVersion());
+                if (originalAssignment != null) {
+                    recordConflictingDelivery(existingByDelivery.id(), principal, originalAssignment,
+                            event, replayFingerprint, replayConflict);
+                }
+                return new PersistedEvent(PaymentGatewayEventResult.conflict(
+                        event.eventId(), "GATEWAY_PAYMENT_EVIDENCE_CONFLICT"));
+            }
+            markSuccessfulDelivery(principal, Instant.now());
+            incrementDuplicateDelivery(existingByDelivery.id());
+            return new PersistedEvent(PaymentGatewayEventResult.duplicate(event.eventId()));
+        }
+
         Assignment assignment = findAssignment(principal.id(), event.assignmentVersion());
         if (assignment == null) {
             return new PersistedEvent(
@@ -195,47 +225,45 @@ public class PaymentGatewayEventService {
             return new PersistedEvent(
                     PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_SIM_ASSIGNMENT_MISMATCH"));
         }
-        if (!isReceivingAccountActive(assignment.receivingBankAccountId())) {
-            return new PersistedEvent(
-                    PaymentGatewayEventResult.rejected(event.eventId(), "GATEWAY_RECEIVING_ACCOUNT_INACTIVE"));
-        }
 
         Instant now = Instant.now();
         PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint =
                 event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
                         ? null : phoneFingerprints.create(event.payerPhoneNumber(), now);
-        ExistingEvent existing = findExisting(event.eventId());
-        if (existing != null) {
-            if (!sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
-                return new PersistedEvent(
-                        PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_EVENT_IDENTIFIER_CONFLICT"));
+        ExistingEvent paymentIdentity = findPaymentIdentity(assignment.paymentProvider(),
+                assignment.receivingBankAccountId(), event.normalizedTransactionReference());
+        if (paymentIdentity != null) {
+            String conflictCode = evidenceConflict(paymentIdentity, assignment.paymentProvider(),
+                    assignment.receivingBankAccountId(), event, payerFingerprint);
+            if (conflictCode == null) {
+                markSuccessfulDelivery(principal, now);
+                incrementDuplicateDelivery(paymentIdentity.id());
+                return new PersistedEvent(PaymentGatewayEventResult.duplicate(event.eventId()));
             }
-            markSuccessfulDelivery(principal, Instant.now());
-            return new PersistedEvent(PaymentGatewayEventResult.duplicate(event.eventId()));
+            recordConflictingDelivery(paymentIdentity.id(), principal, assignment, event, payerFingerprint, conflictCode);
+            return new PersistedEvent(PaymentGatewayEventResult.conflict(
+                    event.eventId(), "GATEWAY_PAYMENT_EVIDENCE_CONFLICT"));
         }
 
-        String conflictingReference = jdbc.query("""
-                select event_identifier from payment_gateway_events
-                where payment_provider=? and receiving_bank_account_id=?
-                  and normalized_transaction_reference=? and event_kind=?
-                for update
-                """, result -> result.next() ? result.getString(1) : null,
-                assignment.paymentProvider(), assignment.receivingBankAccountId(),
-                event.normalizedTransactionReference(), event.eventKind());
-        if (conflictingReference != null) {
-            Long existingEventId = jdbc.query("""
-                    select id from payment_gateway_events
-                    where payment_provider=? and receiving_bank_account_id=?
-                      and normalized_transaction_reference=? and event_kind=?
-                    for update
-                    """, result -> result.next() ? result.getLong(1) : null,
-                    assignment.paymentProvider(), assignment.receivingBankAccountId(),
-                    event.normalizedTransactionReference(), event.eventKind());
-            if (existingEventId != null) {
-                recordConflictingPaymentReference(existingEventId);
-            }
-            return new PersistedEvent(PaymentGatewayEventResult.conflict(
-                    event.eventId(), "GATEWAY_TRANSACTION_REFERENCE_DUPLICATE"));
+        // A provider pause suspends uncommitted work without deleting or permanently rejecting it.
+        // Delivery-ID and payment-identity retries above remain safely acknowledgeable.
+        if (providerSettings.ingestionPaused()) {
+            return new PersistedEvent(PaymentGatewayEventResult.suspended(
+                    event.eventId(), "PROVIDER_INGESTION_PAUSED"));
+        }
+
+        if (!SUPPORTED_INGESTION_PARSER_VERSIONS.contains(event.parserVersion())) {
+            return new PersistedEvent(PaymentGatewayEventResult.suspended(
+                    event.eventId(), "UNSUPPORTED_PARSER_VERSION"));
+        }
+        String configurationSuspension = providerSettings.capturedEventSuspensionCode(
+                event.providerConfigurationVersion(), event.parserVersion(), event.currency());
+        if (configurationSuspension != null) {
+            return new PersistedEvent(PaymentGatewayEventResult.suspended(event.eventId(), configurationSuspension));
+        }
+        if (!isReceivingAccountActive(assignment.receivingBankAccountId())) {
+            return new PersistedEvent(
+                    PaymentGatewayEventResult.suspended(event.eventId(), "GATEWAY_RECEIVING_ACCOUNT_INACTIVE"));
         }
 
         jdbc.update("""
@@ -246,11 +274,12 @@ public class PaymentGatewayEventService {
                      transaction_direction, payer_phone_fingerprint, payer_phone_masked,
                      payer_phone_fingerprint_key_id,
                      payer_phone_fingerprint_expires_at,
-                     amount, currency, provider_transaction_at, sms_received_at, backend_received_at,
+                     amount, currency, provider_transaction_at, sms_received_at, device_captured_at, backend_received_at,
                      ingestion_status, parsing_status, matching_status, verification_status,
-                     settlement_status, message_fingerprint, parser_version, created_at, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
-                        'UNMATCHED', 'UNVERIFIED', 'UNKNOWN', ?, ?, ?, ?)
+                     settlement_status, message_fingerprint, parser_version, provider_configuration_version,
+                     created_at, updated_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', 'PARSED',
+                        'UNMATCHED', 'UNVERIFIED', 'UNKNOWN', ?, ?, ?, ?, ?)
                 """, event.eventId(), principal.id(), assignment.paymentProvider(),
                 assignment.receivingBankAccountId(), assignment.version(),
                 event.deviceSubscriptionId(),
@@ -262,8 +291,9 @@ public class PaymentGatewayEventService {
                 payerFingerprint == null ? null : Timestamp.from(payerFingerprint.expiresAt()),
                 event.amount(), event.currency(),
                 timestamp(event.providerTransactionTimestamp()), Timestamp.from(event.smsReceivedTimestamp()),
-                Timestamp.from(now), event.messageFingerprint().toLowerCase(java.util.Locale.ROOT),
-                event.parserVersion(), Timestamp.from(now), Timestamp.from(now));
+                timestamp(event.deviceCapturedTimestamp()), Timestamp.from(now),
+                event.messageFingerprint().toLowerCase(java.util.Locale.ROOT),
+                event.parserVersion(), event.providerConfigurationVersion(), Timestamp.from(now), Timestamp.from(now));
         Long paymentEventId = jdbc.queryForObject("select last_insert_id()", Long.class);
         if (paymentEventId == null) {
             throw new IllegalStateException("Payment gateway event insert did not return an identifier");
@@ -329,29 +359,68 @@ public class PaymentGatewayEventService {
                         event.payerPhoneNumber() == null
                                 || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
                                         ? null : phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
-                if (sameDelivery(existing, principal, assignment, event, payerFingerprint)) {
+                String conflictCode = evidenceConflict(existing, assignment.paymentProvider(),
+                        assignment.receivingBankAccountId(), event, payerFingerprint);
+                if (conflictCode == null) {
                     markSuccessfulDelivery(principal, Instant.now());
+                    incrementDuplicateDelivery(existing.id());
                     return PaymentGatewayEventResult.duplicate(event.eventId());
                 }
-                return PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_EVENT_IDENTIFIER_CONFLICT");
+                recordConflictingDelivery(existing.id(), principal, assignment, event, payerFingerprint, conflictCode);
+                return PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_PAYMENT_EVIDENCE_CONFLICT");
             }
-            Long eventWithReference = jdbc.query("""
-                    select id from payment_gateway_events
-                    where payment_provider=? and receiving_bank_account_id=?
-                      and normalized_transaction_reference=? and event_kind=?
-                    for update
-                    """, result -> result.next() ? result.getLong(1) : null,
-                    assignment.paymentProvider(), assignment.receivingBankAccountId(),
-                    event.normalizedTransactionReference(), event.eventKind());
-            if (eventWithReference != null) {
-                recordConflictingPaymentReference(eventWithReference);
+            PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint =
+                    event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
+                            ? null : phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
+            ExistingEvent paymentIdentity = findPaymentIdentity(assignment.paymentProvider(),
+                    assignment.receivingBankAccountId(), event.normalizedTransactionReference());
+            if (paymentIdentity != null) {
+                String conflictCode = evidenceConflict(paymentIdentity, assignment.paymentProvider(),
+                        assignment.receivingBankAccountId(), event, payerFingerprint);
+                if (conflictCode == null) {
+                    markSuccessfulDelivery(principal, Instant.now());
+                    incrementDuplicateDelivery(paymentIdentity.id());
+                    return PaymentGatewayEventResult.duplicate(event.eventId());
+                }
+                recordConflictingDelivery(paymentIdentity.id(), principal, assignment, event, payerFingerprint, conflictCode);
+                return PaymentGatewayEventResult.conflict(event.eventId(), "GATEWAY_PAYMENT_EVIDENCE_CONFLICT");
             }
-            return PaymentGatewayEventResult.conflict(
-                    event.eventId(), "GATEWAY_TRANSACTION_REFERENCE_DUPLICATE");
+            return PaymentGatewayEventResult.retry(event.eventId());
         });
     }
 
-    private void recordConflictingPaymentReference(long paymentEventId) {
+    private void incrementDuplicateDelivery(long paymentEventId) {
+        jdbc.update("update payment_gateway_events set duplicate_delivery_count=duplicate_delivery_count+1 where id=?",
+                paymentEventId);
+    }
+
+    private void recordConflictingDelivery(long paymentEventId, GatewayDevicePrincipal principal,
+            Assignment assignment, PaymentGatewayEventRequest event,
+            PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint, String conflictCode) {
+        jdbc.update("""
+                insert into payment_gateway_event_delivery_conflicts
+                    (payment_event_id, incoming_event_identifier, gateway_device_id, payment_provider,
+                     receiving_bank_account_id, normalized_transaction_reference, event_kind,
+                     transaction_direction, amount, currency, payer_phone_fingerprint,
+                     payer_phone_fingerprint_key_id, payer_phone_masked, provider_transaction_at,
+                     message_fingerprint, parser_version, conflict_code, observed_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))
+                """, paymentEventId, event.eventId(), principal.id(), assignment.paymentProvider(),
+                assignment.receivingBankAccountId(), event.normalizedTransactionReference(), event.eventKind(),
+                event.transactionDirection(), event.amount(), event.currency(),
+                payerFingerprint == null ? null : payerFingerprint.value(),
+                payerFingerprint == null ? null : payerFingerprint.keyId(), maskedPayerPhone(event.payerPhoneNumber()),
+                timestamp(event.providerTransactionTimestamp()), event.messageFingerprint().toLowerCase(java.util.Locale.ROOT),
+                event.parserVersion(), conflictCode);
+        jdbc.update("""
+                update payment_gateway_events
+                set conflicting_delivery_count=conflicting_delivery_count+1
+                where id=?
+                """, paymentEventId);
+        recordConflictingPaymentReference(paymentEventId, conflictCode);
+    }
+
+    private void recordConflictingPaymentReference(long paymentEventId, String exceptionCode) {
         Long claimId = jdbc.query("""
                 select d.id
                 from payment_gateway_events e
@@ -363,21 +432,20 @@ public class PaymentGatewayEventService {
                 """, result -> result.next() ? result.getObject(1, Long.class) : null, paymentEventId);
         Integer open = jdbc.queryForObject("""
                 select count(*) from payment_gateway_exceptions
-                where payment_event_id=? and exception_code='DUPLICATE_REFERENCE' and status='OPEN'
-                """, Integer.class, paymentEventId);
+                where payment_event_id=? and exception_code=? and status='OPEN'
+                """, Integer.class, paymentEventId, exceptionCode);
         if (open == null || open == 0) {
             jdbc.update("""
                     insert into payment_gateway_exceptions
                         (payment_event_id, deposit_claim_id, exception_code, status, created_at)
-                    values (?, ?, 'DUPLICATE_REFERENCE', 'OPEN', current_timestamp(6))
-                    """, paymentEventId, claimId);
+                    values (?, ?, ?, 'OPEN', utc_timestamp(6))
+                    """, paymentEventId, claimId, exceptionCode);
         }
         jdbc.update("""
                 update payment_gateway_events
-                set matching_status='EXCEPTION', exception_code='DUPLICATE_REFERENCE',
-                    updated_at=current_timestamp(6)
+                set matching_status='EXCEPTION', exception_code=?, updated_at=utc_timestamp(6)
                 where id=? and verification_status='UNVERIFIED' and settlement_status='UNKNOWN'
-                """, paymentEventId);
+                """, exceptionCode, paymentEventId);
     }
 
     private void recordMetric(PaymentGatewayEventResult result, GatewayDevicePrincipal principal) {
@@ -385,6 +453,9 @@ public class PaymentGatewayEventService {
             metrics.duplicate();
         } else if ("CONFLICT".equals(result.status())) {
             metrics.conflict();
+            metrics.deviceDeliveryFailure(deviceIdentifier(principal));
+        } else if ("RETRY".equals(result.status())) {
+            metrics.retryableFailure();
             metrics.deviceDeliveryFailure(deviceIdentifier(principal));
         } else {
             metrics.rejected();
@@ -420,20 +491,41 @@ public class PaymentGatewayEventService {
         Instant now = Instant.now();
         int updated = jdbc.update("""
                 update payment_gateway_devices
-                set application_version=?, last_heartbeat_at=?, pending_event_count=?, updated_at=?
+                set application_version=?, reported_parser_version=coalesce(?, reported_parser_version),
+                    last_heartbeat_at=?, pending_event_count=?,
+                    sms_permission_available=?, unsupported_reversal_count=?, updated_at=?
                 where id=? and status='ACTIVE' and credential_key_id=?
-                """, heartbeat.applicationVersion().trim(), Timestamp.from(now), heartbeat.pendingEventCount(),
-                Timestamp.from(now), principal.id(), principal.credentialKeyId());
+                """, heartbeat.applicationVersion().trim(), heartbeat.parserVersion(), Timestamp.from(now), heartbeat.pendingEventCount(),
+                heartbeat.smsPermissionGranted(),
+                heartbeat.unsupportedReversalCount(), Timestamp.from(now), principal.id(), principal.credentialKeyId());
         if (updated != 1) {
             throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
                     "GATEWAY_DEVICE_NOT_ACTIVE", "The gateway device is not active");
         }
+        // Keep assignment/device and provider settings from changing while their single response snapshot is built.
+        jdbc.queryForObject("""
+                select configuration_version from payment_gateway_provider_settings
+                where provider_name=? for update
+                """, Integer.class, PaymentGatewayProviderSettingsService.PROVIDER);
         var settings = providerSettings.get();
+        String deviceParserVersion = heartbeat.parserVersion();
+        if (deviceParserVersion == null
+                || !PaymentGatewayProviderSettingsService.SUPPORTED_PARSER_VERSIONS.contains(deviceParserVersion)) {
+            deviceParserVersion = jdbc.query("""
+                    select coalesce(
+                        (select reported_parser_version from payment_gateway_devices where id=?),
+                        (select parser_version from payment_gateway_events where gateway_device_id=?
+                         order by backend_received_at desc, id desc limit 1),
+                        ?)
+                    """, result -> result.next() ? result.getString(1) : settings.supportedParserVersion(),
+                    principal.id(), principal.id(), settings.supportedParserVersion());
+        }
         return new PaymentGatewayHeartbeatResponse(principal.assignmentVersion(), principal.paymentProvider(),
                 principal.receivingBankAccountId(), principal.receivingSubscriptionId(),
                 principal.singleSimAuthorized(), settings.enabled(), settings.authorizedSmsSenderIdentifiers(),
-                settings.currency(), settings.providerTimezone(), settings.supportedParserVersion(),
-                settings.configurationVersion());
+                settings.currency(), settings.providerTimezone(), deviceParserVersion,
+                settings.configurationVersion(), PaymentGatewayProviderSettingsService.SUPPORTED_PARSER_VERSIONS,
+                PaymentGatewayProviderSettingsService.DEPRECATED_PARSER_VERSIONS);
     }
 
     private void requireCurrentDevice(GatewayDevicePrincipal principal) {
@@ -515,50 +607,62 @@ public class PaymentGatewayEventService {
                 from payment_gateway_events
                 where event_identifier=?
                 for update
-                """, result -> result.next()
-                ? new ExistingEvent(result.getLong("id"), result.getLong("gateway_device_id"),
-                        result.getString("payment_provider"),
-                        result.getLong("receiving_bank_account_id"),
-                        result.getInt("assignment_version"),
-                        result.getObject("device_subscription_id", Long.class),
-                        result.getString("provider_transaction_reference"),
-                        result.getString("normalized_transaction_reference"), result.getString("event_kind"),
-                        result.getString("transaction_direction"),
-                        result.getString("payer_phone_fingerprint"),
-                        result.getString("payer_phone_fingerprint_key_id"),
-                        result.getString("payer_phone_masked"),
-                        result.getBigDecimal("amount"), result.getString("currency"),
-                        instant(result.getTimestamp("provider_transaction_at")),
-                        instant(result.getTimestamp("sms_received_at")), result.getString("message_fingerprint"),
-                        result.getString("parser_version"))
-                : null, eventId);
+                """, result -> result.next() ? mapExisting(result) : null, eventId);
     }
 
-    private boolean sameDelivery(ExistingEvent existing, GatewayDevicePrincipal principal,
-            Assignment assignment,
+    private ExistingEvent findPaymentIdentity(String provider, long accountId, String normalizedReference) {
+        return jdbc.query("""
+                select id, gateway_device_id, payment_provider, receiving_bank_account_id,
+                       assignment_version, device_subscription_id,
+                       provider_transaction_reference, normalized_transaction_reference, event_kind,
+                       transaction_direction, payer_phone_fingerprint, payer_phone_fingerprint_key_id,
+                       payer_phone_masked, amount, currency, provider_transaction_at, sms_received_at,
+                       message_fingerprint, parser_version
+                from payment_gateway_events
+                where payment_provider=? and receiving_bank_account_id=?
+                  and normalized_transaction_reference=?
+                for update
+                """, result -> result.next() ? mapExisting(result) : null,
+                provider, accountId, normalizedReference);
+    }
+
+    private ExistingEvent mapExisting(ResultSet result) throws SQLException {
+        return new ExistingEvent(result.getLong("id"), result.getLong("gateway_device_id"),
+                result.getString("payment_provider"), result.getLong("receiving_bank_account_id"),
+                result.getInt("assignment_version"), result.getObject("device_subscription_id", Long.class),
+                result.getString("provider_transaction_reference"),
+                result.getString("normalized_transaction_reference"), result.getString("event_kind"),
+                result.getString("transaction_direction"), result.getString("payer_phone_fingerprint"),
+                result.getString("payer_phone_fingerprint_key_id"), result.getString("payer_phone_masked"),
+                result.getBigDecimal("amount"), result.getString("currency"),
+                instant(result.getTimestamp("provider_transaction_at")),
+                instant(result.getTimestamp("sms_received_at")), result.getString("message_fingerprint"),
+                result.getString("parser_version"));
+    }
+
+    private String evidenceConflict(ExistingEvent existing, String provider, long accountId,
             PaymentGatewayEventRequest event,
             PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint) {
-        return Objects.equals(existing.deviceId(), principal.id())
-                && Objects.equals(existing.provider(), assignment.paymentProvider())
-                && Objects.equals(existing.accountId(), assignment.receivingBankAccountId())
-                && existing.assignmentVersion() == assignment.version()
-                && Objects.equals(existing.deviceSubscriptionId(), event.deviceSubscriptionId())
-                && event.assignmentVersion() == assignment.version()
-                && Objects.equals(existing.reference(), event.providerTransactionReference().trim())
-                && Objects.equals(existing.normalizedReference(), event.normalizedTransactionReference())
-                && Objects.equals(existing.eventKind(), event.eventKind())
-                && Objects.equals(existing.direction(), event.transactionDirection())
-                && Objects.equals(existing.payerPhoneFingerprint(),
-                        payerFingerprint == null ? null : payerFingerprint.value())
-                && Objects.equals(existing.payerPhoneFingerprintKeyId(),
-                        payerFingerprint == null ? null : payerFingerprint.keyId())
-                && Objects.equals(existing.payerPhoneMasked(), maskedPayerPhone(event.payerPhoneNumber()))
-                && existing.amount() != null && existing.amount().compareTo(event.amount()) == 0
-                && Objects.equals(existing.currency(), event.currency())
-                && sameDatabaseInstant(existing.providerAt(), event.providerTransactionTimestamp())
-                && sameDatabaseInstant(existing.smsAt(), event.smsReceivedTimestamp())
-                && Objects.equals(existing.fingerprint(), event.messageFingerprint().toLowerCase(java.util.Locale.ROOT))
-                && Objects.equals(existing.parserVersion(), event.parserVersion());
+        if (!Objects.equals(existing.provider(), provider)
+                || !Objects.equals(existing.accountId(), accountId)) return "ACCOUNT_MISMATCH";
+        if (!Objects.equals(existing.normalizedReference(), event.normalizedTransactionReference())) return "REFERENCE_MISMATCH";
+        if (!Objects.equals(existing.eventKind(), event.eventKind())
+                || !Objects.equals(existing.direction(), event.transactionDirection())) return "OTHER";
+        if (existing.amount() == null || existing.amount().compareTo(event.amount()) != 0) return "AMOUNT_MISMATCH";
+        if (!Objects.equals(existing.currency(), event.currency())) return "CURRENCY_MISMATCH";
+        if (!sameDatabaseInstant(existing.providerAt(), event.providerTransactionTimestamp())) return "INVALID_TRANSACTION_TIME";
+        if (!samePayerEvidence(existing, payerFingerprint, maskedPayerPhone(event.payerPhoneNumber()))) return "PAYER_MISMATCH";
+        return null;
+    }
+
+    private boolean samePayerEvidence(ExistingEvent existing,
+            PaymentGatewayPayerPhoneFingerprintService.Fingerprint incomingFingerprint, String incomingMasked) {
+        if (existing.payerPhoneFingerprint() != null || incomingFingerprint != null) {
+            return existing.payerPhoneFingerprint() != null && incomingFingerprint != null
+                    && Objects.equals(existing.payerPhoneFingerprintKeyId(), incomingFingerprint.keyId())
+                    && Objects.equals(existing.payerPhoneFingerprint(), incomingFingerprint.value());
+        }
+        return Objects.equals(existing.payerPhoneMasked(), incomingMasked);
     }
 
     private boolean sameDatabaseInstant(Instant stored, Instant submitted) {

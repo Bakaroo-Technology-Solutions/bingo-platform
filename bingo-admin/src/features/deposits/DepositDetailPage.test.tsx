@@ -45,6 +45,7 @@ function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
     verifiedBy: null,
     verifiedAt: null,
     statementRecordedByUserId: null,
+    sufficientVerificationEvidence: true,
     paymentInstructions: null,
     approvalPaymentReference: null,
     approvalReason: null,
@@ -227,6 +228,21 @@ describe("DepositDetailPage", () => {
     render(<DepositDetailPage />, { wrapper });
 
     expect(await screen.findByText("You submitted this approval. A different administrator must confirm it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm approval and credit wallet" })).toBeDisabled();
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks final confirmation when independent statement verification is missing", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
+      approvalMakerUserId: 8,
+      approvalPaymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      sufficientVerificationEvidence: false,
+    }));
+    render(<DepositDetailPage />, { wrapper });
+
+    expect(await screen.findByText("Verification required")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm approval and credit wallet" })).toBeDisabled();
     expect(confirmMock).not.toHaveBeenCalled();
   });

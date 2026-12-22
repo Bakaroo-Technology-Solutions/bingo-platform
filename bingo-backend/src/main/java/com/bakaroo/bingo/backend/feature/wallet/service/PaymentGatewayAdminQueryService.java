@@ -24,25 +24,49 @@ import org.springframework.web.server.ResponseStatusException;
 public class PaymentGatewayAdminQueryService {
     private final JdbcTemplate jdbc;
     private final AuditLogService auditLogService;
+    private final PaymentGatewayHealthSettingsService healthSettings;
+    private final PaymentGatewayHealthPolicy healthPolicy;
+    private final PaymentGatewayReferenceLockService referenceLocks;
 
-    public PaymentGatewayAdminQueryService(JdbcTemplate jdbc, AuditLogService auditLogService) {
+    public PaymentGatewayAdminQueryService(JdbcTemplate jdbc, AuditLogService auditLogService,
+            PaymentGatewayHealthSettingsService healthSettings, PaymentGatewayHealthPolicy healthPolicy,
+            PaymentGatewayReferenceLockService referenceLocks) {
         this.jdbc = jdbc;
         this.auditLogService = auditLogService;
+        this.healthSettings = healthSettings;
+        this.healthPolicy = healthPolicy;
+        this.referenceLocks = referenceLocks;
     }
 
     @Transactional(readOnly = true)
     public PaymentGatewayOverviewResponse overview() {
+        var timing = healthSettings.get();
+        long online = 0;
+        long stale = 0;
+        long offline = 0;
+        long suspended = 0;
+        long revoked = 0;
+        Instant now = Instant.now();
+        List<OverviewDevice> devices = jdbc.query("select status, last_heartbeat_at from payment_gateway_devices",
+                (row, index) -> new OverviewDevice(row.getString("status"),
+                        row.getTimestamp("last_heartbeat_at") == null ? null
+                                : row.getTimestamp("last_heartbeat_at").toInstant()));
+        for (OverviewDevice device : devices) {
+            String state = healthPolicy.connectivity(device.status(), device.heartbeat(), now,
+                    timing.staleAfterMinutes(), timing.offlineAfterMinutes());
+            switch (state) {
+                case "ONLINE" -> online++;
+                case "STALE" -> stale++;
+                case "OFFLINE" -> offline++;
+                case "REVOKED" -> revoked++;
+                default -> suspended++;
+            }
+        }
+        final long onlineDevices = online, staleDevices = stale, offlineDevices = offline,
+                suspendedDevices = suspended, revokedDevices = revoked;
         return jdbc.queryForObject("""
                 select
                   (select count(*) from payment_gateway_devices) as registered_devices,
-                  (select count(*) from payment_gateway_devices
-                    where status='ACTIVE' and last_heartbeat_at >= timestampadd(MINUTE, -5, current_timestamp(6)))
-                    as online_devices,
-                  (select count(*) from payment_gateway_devices
-                    where status='ACTIVE' and (last_heartbeat_at is null
-                      or last_heartbeat_at < timestampadd(MINUTE, -5, current_timestamp(6)))) as offline_devices,
-                  (select count(*) from payment_gateway_devices where status in ('DISABLED','QUARANTINED'))
-                    as suspended_devices,
                   (select count(*) from payment_gateway_events
                     where event_kind='PAYMENT' and ingestion_status='ACCEPTED'
                       and backend_received_at >= utc_date()) as payments_received_today,
@@ -61,7 +85,10 @@ public class PaymentGatewayAdminQueryService {
                       and v.id is null) as pending_verification,
                   (select count(*) from payment_gateway_events
                     where event_kind='PAYMENT' and matching_status='UNMATCHED') as unmatched_payments,
-                  cast(null as unsigned) as duplicate_payment_events,
+                  (select coalesce(sum(duplicate_delivery_count), 0) from payment_gateway_events)
+                    as duplicate_payment_deliveries,
+                  (select coalesce(sum(conflicting_delivery_count), 0) from payment_gateway_events)
+                    as conflicting_payment_deliveries,
                   ((select count(*) from payment_gateway_exceptions where status='OPEN')
                     + (select count(*) from deposit_payment_claim_conflicts where status='OPEN'))
                     as verification_exceptions,
@@ -70,14 +97,18 @@ public class PaymentGatewayAdminQueryService {
                   (select max(backend_received_at) from payment_gateway_events
                     where ingestion_status='ACCEPTED') as last_synchronization
                 """, (row, index) -> new PaymentGatewayOverviewResponse(
-                row.getLong("registered_devices"), row.getLong("online_devices"), row.getLong("offline_devices"),
-                row.getLong("suspended_devices"), row.getLong("payments_received_today"),
+                row.getLong("registered_devices"), onlineDevices, offlineDevices, staleDevices, suspendedDevices,
+                revokedDevices,
+                row.getLong("payments_received_today"),
                 row.getLong("matched_payments"), row.getLong("verified_payments"),
                 row.getLong("automatically_approved_deposits"), row.getLong("pending_verification"),
-                row.getLong("unmatched_payments"), nullableLong(row, "duplicate_payment_events"),
+                row.getLong("unmatched_payments"), row.getLong("duplicate_payment_deliveries"),
+                row.getLong("conflicting_payment_deliveries"),
                 row.getLong("verification_exceptions"), row.getLong("processing_backlog"),
                 instant(row.getTimestamp("last_synchronization"))));
     }
+
+    private record OverviewDevice(String status, Instant heartbeat) { }
 
     @Transactional(readOnly = true)
     public PageResponse<PaymentGatewayEventResponse> events(
@@ -156,6 +187,7 @@ public class PaymentGatewayAdminQueryService {
                        e.payer_phone_masked, a.account_holder_name as receiving_account_name,
                        e.amount, e.currency, e.provider_transaction_at, e.sms_received_at,
                        e.backend_received_at, e.parsing_status,
+                       e.parser_version, e.provider_configuration_version, e.assignment_version,
                        e.gateway_device_id, gd.device_identifier, e.matching_status,
                        e.verification_status, e.settlement_status, d.id as deposit_id,
                        d.operation_id as deposit_operation_id, d.status as deposit_status
@@ -176,7 +208,9 @@ public class PaymentGatewayAdminQueryService {
                         row.getString("matching_status"), row.getString("verification_status"),
                         row.getString("settlement_status"), nullableLong(row, "deposit_id"),
                         row.getString("deposit_operation_id"), row.getString("deposit_status"),
-                        row.getString("parsing_status"), instant(row.getTimestamp("sms_received_at"))),
+                        row.getString("parsing_status"), instant(row.getTimestamp("sms_received_at")),
+                        row.getString("parser_version"), row.getInt("provider_configuration_version"),
+                        row.getInt("assignment_version")),
                 parameters.toArray());
         long count = total == null ? 0 : total;
         int totalPages = (int) Math.ceil((double) count / size);
@@ -214,6 +248,19 @@ public class PaymentGatewayAdminQueryService {
         }
         String table = "PAYMENT_EVENT".equals(caseType)
                 ? "payment_gateway_exceptions" : "deposit_payment_claim_conflicts";
+        String normalizedReference = "PAYMENT_EVENT".equals(caseType)
+                ? jdbc.query("""
+                        select p.normalized_transaction_reference
+                        from payment_gateway_exceptions x
+                        join payment_gateway_events p on p.id=x.payment_event_id
+                        where x.id=?
+                        """, rs -> rs.next() ? rs.getString(1) : null, caseId)
+                : jdbc.query("select normalized_transaction_reference from deposit_payment_claim_conflicts where id=?",
+                        rs -> rs.next() ? rs.getString(1) : null, caseId);
+        if (normalizedReference == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Exception was not found");
+        }
+        referenceLocks.lock(normalizedReference);
         int updated = jdbc.update("""
                 update %s
                 set status=?, resolved_at=current_timestamp(6), resolved_by_user_id=?
@@ -231,6 +278,13 @@ public class PaymentGatewayAdminQueryService {
         if (principal == null || principal.getUser() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Administrator identity is required");
         }
+        String normalizedReference = jdbc.query("select normalized_transaction_reference "
+                + "from payment_gateway_events where id=?", rs -> rs.next() ? rs.getString(1) : null,
+                paymentEventId);
+        if (normalizedReference == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment event was not found");
+        }
+        referenceLocks.lock(normalizedReference);
         int updated = jdbc.update("""
                 update payment_gateway_matching_outbox o
                 join payment_gateway_events e on e.id=o.payment_event_id

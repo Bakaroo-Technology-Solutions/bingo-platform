@@ -594,13 +594,18 @@ class _DepositSubmissionScreenState
       submittedCashAmount: num.parse(_depositAmountController.text.trim()),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
-      recipientAccountSuffix: _hasParsedValues && !_parsedValuesEdited
+      recipientAccountSuffix:
+          _smsParseState == _DepositSmsParseState.complete &&
+              !_parsedValuesEdited
           ? _parsedRecipientAccountSuffix
           : null,
-      playerTransactionAt: _hasParsedValues && !_parsedValuesEdited
+      playerTransactionAt:
+          _smsParseState == _DepositSmsParseState.complete &&
+              !_parsedValuesEdited
           ? _parsedTransactionTimestamp
           : null,
       submissionMethod: _entryMethod == _DepositEntryMethod.pasteSms &&
+              _smsParseState == _DepositSmsParseState.complete &&
               !_parsedValuesEdited
           ? 'SMS_PASTE'
           : 'MANUAL',

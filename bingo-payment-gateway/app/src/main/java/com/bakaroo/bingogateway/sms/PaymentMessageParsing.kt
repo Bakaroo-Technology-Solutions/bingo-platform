@@ -8,6 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
+import java.security.MessageDigest
 import java.util.Locale
 
 enum class PaymentMessageClassification {
@@ -25,6 +26,9 @@ enum class PaymentMessageClassification {
 enum class PaymentDirection { INCOMING, OUTGOING, UNKNOWN }
 
 enum class PaymentTransactionResult { SUCCESS, FAILED, PENDING, REVERSED, UNKNOWN }
+enum class PayerPhoneValidationResult {
+    FULL_NUMBER_MATCH, MASKED_NUMBER_CONSISTENT, NUMBER_MISMATCH, NUMBER_UNAVAILABLE, INVALID_MASKED_NUMBER,
+}
 
 data class ParsedPaymentEvent(
     val provider: String,
@@ -43,7 +47,7 @@ data class ParsedPaymentEvent(
     val parserVersion: String,
     val smsReceivedAtUtc: Long,
 ) {
-    fun stableFingerprintMaterial(receivingAccountId: Long? = null): String =
+    fun stableFingerprintMaterial(receivingAccountId: Long? = null, payerEvidenceFingerprint: String? = null): String =
         listOf(
             provider.trim().uppercase(Locale.ROOT),
             receivingAccountId?.toString().orEmpty(),
@@ -51,6 +55,11 @@ data class ParsedPaymentEvent(
             amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(),
             currency.uppercase(Locale.ROOT),
             classification.name,
+            direction.name,
+            result.name,
+            isReversal.toString(),
+            transactionTimestampUtc?.toEpochMilli()?.toString().orEmpty(),
+            payerEvidenceFingerprint?.let(::fingerprintEvidence).orEmpty(),
         ).joinToString("|")
 
     fun toGatewayPayload(): EventPayload {
@@ -75,6 +84,10 @@ data class ParsedPaymentEvent(
             payerPhoneNumber = payerPhoneNumber,
         )
     }
+
+    private fun fingerprintEvidence(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
 
 sealed interface PaymentParserResult {
@@ -98,9 +111,13 @@ interface PaymentMessageParser {
     fun parse(sender: String?, message: String, smsReceivedAtUtc: Long): PaymentParserResult
 }
 
+/** Provider-specific reversal formats must be verified before implementing this extension. */
+interface ReversalMessageParser : PaymentMessageParser
+
 class PaymentMessageParserRegistry(
     private val parsers: List<PaymentMessageParser>,
     private val classifier: PaymentMessageClassifier,
+    private val reversalParsers: List<ReversalMessageParser> = emptyList(),
 ) {
     val hasProviderParsers: Boolean
         get() = parsers.isNotEmpty()
@@ -114,6 +131,20 @@ class PaymentMessageParserRegistry(
         }
 
         val classification = classifier.classify(sender, message)
+        if (classification == PaymentMessageClassification.REVERSAL_OR_REFUND) {
+            if (reversalParsers.isEmpty()) {
+                return PaymentParserResult.ReviewRequired(classification, "UNSUPPORTED_REVERSAL_FORMAT")
+            }
+            reversalParsers.forEach { parser ->
+                when (val result = parser.parse(sender, message, smsReceivedAtUtc)) {
+                    is PaymentParserResult.Parsed -> return validate(result.event, parser)
+                    is PaymentParserResult.ReviewRequired -> return result
+                    is PaymentParserResult.Ignored -> return result
+                    PaymentParserResult.Unrecognized -> Unit
+                }
+            }
+            return PaymentParserResult.ReviewRequired(classification, "UNSUPPORTED_REVERSAL_FORMAT")
+        }
         if (classification in IGNORED_CLASSIFICATIONS) {
             return PaymentParserResult.Ignored(classification)
         }
@@ -170,7 +201,7 @@ class PaymentMessageParserRegistry(
     companion object {
         const val MAX_MESSAGE_CHARACTERS = 4096
         private const val MAX_REFERENCE_CHARACTERS = 128
-        private const val MAX_AMOUNT_PRECISION = 12
+        private const val MAX_AMOUNT_PRECISION = 19
         private val CURRENCY_CODE = Regex("[A-Z]{3}")
         private val PAYMENT_CANDIDATE_CLASSIFICATIONS = setOf(
             PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT,
@@ -180,7 +211,6 @@ class PaymentMessageParserRegistry(
             PaymentMessageClassification.OUTGOING_PAYMENT,
             PaymentMessageClassification.FAILED_PAYMENT,
             PaymentMessageClassification.PENDING_PAYMENT,
-            PaymentMessageClassification.REVERSAL_OR_REFUND,
             PaymentMessageClassification.BALANCE_NOTIFICATION,
             PaymentMessageClassification.AUTHENTICATION_MESSAGE,
             PaymentMessageClassification.PROMOTIONAL_MESSAGE,
@@ -230,18 +260,37 @@ class TelebirrPaymentMessageClassifier : PaymentMessageClassifier {
 class TelebirrIncomingSmsParser(
     private val currency: String = "ETB",
     private val providerTimezone: String = "Africa/Addis_Ababa",
-    override val parserVersion: String = "telebirr-incoming-template-v2",
+    override val parserVersion: String = "telebirr-incoming-template-v3",
 ) : PaymentMessageParser {
     override val provider = "TELEBIRR"
 
     override fun parse(sender: String?, message: String, smsReceivedAtUtc: Long): PaymentParserResult {
+        if (message.length > PaymentMessageParserRegistry.MAX_MESSAGE_CHARACTERS) {
+            return PaymentParserResult.ReviewRequired(
+                PaymentMessageClassification.UNRECOGNIZED,
+                "MESSAGE_TOO_LARGE",
+            )
+        }
         if (!message.trimStart().startsWith("Dear", ignoreCase = true)) {
             return PaymentParserResult.Unrecognized
         }
         val classification = PaymentMessageClassification.SUCCESSFUL_INCOMING_PAYMENT
-        val description = PAYMENT_DESCRIPTION.find(message) ?: return PaymentParserResult.Unrecognized
-        val referenceMatch = TRANSACTION_REFERENCE.find(message)
-            ?: return PaymentParserResult.ReviewRequired(classification, "REQUIRED_FIELD_MISSING")
+        val incomingMarkers = INCOMING_MARKER.findAll(message).toList()
+        val descriptions = PAYMENT_DESCRIPTION.findAll(message).toList()
+        if (incomingMarkers.isEmpty()) return PaymentParserResult.Unrecognized
+        if (incomingMarkers.size != 1 || descriptions.size != 1 || OUTGOING_DESCRIPTION.containsMatchIn(message)) {
+            return PaymentParserResult.ReviewRequired(classification, "AMBIGUOUS_TRANSACTION_DESCRIPTION")
+        }
+        val description = descriptions.single()
+        val referenceMarkers = TRANSACTION_REFERENCE_MARKER.findAll(message).toList()
+        val referenceMatches = TRANSACTION_REFERENCE.findAll(message).toList()
+        if (referenceMarkers.isEmpty()) {
+            return PaymentParserResult.ReviewRequired(classification, "REQUIRED_FIELD_MISSING")
+        }
+        if (referenceMarkers.size != 1 || referenceMatches.size != 1
+            || referenceMatches.single().range.first < description.range.last) {
+            return PaymentParserResult.ReviewRequired(classification, "AMBIGUOUS_TRANSACTION_REFERENCE")
+        }
         val amount = PaymentAmountParser.parse(description.groups["amount"]!!.value)
             ?: return PaymentParserResult.ReviewRequired(classification, "INVALID_AMOUNT")
         val rawPhone = description.groups["phone"]!!.value.trim()
@@ -262,10 +311,10 @@ class TelebirrIncomingSmsParser(
             classification,
             "INVALID_TRANSACTION_TIMESTAMP",
         )
-        val reference = referenceMatch.groups["reference"]!!.value
-            .trim()
-            .trimEnd('.', ',', ';', ':')
-        val normalizedReference = reference.uppercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+        val reference = referenceMatches.single().groups["reference"]!!.value.trimEnd {
+            it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9'
+        }
+        val normalizedReference = canonicalReference(reference)
         if (reference.isBlank() || reference.length > MAX_REFERENCE_LENGTH || normalizedReference.isBlank()) {
             return PaymentParserResult.ReviewRequired(classification, "INVALID_TRANSACTION_REFERENCE")
         }
@@ -292,7 +341,7 @@ class TelebirrIncomingSmsParser(
     }
 
     private companion object {
-        const val MAX_REFERENCE_LENGTH = 128
+        const val MAX_REFERENCE_LENGTH = 120
         val MASK_CHARACTERS = setOf('*', 'x', 'X', '•')
         val TRANSACTION_TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss", Locale.ROOT)
@@ -300,8 +349,15 @@ class TelebirrIncomingSmsParser(
         val PAYMENT_DESCRIPTION = Regex(
             """(?is)\bYou\s+have\s+received\s+ETB\s+(?<amount>[\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*(?<phone>[^()\r\n]+?)\s*\)\s*on\s+(?<timestamp>\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
         )
+        val OUTGOING_DESCRIPTION = Regex(
+            """(?i)\bYou\s+have\s+transferred\s+ETB\s+""",
+        )
+        val INCOMING_MARKER = Regex("""(?i)\bYou\s+have\s+received\s+ETB\b""")
+        val TRANSACTION_REFERENCE_MARKER = Regex(
+            """(?i)\bYour\s+transaction\s+number\s+is\b""",
+        )
         val TRANSACTION_REFERENCE = Regex(
-            """(?im)^\s*Your\s+transaction\s+number\s+is\s*[:=]?\s*(?<reference>[^\r\n]+?)\s*$""",
+            """(?i)\bYour\s+transaction\s+number\s+is\s*[:=]?\s*(?<reference>[A-Z0-9][\x21-\x7E]{0,119})""",
         )
     }
 }
@@ -312,17 +368,11 @@ object PaymentAmountParser {
     fun parse(raw: String): BigDecimal? {
         if (raw.length > 32) return null
         val trimmed = raw.trim { Character.isWhitespace(it) || Character.isSpaceChar(it) }
-        val asciiDigits = buildString(trimmed.length) {
-            trimmed.forEach { char ->
-                val digit = Character.digit(char, 10)
-                append(if (digit >= 0) ('0'.code + digit).toChar() else char)
-            }
-        }
-        if (!syntax.matches(asciiDigits)) return null
+        if (!syntax.matches(trimmed)) return null
 
-        val amount = asciiDigits.replace(",", "").toBigDecimalOrNull() ?: return null
+        val amount = trimmed.replace(",", "").toBigDecimalOrNull() ?: return null
         val scaled = runCatching { amount.setScale(2, RoundingMode.UNNECESSARY) }.getOrNull() ?: return null
-        return scaled.takeIf { it.signum() > 0 && it.precision() <= 12 }
+        return scaled.takeIf { it.signum() > 0 && it.precision() <= 19 }
     }
 }
 
@@ -334,9 +384,8 @@ object EthiopianPhoneNumberNormalizer {
         }
         val digits = buildString {
             raw.forEachIndexed { index, char ->
-                val digit = Character.digit(char, 10)
                 when {
-                    digit >= 0 -> append(('0'.code + digit).toChar())
+                    char in '0'..'9' -> append(char)
                     char == '+' && index == firstNonSeparator -> Unit
                     char.isWhitespace() || Character.isSpaceChar(char)
                         || char in setOf('-', '(', ')', '.') -> Unit
@@ -351,7 +400,7 @@ object EthiopianPhoneNumberNormalizer {
             else -> return null
         }
         if (national.length != 9 || national.first() !in setOf('7', '9')) return null
-        return "+251$national"
+        return "251$national"
     }
 }
 
@@ -364,20 +413,19 @@ data class MaskedPhoneNumber(
         get() = "$visiblePrefix$maskedPortion$visibleSuffix"
 
     fun isConsistentWith(normalizedPhoneNumber: String): Boolean =
-        normalizedPhoneNumber.startsWith(visiblePrefix)
+        normalizedPhoneNumber.length == 12
+            && normalizedPhoneNumber.startsWith(visiblePrefix)
             && normalizedPhoneNumber.endsWith(visibleSuffix)
-            && normalizedPhoneNumber.length >= visiblePrefix.length + visibleSuffix.length + maskedPortion.length
 
     companion object {
-        private val structure = Regex("""^([0-9]{2,6})([*xX•]{1,12})([0-9]{2,6})$""")
+        private val structure = Regex("""^(251[79][0-9]{0,4})([*xX•]{1,8})([0-9]{2,6})$""")
 
         fun parse(raw: String): MaskedPhoneNumber? {
             if (raw.length > 40) return null
             val compact = buildString {
                 raw.forEach { char ->
-                    val digit = Character.digit(char, 10)
                     when {
-                        digit >= 0 -> append(('0'.code + digit).toChar())
+                        char in '0'..'9' -> append(char)
                         char in setOf('*', 'x', 'X', '•') -> append(char)
                         char == '+' || char.isWhitespace() || Character.isSpaceChar(char)
                             || char in setOf('-', '(', ')', '.') -> Unit
@@ -386,7 +434,30 @@ data class MaskedPhoneNumber(
                 }
             }
             val match = structure.matchEntire(compact) ?: return null
+            if (match.groupValues[1].length + match.groupValues[3].length >= 12) return null
             return MaskedPhoneNumber(match.groupValues[1], match.groupValues[2], match.groupValues[3])
+        }
+
+        fun validate(supplied: String?, expected: String?): PayerPhoneValidationResult {
+            if (supplied.isNullOrBlank() || expected.isNullOrBlank()) {
+                return PayerPhoneValidationResult.NUMBER_UNAVAILABLE
+            }
+            val normalizedExpected = EthiopianPhoneNumberNormalizer.normalize(expected)
+                ?: return PayerPhoneValidationResult.NUMBER_MISMATCH
+            if (supplied.none { it in setOf('*', 'x', 'X', '•') }) {
+                val normalizedSupplied = EthiopianPhoneNumberNormalizer.normalize(supplied)
+                return if (normalizedSupplied == normalizedExpected) {
+                    PayerPhoneValidationResult.FULL_NUMBER_MATCH
+                } else PayerPhoneValidationResult.NUMBER_MISMATCH
+            }
+            val masked = parse(supplied) ?: return PayerPhoneValidationResult.INVALID_MASKED_NUMBER
+            return if (masked.isConsistentWith(normalizedExpected)) {
+                PayerPhoneValidationResult.MASKED_NUMBER_CONSISTENT
+            } else PayerPhoneValidationResult.NUMBER_MISMATCH
         }
     }
 }
+
+internal fun canonicalReference(value: String): String = value.trim()
+    .uppercase(Locale.ROOT)
+    .filter { it in 'A'..'Z' || it in '0'..'9' }

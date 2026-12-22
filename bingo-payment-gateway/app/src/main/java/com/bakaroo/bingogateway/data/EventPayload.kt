@@ -15,6 +15,8 @@ data class EventPayload(
     val payerPhoneNumber: String? = null,
     val assignmentVersion: Int = 0,
     val deviceSubscriptionId: Long? = null,
+    val providerConfigurationVersion: Int = 0,
+    val deviceCapturedAtUtc: Long? = null,
 ) {
     fun encode(): ByteArray = JSONObject().put("providerReference", providerReference)
         .put("normalizedReference", normalizedReference).put("amount", amount).put("currency", currency)
@@ -26,6 +28,8 @@ data class EventPayload(
         .put("payerPhoneNumber", payerPhoneNumber ?: JSONObject.NULL)
         .put("assignmentVersion", assignmentVersion)
         .put("deviceSubscriptionId", deviceSubscriptionId ?: JSONObject.NULL)
+        .put("providerConfigurationVersion", providerConfigurationVersion)
+        .put("deviceCapturedAtUtc", deviceCapturedAtUtc ?: JSONObject.NULL)
         .toString().toByteArray(Charsets.UTF_8)
 
     companion object {
@@ -43,6 +47,8 @@ data class EventPayload(
                 if (it.isNull("payerPhoneNumber")) null else it.getString("payerPhoneNumber"),
                 it.optInt("assignmentVersion", 0),
                 if (it.isNull("deviceSubscriptionId")) null else it.getLong("deviceSubscriptionId"),
+                it.optInt("providerConfigurationVersion", 0),
+                if (it.isNull("deviceCapturedAtUtc")) null else it.getLong("deviceCapturedAtUtc"),
             )
         }
     }

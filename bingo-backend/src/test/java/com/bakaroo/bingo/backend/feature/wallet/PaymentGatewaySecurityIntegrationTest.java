@@ -280,7 +280,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .header("Authorization", adminToken))
                 .andExpect(status().isOk());
         mockMvc.perform(gatewayRequest(suspendedRequest, suspendedBody))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/activate")
                 .header("Authorization", adminToken))
                 .andExpect(status().isOk());
@@ -289,6 +289,12 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 signPost(path, reactivatedBody, keys, device.get("credentialKeyId").asText()),
                 reactivatedBody))
                 .andExpect(status().isOk());
+
+        ObjectNode queuedFromV2Gateway = (ObjectNode) eventNode(
+                UUID.randomUUID().toString(), "QUEUED-V2-" + runId);
+        queuedFromV2Gateway.put("parserVersion", "telebirr-incoming-template-v2");
+        assertEquals("ACCEPTED", submitSingle(path, objectMapper.writeValueAsString(queuedFromV2Gateway),
+                keys, device.get("credentialKeyId").asText()));
 
         String wrongAccountBody = eventBody(UUID.randomUUID().toString(), "OTHER-" + runId)
                 .replace("\"source\"", "\"receivingBankAccountId\":" + otherAccountId + ",\"source\"");
@@ -405,17 +411,29 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
         assertEquals("ACCEPTED", submitSingle(path, body, keys, device.get("credentialKeyId").asText()));
         assertEquals("DUPLICATE", submitSingle(path, body, keys, device.get("credentialKeyId").asText()));
+        ObjectNode delayedReceipt = (ObjectNode) objectMapper.readTree(body);
+        delayedReceipt.put("smsReceivedTimestamp", Instant.now().plusSeconds(20).toString());
+        assertEquals("DUPLICATE", submitSingle(path, delayedReceipt.toString(), keys,
+                device.get("credentialKeyId").asText()));
         String conflictingIdBody = body.replace("25.00", "26.00");
         assertEquals("CONFLICT",
                 submitSingle(path, conflictingIdBody, keys, device.get("credentialKeyId").asText()));
         ObjectNode conflictingSimBody = (ObjectNode) objectMapper.readTree(body);
         conflictingSimBody.put("deviceSubscriptionId", 0L);
-        assertEquals("CONFLICT",
+        assertEquals("DUPLICATE",
                 submitSingle(path, conflictingSimBody.toString(), keys, device.get("credentialKeyId").asText()));
         String duplicateReferenceBody = objectMapper.writeValueAsString(
                 eventNode(UUID.randomUUID().toString(), "ONE-" + runId));
-        assertEquals("CONFLICT",
+        assertEquals("DUPLICATE",
                 submitSingle(path, duplicateReferenceBody, keys, device.get("credentialKeyId").asText()));
+        ObjectNode conflictingPayer = (ObjectNode) eventNode(UUID.randomUUID().toString(), "ONE-" + runId,
+                new BigDecimal("25.00"), "+251911999999", "PAYMENT", "INCOMING", null);
+        assertEquals("CONFLICT", submitSingle(path, conflictingPayer.toString(), keys,
+                device.get("credentialKeyId").asText()));
+        ObjectNode conflictingDirection = (ObjectNode) eventNode(UUID.randomUUID().toString(), "ONE-" + runId,
+                new BigDecimal("25.00"), null, "PAYMENT", "OUTGOING", null);
+        assertEquals("CONFLICT", submitSingle(path, conflictingDirection.toString(), keys,
+                device.get("credentialKeyId").asText()));
 
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from payment_gateway_events where event_identifier=?", Integer.class, eventId));
@@ -424,6 +442,47 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 join payment_gateway_events e on e.id=o.payment_event_id
                 where e.event_identifier=?
                 """, Integer.class, eventId));
+        assertEquals(4, jdbc.queryForObject("""
+                select duplicate_delivery_count from payment_gateway_events where event_identifier=?
+                """, Integer.class, eventId));
+        assertEquals(3, jdbc.queryForObject("""
+                select conflicting_delivery_count from payment_gateway_events where event_identifier=?
+                """, Integer.class, eventId));
+        assertEquals(3, jdbc.queryForObject("""
+                select count(*) from payment_gateway_event_delivery_conflicts where payment_event_id=(
+                    select id from payment_gateway_events where event_identifier=?)
+                """, Integer.class, eventId));
+        assertEquals("EXCEPTION", jdbc.queryForObject(
+                "select matching_status from payment_gateway_events where event_identifier=?", String.class, eventId));
+    }
+
+    @Test
+    void committedRetrySurvivesProviderPauseAndUncommittedEventResumesAfterReenable() throws Exception {
+        JsonNode invitation = issueInvitation();
+        KeyPair keys = newKeyPair();
+        JsonNode device = enroll(invitation.get("enrollmentToken").asText(), keys);
+        String path = "/api/v1/payment-gateway/devices/" + device.get("deviceIdentifier").asText() + "/events";
+        String committedId = UUID.randomUUID().toString();
+        String committedBody = objectMapper.writeValueAsString(eventNode(committedId, "PAUSE-REPLAY-" + runId));
+        assertEquals("ACCEPTED", submitSingle(path, committedBody, keys,
+                device.get("credentialKeyId").asText()));
+
+        jdbc.update("update payment_gateway_provider_settings set enabled=false where provider_name='TELEBIRR'");
+        try {
+            assertEquals("DUPLICATE", submitSingle(path, committedBody, keys,
+                    device.get("credentialKeyId").asText()));
+            ObjectNode waiting = (ObjectNode) eventNode(UUID.randomUUID().toString(), "PAUSED-" + runId);
+            assertEquals("SUSPENDED", submitSingle(path, waiting.toString(), keys,
+                    device.get("credentialKeyId").asText()));
+            assertEquals(0, eventCount(waiting.get("eventId").asText()));
+
+            jdbc.update("update payment_gateway_provider_settings set enabled=true where provider_name='TELEBIRR'");
+            assertEquals("ACCEPTED", submitSingle(path, waiting.toString(), keys,
+                    device.get("credentialKeyId").asText()));
+            assertEquals(1, eventCount(waiting.get("eventId").asText()));
+        } finally {
+            jdbc.update("update payment_gateway_provider_settings set enabled=true where provider_name='TELEBIRR'");
+        }
     }
 
     @Test
@@ -456,6 +515,59 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 join payment_gateway_events e on e.id=o.payment_event_id
                 where e.event_identifier=?
                 """, Integer.class, eventId));
+        assertEquals(1, jdbc.queryForObject("""
+                select duplicate_delivery_count from payment_gateway_events where event_identifier=?
+                """, Integer.class, eventId));
+    }
+
+    @Test
+    void equivalentReferenceAcrossAuthorizedDevicesIsAcknowledgedWithoutBlockingMatching() throws Exception {
+        TestGateway first = registerGateway();
+        TestGateway second = registerGateway();
+        String reference = "CROSS-DEVICE-" + runId;
+        assertEquals("ACCEPTED", submitGatewayEvent(first, reference, new BigDecimal("25.00"),
+                null, "PAYMENT", "INCOMING", null));
+        assertEquals("DUPLICATE", submitGatewayEvent(second, reference, new BigDecimal("25.00"),
+                null, "PAYMENT", "INCOMING", null));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_events
+                where normalized_transaction_reference=? and receiving_bank_account_id=?
+                """, Integer.class, com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference), accountId));
+        assertEquals("UNMATCHED", jdbc.queryForObject("""
+                select matching_status from payment_gateway_events
+                where normalized_transaction_reference=? and receiving_bank_account_id=?
+                """, String.class, com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference), accountId));
+    }
+
+    @Test
+    void concurrentEquivalentPaymentDeliveriesFromDistinctEventIdsPersistOnePayment() throws Exception {
+        TestGateway gateway = registerGateway();
+        String path = "/api/v1/payment-gateway/devices/" + gateway.device().get("deviceIdentifier").asText()
+                + "/events:batch";
+        String reference = "CONCURRENT-REF-" + runId;
+        String firstBody = eventBody(UUID.randomUUID().toString(), reference);
+        String secondBody = eventBody(UUID.randomUUID().toString(), reference);
+        String keyId = gateway.device().get("credentialKeyId").asText();
+        SignedRequest firstRequest = signPost(path, firstBody, gateway.keys(), keyId);
+        SignedRequest secondRequest = signPost(path, secondBody, gateway.keys(), keyId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> submitConcurrently(firstRequest, firstBody, ready, start));
+            var second = executor.submit(() -> submitConcurrently(secondRequest, secondBody, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            List<String> statuses = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter("ACCEPTED"::equals).count());
+            assertEquals(1, statuses.stream().filter("DUPLICATE"::equals).count());
+        }
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_events
+                where normalized_transaction_reference=? and receiving_bank_account_id=?
+                """, Integer.class, com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference), accountId));
     }
 
     @Test
@@ -704,6 +816,60 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void simultaneousReferenceClaimsCommitOneClaimAndDurableConflictBeforeApprovalCanProceed() throws Exception {
+        User secondPlayer = saveUser(UserRole.PLAYER, "parallel-claim-player");
+        additionalPlayers.add(secondPlayer);
+        String reference = "PARALLEL-CLAIM-" + runId;
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return walletService.submitDeposit(new BingoUserPrincipal(player),
+                        new DepositClaimRequest(accountId, new BigDecimal("25.00"), "ETB", reference,
+                                player.getNormalizedPhone(), null, null), UUID.randomUUID().toString());
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return walletService.submitDeposit(new BingoUserPrincipal(secondPlayer),
+                        new DepositClaimRequest(accountId, new BigDecimal("25.00"), "ETB", reference,
+                                secondPlayer.getNormalizedPhone(), null, null), UUID.randomUUID().toString());
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            int successes = 0;
+            for (var submission : List.of(first, second)) {
+                try {
+                    var response = submission.get(30, TimeUnit.SECONDS);
+                    successes++;
+                    depositClaimIds.add(response.body().id());
+                } catch (java.util.concurrent.ExecutionException exception) {
+                    assertTrue(exception.getCause() instanceof ConflictException,
+                            "the losing claim must fail as an ordinary duplicate reference");
+                }
+            }
+            assertEquals(1, successes);
+        }
+        Long claimId = jdbc.queryForObject(
+                "select id from deposit_claims where normalized_telebirr_reference=?", Long.class,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer.canonicalize(reference));
+        assertEquals(1, jdbc.queryForObject("select count(*) from deposit_claims "
+                + "where normalized_telebirr_reference=?", Integer.class,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer.canonicalize(reference)));
+        assertEquals(1, jdbc.queryForObject("select count(*) from deposit_payment_claim_conflicts "
+                + "where normalized_transaction_reference=? and status='OPEN'", Integer.class,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer.canonicalize(reference)));
+        assertThrows(ConflictException.class, () -> depositFinancialService.approve(claimId,
+                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                        DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
     void parsedRecipientSuffixAndTimestampAreSupportingMatchChecks() throws Exception {
         TestGateway gateway = registerGateway();
 
@@ -760,6 +926,33 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void smsMatchedPaymentCannotFundDepositWithoutIndependentVerification() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "SMS-ONLY-POSTING-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("21.00"), accountId, player,
+                player.getNormalizedPhone());
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("21.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("MATCHED", matchingStatus(eventId));
+        assertEquals("COMPLETION_PENDING", depositFinancialService.approve(claimId,
+                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                        DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()).body().status());
+
+        User checker = saveUser(UserRole.ADMIN, "sms-only-checker");
+        additionalPlayers.add(checker);
+        ConflictException rejected = assertThrows(ConflictException.class, () ->
+                depositFinancialService.confirmApproval(claimId, new BingoUserPrincipal(checker),
+                        UUID.randomUUID().toString()));
+        assertEquals("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED", rejected.getCode());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                Integer.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
     void aReversalInvalidatesAnUnverifiedCandidateAndCannotCreditTheWallet() throws Exception {
         TestGateway gateway = registerGateway();
         String reference = "REVERSAL-" + runId;
@@ -776,6 +969,41 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         assertEquals("PAYMENT_REVERSED", eventString(paymentId, "exception_code"));
         assertEquals("PAYMENT_REVERSED", eventString(reversalId, "exception_code"));
         assertEquals("UNVERIFIED", eventString(paymentId, "verification_status"));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
+    void reversalBeforeOriginalPaymentCreatesDurableReviewAndDuplicateDoesNotCreateAnotherReversal() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "REVERSAL-FIRST-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("20.00"), accountId, player,
+                player.getNormalizedPhone());
+        String path = "/api/v1/payment-gateway/devices/" + gateway.device().get("deviceIdentifier").asText()
+                + "/events";
+        String keyId = gateway.device().get("credentialKeyId").asText();
+        String reversalId = UUID.randomUUID().toString();
+        ObjectNode reversal = (ObjectNode) eventNode(reversalId, reference, new BigDecimal("20.00"),
+                player.getNormalizedPhone(), "REVERSAL", "OUTGOING", Instant.now().minusSeconds(5));
+        String reversalBody = objectMapper.writeValueAsString(reversal);
+
+        assertEquals("ACCEPTED", submitSingle(path, reversalBody, gateway.keys(), keyId));
+        assertEquals("PAYMENT_REVERSED", eventString(reversalId, "exception_code"));
+        assertEquals("DUPLICATE", submitSingle(path, reversalBody, gateway.keys(), keyId));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_events
+                where payment_provider='TELEBIRR' and receiving_bank_account_id=?
+                  and normalized_transaction_reference=? and event_kind='REVERSAL'
+                """, Integer.class, accountId,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference)));
+
+        String paymentId = submitGatewayEvent(gateway, reference, new BigDecimal("20.00"),
+                player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        assertEquals("PAYMENT_REVERSED", eventString(paymentId, "exception_code"));
+        assertEquals("PENDING", jdbc.queryForObject(
+                "select status from deposit_claims where id=?", String.class, claimId));
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
                 Integer.class, claimId));

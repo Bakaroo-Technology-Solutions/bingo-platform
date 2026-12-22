@@ -11,6 +11,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPaymentEvidenceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationDiscrepancyResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReportResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
@@ -180,5 +181,11 @@ public class AdminDepositController {
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
     public DepositPostingResponse posting(@PathVariable Long id) {
         return depositFinancialService.getPosting(id);
+    }
+
+    @GetMapping("/verification-discrepancies")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<DepositVerificationDiscrepancyResponse> verificationDiscrepancies() {
+        return depositFinancialService.verificationDiscrepancies();
     }
 }

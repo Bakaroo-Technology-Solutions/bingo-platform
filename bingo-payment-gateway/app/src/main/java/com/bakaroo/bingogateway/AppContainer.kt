@@ -30,6 +30,7 @@ data class GatewayConfig(
     val providerTimezone: String? = null,
     val supportedParserVersion: String? = null,
     val providerConfigurationVersion: Int = 0,
+    val supportedParserVersions: Set<String> = emptySet(),
 ) {
     val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
         && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
@@ -44,6 +45,7 @@ data class GatewayConfig(
         && providerCurrency == "ETB"
         && providerTimezone?.let { runCatching { ZoneId.of(it) }.isSuccess } == true
         && supportedParserVersion == AppContainer.TELEBIRR_PARSER_VERSION
+        && (supportedParserVersions.isEmpty() || supportedParserVersions.contains(supportedParserVersion))
         && providerConfigurationVersion > 0
 
     fun acceptsSmsOriginatingAddress(originatingAddress: String?): Boolean =
@@ -60,11 +62,15 @@ data class GatewayConfig(
             singleSimAuthorized
         }
 
+    fun acceptsSnapshotVersions(assignment: Int, providerConfiguration: Int): Boolean =
+        assignment >= assignmentVersion && providerConfiguration >= providerConfigurationVersion
+
 }
 
 class AppContainer(context: Context) {
     val crypto = CryptoVault()
-    val database: GatewayDatabase = Room.databaseBuilder(context, GatewayDatabase::class.java, "gateway-events.db").build()
+    val database: GatewayDatabase = Room.databaseBuilder(context, GatewayDatabase::class.java, "gateway-events.db")
+        .addMigrations(GatewayDatabase.MIGRATION_1_2).build()
     private val preferences = context.getSharedPreferences("gateway-config", Context.MODE_PRIVATE)
     private val configKey = "encrypted_config_v1"
     private val pendingRotationKey = "encrypted_pending_rotation_v1"
@@ -103,6 +109,9 @@ class AppContainer(context: Context) {
                 it.optString("providerTimezone").takeIf(String::isNotBlank),
                 it.optString("supportedParserVersion").takeIf(String::isNotBlank),
                 it.optInt("providerConfigurationVersion", 0),
+                it.optJSONArray("supportedParserVersions")?.let { versions ->
+                    (0 until versions.length()).map { index -> versions.optString(index) }.toSet()
+                } ?: emptySet(),
             )
             if (!isBackendUrlAllowed(loadedConfig.backendUrl)) {
                 recordDiagnostic("BACKEND_ENVIRONMENT_MISMATCH")
@@ -210,6 +219,75 @@ class AppContainer(context: Context) {
         recordDiagnostic(if (enabled) "PROVIDER_CONFIGURATION_REFRESHED" else "PROVIDER_SMS_INGESTION_DISABLED")
     }
 
+    /** Persist authenticated assignment and provider settings in one encrypted preference write. */
+    fun applyServerSnapshot(
+        assignmentVersion: Int,
+        paymentProvider: String,
+        receivingBankAccountId: Long,
+        receivingSubscriptionId: Long?,
+        singleSimAuthorized: Boolean,
+        enabled: Boolean,
+        authorizedSmsSenderIdentifiers: List<String>,
+        currency: String,
+        providerTimezone: String,
+        selectedParserVersion: String,
+        supportedParserVersions: List<String>,
+        configurationVersion: Int,
+    ) {
+        val current = config() ?: return
+        require(current.acceptsSnapshotVersions(assignmentVersion, configurationVersion)) {
+            "Stale gateway configuration response"
+        }
+        require(paymentProvider.equals("TELEBIRR", ignoreCase = true) && receivingBankAccountId > 0L
+            && (receivingSubscriptionId == null || receivingSubscriptionId >= 0L)) {
+            "Invalid receiving assignment response"
+        }
+        val senders = authorizedSmsSenderIdentifiers.mapNotNull(::normalizeSender).toSet()
+        val compatibleParsers = supportedParserVersions.toSet()
+        require(senders.size == authorizedSmsSenderIdentifiers.size && (!enabled || senders.isNotEmpty())) {
+            "Invalid provider sender configuration"
+        }
+        require(currency == "ETB" && selectedParserVersion == TELEBIRR_PARSER_VERSION
+            && compatibleParsers.contains(TELEBIRR_PARSER_VERSION)) {
+            recordDiagnostic("UNSUPPORTED_PARSER_VERSION")
+            throw IllegalArgumentException("Unsupported gateway parser configuration")
+        }
+        require(providerTimezone == "Africa/Addis_Ababa") {
+            recordDiagnostic("PROVIDER_TIMEZONE_UNSUPPORTED")
+            throw IllegalArgumentException("Unsupported Telebirr provider timezone")
+        }
+        if (assignmentVersion == current.assignmentVersion && current.assignmentVersion > 0) {
+            require(paymentProvider == current.paymentProvider
+                && receivingBankAccountId == current.receivingBankAccountId
+                && receivingSubscriptionId == current.authorizedSubscriptionId
+                && singleSimAuthorized == current.singleSimAuthorized) {
+                "Assignment changed without a new version"
+            }
+        }
+        if (configurationVersion == current.providerConfigurationVersion && configurationVersion > 0) {
+            require(enabled == current.providerEnabled && senders == current.allowedSenderIds
+                && currency == current.providerCurrency && providerTimezone == current.providerTimezone
+                && selectedParserVersion == current.supportedParserVersion) {
+                "Provider settings changed without a new version"
+            }
+        }
+        persistConfig(current.copy(
+            paymentProvider = paymentProvider,
+            receivingBankAccountId = receivingBankAccountId,
+            authorizedSubscriptionId = receivingSubscriptionId,
+            singleSimAuthorized = singleSimAuthorized,
+            assignmentVersion = assignmentVersion,
+            providerEnabled = enabled,
+            allowedSenderIds = senders,
+            providerCurrency = currency,
+            providerTimezone = providerTimezone,
+            supportedParserVersion = selectedParserVersion,
+            supportedParserVersions = compatibleParsers,
+            providerConfigurationVersion = configurationVersion,
+        ))
+        recordDiagnostic(if (enabled) "GATEWAY_CONFIGURATION_REFRESHED" else "PROVIDER_INGESTION_PAUSED")
+    }
+
     fun markCredentialRevoked() {
         config()?.let { current ->
             current.signingKeyAlias.takeIf(String::isNotBlank)?.let(crypto::deleteSigningKey)
@@ -273,6 +351,22 @@ class AppContainer(context: Context) {
 
     fun lastDiagnostic(): String? = preferences.getString("last_safe_diagnostic", null)
 
+    @Synchronized
+    fun recordUnsupportedReversalMessage() {
+        val count = preferences.getInt("unsupported_reversal_pending_count", 0)
+        preferences.edit { putInt("unsupported_reversal_pending_count", (count + 1).coerceAtMost(100_000)) }
+    }
+
+    @Synchronized
+    fun pendingUnsupportedReversalCount(): Int =
+        preferences.getInt("unsupported_reversal_pending_count", 0)
+
+    @Synchronized
+    fun acknowledgeUnsupportedReversalCount(reported: Int) {
+        val current = preferences.getInt("unsupported_reversal_pending_count", 0)
+        preferences.edit { putInt("unsupported_reversal_pending_count", (current - reported).coerceAtLeast(0)) }
+    }
+
     fun recordSuccessfulSync(atUtc: Long = System.currentTimeMillis()) {
         preferences.edit { putLong("last_successful_sync_utc", atUtc) }
     }
@@ -306,6 +400,7 @@ class AppContainer(context: Context) {
             .put("providerTimezone", config.providerTimezone)
             .put("supportedParserVersion", config.supportedParserVersion)
             .put("providerConfigurationVersion", config.providerConfigurationVersion)
+            .put("supportedParserVersions", JSONArray().apply { config.supportedParserVersions.sorted().forEach { put(it) } })
             .toString()
             .toByteArray(Charsets.UTF_8)
         preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }
@@ -320,7 +415,7 @@ class AppContainer(context: Context) {
                 && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
 
-        const val TELEBIRR_PARSER_VERSION = "telebirr-incoming-template-v2"
+        const val TELEBIRR_PARSER_VERSION = "telebirr-incoming-template-v3"
 
         fun isBackendUrlAllowed(candidate: String): Boolean {
             val normalized = runCatching {

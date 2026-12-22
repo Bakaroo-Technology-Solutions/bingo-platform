@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,37 +13,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentGatewayHealthMonitor {
     private final JdbcTemplate jdbc;
-    private final Duration heartbeatTimeout;
-    private final Duration extendedOfflineTimeout;
-    private final long growingQueueThreshold;
-    private final long processingBacklogThreshold;
-    private final Duration processingBacklogAge;
-
-    public PaymentGatewayHealthMonitor(JdbcTemplate jdbc,
-            @Value("${app.payment-gateway.heartbeat-timeout-seconds:300}") long heartbeatTimeoutSeconds,
-            @Value("${app.payment-gateway.extended-offline-timeout-seconds:3600}") long extendedOfflineSeconds,
-            @Value("${app.payment-gateway.growing-queue-threshold:100}") long growingQueueThreshold,
-            @Value("${app.payment-gateway.processing-backlog-threshold:50}") long processingBacklogThreshold,
-            @Value("${app.payment-gateway.processing-backlog-age-seconds:300}") long processingBacklogAgeSeconds) {
-        if (heartbeatTimeoutSeconds < 30 || extendedOfflineSeconds < heartbeatTimeoutSeconds
-                || growingQueueThreshold < 1 || processingBacklogThreshold < 1 || processingBacklogAgeSeconds < 1) {
-            throw new IllegalStateException("Payment gateway health thresholds are invalid");
-        }
+    private final PaymentGatewayHealthSettingsService settings;
+    private final PaymentGatewayHealthPolicy policy;
+    public PaymentGatewayHealthMonitor(JdbcTemplate jdbc, PaymentGatewayHealthSettingsService settings,
+            PaymentGatewayHealthPolicy policy) {
         this.jdbc = jdbc;
-        this.heartbeatTimeout = Duration.ofSeconds(heartbeatTimeoutSeconds);
-        this.extendedOfflineTimeout = Duration.ofSeconds(extendedOfflineSeconds);
-        this.growingQueueThreshold = growingQueueThreshold;
-        this.processingBacklogThreshold = processingBacklogThreshold;
-        this.processingBacklogAge = Duration.ofSeconds(processingBacklogAgeSeconds);
+        this.settings = settings;
+        this.policy = policy;
     }
 
     @Transactional
     public int refresh() {
         Instant now = Instant.now();
+        var timing = settings.get();
         Set<String> activeAlerts = new HashSet<>();
         List<DeviceHealth> devices = jdbc.query("""
                 select d.id, d.last_heartbeat_at, d.last_successful_event_delivery_at,
-                       d.pending_event_count as reported_pending_count,
+                       d.pending_event_count as reported_pending_count, d.sms_permission_available,
+                       d.unsupported_reversal_count,
                        (select count(*) from payment_gateway_matching_outbox o
                         join payment_gateway_events e on e.id=o.payment_event_id
                         where e.gateway_device_id=d.id and o.status in ('PENDING','RETRY')) as pending_count
@@ -56,30 +42,48 @@ public class PaymentGatewayHealthMonitor {
                         : row.getTimestamp("last_heartbeat_at").toInstant(),
                 row.getTimestamp("last_successful_event_delivery_at") == null ? null
                         : row.getTimestamp("last_successful_event_delivery_at").toInstant(),
-                row.getLong("reported_pending_count"), row.getLong("pending_count")));
+                row.getLong("reported_pending_count"), row.getLong("pending_count"),
+                row.getInt("unsupported_reversal_count"),
+                (Boolean) row.getObject("sms_permission_available")));
         int observed = 0;
         for (DeviceHealth device : devices) {
-            Duration offline = device.lastHeartbeat() == null
-                    ? null : Duration.between(device.lastHeartbeat(), now);
-            if (offline == null || offline.compareTo(heartbeatTimeout) > 0) {
+            String state = policy.connectivity("ACTIVE", device.lastHeartbeat(), now,
+                    timing.staleAfterMinutes(), timing.offlineAfterMinutes());
+            if ("STALE".equals(state)) {
+                upsert("HEARTBEAT_STALE", device.id());
+                activeAlerts.add(subject("HEARTBEAT_STALE", device.id()));
+                observed++;
+            }
+            if ("OFFLINE".equals(state)) {
                 upsert("HEARTBEAT_MISSING", device.id());
                 activeAlerts.add(subject("HEARTBEAT_MISSING", device.id()));
                 observed++;
             }
-            if (offline == null || offline.compareTo(extendedOfflineTimeout) > 0) {
+            if (policy.extendedOffline(device.lastHeartbeat(), now, timing.extendedOfflineAfterMinutes())) {
                 upsert("EXTENDED_OFFLINE", device.id());
                 activeAlerts.add(subject("EXTENDED_OFFLINE", device.id()));
                 observed++;
             }
-            if (Math.max(device.reportedPendingCount(), device.pendingCount()) >= growingQueueThreshold) {
+            if (Math.max(device.reportedPendingCount(), device.pendingCount()) >= timing.queuedEventAlertThreshold()) {
                 upsert("DEVICE_QUEUE_GROWING", device.id());
                 activeAlerts.add(subject("DEVICE_QUEUE_GROWING", device.id()));
                 observed++;
             }
             if (device.reportedPendingCount() > 0 && (device.lastSuccessfulDelivery() == null
-                    || Duration.between(device.lastSuccessfulDelivery(), now).compareTo(extendedOfflineTimeout) > 0)) {
+                    || Duration.between(device.lastSuccessfulDelivery(), now)
+                            .compareTo(Duration.ofMinutes(timing.uploadStalledAfterMinutes())) > 0)) {
                 upsert("MESSAGE_DELIVERY_STALLED", device.id());
                 activeAlerts.add(subject("MESSAGE_DELIVERY_STALLED", device.id()));
+                observed++;
+            }
+            if (Boolean.FALSE.equals(device.smsPermissionAvailable())) {
+                upsert("SMS_PERMISSION_UNAVAILABLE", device.id());
+                activeAlerts.add(subject("SMS_PERMISSION_UNAVAILABLE", device.id()));
+                observed++;
+            }
+            if (device.unsupportedReversalCount() > 0) {
+                upsert("UNSUPPORTED_REVERSAL_MESSAGES", device.id());
+                activeAlerts.add(subject("UNSUPPORTED_REVERSAL_MESSAGES", device.id()));
                 observed++;
             }
         }
@@ -90,12 +94,12 @@ public class PaymentGatewayHealthMonitor {
         addGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG", """
                 select count(*) from payment_gateway_matching_outbox
                 where status in ('PENDING','RETRY') and available_at<=utc_timestamp(6)
-                """, processingBacklogThreshold, activeAlerts);
+                """, timing.processingBacklogThreshold(), activeAlerts);
         addGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG_AGE", """
                 select count(*) from payment_gateway_matching_outbox
                 where status in ('PENDING','RETRY')
                   and available_at<=timestampadd(SECOND, ?, utc_timestamp(6))
-                """, 1, activeAlerts, processingBacklogAge.negated().toSeconds());
+                """, 1, activeAlerts, -timing.processingBacklogAgeSeconds());
         addGlobalAlert("MATCHING_FAILURES", "MATCHING_FAILURES", """
                 select count(*) from payment_gateway_matching_outbox where status='FAILED'
                 """, 1, activeAlerts);
@@ -167,7 +171,8 @@ public class PaymentGatewayHealthMonitor {
     }
 
     private record DeviceHealth(long id, Instant lastHeartbeat, Instant lastSuccessfulDelivery,
-            long reportedPendingCount, long pendingCount) {
+            long reportedPendingCount, long pendingCount, int unsupportedReversalCount,
+            Boolean smsPermissionAvailable) {
     }
 
     private record OpenAlert(long id, String type, String subjectKey) {

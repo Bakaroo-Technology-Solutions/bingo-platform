@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositPostingResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationDiscrepancyResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementEntryResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReceivingAccountRemediationRequest;
@@ -88,6 +89,7 @@ public class DepositFinancialService {
     private final DepositBankAccountService depositBankAccountService;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final PaymentGatewayReferenceLockService referenceLocks;
 
     public DepositFinancialService(JdbcTemplate jdbc,
             DepositClaimRepository claims,
@@ -106,6 +108,7 @@ public class DepositFinancialService {
             DepositBankAccountService depositBankAccountService,
             FinancialLedgerService financialLedgerService,
             NotificationEventService notificationEvents,
+            PaymentGatewayReferenceLockService referenceLocks,
             @Value("${app.wallet.deposit-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.claims = claims;
@@ -124,6 +127,7 @@ public class DepositFinancialService {
         this.depositBankAccountService = depositBankAccountService;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.referenceLocks = referenceLocks;
         this.simulationEnabled = simulationEnabled;
         simulationGuard.validateConfiguration(simulationEnabled, "Player deposit");
     }
@@ -313,16 +317,78 @@ public class DepositFinancialService {
     }
 
     private void requireNoOpenPaymentGatewayReview(Long depositId) {
-        Integer openReviews = jdbc.queryForObject("""
-                select (select count(*) from payment_gateway_exceptions
-                        where deposit_claim_id=? and status='OPEN')
-                     + (select count(*) from deposit_payment_claim_conflicts
-                        where existing_deposit_claim_id=? and status='OPEN')
-                """, Integer.class, depositId, depositId);
-        if (openReviews != null && openReviews > 0) {
+        int openReviews = jdbc.query("select id from payment_gateway_exceptions where deposit_claim_id=? "
+                + "and status='OPEN' for update", (rs, row) -> rs.getLong(1), depositId).size();
+        openReviews += jdbc.query("select id from deposit_payment_claim_conflicts where existing_deposit_claim_id=? "
+                + "and status='OPEN' for update", (rs, row) -> rs.getLong(1), depositId).size();
+        openReviews += jdbc.query("""
+                select e.id from deposit_payment_matches m
+                join payment_gateway_exceptions e on e.payment_event_id=m.payment_event_id
+                where m.deposit_claim_id=? and e.status='OPEN' for update
+                """, (rs, row) -> rs.getLong(1), depositId).size();
+        if (openReviews > 0) {
             throw new ConflictException("DEPOSIT_PAYMENT_REVIEW_REQUIRED",
                     "Open payment or competing-claim evidence must be resolved before financial review");
         }
+    }
+
+    private PostingEvidence requireEligiblePostingEvidence(DepositClaim claim, User approver) {
+        if (claim.getReceivingBankAccountId() == null) {
+            throw new ConflictException("DEPOSIT_VERIFICATION_REQUIRED",
+                    "An assigned receiving account and independently verified settled payment are required");
+        }
+        depositBankAccountService.requireConfigured(claim.getReceivingBankAccountId(), claim.getCurrency());
+        PostingEvidence evidence = jdbc.query("""
+                select v.id verification_attempt_id, v.reviewer_user_id verifier_user_id,
+                       v.outcome, v.evidence_source, coalesce(v.verified_at, v.created_at) verified_at,
+                       s.id statement_entry_id, s.receiving_bank_account_id, s.transaction_reference,
+                       s.amount, s.currency, s.settlement_state, s.source statement_source,
+                       s.synthetic, s.recorded_by_user_id, s.transaction_date
+                from deposit_verification_attempts v
+                left join deposit_bank_statement_entries s on s.id=v.statement_entry_id
+                where v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
+                order by v.id desc limit 1 for update
+                """, rs -> rs.next() ? new PostingEvidence(rs.getLong("verification_attempt_id"),
+                    rs.getLong("verifier_user_id"), nullableLong(rs, "statement_entry_id"),
+                    nullableLong(rs, "receiving_bank_account_id"), rs.getString("transaction_reference"),
+                    rs.getBigDecimal("amount"), rs.getString("currency"), rs.getString("settlement_state"),
+                    rs.getString("statement_source"), rs.getBoolean("synthetic"),
+                    nullableLong(rs, "recorded_by_user_id"), rs.getDate("transaction_date") == null ? null
+                            : rs.getDate("transaction_date").toLocalDate(), rs.getString("outcome"),
+                    rs.getString("evidence_source"), rs.getTimestamp("verified_at")) : null, claim.getId());
+        if (evidence == null || evidence.statementEntryId() == null || !"MATCHED".equals(evidence.outcome())
+                || evidence.verifiedAt() == null
+                || !claim.getReceivingBankAccountId().equals(evidence.receivingAccountId())
+                || !claim.getNormalizedTelebirrReference().equals(referenceNormalizer.normalize(evidence.reference()))
+                || evidence.amount() == null
+                || MoneyValues.money(claim.getSubmittedCashAmount()).compareTo(MoneyValues.money(evidence.amount())) != 0
+                || !claim.getCurrency().equals(evidence.currency())
+                || !"SETTLED".equals(evidence.settlementState())
+                || evidence.transactionDate().isAfter(LocalDate.now(java.time.ZoneOffset.UTC))
+                || evidence.statementRecordedByUserId().equals(evidence.verifierUserId())
+                || evidence.statementRecordedByUserId().equals(approver.getId())
+                || evidence.verifierUserId().equals(approver.getId())
+                || hasAcceptedReversal("TELEBIRR", evidence.receivingAccountId(),
+                        referenceNormalizer.normalize(evidence.reference()))
+                || (evidence.synthetic() && (!simulationEnabled || !SYNTHETIC_SOURCE.equals(evidence.source())
+                        || !SYNTHETIC_SOURCE.equals(evidence.evidenceSource())))
+                || (!evidence.synthetic() && (!"BANK_STATEMENT_RECONCILIATION".equals(evidence.source())
+                        || !"BANK_STATEMENT_RECONCILIATION".equals(evidence.evidenceSource())))) {
+            throw new ConflictException("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED",
+                    "A current, exact, settled statement verification is required before wallet posting");
+        }
+        User verifier = users.findById(evidence.verifierUserId())
+                .orElseThrow(() -> new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
+                        "The verifying user is no longer authorized"));
+        if (!verifier.isActive() || !(verifier.hasRole(UserRole.SUPPORT) || verifier.hasRole(UserRole.ADMIN))
+                || verifier.getId().equals(approver.getId())
+                || !verifier.getId().equals(claim.getVerifiedBy() == null ? null : claim.getVerifiedBy().getId())
+                || claim.getVerifiedAt() == null
+                || claim.getVerifiedAt().isBefore(evidence.verifiedAt().toInstant())) {
+            throw new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
+                    "The verification record must retain its authorized verifier and current success state");
+        }
+        return evidence;
     }
 
     private DepositVerificationResponse verifyOnce(Long depositId, User verifier,
@@ -456,6 +522,7 @@ public class DepositFinancialService {
                     "Choose a reason for approving the deposit");
         }
         String normalizedPaymentReference = referenceNormalizer.normalize(request.paymentReference());
+        referenceLocks.lock(normalizedPaymentReference);
         String path = "/api/v1/admin/deposits/" + depositId + "/approve";
         String requestHash = requestHashService.hash("POST", path, request);
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-APPROVAL-" + depositId)
@@ -514,6 +581,10 @@ public class DepositFinancialService {
         String requestHash = requestHashService.hash("POST", path, Map.of());
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-" + depositId)
                 .getBytes(StandardCharsets.UTF_8)).toString();
+        String claimReference = claims.findById(depositId)
+                .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"))
+                .getNormalizedTelebirrReference();
+        referenceLocks.lock(claimReference);
         return idempotencyService.execute(checker.getId(), idempotencyKey, requestHash, operationId,
                 HttpStatus.OK.value(), DepositClaimResponse.class, () -> {
                     DepositClaim claim = claims.findByIdForUpdate(depositId)
@@ -541,6 +612,7 @@ public class DepositFinancialService {
                         throw new ConflictException("DEPOSIT_SEPARATION_OF_DUTIES_REQUIRED",
                                 "A different administrator must confirm the approval");
                     }
+                    PostingEvidence evidence = requireEligiblePostingEvidence(claim, checker);
                     if (claim.getApprovalPaymentReference() == null
                             || !claim.getNormalizedTelebirrReference().equals(
                                     referenceNormalizer.normalize(claim.getApprovalPaymentReference()))
@@ -578,12 +650,14 @@ public class DepositFinancialService {
                     Long paymentEventId = findReservedPaymentEventForPosting(claim);
                     jdbc.update("""
                             insert into deposit_accounting_journals
-                            (deposit_claim_id, payment_event_id, posting_reference, currency, simulated,
-                             statement_recorded_by_user_id,
-                             player_reference_match, verifier_user_id, approver_user_id, created_at)
-                            values (?, ?, ?, 'ETB', false, null, true, ?, ?, ?)
-                            """, depositId, paymentEventId, postingReference, maker.getId(), checker.getId(),
-                            Timestamp.from(now));
+                            (deposit_claim_id, payment_event_id, verification_attempt_id, posting_reference,
+                             currency, simulated, statement_recorded_by_user_id, player_reference_match,
+                             verifier_user_id, approver_user_id, approval_maker_user_id,
+                             evidence_policy_version, created_at)
+                            values (?, ?, ?, ?, 'ETB', ?, ?, false, ?, ?, ?, 1, ?)
+                            """, depositId, paymentEventId, evidence.verificationAttemptId(), postingReference,
+                            evidence.synthetic(), evidence.statementRecordedByUserId(), evidence.verifierUserId(),
+                            checker.getId(), maker.getId(), Timestamp.from(now));
                     Long journalId = jdbc.queryForObject("select last_insert_id()", Long.class);
                     jdbc.update("""
                             insert into deposit_accounting_journal_lines
@@ -599,7 +673,7 @@ public class DepositFinancialService {
                             postingReference,
                             "ETB",
                             "Verified player deposit",
-                            simulationEnabled,
+                            evidence.synthetic(),
                             checker.getId(),
                             null,
                             now,
@@ -613,7 +687,7 @@ public class DepositFinancialService {
                             wallet.getPromotionalBalance(), wallet.getPromotionalBalance(), wallet.getCurrency(),
                             "DEPOSIT_CLAIM", claim.getId(), "Deposit from "
                                     + paymentProvider.currentInstructions().providerName(),
-                            "{\"journalId\":" + journalId + ",\"simulated\":false}", now));
+                            "{\"journalId\":" + journalId + ",\"simulated\":" + evidence.synthetic() + "}", now));
                     signupRewardService.grantWalletCreditReward(claim.getPlayer());
                     signupRewardService.releaseEligibleSignupRewards(claim.getPlayer());
                     claim.confirmApproval(checker, now);
@@ -621,7 +695,11 @@ public class DepositFinancialService {
                     auditLogService.record(checker, "PLAYER_DEPOSIT_APPROVED", "DEPOSIT_CLAIM", depositId,
                             claim.getApprovalReason().name(), operationId,
                             Map.of("approvalMakerUserId", maker.getId(), "approvalReason",
-                                    claim.getApprovalReason().name(), "postingReference", postingReference));
+                                    claim.getApprovalReason().name(), "postingReference", postingReference,
+                                    "verifierUserId", evidence.verifierUserId(),
+                                    "statementRecordedByUserId", evidence.statementRecordedByUserId(),
+                                    "verificationAttemptId", evidence.verificationAttemptId(),
+                                    "approverUserId", checker.getId()));
                     enqueueDepositNotification(claim, "DEPOSIT_APPROVED", "deposit:" + depositId + ":approved",
                             NotificationPriority.HIGH, Map.of("amount", amount, "currency", claim.getCurrency()));
                     return walletService.getAdminDeposit(depositId, principal);
@@ -755,11 +833,73 @@ public class DepositFinancialService {
     public DepositPostingResponse getPosting(Long depositId) {
         return jdbc.query("""
                 select id, deposit_claim_id, posting_reference, currency, simulated, verifier_user_id,
-                       approver_user_id, created_at
+                       approver_user_id, approval_maker_user_id, statement_recorded_by_user_id,
+                       verification_attempt_id, created_at
                 from deposit_accounting_journals where deposit_claim_id=?
                 """, (rs, row) -> posting(rs), depositId).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_POSTING_NOT_FOUND",
                         "No financial posting exists for this deposit"));
+    }
+
+    @Transactional(readOnly = true)
+    public List<DepositVerificationDiscrepancyResponse> verificationDiscrepancies() {
+        return jdbc.query("""
+                select c.id deposit_claim_id, j.id journal_id, c.normalized_telebirr_reference,
+                       c.submitted_cash_amount, c.currency,
+                       case
+                         when j.id is null then 'APPROVED_WITHOUT_JOURNAL'
+                         when j.player_reference_match=true then 'PLAYER_REFERENCE_ONLY_JOURNAL'
+                         when v.id is null or v.outcome<>'MATCHED' then 'MISSING_SUCCESSFUL_VERIFICATION'
+                         when s.id is null then 'MISSING_STATEMENT_EVIDENCE'
+                         when s.receiving_bank_account_id<>c.receiving_bank_account_id then 'RECEIVING_ACCOUNT_MISMATCH'
+                         when s.transaction_reference<>c.normalized_telebirr_reference then 'REFERENCE_MISMATCH'
+                         when s.amount<>c.submitted_cash_amount or s.currency<>c.currency then 'AMOUNT_OR_CURRENCY_MISMATCH'
+                         when s.settlement_state<>'SETTLED' then 'PAYMENT_NOT_SETTLED'
+                         when exists (select 1 from payment_gateway_events e
+                           where e.payment_provider='TELEBIRR'
+                             and e.receiving_bank_account_id=s.receiving_bank_account_id
+                             and e.normalized_transaction_reference=s.transaction_reference
+                             and e.event_kind='REVERSAL' and e.ingestion_status='ACCEPTED') then 'PAYMENT_REVERSED'
+                         when j.approval_maker_user_id is null then 'MISSING_APPROVAL_MAKER'
+                         when v.reviewer_user_id is null or v.reviewer_user_id<>j.verifier_user_id then 'VERIFIER_ATTRIBUTION_MISMATCH'
+                         when not exists (select 1 from users u join user_roles ur on ur.user_id=u.id
+                           where u.id=j.verifier_user_id and u.status='ACTIVE' and ur.role in ('SUPPORT','ADMIN'))
+                              then 'VERIFIER_NO_LONGER_AUTHORIZED'
+                         when not (j.approval_maker_user_id <=> c.approval_maker_user_id) then 'APPROVAL_MAKER_MISMATCH'
+                         when s.recorded_by_user_id=j.verifier_user_id or s.recorded_by_user_id=j.approver_user_id
+                              or j.verifier_user_id=j.approver_user_id then 'SEPARATION_OF_DUTIES_FAILURE'
+                         when j.evidence_policy_version=0 then 'HISTORICAL_EVIDENCE_NOT_ATTESTED'
+                         else 'VERIFICATION_POLICY_REVIEW_REQUIRED'
+                       end discrepancy
+                from deposit_claims c
+                left join deposit_accounting_journals j on j.deposit_claim_id=c.id
+                left join deposit_verification_attempts v on v.id=j.verification_attempt_id
+                left join deposit_bank_statement_entries s on s.id=v.statement_entry_id
+                where c.status='APPROVED' and (
+                    j.id is null or j.evidence_policy_version=0 or j.player_reference_match=true
+                    or v.id is null or v.outcome<>'MATCHED' or s.id is null
+                    or s.receiving_bank_account_id<>c.receiving_bank_account_id
+                    or s.transaction_reference<>c.normalized_telebirr_reference
+                    or s.amount<>c.submitted_cash_amount or s.currency<>c.currency
+                    or s.settlement_state<>'SETTLED'
+                    or j.approval_maker_user_id is null
+                    or v.reviewer_user_id is null or v.reviewer_user_id<>j.verifier_user_id
+                    or not exists (select 1 from users u join user_roles ur on ur.user_id=u.id
+                      where u.id=j.verifier_user_id and u.status='ACTIVE' and ur.role in ('SUPPORT','ADMIN'))
+                    or not (j.approval_maker_user_id <=> c.approval_maker_user_id)
+                    or exists (select 1 from payment_gateway_events e
+                      where e.payment_provider='TELEBIRR'
+                        and e.receiving_bank_account_id=s.receiving_bank_account_id
+                        and e.normalized_transaction_reference=s.transaction_reference
+                        and e.event_kind='REVERSAL' and e.ingestion_status='ACCEPTED')
+                    or s.recorded_by_user_id=j.verifier_user_id or s.recorded_by_user_id=j.approver_user_id
+                    or j.verifier_user_id=j.approver_user_id
+                )
+                order by c.id
+                """, (rs, row) -> new DepositVerificationDiscrepancyResponse(rs.getLong("deposit_claim_id"),
+                    nullableLong(rs, "journal_id"), maskReference(rs.getString("normalized_telebirr_reference")),
+                    rs.getBigDecimal("submitted_cash_amount"), rs.getString("currency"),
+                    rs.getString("discrepancy")));
     }
 
     private String matchOutcome(DepositClaim claim, BankStatement statement) {
@@ -794,14 +934,16 @@ public class DepositFinancialService {
 
     private long insertVerification(Long depositId, Long verifierId, String outcome, Long statementEntryId,
             String evidenceSource) {
+        Instant verifiedAt = "MATCHED".equals(outcome) ? Instant.now() : null;
         jdbc.update("""
                 insert into deposit_verification_attempts
                 (deposit_claim_id, statement_entry_id, reviewer_user_id, outcome, exception_reason,
-                 evidence_source, created_at)
-                values (?, ?, ?, ?, ?, ?, ?)
+                 evidence_source, created_at, verified_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
                 """, depositId, statementEntryId, verifierId, outcome, "MATCHED".equals(outcome) ? null : outcome,
                 evidenceSource,
-                Timestamp.from(Instant.now()));
+                Timestamp.from(verifiedAt == null ? Instant.now() : verifiedAt),
+                verifiedAt == null ? null : Timestamp.from(verifiedAt));
         return jdbc.queryForObject("select last_insert_id()", Long.class);
     }
 
@@ -915,6 +1057,8 @@ public class DepositFinancialService {
         return new DepositPostingResponse(journalId, rs.getLong("deposit_claim_id"),
                 rs.getString("posting_reference"), rs.getString("currency"), rs.getBoolean("simulated"),
                 balanceBefore, balanceAfter, rs.getLong("verifier_user_id"), rs.getLong("approver_user_id"),
+                nullableLong(rs, "approval_maker_user_id"), nullableLong(rs, "statement_recorded_by_user_id"),
+                nullableLong(rs, "verification_attempt_id"),
                 rs.getTimestamp("created_at").toInstant(), lines);
     }
 
@@ -947,7 +1091,7 @@ public class DepositFinancialService {
                 select id, payment_provider, receiving_bank_account_id, normalized_transaction_reference,
                        event_kind, transaction_direction, amount, currency, matching_status,
                        verification_status, settlement_status
-                from payment_gateway_events where id=?
+                from payment_gateway_events where id=? for update
                 """, rs -> rs.next() ? new ReservedPayment(
                 rs.getLong("id"), rs.getString("payment_provider"), rs.getLong("receiving_bank_account_id"),
                 rs.getString("normalized_transaction_reference"), rs.getString("event_kind"),
@@ -980,7 +1124,7 @@ public class DepositFinancialService {
                 where payment_provider=? and receiving_bank_account_id=?
                   and normalized_transaction_reference=? and event_kind='REVERSAL'
                   and ingestion_status='ACCEPTED'
-                order by id limit 1
+                order by id limit 1 for update
                 """, (rs, row) -> rs.getLong(1), provider, receivingAccountId, normalizedReference).isEmpty();
     }
 
@@ -1008,6 +1152,7 @@ public class DepositFinancialService {
                         where v.deposit_claim_id=? and v.outcome='MATCHED'
                         order by v.id desc limit 1
                         """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId()),
+                hasSufficientVerificationEvidence(claim),
                 new PaymentInstructionsResponse(instructions.providerName(), instructions.businessAccount(),
                         instructions.paymentInstructions(), instructions.currency()),
                 claim.getApprovalPaymentReference() == null ? null : maskReference(claim.getApprovalPaymentReference()),
@@ -1015,6 +1160,33 @@ public class DepositFinancialService {
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
                 claim.getApprovalSubmittedAt(), null, claim.getSubmissionMethod().name(),
                 claim.getRecipientAccountSuffix(), claim.getPlayerTransactionAt());
+    }
+
+    private boolean hasSufficientVerificationEvidence(DepositClaim claim) {
+        Long verifierId = jdbc.query("""
+                select v.reviewer_user_id
+                from deposit_verification_attempts v
+                join deposit_bank_statement_entries s on s.id=v.statement_entry_id
+                where v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
+                  and v.outcome='MATCHED' and s.settlement_state='SETTLED'
+                  and s.receiving_bank_account_id=? and s.transaction_reference=?
+                  and s.amount=? and s.currency=?
+                  and s.recorded_by_user_id<>v.reviewer_user_id
+                  and (s.synthetic=false or ?=true)
+                  and ((s.synthetic=false and s.source='BANK_STATEMENT_RECONCILIATION'
+                        and v.evidence_source='BANK_STATEMENT_RECONCILIATION')
+                    or (s.synthetic=true and s.source=? and v.evidence_source=?))
+                  and not exists (select 1 from payment_gateway_events e
+                    where e.payment_provider='TELEBIRR' and e.receiving_bank_account_id=s.receiving_bank_account_id
+                      and e.normalized_transaction_reference=s.transaction_reference
+                      and e.event_kind='REVERSAL' and e.ingestion_status='ACCEPTED')
+                """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId(), claim.getReceivingBankAccountId(),
+                claim.getNormalizedTelebirrReference(), claim.getSubmittedCashAmount(), claim.getCurrency(),
+                simulationEnabled, SYNTHETIC_SOURCE, SYNTHETIC_SOURCE);
+        if (verifierId == null || claim.getVerifiedBy() == null
+                || !verifierId.equals(claim.getVerifiedBy().getId()) || claim.getVerifiedAt() == null) return false;
+        return users.findById(verifierId).filter(User::isActive)
+                .map(user -> user.hasRole(UserRole.SUPPORT) || user.hasRole(UserRole.ADMIN)).orElse(false);
     }
 
     private DepositStatementEntryResponse statementEntryResponse(BankStatement statement, boolean revealReference) {
@@ -1054,5 +1226,10 @@ public class DepositFinancialService {
     private record ReservedPayment(Long id, String provider, Long receivingAccountId, String normalizedReference,
             String eventKind, String direction, BigDecimal amount, String currency, String matchingStatus,
             String verificationStatus, String settlementStatus) { }
+
+    private record PostingEvidence(Long verificationAttemptId, Long verifierUserId, Long statementEntryId,
+            Long receivingAccountId, String reference, BigDecimal amount, String currency, String settlementState,
+            String source, boolean synthetic, Long statementRecordedByUserId, LocalDate transactionDate, String outcome,
+            String evidenceSource, Timestamp verifiedAt) { }
 
 }

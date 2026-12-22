@@ -77,11 +77,16 @@ public class PaymentGatewayRequestAuthenticationService {
                 && device.previousKeyId() != null
                 && now.isBefore(device.previousExpiresAt())
                 && MessageDigest.isEqual(bytes(device.previousKeyId()), bytes(keyId));
-        if (device == null || !"ACTIVE".equals(device.status())
-                || (!currentCredential && !recoverableRotation)
+        if (device == null || (!currentCredential && !recoverableRotation)
                 || !verify(currentCredential ? device.publicKey() : device.previousPublicKey(),
                         signatureHeader, canonicalRequest)) {
             throw rejected(HttpStatus.UNAUTHORIZED, "GATEWAY_AUTHENTICATION_FAILED");
+        }
+        if ("REVOKED".equals(device.status())) {
+            throw rejected(HttpStatus.UNAUTHORIZED, "GATEWAY_DEVICE_REVOKED");
+        }
+        if (!"ACTIVE".equals(device.status())) {
+            throw rejected(HttpStatus.FORBIDDEN, "GATEWAY_DEVICE_SUSPENDED");
         }
 
         try {

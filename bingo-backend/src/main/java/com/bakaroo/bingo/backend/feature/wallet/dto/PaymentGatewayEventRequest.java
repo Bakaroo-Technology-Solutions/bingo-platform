@@ -18,7 +18,7 @@ public record PaymentGatewayEventRequest(
         @NotBlank @Pattern(regexp = "UNVERIFIED") String verificationStatus,
         @NotBlank @Pattern(regexp = "PAYMENT|REVERSAL") String eventKind,
         @NotBlank @Size(max = 120) String providerTransactionReference,
-        @NotBlank @Pattern(regexp = "[A-Z0-9._-]{1,120}") String normalizedTransactionReference,
+        @NotBlank @Pattern(regexp = "[A-Z0-9]{1,120}") String normalizedTransactionReference,
         @NotNull @DecimalMin(value = "0.01") @Digits(integer = 17, fraction = 2) BigDecimal amount,
         @NotBlank @Pattern(regexp = "ETB") String currency,
         @NotBlank @Pattern(regexp = "INCOMING|OUTGOING|UNKNOWN") String transactionDirection,
@@ -27,7 +27,9 @@ public record PaymentGatewayEventRequest(
         @NotNull Instant smsReceivedTimestamp,
         @NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9._+-]+") String parserVersion,
         @Min(1) int assignmentVersion,
-        @PositiveOrZero Long deviceSubscriptionId) {
+        @PositiveOrZero Long deviceSubscriptionId,
+        @Min(0) int providerConfigurationVersion,
+        Instant deviceCapturedTimestamp) {
 
     @Override
     public String toString() {
@@ -35,6 +37,8 @@ public record PaymentGatewayEventRequest(
                 + ", normalizedTransactionReference=[REDACTED], amount=" + amount
                 + ", currency=" + currency + ", transactionDirection=" + transactionDirection
                 + ", assignmentVersion=" + assignmentVersion
+                + ", providerConfigurationVersion=" + providerConfigurationVersion
+                + ", deviceCapturedTimestamp=" + deviceCapturedTimestamp
                 + ", deviceSubscriptionId=" + deviceSubscriptionId
                 + ", payerPhoneNumber=[REDACTED]]";
     }

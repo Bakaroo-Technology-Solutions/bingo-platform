@@ -24,7 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentGatewayProviderSettingsService {
     public static final String PROVIDER = "TELEBIRR";
     public static final String CURRENCY = "ETB";
-    public static final String PARSER_VERSION = "telebirr-incoming-template-v2";
+    public static final String PROVIDER_TIMEZONE = "Africa/Addis_Ababa";
+    public static final String PARSER_VERSION = "telebirr-incoming-template-v3";
+    public static final List<String> SUPPORTED_PARSER_VERSIONS = List.of(
+            "telebirr-incoming-template-v1", "telebirr-incoming-template-v2", PARSER_VERSION);
+    public static final List<String> DEPRECATED_PARSER_VERSIONS = List.of(
+            "telebirr-incoming-template-v1", "telebirr-incoming-template-v2");
 
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
     private final JdbcTemplate jdbc;
@@ -64,6 +69,29 @@ public class PaymentGatewayProviderSettingsService {
         return settings;
     }
 
+    @Transactional(readOnly = true)
+    public String capturedEventSuspensionCode(int version, String parserVersion, String currency) {
+        if (!SUPPORTED_PARSER_VERSIONS.contains(parserVersion) || !CURRENCY.equals(currency)) {
+            return "PROVIDER_CONFIGURATION_INVALID";
+        }
+        if (version == 0) {
+            return get().enabled() ? null : "PROVIDER_INGESTION_PAUSED";
+        }
+        Boolean exists = jdbc.query("""
+                select 1
+                from payment_gateway_provider_configuration_history
+                where provider_name=? and configuration_version=?
+                """, result -> result.next() ? Boolean.TRUE : null,
+                PROVIDER, version);
+        return exists == null ? "PROVIDER_CONFIGURATION_INVALID" : null;
+    }
+
+    /** Current pause controls new ingestion; already committed event-ID retries are handled before this check. */
+    @Transactional(readOnly = true)
+    public boolean ingestionPaused() {
+        return !get().enabled();
+    }
+
     @Transactional
     public PaymentGatewayProviderSettingsResponse update(
             BingoUserPrincipal principal, PaymentGatewayProviderSettingsRequest request) {
@@ -92,17 +120,33 @@ public class PaymentGatewayProviderSettingsService {
             throw new NotFoundException("PAYMENT_GATEWAY_PROVIDER_CONFIGURATION_NOT_FOUND",
                     "Telebirr provider configuration is unavailable");
         }
+        if (request.expectedConfigurationVersion() != current.configurationVersion()) {
+            throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
+                    "PAYMENT_GATEWAY_CONFIGURATION_CHANGED", "Provider settings changed; refresh before saving");
+        }
 
         List<String> senders = normalizeSenderIdentifiers(request.authorizedSmsSenderIdentifiers());
         Instant now = Instant.now();
         int version = current.configurationVersion() + 1;
-        jdbc.update("""
+        int updated = jdbc.update("""
                 update payment_gateway_provider_settings
                 set enabled=?, authorized_sms_sender_identifiers=?, currency=?, provider_timezone=?,
                     supported_parser_version=?, configuration_version=?, updated_by_user_id=?, updated_at=?
-                where provider_name=?
+                where provider_name=? and configuration_version=?
                 """, request.enabled(), serialize(senders), CURRENCY, request.providerTimezone().trim(),
-                PARSER_VERSION, version, actor.getId(), java.sql.Timestamp.from(now), PROVIDER);
+                request.supportedParserVersion(), version, actor.getId(), java.sql.Timestamp.from(now), PROVIDER,
+                request.expectedConfigurationVersion());
+        if (updated != 1) {
+            throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
+                    "PAYMENT_GATEWAY_CONFIGURATION_CHANGED", "Provider settings changed; refresh before saving");
+        }
+        jdbc.update("""
+                insert into payment_gateway_provider_configuration_history
+                    (provider_name, configuration_version, enabled, authorized_sms_sender_identifiers,
+                     currency, provider_timezone, supported_parser_version, updated_by_user_id, effective_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, PROVIDER, version, request.enabled(), serialize(senders), CURRENCY,
+                request.providerTimezone().trim(), request.supportedParserVersion(), actor.getId(), java.sql.Timestamp.from(now));
 
         audit.record(actor, "PAYMENT_GATEWAY_PROVIDER_SETTINGS_UPDATED",
                 "PAYMENT_GATEWAY_PROVIDER_SETTINGS", 1L, request.reason().trim(), null,
@@ -118,9 +162,11 @@ public class PaymentGatewayProviderSettingsService {
                         Map.entry("currency", CURRENCY),
                         Map.entry("previousProviderTimezone", current.providerTimezone()),
                         Map.entry("providerTimezone", request.providerTimezone().trim()),
-                        Map.entry("supportedParserVersion", PARSER_VERSION)));
+                        Map.entry("previousSupportedParserVersion", current.supportedParserVersion()),
+                        Map.entry("supportedParserVersion", request.supportedParserVersion())));
         return new PaymentGatewayProviderSettingsResponse(PROVIDER, request.enabled(), senders, CURRENCY,
-                request.providerTimezone().trim(), PARSER_VERSION, version, actor.getId(), now);
+                request.providerTimezone().trim(), request.supportedParserVersion(), version, SUPPORTED_PARSER_VERSIONS,
+                DEPRECATED_PARSER_VERSIONS, List.of("MANUAL", "SMS_ASSISTED"), false, actor.getId(), now);
     }
 
     private void validate(PaymentGatewayProviderSettingsRequest request) {
@@ -139,9 +185,14 @@ public class PaymentGatewayProviderSettingsService {
             throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_TIMEZONE_INVALID",
                     "Choose a valid provider timezone");
         }
-        if (!CURRENCY.equals(request.currency()) || !PARSER_VERSION.equals(request.supportedParserVersion())) {
+        if (!CURRENCY.equals(request.currency())
+                || !SUPPORTED_PARSER_VERSIONS.contains(request.supportedParserVersion())) {
             throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_CONFIGURATION_UNSUPPORTED",
                     "The currency or parser version is not supported");
+        }
+        if (!PROVIDER_TIMEZONE.equals(request.providerTimezone().trim())) {
+            throw new BadRequestException("PAYMENT_GATEWAY_PROVIDER_TIMEZONE_UNSUPPORTED",
+                    "Telebirr transaction timestamps use Africa/Addis_Ababa; changing this requires a coordinated parser release");
         }
         List<String> senders = normalizeSenderIdentifiers(request.authorizedSmsSenderIdentifiers());
         if (senders.isEmpty()) {
@@ -182,7 +233,8 @@ public class PaymentGatewayProviderSettingsService {
         try {
             List<String> senders = objectMapper.readValue(senderJson, STRING_LIST);
             return new PaymentGatewayProviderSettingsResponse(provider, enabled, List.copyOf(senders),
-                    currency, timezone, parserVersion, version, updatedBy, updatedAt);
+                    currency, timezone, parserVersion, version, SUPPORTED_PARSER_VERSIONS,
+                    DEPRECATED_PARSER_VERSIONS, List.of("MANUAL", "SMS_ASSISTED"), false, updatedBy, updatedAt);
         } catch (Exception failure) {
             throw new IllegalStateException("Stored Telebirr provider configuration is invalid", failure);
         }

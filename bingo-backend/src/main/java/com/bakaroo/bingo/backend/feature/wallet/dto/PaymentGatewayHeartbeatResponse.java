@@ -13,5 +13,7 @@ public record PaymentGatewayHeartbeatResponse(
         String currency,
         String providerTimezone,
         String supportedParserVersion,
-        int providerConfigurationVersion) {
+        int providerConfigurationVersion,
+        List<String> supportedParserVersions,
+        List<String> deprecatedParserVersions) {
 }

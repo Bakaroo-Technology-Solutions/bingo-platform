@@ -170,7 +170,8 @@ export function DepositDetailPage() {
   const isApprovalMaker = detail.data?.approvalMakerUserId === session?.user.id;
   const isOpen = status === "PENDING" || status === "COMPLETION_PENDING";
   const canSubmitApproval = requestApproval && isStaff && (status !== "REJECTED" || isAdmin);
-  const canConfirmApproval = status === "COMPLETION_PENDING" && isAdmin && !isApprovalMaker;
+  const canConfirmApproval = status === "COMPLETION_PENDING" && isAdmin && !isApprovalMaker
+    && detail.data?.sufficientVerificationEvidence === true;
   const canReject = isOpen && isStaff;
   const canAct = canSubmitApproval || canConfirmApproval || canReject;
   const refresh = async () => {
@@ -255,6 +256,15 @@ export function DepositDetailPage() {
     [t("Submitted payment reference"), depositClaim.normalizedTelebirrReference],
     [t("Submission method"), t(depositClaim.submissionMethod ?? "MANUAL")],
     [t("Verification mode"), t(depositClaim.verificationMode ?? "MANUAL")],
+    [t("Independent payment verification"), depositClaim.sufficientVerificationEvidence
+      ? t("Verified statement evidence")
+      : t("Verification required")],
+    ...(depositClaim.verifiedBy != null
+      ? [[t("Verified by"), `#${depositClaim.verifiedBy}`] as [string, string]]
+      : []),
+    ...(depositClaim.statementRecordedByUserId != null
+      ? [[t("Statement recorded by"), `#${depositClaim.statementRecordedByUserId}`] as [string, string]]
+      : []),
     [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
     [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
     [t("Conversion rate"), depositClaim.conversionRateSnapshot],

@@ -58,6 +58,10 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             is PaymentParserResult.Parsed -> parsed.event
             is PaymentParserResult.ReviewRequired -> {
                 app.recordDiagnostic(parsed.reasonCode)
+                if (parsed.classification == PaymentMessageClassification.REVERSAL_OR_REFUND
+                    && parsed.reasonCode == "UNSUPPORTED_REVERSAL_FORMAT") {
+                    app.recordUnsupportedReversalMessage()
+                }
                 return
             }
             is PaymentParserResult.Ignored, PaymentParserResult.Unrecognized -> return
@@ -70,10 +74,14 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val fingerprint = app.crypto.fingerprint(
-                    payment.stableFingerprintMaterial(config.receivingBankAccountId),
+                    payment.stableFingerprintMaterial(
+                        config.receivingBankAccountId,
+                        payment.payerPhoneNumber?.let { app.crypto.fingerprint(it) },
+                    ),
                 )
                 val subscriptionAuthorized = config.receivingAssignmentConfigured
                     && config.acceptsReceivingSubscription(subscriptionId)
+                val deviceCapturedAt = System.currentTimeMillis()
                 val exceptionCode = when {
                     subscriptionAuthorized -> null
                     !config.receivingAssignmentConfigured -> "RECEIVING_ASSIGNMENT_UNAVAILABLE"
@@ -83,9 +91,11 @@ class PaymentSmsReceiver : BroadcastReceiver() {
                     app.crypto.encrypt(payment.toGatewayPayload().copy(
                         assignmentVersion = config.assignmentVersion,
                         deviceSubscriptionId = subscriptionId,
+                        providerConfigurationVersion = config.providerConfigurationVersion,
+                        deviceCapturedAtUtc = deviceCapturedAt,
                     ).encode()),
                     status = if (subscriptionAuthorized) "QUEUED" else "REVIEW_REQUIRED",
-                    receivedAtUtc = System.currentTimeMillis(),
+                    receivedAtUtc = deviceCapturedAt,
                     lastErrorCode = exceptionCode,
                 )
                 if (app.database.events().insert(record) != -1L) {

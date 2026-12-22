@@ -4,11 +4,15 @@ import com.bakaroo.bingogateway.AppContainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.io.File
 
 class PaymentMessageParsingTest {
+    private val pg01Incoming = readGoldenFixture("pg-01-incoming.txt")
+    private val pg01Outgoing = readGoldenFixture("pg-01-outgoing.txt")
     private val registry = PaymentMessageParserRegistry(
         parsers = listOf(SyntheticPaymentParser()),
         classifier = SyntheticClassifier(),
@@ -26,13 +30,31 @@ class PaymentMessageParsingTest {
         assertEquals("ETB", event.currency)
         assertEquals(Instant.parse("2026-04-15T09:30:00Z"), event.transactionTimestampUtc)
         assertEquals("2026-04-15 12:30", event.originalTransactionTimestamp)
-        assertEquals("+251911223344", event.payerPhoneNumber)
+        assertEquals("251911223344", event.payerPhoneNumber)
         assertFalse(event.stableFingerprintMaterial().contains("payment received"))
         assertFalse(event.stableFingerprintMaterial().contains(event.payerPhoneNumber!!))
         assertEquals("1250.00", event.toGatewayPayload().amount)
         assertEquals("synthetic-fixture-v1", event.toGatewayPayload().parserVersion)
-        assertEquals("+251911223344", event.toGatewayPayload().payerPhoneNumber)
+        assertEquals("251911223344", event.toGatewayPayload().payerPhoneNumber)
         assertEquals("INCOMING", event.toGatewayPayload().transactionDirection)
+    }
+
+    @Test
+    fun stableFingerprintDistinguishesImmutableEvidenceButOmitsRawPayerAndDeliveryTime() {
+        val event = (registry.parse("synthetic-sender", successfulFixture(), 1_700_000_000_000L)
+                as PaymentParserResult.Parsed).event
+        val material = event.stableFingerprintMaterial(7, "keyed-payer-evidence")
+        assertNotEquals(material, event.copy(amount = event.amount.add(java.math.BigDecimal.ONE))
+                .stableFingerprintMaterial(7, "keyed-payer-evidence"))
+        assertNotEquals(material, event.copy(direction = PaymentDirection.OUTGOING)
+                .stableFingerprintMaterial(7, "keyed-payer-evidence"))
+        assertNotEquals(material, event.stableFingerprintMaterial(7, "different-keyed-payer"))
+        assertNotEquals(material, event.copy(transactionTimestampUtc = event.transactionTimestampUtc!!.plusSeconds(1))
+                .stableFingerprintMaterial(7, "keyed-payer-evidence"))
+        assertFalse(material.contains(event.payerPhoneNumber!!))
+        assertFalse(material.contains("keyed-payer-evidence"))
+        assertEquals(material, event.copy(smsReceivedAtUtc = event.smsReceivedAtUtc + 10_000)
+                .stableFingerprintMaterial(7, "keyed-payer-evidence"))
     }
 
     @Test
@@ -90,8 +112,8 @@ class PaymentMessageParsingTest {
     @Test
     fun rejectsInvalidMoneyAndAcceptsStrictThousandsGrouping() {
         assertEquals("1250.00", PaymentAmountParser.parse("1,250.00")?.toPlainString())
-        assertEquals("1250.00", PaymentAmountParser.parse("\u00a0١,٢٥٠.٠٠\u00a0")?.toPlainString())
-        listOf("1,23.00", "12,34", "-10.00", "0.00", "1.001", "99999999999.00")
+        assertNull(PaymentAmountParser.parse("\u00a0١,٢٥٠.٠٠\u00a0"))
+        listOf("1,23.00", "12,34", "-10.00", "0.00", "1.001", "100000000000000000.00")
             .forEach { assertNull(PaymentAmountParser.parse(it)) }
 
         val invalid = registry.parse(
@@ -104,23 +126,60 @@ class PaymentMessageParsingTest {
 
     @Test
     fun normalizesEthiopianPhonesAndRejectsUnrecognizedValues() {
-        assertEquals("+251911223344", EthiopianPhoneNumberNormalizer.normalize("0911 223 344"))
-        assertEquals("+251911223344", EthiopianPhoneNumberNormalizer.normalize("+251 (911) 223-344"))
-        assertEquals("+251911223344", EthiopianPhoneNumberNormalizer.normalize("\u00a0+251 911 223-344"))
-        assertEquals("+251911223344", EthiopianPhoneNumberNormalizer.normalize("٠٩١١ ٢٢٣٣٤٤"))
+        assertEquals("251911223344", EthiopianPhoneNumberNormalizer.normalize("0911 223 344"))
+        assertEquals("251911223344", EthiopianPhoneNumberNormalizer.normalize("+251 (911) 223-344"))
+        assertEquals("251911223344", EthiopianPhoneNumberNormalizer.normalize("\u00a0+251 911 223-344"))
+        assertNull(EthiopianPhoneNumberNormalizer.normalize("٠٩١١ ٢٢٣٣٤٤"))
         assertNull(EthiopianPhoneNumberNormalizer.normalize("0911-ABC-344"))
         assertNull(EthiopianPhoneNumberNormalizer.normalize("09112233"))
     }
 
     @Test
-    fun ignoresReversalMessagesInsteadOfTreatingThemAsIncomingPayments() {
+    fun suspectedReversalMessagesAreReviewRequiredUntilAProviderParserIsValidated() {
         val reversal = successfulFixture()
             .replace("SUCCESSFUL_INCOMING_PAYMENT", "REVERSAL_OR_REFUND")
             .replace("result=SUCCESS", "result=REVERSED")
             .replace("reversal=false", "reversal=true")
         assertEquals(
-            PaymentParserResult.Ignored(PaymentMessageClassification.REVERSAL_OR_REFUND),
+            PaymentParserResult.ReviewRequired(
+                PaymentMessageClassification.REVERSAL_OR_REFUND,
+                "UNSUPPORTED_REVERSAL_FORMAT",
+            ),
             registry.parse("synthetic-sender", reversal, 5L),
+        )
+    }
+
+    @Test
+    fun explicitSyntheticReversalExtensionProducesOnlyAReversalEvent() {
+        val reversalRegistry = PaymentMessageParserRegistry(
+            parsers = listOf(SyntheticPaymentParser()),
+            classifier = SyntheticClassifier(),
+            reversalParsers = listOf(SyntheticReversalParser()),
+        )
+        val message = successfulFixture()
+            .replace("SUCCESSFUL_INCOMING_PAYMENT", "REVERSAL_OR_REFUND")
+            .replace("direction=INCOMING", "direction=OUTGOING")
+            .replace("result=SUCCESS", "result=REVERSED")
+            .replace("reversal=false", "reversal=true")
+        val event = (reversalRegistry.parse("synthetic-sender", message, 5L) as PaymentParserResult.Parsed).event
+
+        assertEquals("REVERSAL", event.toGatewayPayload().eventKind)
+        assertEquals("OUTGOING", event.toGatewayPayload().transactionDirection)
+        assertTrue(event.isReversal)
+    }
+
+    @Test
+    fun productionSenderRecognizesSuspectedReversalWithoutGuessingItsFields() {
+        val result = PaymentMessageParserRegistry.production.parse(
+            "127", "Synthetic notice: transaction reversed. Refund issued.", 5L,
+        )
+
+        assertEquals(
+            PaymentParserResult.ReviewRequired(
+                PaymentMessageClassification.REVERSAL_OR_REFUND,
+                "UNSUPPORTED_REVERSAL_FORMAT",
+            ),
+            result,
         )
     }
 
@@ -170,7 +229,7 @@ class PaymentMessageParsingTest {
         assertEquals("TESTREF123456", event.normalizedTransactionReference)
         assertEquals("1250.00", event.amount.toPlainString())
         assertEquals("ETB", event.currency)
-        assertEquals("+251911223344", event.payerPhoneNumber)
+        assertEquals("251911223344", event.payerPhoneNumber)
         assertEquals(Instant.parse("2026-04-15T09:30:00Z"), event.transactionTimestampUtc)
         assertEquals(8L, event.smsReceivedAtUtc)
         assertEquals("TELEBIRR", event.provider)
@@ -180,14 +239,7 @@ class PaymentMessageParsingTest {
 
     @Test
     fun parsesActualMaskedIncomingTransferWithoutRequiringBalanceOrReceiptLink() {
-        val message = """
-            Dear TEST RECIPIENT
-            You have received ETB 10,000.00 from test sender
-            (2519****2426)  on 20/12/2026 18:10:49.
-            Your transaction number is TEST000002.
-            Thank you for using telebirr
-            Ethio telecom
-        """.trimIndent()
+        val message = pg01Incoming
         val result = PaymentMessageParserRegistry.production.parse("127", message, 13L)
         assertTrue(result.toString(), result is PaymentParserResult.Parsed)
         val parsed = result as PaymentParserResult.Parsed
@@ -196,8 +248,36 @@ class PaymentMessageParsingTest {
         assertEquals("TEST000002", parsed.event.normalizedTransactionReference)
         assertEquals("10000.00", parsed.event.amount.toPlainString())
         assertEquals("2519****2426", parsed.event.payerPhoneNumber)
+        assertEquals("ETB", parsed.event.currency)
+        assertEquals("INCOMING", parsed.event.toGatewayPayload().transactionDirection)
+        assertEquals("telebirr-incoming-template-v3", parsed.event.parserVersion)
         assertEquals(Instant.parse("2026-12-20T15:10:49Z"), parsed.event.transactionTimestampUtc)
         assertFalse(parsed.event.stableFingerprintMaterial().contains("TEST RECIPIENT"))
+        val malformedMask = readGoldenFixture("pg-09-invalid-mask-length.txt")
+        assertEquals("INVALID_PAYER_PHONE",
+            (PaymentMessageParserRegistry.production.parse("127", malformedMask, 14L)
+                as PaymentParserResult.ReviewRequired).reasonCode)
+        assertTrue(PaymentMessageParserRegistry.production.parse("127",
+            readGoldenFixture("pg-09-unsupported.txt"), 14L) is PaymentParserResult.Unrecognized)
+    }
+
+    @Test
+    fun rejectsAmbiguousReferencesAndConflictingIncomingDescriptions() {
+        val ambiguousReference = pg01Incoming + " Your transaction number is OTHER000003."
+        assertEquals(
+            "AMBIGUOUS_TRANSACTION_REFERENCE",
+            (PaymentMessageParserRegistry.production.parse("127", ambiguousReference, 14L)
+                as PaymentParserResult.ReviewRequired).reasonCode,
+        )
+        val conflictingAmount = pg01Incoming +
+            " You have received ETB 11,000.00 from another sender (2519****2426) on 20/12/2026 18:10:49."
+        assertEquals(
+            "AMBIGUOUS_TRANSACTION_DESCRIPTION",
+            (PaymentMessageParserRegistry.production.parse("127", conflictingAmount, 14L)
+                as PaymentParserResult.ReviewRequired).reasonCode,
+        )
+        assertTrue(PaymentMessageParserRegistry.production.parse("127", pg01Outgoing, 14L)
+            is PaymentParserResult.Ignored)
     }
 
     @Test
@@ -236,6 +316,45 @@ class PaymentMessageParsingTest {
         assertTrue(masked.isConsistentWith("251912342426"))
         assertFalse(masked.isConsistentWith("251912342427"))
         assertNull(MaskedPhoneNumber.parse("2519****"))
+        assertNull(MaskedPhoneNumber.parse("2619****2426"))
+        assertNull(MaskedPhoneNumber.parse("2519*********2426"))
+        assertEquals(PayerPhoneValidationResult.FULL_NUMBER_MATCH,
+            MaskedPhoneNumber.validate("0912 342 426", "251912342426"))
+        assertEquals(PayerPhoneValidationResult.MASKED_NUMBER_CONSISTENT,
+            MaskedPhoneNumber.validate("2519****2426", "251912342426"))
+        assertEquals(PayerPhoneValidationResult.NUMBER_MISMATCH,
+            MaskedPhoneNumber.validate("2519****2426", "251912342427"))
+        assertEquals(PayerPhoneValidationResult.NUMBER_UNAVAILABLE,
+            MaskedPhoneNumber.validate(null, "251912342426"))
+        assertEquals(PayerPhoneValidationResult.INVALID_MASKED_NUMBER,
+            MaskedPhoneNumber.validate("2619****2426", "251912342426"))
+    }
+
+    @Test
+    fun sharedPg09ValidationVectorsMatchBackendCanonicalRules() {
+        readGoldenFixture("pg-09-validation-vectors.tsv").lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .forEach { line ->
+                val (type, input, expected, result) = line.split('|')
+                when (type) {
+                    "PHONE" -> assertEquals(line, if (result == "INVALID") null else expected,
+                        EthiopianPhoneNumberNormalizer.normalize(input))
+                    "MASK" -> assertEquals(line, PayerPhoneValidationResult.valueOf(result),
+                        MaskedPhoneNumber.validate(input.ifEmpty { null }, expected))
+                    "REFERENCE" -> assertEquals(line, expected, canonicalReference(input))
+                    "AMOUNT" -> assertEquals(line, if (result == "INVALID") null else expected,
+                        PaymentAmountParser.parse(input)?.toPlainString())
+                    "TIME" -> {
+                        val parsed = runCatching {
+                            java.time.LocalDateTime.parse(input,
+                                java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss")
+                                    .withResolverStyle(java.time.format.ResolverStyle.STRICT))
+                                .atZone(java.time.ZoneId.of("Africa/Addis_Ababa")).toInstant().toString()
+                        }.getOrNull()
+                        assertEquals(line, if (result == "INVALID") null else expected, parsed)
+                    }
+                }
+            }
     }
 
     @Test
@@ -262,8 +381,7 @@ class PaymentMessageParsingTest {
         val incoming = """
             Dear TEST RECIPIENT
             You have received ETB 150.00 from TEST SENDER
-            (251911111111) on 20/12/2026 18:58:54.
-            Your transaction number is TEST000001.
+            (251911111111) on 20/12/2026 18:58:54. Your transaction number is TEST000001.
             Your current E-Money Account balance is ETB 5000.00.
             Thank you for using telebirr
             Ethio telecom
@@ -271,8 +389,7 @@ class PaymentMessageParsingTest {
         val outgoing = """
             Dear TEST SENDER
             You have transferred ETB 150.00 to TEST RECIPIENT
-            (2519****8787) on 20/12/2026 18:58:54.
-            Your transaction number is TEST000001.
+            (2519****8787) on 20/12/2026 18:58:54. Your transaction number is TEST000001.
             The service fee is ETB 1.74 and 15% VAT on the service fee is ETB 0.26.
             Your current E-Money Account balance is ETB 212.83.
             Thank you for using telebirr
@@ -284,7 +401,7 @@ class PaymentMessageParsingTest {
         assertEquals("150.00", parsedIncoming.event.amount.toPlainString())
         assertEquals("ETB", parsedIncoming.event.currency)
         assertEquals("TEST000001", parsedIncoming.event.transactionReference)
-        assertEquals("+251911111111", parsedIncoming.event.payerPhoneNumber)
+        assertEquals("251911111111", parsedIncoming.event.payerPhoneNumber)
         assertEquals(Instant.parse("2026-12-20T15:58:54Z"), parsedIncoming.event.transactionTimestampUtc)
 
         assertEquals(
@@ -309,10 +426,10 @@ class PaymentMessageParsingTest {
         )
 
         cases.forEach { (message, classification) ->
-            assertEquals(
-                PaymentParserResult.Ignored(classification),
-                PaymentMessageParserRegistry.production.parse("127", message, 10L),
-            )
+            val result = PaymentMessageParserRegistry.production.parse("127", message, 10L)
+            if (classification == PaymentMessageClassification.REVERSAL_OR_REFUND) {
+                assertEquals(PaymentParserResult.ReviewRequired(classification, "UNSUPPORTED_REVERSAL_FORMAT"), result)
+            } else assertEquals(PaymentParserResult.Ignored(classification), result)
         }
     }
 
@@ -366,14 +483,23 @@ class PaymentMessageParsingTest {
     private fun successfulFixture(): String =
         "SYNTHETIC PAYMENT; class=SUCCESSFUL_INCOMING_PAYMENT; provider=TELEBIRR; " +
             "ref=TEST-REF-123456; normalized=TESTREF123456; amount=1,250.00; currency=ETB; " +
-            "direction=INCOMING; result=SUCCESS; reversal=false; payer=٠٩١١٢٢٣٣٤٤; " +
+            "direction=INCOMING; result=SUCCESS; reversal=false; payer=0911223344; " +
             "recipient=TEST-ACCOUNT; time=2026-04-15 12:30"
+
+    private fun readGoldenFixture(name: String): String {
+        var directory: File? = File(".").canonicalFile
+        repeat(6) {
+            val candidate = directory?.let { File(it, "test-fixtures/telebirr/$name") }
+            if (candidate?.isFile == true) return candidate.readText().trimEnd()
+            directory = directory?.parentFile
+        }
+        error("Shared Telebirr golden fixture not found: $name")
+    }
 
     private fun telebirrFixture(): String = """
         Dear Test Recipient
         You have received ETB 1,250.00 from Test Sender
-        (0911 223 344) on 15/04/2026 12:30:00.
-        Your transaction number is TEST-REF-123456.
+        (0911 223 344) on 15/04/2026 12:30:00. Your transaction number is TEST-REF-123456.
         Your current E-Money Account balance is ETB 5,000.00.
         To download your payment information please click this link : https://receipt.invalid/test
         Thank you for using telebirr
@@ -453,6 +579,19 @@ class PaymentMessageParsingTest {
                 .atZone(java.time.ZoneId.of("Africa/Addis_Ababa"))
                 .toInstant()
         }.getOrNull()
+    }
+
+    private class SyntheticReversalParser : ReversalMessageParser {
+        private val delegate = SyntheticPaymentParser()
+        override val provider = delegate.provider
+        override val parserVersion = "synthetic-telebirr-reversal-v1"
+
+        override fun parse(sender: String?, message: String, smsReceivedAtUtc: Long): PaymentParserResult {
+            val parsed = delegate.parse(sender, message, smsReceivedAtUtc)
+            return if (parsed is PaymentParserResult.Parsed) {
+                PaymentParserResult.Parsed(parsed.event.copy(parserVersion = parserVersion))
+            } else parsed
+        }
     }
 
     private companion object {

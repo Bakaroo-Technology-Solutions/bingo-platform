@@ -42,14 +42,18 @@ import {
   paymentGatewayDevices,
   paymentGatewayEvents,
   paymentGatewayExceptions,
+  paymentGatewayOperationalAlerts,
   paymentGatewayOverview,
   paymentGatewayProviderSettings,
+  paymentGatewayHealthSettings,
+  scheduledProcesses,
   resolvePaymentGatewayException,
   retryPaymentGatewayMatching,
   updateDepositAutomationControl,
   updatePaymentGatewayDevice,
   updatePaymentGatewayAssignment,
   updatePaymentGatewayProviderSettings,
+  updatePaymentGatewayHealthSettings,
 } from "../../api/admin";
 import type {
   DepositClaimResponse,
@@ -160,14 +164,17 @@ function OverviewPanel() {
         ["Registered devices", data.registeredDevices, "devices"],
         ["Online devices", data.onlineDevices, "devices"],
         ["Offline devices", data.offlineDevices, "devices"],
+        ["Stale devices", data.staleDevices, "devices"],
         ["Suspended devices", data.suspendedDevices, "devices"],
+        ["Revoked devices", data.revokedDevices, "devices"],
         ["Payments received today", data.paymentsReceivedToday, "payments"],
         ["Matched payments", data.matchedPayments, "payments"],
         ["Verified payments", data.verifiedPayments, "payments"],
         ["Automatically approved deposits", data.automaticallyApprovedDeposits, "payments"],
         ["Pending verification", data.pendingVerification, "payments"],
         ["Unmatched payments", data.unmatchedPayments, "unmatched"],
-        ["Duplicate payment events", data.duplicatePaymentEvents, "payments"],
+        ["Equivalent duplicate deliveries", data.duplicatePaymentDeliveries, "payments"],
+        ["Conflicting payment deliveries", data.conflictingPaymentDeliveries, "exceptions"],
         ["Verification exceptions", data.verificationExceptions, "exceptions"],
         ["Processing backlog", data.processingBacklog, "payments"],
       ]
@@ -303,7 +310,7 @@ function DevicePanel() {
               <TableCell>{t("Registration status")}</TableCell><TableCell>{t("Credential status")}</TableCell>
               <TableCell>{t("Connectivity")}</TableCell>
               <TableCell>{t("Last heartbeat")}</TableCell><TableCell>{t("App version")}</TableCell>
-              <TableCell>{t("Pending events")}</TableCell><TableCell>{t("Last successful event")}</TableCell>
+              <TableCell>{t("Pending events")}</TableCell><TableCell>{t("Last successful event")}</TableCell><TableCell>{t("Delivery health")}</TableCell>
               <TableCell>{t("Actions")}</TableCell>
             </TableRow></TableHead>
             <TableBody>
@@ -321,11 +328,17 @@ function DevicePanel() {
                   </Typography></TableCell>
                   <TableCell><Chip size="small" label={t(device.deviceStatus)} /></TableCell>
                   <TableCell><Chip size="small" label={t(device.credentialStatus)} /></TableCell>
-                  <TableCell><Chip size="small" color={device.healthStatus === "ONLINE" ? "success" : "default"} label={t(device.healthStatus)} /></TableCell>
+                  <TableCell><Chip size="small" color={device.healthStatus === "ONLINE" ? "success" : device.healthStatus === "OFFLINE" || device.healthStatus === "REVOKED" ? "error" : "warning"} label={t(device.healthStatus)} /></TableCell>
                   <TableCell>{device.lastHeartbeatAt ? formatDeviceDateTime(device.lastHeartbeatAt) : "—"}</TableCell>
-                  <TableCell>{device.applicationVersion ?? "—"}</TableCell>
+                  <TableCell>{device.applicationVersion ?? "—"}
+                    <Typography variant="caption" display="block" color="text.secondary">
+                      {device.reportedParserVersion ?? t("Parser version unknown")}
+                    </Typography>
+                  </TableCell>
                   <TableCell>{device.pendingEventCount}</TableCell>
                   <TableCell>{device.lastSuccessfulEventDeliveryAt ? formatDeviceDateTime(device.lastSuccessfulEventDeliveryAt) : "—"}</TableCell>
+                  <TableCell>{device.smsPermissionAvailable === false ? <Chip size="small" color="warning" label={t("SMS permission unavailable")} /> : null}
+                    {device.paymentUploadStalled ? <Chip size="small" color="error" label={t("Payment upload stalled")} /> : null}</TableCell>
                   <TableCell>
                     <Stack direction="row" flexWrap="wrap">
                       <Button size="small" onClick={() => setAuditDevice(device.deviceIdentifier)}>{t("Audit history")}</Button>
@@ -638,7 +651,12 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                     {t("Backend received")}: {formatDeviceDateTime(item.receivedAt)}
                   </Typography>
                 </TableCell>
-                <TableCell><Chip size="small" label={t(item.parserStatus)} color={item.parserStatus === "PARSED" ? "success" : item.parserStatus === "FAILED" ? "error" : "default"} /></TableCell>
+                <TableCell>
+                  <Chip size="small" label={t(item.parserStatus)} color={item.parserStatus === "PARSED" ? "success" : item.parserStatus === "FAILED" ? "error" : "default"} />
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    {item.parserVersion} · config {item.providerConfigurationVersion} · assignment {item.assignmentVersion}
+                  </Typography>
+                </TableCell>
                 <TableCell>{item.deviceIdentifier}</TableCell>
                 <TableCell><Chip size="small" label={t(item.matchingStatus)} color={item.matchingStatus === "MATCHED" ? "success" : item.matchingStatus === "EXCEPTION" ? "error" : "warning"} /></TableCell>
                 <TableCell><Chip size="small" label={t(item.verificationStatus)} /></TableCell>
@@ -678,6 +696,11 @@ function ExceptionsPanel() {
     queryFn: paymentGatewayExceptions,
     refetchInterval: 30_000,
   });
+  const operationalAlerts = useQuery({
+    queryKey: ["payment-gateway-operational-alerts"],
+    queryFn: paymentGatewayOperationalAlerts,
+    refetchInterval: 30_000,
+  });
   const [selected, setSelected] = useState<PaymentGatewayExceptionResponse | null>(null);
   const [action, setAction] = useState<"RESOLVED" | "IGNORED">("RESOLVED");
   const [reason, setReason] = useState("");
@@ -713,6 +736,13 @@ function ExceptionsPanel() {
         <Button onClick={() => void cases.refetch()} disabled={cases.isFetching}>{t("Refresh")}</Button>
       </Stack>
       <QueryNotice pending={cases.isPending} error={cases.error} retry={() => void cases.refetch()} />
+      {operationalAlerts.data?.filter((item) => item.alertType === "UNSUPPORTED_REVERSAL_MESSAGES").map((alert) => (
+        <Alert severity="warning" key={alert.id}>
+          {t("Unsupported suspected reversal SMS detected on gateway {{device}}; review the device diagnostics and obtain a sanitized provider example.", {
+            device: alert.deviceIdentifier ?? t("unknown device"),
+          })} {t("Occurrences: {{count}}", { count: alert.occurrenceCount })}
+        </Alert>
+      ))}
       {retry.error ? <Alert severity="error">{getUserFacingErrorMessage(retry.error) ?? t("Unable to queue matching retry.")}</Alert> : null}
       {cases.data ? <Box sx={{ overflowX: "auto" }}>
         <Table size="small" aria-label={t("Payment verification exceptions")}>
@@ -791,18 +821,20 @@ function ReconciliationPanel() {
         <Box sx={{ overflowX: "auto" }}>
           <Table size="small" aria-label={t("Deposit reconciliation queue")}>
             <TableHead><TableRow>
-              <TableCell>{t("Deposit")}</TableCell><TableCell>{t("Player")}</TableCell><TableCell>{t("Verification mode")}</TableCell>
+              <TableCell>{t("Deposit")}</TableCell><TableCell>{t("Player")}</TableCell><TableCell>{t("Verification mode")}</TableCell><TableCell>{t("Payment evidence")}</TableCell>
               <TableCell>{t("Amount")}</TableCell><TableCell>{t("Status")}</TableCell><TableCell>{t("Submitted")}</TableCell><TableCell>{t("Review")}</TableCell>
             </TableRow></TableHead>
             <TableBody>
               {items.data.content.map((deposit: DepositClaimResponse) => <TableRow key={deposit.id} hover>
                 <TableCell>{deposit.operationId}</TableCell><TableCell>{deposit.playerDisplayName || t("Player details unavailable")}</TableCell>
                 <TableCell>{t(deposit.verificationMode ?? "MANUAL")}</TableCell>
+                <TableCell><Chip size="small" color={deposit.sufficientVerificationEvidence ? "success" : "warning"}
+                  label={deposit.sufficientVerificationEvidence ? t("Verified statement evidence") : t("Verification required")} /></TableCell>
                 <TableCell>{deposit.submittedCashAmount} {deposit.currency}</TableCell><TableCell><Chip size="small" label={t(deposit.status)} /></TableCell>
                 <TableCell>{formatDeviceDateTime(deposit.submittedAt)}</TableCell>
                 <TableCell><Button size="small" component={RouterLink} to={`/deposits/${deposit.id}`}>{t("Open deposit")}</Button></TableCell>
               </TableRow>)}
-              {items.data.content.length === 0 ? <TableRow><TableCell colSpan={7} align="center">{t("No deposits match this queue.")}</TableCell></TableRow> : null}
+              {items.data.content.length === 0 ? <TableRow><TableCell colSpan={8} align="center">{t("No deposits match this queue.")}</TableCell></TableRow> : null}
             </TableBody>
           </Table>
         </Box>
@@ -823,7 +855,11 @@ function SettingsPanel() {
   const [senderIdentifiers, setSenderIdentifiers] = useState<string | null>(null);
   const [providerTimezone, setProviderTimezone] = useState<string | null>(null);
   const [providerEnabled, setProviderEnabled] = useState<boolean | null>(null);
+  const [providerParserVersion, setProviderParserVersion] = useState<string | null>(null);
   const [providerReason, setProviderReason] = useState("");
+  const [providerConfirmOpen, setProviderConfirmOpen] = useState(false);
+  const [healthConfirmOpen, setHealthConfirmOpen] = useState(false);
+  const [matchingEnabled, setMatchingEnabled] = useState<boolean | null>(null);
   const control = useQuery({
     queryKey: ["deposit-automation-control"],
     queryFn: depositAutomationControl,
@@ -832,6 +868,10 @@ function SettingsPanel() {
     queryKey: ["payment-gateway-provider-settings"],
     queryFn: paymentGatewayProviderSettings,
   });
+  const health = useQuery({ queryKey: ["payment-gateway-health-settings"], queryFn: paymentGatewayHealthSettings });
+  const schedules = useQuery({ queryKey: ["scheduled-processes"], queryFn: scheduledProcesses });
+  const [healthValues, setHealthValues] = useState<Record<string, string>>({});
+  const [healthReason, setHealthReason] = useState("");
   const senderInput = senderIdentifiers ?? provider.data?.authorizedSmsSenderIdentifiers.join(", ") ?? "";
   const normalizedSenderIds = useMemo(
     () => senderInput.split(",").map((sender) => sender.trim()).filter(Boolean),
@@ -850,25 +890,58 @@ function SettingsPanel() {
   });
   const updateProvider = useMutation({
     mutationFn: () => updatePaymentGatewayProviderSettings({
+      expectedConfigurationVersion: provider.data!.configurationVersion,
       enabled: providerEnabled ?? provider.data!.enabled,
       authorizedSmsSenderIdentifiers: normalizedSenderIds,
       currency: provider.data!.currency,
       providerTimezone: (providerTimezone ?? provider.data!.providerTimezone).trim(),
-      supportedParserVersion: provider.data!.supportedParserVersion,
+      supportedParserVersion: providerParserVersion ?? provider.data!.supportedParserVersion,
       reason: providerReason.trim(),
     }),
     onSuccess: async () => {
       setSenderIdentifiers(null);
       setProviderTimezone(null);
       setProviderEnabled(null);
+      setProviderParserVersion(null);
       setProviderReason("");
+      setProviderConfirmOpen(false);
       await client.invalidateQueries({ queryKey: ["payment-gateway-provider-settings"] });
+    },
+  });
+  const updateHealth = useMutation({
+    mutationFn: () => updatePaymentGatewayHealthSettings({
+      staleAfterMinutes: Number(healthValues.stale ?? health.data!.staleAfterMinutes),
+      offlineAfterMinutes: Number(healthValues.offline ?? health.data!.offlineAfterMinutes),
+      extendedOfflineAfterMinutes: Number(healthValues.extended ?? health.data!.extendedOfflineAfterMinutes),
+      uploadStalledAfterMinutes: Number(healthValues.upload ?? health.data!.uploadStalledAfterMinutes),
+      automaticMatchingEnabled: matchingEnabled ?? health.data!.automaticMatchingEnabled,
+      matchingRetryBaseSeconds: Number(healthValues.retryBase ?? health.data!.matchingRetryBaseSeconds),
+      matchingMaxAttempts: Number(healthValues.retryLimit ?? health.data!.matchingMaxAttempts),
+      processingBacklogThreshold: Number(healthValues.backlog ?? health.data!.processingBacklogThreshold),
+      processingBacklogAgeSeconds: Number(healthValues.backlogAge ?? health.data!.processingBacklogAgeSeconds),
+      queuedEventAlertThreshold: Number(healthValues.queue ?? health.data!.queuedEventAlertThreshold),
+      expectedConfigurationVersion: health.data!.configurationVersion,
+      reason: healthReason.trim(),
+    }),
+    onSuccess: async () => {
+      setHealthValues({}); setHealthReason("");
+      setMatchingEnabled(null);
+      setHealthConfirmOpen(false);
+      await client.invalidateQueries({ queryKey: ["payment-gateway-health-settings"] });
+      await client.invalidateQueries({ queryKey: ["payment-gateway-devices"] });
+      await client.invalidateQueries({ queryKey: ["payment-gateway-overview"] });
     },
   });
   return (
     <Stack spacing={2}>
+      <Stack direction="row" justifyContent="flex-end">
+        <Button onClick={() => { void provider.refetch(); void health.refetch(); void control.refetch(); void schedules.refetch(); }}
+          disabled={provider.isFetching || health.isFetching || control.isFetching || schedules.isFetching}>{t("Refresh effective settings")}</Button>
+      </Stack>
       <QueryNotice pending={control.isPending} error={control.error} retry={() => void control.refetch()} />
       <QueryNotice pending={provider.isPending} error={provider.error} retry={() => void provider.refetch()} />
+      <QueryNotice pending={health.isPending} error={health.error} retry={() => void health.refetch()} />
+      <QueryNotice pending={schedules.isPending} error={schedules.error} retry={() => void schedules.refetch()} />
       {provider.data ? <Card variant="outlined"><CardContent>
         <Stack spacing={1.5}>
           <Typography variant="h6">{t("Telebirr provider settings")}</Typography>
@@ -876,6 +949,9 @@ function SettingsPanel() {
             {t("Configuration version {{version}}", { version: provider.data.configurationVersion })}
             {provider.data.updatedAt ? ` · ${formatDeviceDateTime(provider.data.updatedAt)}` : ""}
           </Typography>
+          <Alert severity="info">
+            {t("Effective backend ingestion")}: {provider.data.enabled ? t("Enabled") : t("Disabled")}; {t("Currency")}: {provider.data.currency}; {t("Authorized SMS sender identifiers")}: {provider.data.authorizedSmsSenderIdentifiers.join(", ")}
+          </Alert>
           <FormControlLabel
             control={<Checkbox checked={providerEnabled ?? provider.data.enabled}
               onChange={(event) => setProviderEnabled(event.target.checked)} />}
@@ -893,11 +969,24 @@ function SettingsPanel() {
           <TextField
             label={t("Provider timezone")}
             value={providerTimezone ?? provider.data.providerTimezone}
-            onChange={(event) => setProviderTimezone(event.target.value)}
-            error={!(providerTimezone ?? provider.data.providerTimezone).trim()}
-            inputProps={{ maxLength: 64 }}
+            disabled
+            helperText={t("Telebirr timestamps are interpreted in Africa/Addis_Ababa by both gateway and player parsers. A timezone change requires a coordinated parser release.")}
           />
-          <TextField label={t("Supported parser version")} value={provider.data.supportedParserVersion} disabled />
+          <TextField select label={t("Default parser for devices without a reported parser version")}
+            value={providerParserVersion ?? provider.data.supportedParserVersion}
+            onChange={(event) => setProviderParserVersion(event.target.value)}>
+            {provider.data.supportedParserVersions.map((version) =>
+              <MenuItem key={version} value={version}>{version}</MenuItem>)}
+          </TextField>
+          <Typography variant="caption" color="text.secondary">
+            {t("Keep the current default while older devices drain their queues. New devices report their parser version independently; upgrade the default only after the compatibility view confirms rollout readiness.")}
+          </Typography>
+          <Typography variant="body2">
+            {t("Compatible gateway parsers")}: {provider.data.supportedParserVersions.join(", ")}
+          </Typography>
+          <Typography variant="caption" color="warning.main">
+            {t("Deprecated parsers remain accepted for queued event recovery")}: {provider.data.deprecatedParserVersions.join(", ") || t("None")}
+          </Typography>
           <TextField label={t("Configuration change reason (required)")} value={providerReason}
             onChange={(event) => setProviderReason(event.target.value)} inputProps={{ maxLength: 500 }} />
           {updateProvider.error ? <Alert severity="error">
@@ -906,7 +995,7 @@ function SettingsPanel() {
           <Button sx={{ alignSelf: "flex-start" }} variant="contained"
             disabled={!senderIdsValid || !(providerTimezone ?? provider.data.providerTimezone).trim()
               || !providerReason.trim() || updateProvider.isPending}
-            onClick={() => updateProvider.mutate()}>
+            onClick={() => setProviderConfirmOpen(true)}>
             {updateProvider.isPending ? t("Saving...") : t("Save provider settings")}
           </Button>
           <Typography variant="body2" color="text.secondary">
@@ -914,6 +1003,37 @@ function SettingsPanel() {
           </Typography>
         </Stack>
       </CardContent></Card> : null}
+      {health.data ? <Card variant="outlined"><CardContent><Stack spacing={1.5}>
+        <Typography variant="h6">{t("Gateway health timing policy")}</Typography>
+        <Typography variant="caption" color="text.secondary">{t("Policy version {{version}}", { version: health.data.configurationVersion })} · {formatDeviceDateTime(health.data.updatedAt)}</Typography>
+        <Alert severity="info">
+          {t("Effective backend heartbeat monitor")}: {t("stale after {{minutes}} min; offline after {{offline}} min; extended offline after {{extended}} min", {
+            minutes: health.data.staleAfterMinutes, offline: health.data.offlineAfterMinutes,
+            extended: health.data.extendedOfflineAfterMinutes,
+          })}. {t("Android WorkManager heartbeat interval")}: {health.data.heartbeatIntervalMinutes} {t("minutes, best effort")}
+        </Alert>
+        <FormControlLabel control={<Checkbox checked={matchingEnabled ?? health.data.automaticMatchingEnabled}
+          onChange={(event) => setMatchingEnabled(event.target.checked)} />}
+          label={t("Enable automatic deposit matching (no automatic wallet credit)")} />
+        {([
+          ["stale", "Stale after (minutes)", 45, 240, health.data.staleAfterMinutes],
+          ["offline", "Offline after (minutes)", 16, 1440, health.data.offlineAfterMinutes],
+          ["extended", "Extended offline after (minutes)", 17, 10080, health.data.extendedOfflineAfterMinutes],
+          ["upload", "Payment upload stalled after (minutes)", 15, 1440, health.data.uploadStalledAfterMinutes],
+          ["retryBase", "Matching retry base interval (seconds)", 1, 3600, health.data.matchingRetryBaseSeconds],
+          ["retryLimit", "Matching retry limit", 1, 20, health.data.matchingMaxAttempts],
+          ["backlog", "Processing backlog alert threshold", 1, 100000, health.data.processingBacklogThreshold],
+          ["backlogAge", "Processing backlog age alert threshold (seconds)", 1, 604800, health.data.processingBacklogAgeSeconds],
+          ["queue", "Gateway queued event alert threshold", 1, 100000, health.data.queuedEventAlertThreshold],
+        ] as const).map(([key, label, min, max, fallback]) => <TextField key={key} type="number" label={t(label)}
+          value={healthValues[key] ?? String(fallback)} onChange={(event) => setHealthValues((old) => ({ ...old, [key]: event.target.value }))}
+          inputProps={{ min, max }} />)}
+        <Typography variant="caption" color="text.secondary">{t("Stale, offline and extended offline thresholds must increase in that order. Retry delay uses bounded exponential backoff. Changes apply at runtime and are audit logged.")}</Typography>
+        <TextField label={t("Health policy change reason (required)")} value={healthReason} onChange={(event) => setHealthReason(event.target.value)} inputProps={{ maxLength: 500 }} />
+        {updateHealth.error ? <Alert severity="error">{getUserFacingErrorMessage(updateHealth.error) ?? t("Unable to update health policy.")}</Alert> : null}
+        <Button variant="contained" sx={{ alignSelf: "flex-start" }} disabled={!healthReason.trim() || updateHealth.isPending}
+          onClick={() => setHealthConfirmOpen(true)}>{t("Save health policy")}</Button>
+      </Stack></CardContent></Card> : null}
       {control.data ? <>
         <Card variant="outlined"><CardContent>
           <Stack spacing={1.5}>
@@ -941,9 +1061,12 @@ function SettingsPanel() {
         <Card variant="outlined"><CardContent>
           <Stack spacing={1}>
             <Typography variant="h6">{t("Supported verification modes")}</Typography>
-            <Typography><strong>{t("MANUAL")}</strong> — {t("Existing authorized manual deposit verification.")}</Typography>
-            <Typography><strong>{t("SMS_ASSISTED")}</strong> — {t("Automatic SMS ingestion and matching; verification or authorized manual review is still required.")}</Typography>
-            <Typography color="text.secondary"><strong>{t("AUTOMATIC_VERIFIED")}</strong> — {t("Unavailable until trusted verification and explicit policy authorization are integrated.")}</Typography>
+            {provider.data?.supportedVerificationModes.map((mode) => <Typography key={mode}><strong>{t(mode)}</strong> — {t(mode === "MANUAL"
+              ? "Existing authorized manual deposit verification."
+              : "Automatic SMS ingestion and matching; verification or authorized manual review is still required.")}</Typography>)}
+            <Typography color="text.secondary"><strong>{t("AUTOMATIC_VERIFIED")}</strong> — {provider.data?.automaticVerifiedAvailable && control.data.automaticApprovalAvailable
+              ? t("Available under the configured trusted verification policy.")
+              : t("Unavailable: trusted provider integration and approved automatic financial policy are not established.")}</Typography>
           </Stack>
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
@@ -952,11 +1075,21 @@ function SettingsPanel() {
             <Typography>{t("SMS processing enablement")}: {
               provider.data ? (provider.data.enabled ? t("Enabled") : t("Disabled")) : t("Provider configuration unavailable")
             }</Typography>
-            <Typography>{t("Automatic matching")}: {t("Runs under the existing backend matching and recovery workflow.")}</Typography>
-            <Typography>{t("Heartbeat timeout")}: {t("Backend-defined (5 minutes).")}</Typography>
-            <Typography>{t("Matching retry policy")}: {t("Backend-defined with bounded exponential retry.")}</Typography>
-            <Typography>{t("Reconciliation schedule")}: {t("No Admin-configurable schedule is currently available.")}</Typography>
-            <Typography>{t("Exception alert thresholds")}: {t("No Admin-configurable threshold is currently available.")}</Typography>
+            <Typography>{t("Automatic matching")}: {health.data?.automaticMatchingEnabled ? t("Enabled") : t("Disabled; accepted events remain queued for later recovery.")}</Typography>
+            <Typography>{t("Verification available")}: {provider.data?.supportedVerificationModes.includes("MANUAL") ? t("Existing authorized manual deposit verification.") : t("Unavailable")}</Typography>
+            <Typography>{t("Automatic approval available")}: {control.data?.automaticApprovalAvailable ? t("Yes") : t("No")}</Typography>
+            <Typography>{t("Automatic approval paused")}: {control.data?.paused ? t("Yes") : t("No")}</Typography>
+            <Typography>{t("Heartbeat policy")}: {t("Configurable backend policy shown below; mobile periodic work is inexact.")}</Typography>
+            <Typography>{t("Matching retry policy")}: {health.data?.matchingRetryBaseSeconds} {t("seconds base interval")}, {health.data?.matchingMaxAttempts} {t("attempts maximum; bounded exponential backoff")}</Typography>
+            <Typography>{t("Reconciliation schedule")}: {t("Existing Spring Boot schedule; interval is backend-managed.")}</Typography>
+            {schedules.data?.processes.filter((process) => process.id === "payment-gateway-daily-reconciliation").map((process) =>
+              <Typography key={process.id} variant="body2" color="text.secondary">
+                {t("Effective interval")}: {Math.round(process.intervalMillis / 3_600_000)} {t("hours")}; {t("Process status")}: {t(process.status)}
+                {process.lastSucceededAt ? ` · ${t("Last successful run")}: ${formatDeviceDateTime(process.lastSucceededAt)}` : ""}
+              </Typography>)}
+            <Typography>{t("Processing backlog alert threshold")}: {health.data?.processingBacklogThreshold} {t("items or older than")}: {health.data?.processingBacklogAgeSeconds} {t("seconds")}</Typography>
+            <Typography>{t("Gateway queued event alert threshold")}: {health.data?.queuedEventAlertThreshold}</Typography>
+            <Typography>{t("Admin scheduler controls")}: <Button size="small" component={RouterLink} to="/scheduled-processes">{t("Open scheduled processes")}</Button></Typography>
           </Stack>
         </CardContent></Card>
       </> : null}
@@ -973,6 +1106,26 @@ function SettingsPanel() {
             {update.isPending ? t("Saving...") : t("Confirm")}
           </Button>
         </DialogActions>
+      </Dialog>
+      <Dialog open={providerConfirmOpen} onClose={() => setProviderConfirmOpen(false)}>
+        <DialogTitle>{t("Confirm provider configuration change")}</DialogTitle>
+        <DialogContent>
+          <Typography>{t("This changes effective Telebirr ingestion settings for gateways after configuration refresh. Already captured payment events remain recoverable.")}</Typography>
+          {updateProvider.error ? <Alert severity="error" sx={{ mt: 2 }}>{getUserFacingErrorMessage(updateProvider.error) ?? t("Unable to update Telebirr provider settings.")}</Alert> : null}
+        </DialogContent>
+        <DialogActions><Button onClick={() => setProviderConfirmOpen(false)}>{t("Cancel")}</Button>
+          <Button variant="contained" onClick={() => updateProvider.mutate()} disabled={updateProvider.isPending || !providerReason.trim()}>
+            {updateProvider.isPending ? t("Saving...") : t("Confirm")}</Button></DialogActions>
+      </Dialog>
+      <Dialog open={healthConfirmOpen} onClose={() => setHealthConfirmOpen(false)}>
+        <DialogTitle>{t("Confirm gateway operational settings")}</DialogTitle>
+        <DialogContent>
+          <Typography>{t("These runtime values affect automatic matching, retry behavior and operational alerts. This does not enable automatic financial approval or wallet credits.")}</Typography>
+          {updateHealth.error ? <Alert severity="error" sx={{ mt: 2 }}>{getUserFacingErrorMessage(updateHealth.error) ?? t("Unable to update health policy.")}</Alert> : null}
+        </DialogContent>
+        <DialogActions><Button onClick={() => setHealthConfirmOpen(false)}>{t("Cancel")}</Button>
+          <Button variant="contained" onClick={() => updateHealth.mutate()} disabled={updateHealth.isPending || !healthReason.trim()}>
+            {updateHealth.isPending ? t("Saving...") : t("Confirm")}</Button></DialogActions>
       </Dialog>
     </Stack>
   );

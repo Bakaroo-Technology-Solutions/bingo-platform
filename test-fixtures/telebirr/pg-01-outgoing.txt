@@ -1,0 +1,5 @@
+Dear TEST SENDER
+You have transferred ETB 1,000.00 to TEST RECIPIENT (2519****1388) on 21/12/2026 12:19:08. Your transaction number is TEST000001. The service fee is  ETB 3.48 and  15% VAT on the service fee is ETB 0.52. Your current E-Money Account  balance is ETB 33,269.32. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/TEST000001.
+
+Thank you for using telebirr
+Ethio telecom

@@ -21,6 +21,10 @@ public record PaymentGatewayEventResult(String eventId, String status, String er
         return new PaymentGatewayEventResult(eventId, "RETRY", "INGESTION_TEMPORARY_FAILURE");
     }
 
+    public static PaymentGatewayEventResult suspended(String eventId, String code) {
+        return new PaymentGatewayEventResult(eventId, "SUSPENDED", code);
+    }
+
     public boolean durablyAccepted() {
         return "ACCEPTED".equals(status) || "DUPLICATE".equals(status);
     }

@@ -24,6 +24,10 @@ public class EthiopianPhoneNormalizer {
             return validateLocalMobile(digitsOnly.substring(3));
         }
 
+        if (digitsOnly.length() == 14 && digitsOnly.startsWith("00251")) {
+            return validateLocalMobile(digitsOnly.substring(5));
+        }
+
         if (digitsOnly.length() == 10 && digitsOnly.startsWith("0")) {
             return validateLocalMobile(digitsOnly.substring(1));
         }

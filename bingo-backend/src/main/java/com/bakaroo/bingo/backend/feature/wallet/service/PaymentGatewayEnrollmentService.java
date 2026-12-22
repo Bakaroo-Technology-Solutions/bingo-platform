@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEnrollmentRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEnrollmentResponse;
@@ -37,10 +38,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentGatewayEnrollmentService {
     private static final Duration INVITATION_LIFETIME = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
+    private final PaymentGatewayHealthSettingsService healthSettings;
+    private final PaymentGatewayHealthPolicy healthPolicy;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public PaymentGatewayEnrollmentService(JdbcTemplate jdbc) {
+    public PaymentGatewayEnrollmentService(JdbcTemplate jdbc, PaymentGatewayHealthSettingsService healthSettings,
+            PaymentGatewayHealthPolicy healthPolicy) {
         this.jdbc = jdbc;
+        this.healthSettings = healthSettings;
+        this.healthPolicy = healthPolicy;
     }
 
     @Transactional
@@ -197,12 +203,14 @@ public class PaymentGatewayEnrollmentService {
     @Transactional(readOnly = true)
     public List<PaymentGatewayDeviceResponse> listDevices() {
         Instant now = Instant.now();
-        Instant onlineAfter = now.minus(Duration.ofMinutes(5));
+        PaymentGatewayHealthSettingsResponse settings = healthSettings.get();
         return jdbc.query("""
                 select device_identifier, display_name, payment_provider, receiving_bank_account_id,
                        assignment_version, receiving_subscription_id, single_sim_authorized,
-                       status, credential_type, credential_key_id, application_version, last_heartbeat_at,
-                       last_successful_event_delivery_at, pending_event_count, registered_at, revoked_at
+                       status, credential_type, credential_key_id, application_version, reported_parser_version,
+                       last_heartbeat_at,
+                       last_successful_event_delivery_at, pending_event_count, sms_permission_available,
+                       registered_at, revoked_at
                 from payment_gateway_devices
                 order by registered_at desc, id desc
                 """, (result, row) -> {
@@ -220,11 +228,17 @@ public class PaymentGatewayEnrollmentService {
                     result.getBoolean("single_sim_authorized"),
                     status,
                     key == null ? "NOT_ENROLLED" : ("REVOKED".equals(status) ? "REVOKED" : "ACTIVE"),
-                    heartbeat != null && heartbeat.toInstant().isAfter(onlineAfter) ? "ONLINE" : "OFFLINE",
+                    healthPolicy.connectivity(status, heartbeat == null ? null : heartbeat.toInstant(), now,
+                            settings.staleAfterMinutes(), settings.offlineAfterMinutes()),
                     result.getString("application_version"),
+                    result.getString("reported_parser_version"),
                     heartbeat == null ? null : heartbeat.toInstant(),
                     delivered == null ? null : delivered.toInstant(),
                     result.getInt("pending_event_count"),
+                    (Boolean) result.getObject("sms_permission_available"),
+                    result.getInt("pending_event_count") > 0 && (delivered == null
+                            || delivered.toInstant().isBefore(now.minus(Duration.ofMinutes(
+                                    settings.uploadStalledAfterMinutes())))),
                     result.getTimestamp("registered_at").toInstant(),
                     result.getTimestamp("revoked_at") == null ? null : result.getTimestamp("revoked_at").toInstant());
         });

@@ -108,7 +108,33 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from flyway_schema_history where version='128' and success=true", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version='129' and success=true", Integer.class));
-        assertEquals("telebirr-incoming-template-v2", jdbc.queryForObject("""
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='131' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='133' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='134' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='135' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='136' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_provider_configuration_history
+                where provider_name='TELEBIRR' and configuration_version=(
+                    select configuration_version from payment_gateway_provider_settings where provider_name='TELEBIRR')
+                  and provider_timezone='Africa/Addis_Ababa'
+                """, Integer.class));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from information_schema.tables
+                where table_schema=database() and table_name='payment_gateway_event_delivery_conflicts'
+                """, Integer.class));
+        assertEquals(45, jdbc.queryForObject("select stale_after_minutes from payment_gateway_health_settings where id=1", Integer.class));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from information_schema.columns
+                where table_schema=database() and table_name='payment_gateway_devices'
+                  and column_name='sms_permission_available'
+                """, Integer.class));
+        assertEquals("telebirr-incoming-template-v3", jdbc.queryForObject("""
                 select supported_parser_version from payment_gateway_provider_settings
                 where provider_name='TELEBIRR'
                 """, String.class));
@@ -142,6 +168,23 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
             jdbc.update("delete from payment_gateway_device_assignments where device_id=?", otherDevice);
             jdbc.update("delete from payment_gateway_devices where id=?", otherDevice);
         }
+    }
+
+    @Test
+    void unsupportedReversalDiagnosticCreatesAndClearsDeduplicatedDeviceAlert() {
+        jdbc.update("update payment_gateway_devices set unsupported_reversal_count=2 where id=?", deviceId);
+        healthMonitor.refresh();
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from payment_gateway_operational_alerts
+                where gateway_device_id=? and alert_type='UNSUPPORTED_REVERSAL_MESSAGES' and status='OPEN'
+                """, Integer.class, deviceId));
+
+        jdbc.update("update payment_gateway_devices set unsupported_reversal_count=0 where id=?", deviceId);
+        healthMonitor.refresh();
+        assertEquals("RESOLVED", jdbc.queryForObject("""
+                select status from payment_gateway_operational_alerts
+                where gateway_device_id=? and alert_type='UNSUPPORTED_REVERSAL_MESSAGES'
+                """, String.class, deviceId));
     }
 
     @Test

@@ -1,134 +1,127 @@
 package com.bakaroo.bingogateway.sync
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.bakaroo.bingogateway.gateway
 import com.bakaroo.bingogateway.data.EventPayload
-import org.json.JSONObject
+import com.bakaroo.bingogateway.data.PaymentEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
 
 class GatewaySyncWorker(appContext: android.content.Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val container = applicationContext.gateway
         val dao = container.database.events()
-        val config = container.config()?.takeIf { it.configured } ?: return Result.success()
-        var currentBatch = emptyList<com.bakaroo.bingogateway.data.PaymentEvent>()
-        return try {
-            dao.pruneDeliveredBefore(
-                System.currentTimeMillis() - TimeUnit.DAYS.toMillis(LOCAL_HISTORY_RETENTION_DAYS),
-            )
-            var processedBatches = 0
-            while (processedBatches < MAX_BATCHES_PER_RUN) {
-                currentBatch = dao.queued(BATCH_SIZE)
-                if (currentBatch.isEmpty()) break
-                val payloads = mutableListOf<Pair<com.bakaroo.bingogateway.data.PaymentEvent, EventPayload>>()
-                for (event in currentBatch) {
-                    val payload = try {
-                        EventPayload.decode(container.crypto.decrypt(event.encryptedPayload))
-                    } catch (_: Exception) {
-                        dao.failedAttempt(event.eventId, "EVENT_DECRYPTION_FAILED")
-                        container.recordDiagnostic("EVENT_DECRYPTION_FAILED")
-                        return Result.failure()
-                    }
-                    if (payload.assignmentVersion < 1) {
-                        dao.reviewRequired(event.eventId, "ASSIGNMENT_VERSION_MISSING")
-                        container.recordDiagnostic("QUEUED_EVENT_ASSIGNMENT_UNBOUND")
-                        continue
-                    }
-                    payloads += event to payload
-                }
-                if (payloads.isEmpty()) {
-                    processedBatches++
+        val config = container.config()?.takeIf { it.configured }
+        if (config == null) {
+            dao.blockAllEligible("GATEWAY_CONFIGURATION_UNAVAILABLE")
+            container.recordDiagnostic("GATEWAY_CONFIGURATION_UNAVAILABLE")
+            return Result.success()
+        }
+
+        dao.unblockAfterConfigurationRecovery()
+        var processedBatches = 0
+        var backendResponded = false
+        while (processedBatches < MAX_BATCHES_PER_RUN) {
+            val currentBatch = dao.queued(BATCH_SIZE)
+            if (currentBatch.isEmpty()) break
+            val payloads = mutableListOf<Pair<PaymentEvent, EventPayload>>()
+            for (event in currentBatch) {
+                val payload = try {
+                    EventPayload.decode(container.crypto.decrypt(event.encryptedPayload))
+                } catch (_: Exception) {
+                    dao.reviewRequired(event.eventId, "LOCAL_EVENT_UNREADABLE")
+                    container.recordDiagnostic("LOCAL_EVENT_UNREADABLE")
                     continue
                 }
-                val upload = withContext(Dispatchers.IO) { GatewayApi(config).upload(payloads) }
-                val now = System.currentTimeMillis()
-                payloads.map { it.first }.filter { it.eventId in upload.durablyAcceptedEventIds }
-                    .forEach { dao.delivered(it.eventId, now) }
-                upload.permanentRejections.forEach { (eventId, code) ->
-                    dao.reviewRequired(eventId, code)
-                    container.recordDiagnostic("EVENT_REQUIRES_ADMIN_REVIEW")
+                if (!payload.isStructurallyValid()) {
+                    dao.permanentlyInvalid(event.eventId, "LOCAL_EVENT_INVALID")
+                    container.recordDiagnostic("LOCAL_EVENT_INVALID")
+                    continue
                 }
-                if (upload.durablyAcceptedEventIds.isNotEmpty()
-                    && payloads.all { it.first.eventId in upload.durablyAcceptedEventIds }) {
-                    container.recordSuccessfulSync(now)
+                if (payload.assignmentVersion < 1) {
+                    dao.reviewRequired(event.eventId, "ASSIGNMENT_VERSION_MISSING")
+                    container.recordDiagnostic("QUEUED_EVENT_ASSIGNMENT_UNBOUND")
+                    continue
                 }
-                val unresolved = payloads.map { it.first }
-                    .filter { it.eventId !in upload.durablyAcceptedEventIds
-                        && it.eventId !in upload.permanentRejections }
-                unresolved.forEach {
-                    dao.failedAttempt(it.eventId, "GATEWAY_ACK_PENDING")
+                dao.retrying(event.eventId, "UPLOAD_IN_PROGRESS")
+                payloads += event to payload
+            }
+            if (payloads.isEmpty()) {
+                processedBatches++
+                continue
+            }
+
+            val upload = try {
+                withContext(Dispatchers.IO) { GatewayApi(config).upload(payloads) }
+            } catch (failure: GatewayHttpException) {
+                val code = failure.safeCode
+                if (failure.safeCode == "GATEWAY_DEVICE_REVOKED") {
+                    payloads.forEach { (event, _) -> dao.temporarilyBlocked(event.eventId, "CREDENTIAL_REJECTED") }
+                    container.markCredentialRevoked()
+                    container.recordDiagnostic("CREDENTIAL_REJECTED")
+                    return Result.success()
                 }
-                if (unresolved.isNotEmpty()) {
-                    container.recordDiagnostic("GATEWAY_ACK_PENDING")
+                if (failure.safeCode == "GATEWAY_DEVICE_SUSPENDED") {
+                    payloads.forEach { (event, _) -> dao.temporarilyBlocked(event.eventId, "GATEWAY_DEVICE_SUSPENDED") }
+                    container.recordDiagnostic("GATEWAY_DEVICE_SUSPENDED")
+                    return Result.success()
+                }
+                if (failure.status == 408 || failure.status == 429 || failure.status in 500..599) {
+                    payloads.forEach { (event, _) -> dao.retrying(event.eventId, code) }
+                    container.recordDiagnostic(code)
                     return Result.retry()
                 }
-                processedBatches++
-            }
-            if (dao.queuedCount() > 0) {
-                container.recordDiagnostic("UPLOAD_BATCH_LIMIT_REACHED")
+                payloads.forEach { (event, _) -> dao.temporarilyBlocked(event.eventId, code) }
+                container.recordDiagnostic(code)
+                return Result.success()
+            } catch (_: Exception) {
+                payloads.forEach { (event, _) -> dao.retrying(event.eventId, "NETWORK_OR_ACK_FAILURE") }
+                container.recordDiagnostic("NETWORK_OR_ACK_FAILURE")
                 return Result.retry()
             }
-            if (inputData.getBoolean(KEY_HEARTBEAT, false)) {
-                val body = heartbeat(container)
-                val assignment = withContext(Dispatchers.IO) { GatewayApi(config).heartbeat(body) }
-                container.applyServerAssignment(
-                    assignment.assignmentVersion,
-                    assignment.paymentProvider,
-                    assignment.receivingBankAccountId,
-                    assignment.receivingSubscriptionId,
-                    assignment.singleSimAuthorized,
-                )
-                container.applyServerProviderConfiguration(
-                    assignment.providerEnabled,
-                    assignment.authorizedSmsSenderIdentifiers,
-                    assignment.currency,
-                    assignment.providerTimezone,
-                    assignment.supportedParserVersion,
-                    assignment.providerConfigurationVersion,
-                )
-                val heartbeatAt = System.currentTimeMillis()
-                container.recordSuccessfulHeartbeat(heartbeatAt)
-                container.recordSuccessfulSync(heartbeatAt)
+
+            backendResponded = true
+            val now = System.currentTimeMillis()
+            upload.durablyAcceptedEventIds.forEach { dao.delivered(it, now) }
+            upload.permanentRejections.forEach { (eventId, code) ->
+                if (isPermanentlyInvalid(code)) dao.permanentlyInvalid(eventId, code)
+                else dao.reviewRequired(eventId, code)
+                container.recordDiagnostic(if (isPermanentlyInvalid(code)) "EVENT_PERMANENTLY_INVALID" else "EVENT_REQUIRES_ADMIN_REVIEW")
             }
-            Result.success()
-        } catch (e: GatewayHttpException) {
-            val credentialRejected = e.status == 401 || e.status == 403
-            val code = if (credentialRejected) "CREDENTIAL_REJECTED" else e.safeCode
-            currentBatch.forEach { dao.failedAttempt(it.eventId, code) }
-            if (credentialRejected) container.markCredentialRevoked()
-            container.recordDiagnostic(code)
-            val retryableStatus = e.status == 408 || e.status == 429 || e.status in 500..599
-            if (credentialRejected || !retryableStatus) {
-                Result.success()
-            } else {
-                Result.retry()
+            upload.suspendedEvents.forEach { (eventId, code) ->
+                dao.temporarilyBlocked(eventId, code)
+                container.recordDiagnostic(code)
             }
-        } catch (_: Exception) {
-            currentBatch.forEach { dao.failedAttempt(it.eventId, "NETWORK_OR_STORAGE_FAILURE") }
-            container.recordDiagnostic("NETWORK_OR_STORAGE_FAILURE")
+            upload.retryableEvents.forEach { (eventId, code) -> dao.retrying(eventId, code) }
+            if (upload.retryableEvents.isNotEmpty()) return Result.retry()
+            processedBatches++
+        }
+
+        if (dao.queuedCount() + dao.failedCount() > 0) {
+            container.recordDiagnostic("UPLOAD_BATCH_LIMIT_REACHED")
             return Result.retry()
         }
+        if (backendResponded) container.recordSuccessfulSync()
+        return Result.success()
     }
 
-    private suspend fun heartbeat(container: com.bakaroo.bingogateway.AppContainer): JSONObject {
-        val connected = com.bakaroo.bingogateway.AppContainer.hasValidatedInternet(applicationContext)
-        return JSONObject().put("applicationVersion", applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName)
-            .put("queueSize", container.database.events().queuedCount()).put("connectivity", if (connected) "ONLINE" else "OFFLINE")
-            .put("smsPermissionGranted", ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
-            .put("lastSuccessfulSync", container.lastSuccessfulSync())
-            .put("reportedAtUtc", System.currentTimeMillis())
-    }
+    private fun EventPayload.isStructurallyValid(): Boolean =
+        providerReference.isNotBlank()
+            && normalizedReference.isNotBlank()
+            && amount.toBigDecimalOrNull()?.signum() == 1
+            && currency == "ETB"
+            && eventKind in setOf("PAYMENT", "REVERSAL")
+            && transactionDirection in setOf("INCOMING", "OUTGOING", "UNKNOWN")
+            && parserVersion.isNotBlank()
+            && smsReceivedTimestampUtc > 0L
+
+    private fun isPermanentlyInvalid(code: String): Boolean = code in setOf(
+        "INVALID_EVENT", "REFERENCE_NORMALIZATION_MISMATCH", "PAYMENT_NOT_INCOMING",
+        "INVALID_PAYER_PHONE", "LOCAL_EVENT_INVALID",
+    )
 
     companion object {
-        const val HEARTBEAT_WORK = "gateway-heartbeat"
-        const val KEY_HEARTBEAT = "heartbeat"
         const val UPLOAD_WORK = "gateway-upload"
         const val BATCH_SIZE = 50
         const val MAX_BATCHES_PER_RUN = 4

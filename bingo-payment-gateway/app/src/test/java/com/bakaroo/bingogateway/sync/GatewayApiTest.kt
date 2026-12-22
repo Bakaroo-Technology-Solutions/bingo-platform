@@ -1,5 +1,6 @@
 package com.bakaroo.bingogateway.sync
 
+import com.bakaroo.bingogateway.AppContainer
 import com.bakaroo.bingogateway.GatewayConfig
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.data.PaymentEvent
@@ -115,9 +116,44 @@ class GatewayApiTest {
     }
 
     @Test
+    fun acceptsPartialBatchResultsAndKeepsRejectedEventsSeparate() {
+        val second = event.copy(eventId = "event-test-02")
+        val api = apiWith(
+            """{"durablyAcceptedEventIds":["event-test-01"],"results":[{"eventId":"event-test-01","status":"DUPLICATE"},{"eventId":"event-test-02","status":"REJECTED","errorCode":"INVALID_EVENT"}]}""",
+        )
+
+        val result = api.upload(listOf(event to payload, second to payload))
+
+        assertEquals(setOf("event-test-01"), result.durablyAcceptedEventIds)
+        assertEquals(mapOf("event-test-02" to "INVALID_EVENT"), result.permanentRejections)
+    }
+
+    @Test
+    fun rejectsAcknowledgementThatReportsOneEventAsBothAcceptedAndRejected() {
+        val api = apiWith(
+            """{"durablyAcceptedEventIds":["event-test-01"],"results":[{"eventId":"event-test-01","status":"REJECTED","errorCode":"INVALID_EVENT"}]}""",
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            api.upload(listOf(event to payload))
+        }
+    }
+
+    @Test
+    fun rejectsUnknownResultStatusesWithoutAcknowledgingTheEvent() {
+        val api = apiWith(
+            """{"durablyAcceptedEventIds":[],"results":[{"eventId":"event-test-01","status":"PENDING"}]}""",
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            api.upload(listOf(event to payload))
+        }
+    }
+
+    @Test
     fun heartbeatReturnsTheCurrentAdminAssignedReceivingScope() {
         val api = apiWith(
-            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"telebirr-incoming-template-v2","providerConfigurationVersion":2}""",
+            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"telebirr-incoming-template-v3","providerConfigurationVersion":2,"supportedParserVersions":["telebirr-incoming-template-v1","telebirr-incoming-template-v2","telebirr-incoming-template-v3"],"deprecatedParserVersions":["telebirr-incoming-template-v1","telebirr-incoming-template-v2"]}""",
         )
 
         val assignment = api.heartbeat(org.json.JSONObject())
@@ -129,14 +165,16 @@ class GatewayApiTest {
         assertEquals(listOf("127"), assignment.authorizedSmsSenderIdentifiers)
         assertEquals("ETB", assignment.currency)
         assertEquals("Africa/Addis_Ababa", assignment.providerTimezone)
-        assertEquals("telebirr-incoming-template-v2", assignment.supportedParserVersion)
+        assertEquals(AppContainer.TELEBIRR_PARSER_VERSION, assignment.supportedParserVersion)
         assertEquals(2, assignment.providerConfigurationVersion)
+        assertTrue("telebirr-incoming-template-v3" in assignment.supportedParserVersions)
+        assertEquals(2, assignment.deprecatedParserVersions.size)
     }
 
     @Test
     fun heartbeatRejectsInvalidOrUnsupportedProviderConfiguration() {
         val api = apiWith(
-            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127-extra"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"unknown","providerConfigurationVersion":2}""",
+            """{"assignmentVersion":4,"paymentProvider":"TELEBIRR","receivingBankAccountId":43,"receivingSubscriptionId":7,"singleSimAuthorized":false,"providerEnabled":true,"authorizedSmsSenderIdentifiers":["127-extra"],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"unknown","providerConfigurationVersion":2,"supportedParserVersions":["telebirr-incoming-template-v3"]}""",
         )
 
         assertThrows(IllegalStateException::class.java) {
