@@ -114,10 +114,11 @@ test.describe("Admin Payment Gateways sidebar", () => {
     const sidebar = page.getByRole("navigation", { name: "ዋና የአሰሳ ምናሌ" });
     const gatewayGroup = sidebar.getByRole("button", { name: "የክፍያ ጌትዌዮች" });
     await expect(gatewayGroup).toHaveAttribute("aria-expanded", "true");
-    await gatewayGroup.click();
+    await gatewayGroup.focus();
+    await page.keyboard.press("Enter");
     await expect(gatewayGroup).toHaveAttribute("aria-expanded", "false");
     await expect(sidebar.locator('a[href^="/payment-gateways/"]')).toHaveCount(0);
-    await gatewayGroup.click();
+    await page.keyboard.press("Space");
     await expect(gatewayGroup).toHaveAttribute("aria-expanded", "true");
     await expect(sidebar.locator('a[href^="/payment-gateways/"]')).toHaveCount(7);
 

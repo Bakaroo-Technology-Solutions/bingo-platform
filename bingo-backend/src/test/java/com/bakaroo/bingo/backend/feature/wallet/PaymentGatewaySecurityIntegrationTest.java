@@ -87,6 +87,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     private String playerToken;
     private Long accountId;
     private Long otherAccountId;
+    private int providerConfigurationVersion;
     private final String runId = UUID.randomUUID().toString().replace("-", "");
     private final String sourceAddress = "198.51.100." + (Integer.parseInt(runId.substring(0, 2), 16) % 254 + 1);
 
@@ -101,6 +102,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         playerToken = "Bearer " + jwtService.generateToken(player, playerSessionId);
         accountId = createAccount(admin.getId(), "Telebirr");
         otherAccountId = createAccount(admin.getId(), "Telebirr");
+        providerConfigurationVersion = jdbc.queryForObject(
+                "select configuration_version from payment_gateway_provider_settings where provider_name='TELEBIRR'",
+                Integer.class);
     }
 
     @AfterEach
@@ -1189,7 +1193,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .put("currency", "ETB")
                 .put("parserVersion", PaymentGatewayProviderSettingsService.PARSER_VERSION);
         event.put("assignmentVersion", 1);
-        event.put("providerConfigurationVersion", 1);
+        event.put("providerConfigurationVersion", providerConfigurationVersion);
         event.putNull("deviceSubscriptionId");
         if (payerPhone == null) {
             event.putNull("payerPhoneNumber");

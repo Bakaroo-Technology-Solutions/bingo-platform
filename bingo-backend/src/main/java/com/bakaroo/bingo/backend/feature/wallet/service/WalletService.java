@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.reporting.StableReportPageable;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.common.exception.PersistedConflictException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
@@ -200,7 +201,7 @@ public class WalletService {
                 .map(DepositReportResponse::from);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = PersistedConflictException.class)
     public IdempotentResult<DepositClaimResponse> submitDeposit(BingoUserPrincipal principal,
             DepositClaimRequest request,
             String idempotencyKey) {
@@ -261,7 +262,7 @@ public class WalletService {
                                     submittedAmount, request.currency(), request.receivingBankAccountId(),
                                     payerFingerprint, operationId);
                         }
-                        throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
+                        throw new PersistedConflictException("DUPLICATE_TELEBIRR_REFERENCE",
                                 "That telebirr reference has already been submitted");
                     }
 
