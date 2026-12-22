@@ -723,10 +723,16 @@ void main() {
     final overview = find.byKey(const ValueKey('live-game-overview'));
     expect(tester.widget<ExpansionTile>(overview).initiallyExpanded, isTrue);
     expect(board.hitTestable(), findsOneWidget);
+    expect(tester.getRect(board).right, lessThanOrEqualTo(320));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('spectator-number-75'))).right,
+      lessThanOrEqualTo(320),
+    );
     final title = find.byKey(const ValueKey('live-game-overview-title'));
     final ticketCount = find.byKey(const ValueKey('live-game-ticket-count'));
     final ticketPrice = find.byKey(const ValueKey('live-game-ticket-price'));
     final prize = find.byKey(const ValueKey('live-game-prize'));
+    expect(tester.getRect(prize).right, lessThanOrEqualTo(320));
     expect(
       find.descendant(of: ticketCount, matching: find.text('Tickets')),
       findsOneWidget,
@@ -807,12 +813,44 @@ void main() {
     expect(board.hitTestable(), findsNothing);
     expect(find.byKey(const ValueKey('current-call-area')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('live-ticket-card-101'))).right,
+      lessThanOrEqualTo(320),
+    );
     await tester.tap(
       find.descendant(of: overview, matching: find.byType(ListTile)).first,
     );
     await tester.pumpAndSettle();
     expect(board.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('live game content fits narrow viewports at larger text scales', (
+    tester,
+  ) async {
+    for (final (width, scale) in [(320.0, 1.0), (360.0, 1.3), (390.0, 1.6)]) {
+      await mount(tester, size: Size(width, 740), scale: scale, count: 3);
+
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('live-game-number-board')))
+            .right,
+        lessThanOrEqualTo(width),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey('live-game-prize'))).right,
+        lessThanOrEqualTo(width),
+      );
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('live-ticket-card-101')))
+            .right,
+        lessThanOrEqualTo(width),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('live prize scales to the number of tickets sold', (
@@ -869,8 +907,8 @@ void main() {
       tester,
       size: const Size(320, 800),
       count: 5,
-      ownedCount: 4,
-      cardsOnBoard: 4,
+      ownedCount: 6,
+      cardsOnBoard: 6,
     );
 
     final list = find.byKey(const ValueKey('live-ticket-list-scroll'));
@@ -2093,9 +2131,19 @@ void main() {
     final context = tester.element(
       find.byKey(const ValueKey('live-ticket-grid-101')),
     );
+    final unmarkedCell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('ticket-cell-0-1')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(
+      (unmarkedCell.decoration! as BoxDecoration).color,
+      Theme.of(context).scaffoldBackgroundColor,
+    );
     expect(
       (calledCell.decoration! as BoxDecoration).color,
-      isNot(Theme.of(context).colorScheme.surfaceContainerHighest),
+      isNot(Theme.of(context).scaffoldBackgroundColor),
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -2553,13 +2601,11 @@ void main() {
         matching: find.byType(AnimatedContainer),
       ),
     );
-    final colors = Theme.of(
+    final ticketTheme = Theme.of(
       tester.element(find.byKey(const ValueKey('live-ticket-grid-101'))),
-    ).colorScheme;
-    expect(
-      (unmarkedCell.decoration! as BoxDecoration).color,
-      colors.surfaceContainerHighest,
     );
+    final pageBackground = ticketTheme.scaffoldBackgroundColor;
+    expect((unmarkedCell.decoration! as BoxDecoration).color, pageBackground);
     expect(
       tester
           .widget<Text>(
@@ -2570,7 +2616,7 @@ void main() {
           )
           .style
           ?.color,
-      colors.onSurface,
+      ticketTheme.colorScheme.onSurface,
     );
     controller.state = state(75);
     await tester.pump(const Duration(milliseconds: 300));

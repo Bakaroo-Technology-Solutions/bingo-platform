@@ -38,6 +38,15 @@ class BingoNumberBoard extends StatelessWidget {
             (!constraints.maxWidth.isFinite ||
                 constraints.maxWidth >= compactMinimumWidth ||
                 (forceCompactRows && constraints.maxWidth >= 260 * textScale));
+        final compactColumnWidths = <int, TableColumnWidth>{
+          0: const FixedColumnWidth(22),
+        };
+        if (useCompactRows && constraints.maxWidth.isFinite) {
+          final numberColumnWidth = (constraints.maxWidth - 22) / 15;
+          for (var column = 1; column <= 15; column++) {
+            compactColumnWidths[column] = FixedColumnWidth(numberColumnWidth);
+          }
+        }
         return Table(
           key: ValueKey(
             compactRows
@@ -45,7 +54,7 @@ class BingoNumberBoard extends StatelessWidget {
                 : 'spectator-number-board',
           ),
           defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          columnWidths: useCompactRows ? const {0: FixedColumnWidth(22)} : null,
+          columnWidths: useCompactRows ? compactColumnWidths : null,
           children: useCompactRows
               ? [
                   for (var column = 0; column < letters.length; column++)
@@ -127,7 +136,9 @@ class BingoNumberBoard extends StatelessWidget {
     final latest = called && latestNumber == number;
     final colors = Theme.of(context).colorScheme;
     final columnColor = columnColors[(number - 1) ~/ 15];
-    final background = called ? columnColor : colors.surfaceContainerLow;
+    final background = called
+        ? columnColor
+        : Theme.of(context).scaffoldBackgroundColor;
     final foreground = called
         ? columnColor.computeLuminance() > 0.179
               ? Colors.black
@@ -160,17 +171,24 @@ class BingoNumberBoard extends StatelessWidget {
               width: 1,
             ),
           ),
-          child: Text(
-            '$number',
-            style:
-                (compact
-                        ? Theme.of(context).textTheme.labelSmall
-                        : Theme.of(context).textTheme.labelMedium)
-                    ?.copyWith(
+          child: compact
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '$number',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: foreground,
                       fontWeight: called ? FontWeight.w800 : FontWeight.w500,
                     ),
-          ),
+                  ),
+                )
+              : Text(
+                  '$number',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: foreground,
+                    fontWeight: called ? FontWeight.w800 : FontWeight.w500,
+                  ),
+                ),
         ),
       ),
     );
