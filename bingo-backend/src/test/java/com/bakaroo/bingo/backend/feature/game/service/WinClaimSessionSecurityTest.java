@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
@@ -119,7 +120,7 @@ class WinClaimSessionSecurityTest {
         doAnswer(invocation -> {
             Supplier<?> action = invocation.getArgument(6);
             return action.get();
-        }).when(idempotencyService).execute(anyLong(), anyString(), anyString(), anyString(), anyInt(),
+        }).when(idempotencyService).execute(anyLong(), anyString(), nullable(String.class), anyString(), anyInt(),
                 eq(WinClaimResponse.class), any());
 
         assertThrows(com.bakaroo.bingo.backend.common.exception.NotFoundException.class,

@@ -110,10 +110,6 @@ public class GameWinnerService {
                     Ticket ticket = ticketById.get(entry.getKey());
                     if (firstWinningSequence == 0) {
                         firstWinningSequence = draw.getSequenceNo();
-                    } else if (!allowMultipleWinners && draw.getSequenceNo() == firstWinningSequence) {
-                        // Without tie mode, only the first ticket completed on the
-                        // earliest winning call can claim that call.
-                        continue;
                     }
                     if (!allowMultipleWinners && !eligibleOwners.add(ticket.getOwner().getId())) continue;
                     eligible.add(entry.getKey());

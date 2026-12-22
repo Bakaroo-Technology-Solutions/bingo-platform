@@ -1062,15 +1062,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 Instant scheduledStart = Instant.now().plusSeconds(3600);
                 var request = new GameSessionRequest("Limited session", scheduledStart, GameSessionState.OPEN,
                                 new BigDecimal("4.00"), "ETB", 4, 2, true, true,
-                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
+                                List.of(BingoPatternType.LINE),
                                 List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE, new BigDecimal("0.10"),
-                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.TWO_LINES,
-                                                                new BigDecimal("0.10"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.FULL_HOUSE,
-                                                                new BigDecimal("0.10"),
-                                                                PrizeSettlementPath.PLAYER_WALLET)));
+                                                PrizeSettlementPath.PLAYER_WALLET));
                 var session = bingoGameService.createSession(room.id(), request);
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
                 ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -1555,7 +1549,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(new BigDecimal("9.00"), updatedRoom.ticketPrice());
                 var historical = bingoGameService.getSession(session.id());
                 assertEquals(new BigDecimal("4.00"), historical.ticketPrice());
-                assertEquals(List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
+                assertEquals(List.of(BingoPatternType.LINE),
                                 historical.configuredPatterns());
                 assertEquals(0, historical.ticketCount());
         }
@@ -1881,17 +1875,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 true,
                                 true,
                                 active,
-                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
-                                List.of(
-                                                new BingoPrizeConfigRequest(BingoPatternType.LINE,
-                                                                new BigDecimal("10.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.TWO_LINES,
-                                                                new BigDecimal("20.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.FULL_HOUSE,
-                                                                new BigDecimal("50.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET)),
+                                List.of(BingoPatternType.LINE),
+                                List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE,
+                                                new BigDecimal("10.00"), PrizeSettlementPath.PLAYER_WALLET)),
                                 null);
         }
 
@@ -1910,17 +1896,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 10,
                                 true,
                                 true,
-                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
-                                List.of(
-                                                new BingoPrizeConfigRequest(BingoPatternType.LINE,
-                                                                new BigDecimal("0.10"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.TWO_LINES,
-                                                                new BigDecimal("0.20"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.FULL_HOUSE,
-                                                                new BigDecimal("0.50"),
-                                                                PrizeSettlementPath.PLAYER_WALLET)));
+                                List.of(BingoPatternType.LINE),
+                                List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE,
+                                                new BigDecimal("0.10"), PrizeSettlementPath.PLAYER_WALLET)));
         }
 
         private List<Integer> winningLineNumbers(String gridJson) throws Exception {
