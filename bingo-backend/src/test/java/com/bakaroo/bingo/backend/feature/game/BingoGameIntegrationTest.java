@@ -1064,7 +1064,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 new BigDecimal("4.00"), "ETB", 4, 2, true, true,
                                 List.of(BingoPatternType.LINE),
                                 List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE, new BigDecimal("0.10"),
-                                                PrizeSettlementPath.PLAYER_WALLET));
+                                                PrizeSettlementPath.PLAYER_WALLET)));
                 var session = bingoGameService.createSession(room.id(), request);
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
                 ExecutorService executor = Executors.newFixedThreadPool(2);
