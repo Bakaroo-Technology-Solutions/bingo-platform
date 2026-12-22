@@ -127,6 +127,25 @@ describe("PaymentGatewayManagementPage", () => {
     });
   });
 
+  it("renders a contextual heading for every existing gateway route without horizontal tabs", () => {
+    const routes = [
+      ["/payment-gateways/overview", "Overview"],
+      ["/payment-gateways/devices", "Gateway Devices"],
+      ["/payment-gateways/payments", "Received Payments"],
+      ["/payment-gateways/unmatched", "Unmatched Payments"],
+      ["/payment-gateways/exceptions", "Verification Exceptions"],
+      ["/payment-gateways/reconciliation", "Reconciliation"],
+      ["/payment-gateways/settings", "Settings"],
+    ] as const;
+
+    for (const [path, title] of routes) {
+      const { unmount } = renderPage(path);
+      expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("updates the audited sender allowlist from the provider settings screen", async () => {
     const user = userEvent.setup();
     renderPage("/payment-gateways/settings");

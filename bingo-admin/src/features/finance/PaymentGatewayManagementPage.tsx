@@ -18,7 +18,6 @@ import {
   MenuItem,
   Select,
   Stack,
-  Tab,
   Table,
   TableBody,
   TableCell,
@@ -26,7 +25,6 @@ import {
   TablePagination,
   TableRow,
   TableSortLabel,
-  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
@@ -72,30 +70,12 @@ import {
   formatEthiopianDateInput,
 } from "../../utils/ethiopianDateTime";
 import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
-
-type GatewaySection =
-  | "overview"
-  | "devices"
-  | "payments"
-  | "unmatched"
-  | "exceptions"
-  | "reconciliation"
-  | "settings";
-
-const sections: { value: GatewaySection; label: string }[] = [
-  { value: "overview", label: "Overview" },
-  { value: "devices", label: "Gateway Devices" },
-  { value: "payments", label: "Received Payments" },
-  { value: "unmatched", label: "Unmatched Payments" },
-  { value: "exceptions", label: "Verification Exceptions" },
-  { value: "reconciliation", label: "Reconciliation" },
-  { value: "settings", label: "Settings" },
-];
+import { paymentGatewaySections, type GatewaySection } from "./paymentGatewaySections";
 
 function useGatewaySection(): GatewaySection {
   const { pathname } = useLocation();
   const section = pathname.split("/").filter(Boolean).at(-1);
-  return sections.find((item) => item.value === section)?.value ?? "overview";
+  return paymentGatewaySections.find((item) => item.value === section)?.value ?? "overview";
 }
 
 function QueryNotice({
@@ -1134,6 +1114,7 @@ function SettingsPanel() {
 export function PaymentGatewayManagementPage() {
   const { t } = useTranslation();
   const section = useGatewaySection();
+  const pageTitle = paymentGatewaySections.find((item) => item.value === section)?.label ?? "Overview";
   const panel = section === "overview" ? <OverviewPanel />
     : section === "devices" ? <DevicePanel />
       : section === "payments" ? <PaymentEventsPanel />
@@ -1144,16 +1125,7 @@ export function PaymentGatewayManagementPage() {
   return (
     <AdminTablePage>
       <Stack spacing={2.5}>
-        <AdminPageHeader
-          title={t("nav.paymentGateways")}
-          description={t("Manage gateway devices and review payment evidence without bypassing deposit approval controls.")}
-        />
-        <Tabs value={section} variant="scrollable" scrollButtons="auto" aria-label={t("Payment gateway sections")}>
-          {sections.map((item) => (
-            <Tab key={item.value} value={item.value} label={t(item.label)} component={RouterLink}
-              to={`/payment-gateways/${item.value}`} />
-          ))}
-        </Tabs>
+        <AdminPageHeader title={t(pageTitle)} />
         {panel}
       </Stack>
     </AdminTablePage>

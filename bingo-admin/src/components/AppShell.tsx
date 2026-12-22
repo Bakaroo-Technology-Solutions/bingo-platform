@@ -45,6 +45,7 @@ import {
 import { clearSession, useSession } from "../api/session";
 import { useTranslation } from "react-i18next";
 import { translateAdminRole } from "../i18n";
+import { paymentGatewaySections } from "../features/finance/paymentGatewaySections";
 
 const expandedDrawerWidth = 236;
 const collapsedDrawerWidth = 72;
@@ -59,6 +60,7 @@ const navGroupAccents: Record<string, { color: string; background: string }> = {
   "nav.reviews": { color: "#ffc276", background: "rgba(241, 161, 67, 0.17)" },
   "nav.accounts": { color: "#c4a4ff", background: "rgba(159, 111, 240, 0.18)" },
   "nav.finance": { color: "#74d6ff", background: "rgba(71, 185, 232, 0.17)" },
+  "nav.paymentGateways": { color: "#bca6ff", background: "rgba(159, 111, 240, 0.18)" },
   "nav.reports": { color: "#ffbd74", background: "rgba(241, 161, 67, 0.17)" },
   "nav.administration": { color: "#ff9eae", background: "rgba(234, 104, 132, 0.17)" },
 };
@@ -104,9 +106,17 @@ const navGroups = [
       { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
       { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
       { to: "/finance/ledger", label: "nav.financeLedger", icon: "audit" },
-      { to: "/payment-gateways/overview", label: "nav.paymentGateways", icon: "analytics", adminOnly: true },
       { to: "/finance/prize-credit-control", label: "nav.prizeCreditControl", icon: "wallet", adminOnly: true },
     ],
+  },
+  {
+    title: "nav.paymentGateways",
+    items: paymentGatewaySections.map((section) => ({
+      to: section.to,
+      label: section.label,
+      icon: "analytics" as const,
+      adminOnly: true,
+    })),
   },
   {
     title: "nav.reports",
@@ -151,7 +161,7 @@ const supportRestrictedNavPaths = new Set([
   "/wallet/transfer-policy",
   "/wallet/deposit-policy",
   "/finance/ledger",
-  "/payment-gateways/overview",
+  ...paymentGatewaySections.map((section) => section.to),
   "/game-policy/scheduled-start",
   "/finance/prize-credit-control",
   "/game-policy/private-games",
@@ -246,7 +256,13 @@ function isNavItemActive(pathname: string, itemPath: string) {
 
 const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parentTo?: string }> = [
   { match: /^\/dashboard$/, title: "nav.dashboard" },
-  { match: /^\/payment-gateways(?:\/.*)?$/, title: "nav.paymentGateways", parent: "nav.finance", parentTo: "/payment-gateways/overview" },
+  ...paymentGatewaySections.map((section) => ({
+    match: new RegExp(`^${section.to}/?$`),
+    title: section.label,
+    parent: "nav.paymentGateways",
+    parentTo: "/payment-gateways/overview",
+  })),
+  { match: /^\/payment-gateways(?:\/.*)?$/, title: "Overview", parent: "nav.paymentGateways", parentTo: "/payment-gateways/overview" },
   { match: /^\/player-app$/, title: "nav.playerApp", parent: "nav.administration" },
   { match: /^\/notifications(?:\/.*)?$/, title: "nav.notifications" },
   { match: /^\/sessions\/new$/, title: "Create session", parent: "nav.sessions", parentTo: "/sessions" },
@@ -291,6 +307,12 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/reports\/history$/, title: "nav.executionHistory", parent: "nav.reportCatalog", parentTo: "/reports" },
   { match: /^\/reports$/, title: "nav.reports" },
 ];
+
+function getNavigationHref(to: string, pathname: string, search: string) {
+  const preserveSearch = to.startsWith("/reports") ||
+    (to.startsWith("/payment-gateways/") && pathname.startsWith("/payment-gateways/"));
+  return `${to}${preserveSearch ? search : ""}`;
+}
 
 export function AppShell() {
   const { t } = useTranslation();
@@ -459,7 +481,7 @@ export function AppShell() {
         <DialogContent>
           <TextField autoFocus fullWidth label={t("Search pages")} value={pageSearch} onChange={(event) => setPageSearch(event.target.value)} sx={{ mt: 1 }} />
           <List aria-label={t("navigation.primary")} sx={{ maxHeight: "50vh", overflowY: "auto", mt: 1 }}>
-            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
+            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={getNavigationHref(item.to, location.pathname, location.search)} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
               <ListItemIcon sx={{ minWidth: 36 }}><NavIcon name={item.icon} size={18} /></ListItemIcon>
               <ListItemText primary={t(item.label)} secondary={t(item.group)} />
             </ListItemButton>)}
@@ -643,7 +665,7 @@ export function AppShell() {
                   <Tooltip key={group.title} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                     <ListItemButton
                       component={RouterLink}
-                      to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`}
+                      to={getNavigationHref(item.to, location.pathname, location.search)}
                       onClick={() => setMobileNavOpen(false)}
                       selected={active}
                       aria-current={active ? "page" : undefined}
@@ -766,7 +788,7 @@ export function AppShell() {
                           <Tooltip key={item.to} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                             <ListItemButton
                               component={RouterLink}
-                              to={`${item.to}${item.to.startsWith("/reports") ? location.search : ""}`}
+                              to={getNavigationHref(item.to, location.pathname, location.search)}
                               onClick={() => setMobileNavOpen(false)}
                               selected={active}
                               aria-current={active ? "page" : undefined}

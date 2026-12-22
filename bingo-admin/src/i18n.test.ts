@@ -21,13 +21,19 @@ describe("Admin translations", () => {
   it("translates gateway management navigation and financial-safety labels", () => {
     const labels = [
       "nav.paymentGateways",
+      "Overview",
       "Gateway Devices",
+      "Received Payments",
       "Unmatched Payments",
+      "Verification Exceptions",
+      "Reconciliation",
+      "Settings",
       "Device name",
       "UNMATCHED",
       "UNVERIFIED",
       "SMS parsing and matching are operational evidence only. Verification and deposit posting are separate steps.",
     ];
+    expect(i18n.getFixedT("en")("nav.paymentGateways")).toBe("Payment Gateways");
     for (const language of ["am", "ti"] as const) {
       const translate = i18n.getFixedT(language);
       for (const label of labels) {
