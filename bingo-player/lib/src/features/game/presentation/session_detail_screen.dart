@@ -3248,7 +3248,7 @@ class _TicketCell extends StatelessWidget {
             ? colors.primary
             : isMarked
             ? markColor
-            : colors.surfaceContainerHighest);
+            : Theme.of(context).scaffoldBackgroundColor);
     final numberColor = highlightColor != null
         ? Colors.white
         : isFree
