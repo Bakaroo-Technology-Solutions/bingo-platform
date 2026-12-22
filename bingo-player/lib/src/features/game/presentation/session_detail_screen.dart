@@ -481,6 +481,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     final localizations = AppLocalizations.of(context)!;
     final playerId = ref.watch(authSessionControllerProvider).session?.user.id;
     final state = ref.watch(liveGameControllerProvider(widget.session.id));
+    final hasEligibleWinningTicket = state.winningTickets.any(
+      (ticket) => ticket.eligibleClaimPatterns.isNotEmpty,
+    );
     final session = state.session ?? widget.session;
     final loadedSession = state.session;
     final isCompletedGame = _isCompletedGame(session);
@@ -771,7 +774,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         showAllTickets: isPreGame,
                       ),
                       const SizedBox(height: 16),
-                      if (!isPreGame && state.selectedTicket != null)
+                      if (!isPreGame &&
+                          state.selectedTicket != null &&
+                          !state.selectedTicketIsWinner &&
+                          !hasEligibleWinningTicket)
                         _ClaimCard(
                           state: state,
                           controller: controller,
@@ -3072,6 +3078,11 @@ class _ClaimCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedClaim = controller.selectedClaim;
+    final hasConfirmedSelectedTicketWin =
+        state.selectedTicket != null &&
+        state.winningTickets.any(
+          (ticket) => ticket.id == state.selectedTicket!.id,
+        );
     final claimMessage = selectedClaim == null
         ? localizations.claimAutoSubmitting
         : selectedClaim.status.toUpperCase() == 'PENDING_REVIEW'
@@ -3104,12 +3115,15 @@ class _ClaimCard extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    key: const ValueKey('claim-auto-submission-message'),
-                    claimMessage,
-                    textAlign: TextAlign.center,
-                  ),
+                  if (selectedClaim != null ||
+                      !hasConfirmedSelectedTicketWin) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      key: const ValueKey('claim-auto-submission-message'),
+                      claimMessage,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ],
               ),
             )

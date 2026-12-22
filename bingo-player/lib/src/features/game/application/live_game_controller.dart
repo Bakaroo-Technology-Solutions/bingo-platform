@@ -1001,19 +1001,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
-        if (state.isClaimWindowOpen) {
-          await _transport.connect(
-            uri: wsUri,
-            accessToken: authSession.accessToken,
-            sessionId: sessionId,
-            onDraw: _bufferIncomingDraw,
-            onSessionChanged: () => unawaited(_syncSnapshot()),
-            onError: _handleTransportError,
-            onDisconnected: _handleTransportDisconnected,
-          );
-        } else {
-          await _transport.disconnect();
-        }
+        await _transport.disconnect();
         return;
       }
       _snapshotTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
