@@ -18,6 +18,6 @@ describe("TrendChart", () => {
     await user.unhover(missing);
     const exact = screen.getByRole("img", { name: /Dec 16.*Ticket sales ETB 9,007,199,254,741,005.34/ });
     await user.hover(exact);
-    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("ETB 9,007,199,254,741,005.34"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("ETB 9,007,199,254,741,005.34");
   });
 });
