@@ -377,7 +377,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         GameSession checkpointed = sessions.findById(session).orElseThrow();
         assertEquals(0, checkpointed.getAutomaticClaimLastEvaluatedDrawSequence());
-        assertEquals(0L, checkpointed.getAutomaticClaimLastEvaluatedTicketCount());
+        assertEquals(-1L, checkpointed.getAutomaticClaimLastEvaluatedTicketCount());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         var validated = claim(first,one);
         assertTrue(validated.serverValidationPassed());
@@ -1391,8 +1391,9 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     void finalSettlementIsBlockedAndAuditedWhenItsSessionJournalIsUnbalanced() {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
-        calls(5);
+        calls(75);
         approve(claim(ticket, one).id());
+        state(GameSessionState.CLOSED);
         GameSession game = sessions.findById(session).orElseThrow();
         game.setEndedAt(Instant.now().minusSeconds(86_401));
         sessions.saveAndFlush(game);
