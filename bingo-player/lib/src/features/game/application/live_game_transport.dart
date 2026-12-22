@@ -13,6 +13,7 @@ abstract class LiveGameTransport {
     required String accessToken,
     required int sessionId,
     required void Function(LiveDrawEvent event) onDraw,
+    void Function()? onSessionChanged,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
   });
@@ -47,7 +48,10 @@ abstract class PlayerNotificationTransport {
 }
 
 class StompLiveGameTransport
-    implements LiveGameTransport, LobbySessionUpdatesTransport, PlayerNotificationTransport {
+    implements
+        LiveGameTransport,
+        LobbySessionUpdatesTransport,
+        PlayerNotificationTransport {
   StompLiveGameTransport({
     this.heartbeatOutgoing = const Duration(seconds: 10),
     this.heartbeatIncoming = const Duration(seconds: 10),
@@ -95,6 +99,7 @@ class StompLiveGameTransport
     required String accessToken,
     required int sessionId,
     required void Function(LiveDrawEvent event) onDraw,
+    void Function()? onSessionChanged,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
   }) => _connect(
@@ -102,6 +107,7 @@ class StompLiveGameTransport
     accessToken: accessToken,
     sessionId: sessionId,
     onDraw: onDraw,
+    onSessionChanged: onSessionChanged,
     onError: onError,
     onDisconnected: onDisconnected,
   );
@@ -316,17 +322,31 @@ class StompLiveGameTransport
         case 'MESSAGE':
           if (_onNotification != null &&
               (frame.headers['destination'] == '/user/queue/notifications' ||
-                  frame.headers['destination']?.startsWith('/queue/notifications-user') == true)) {
+                  frame.headers['destination']?.startsWith(
+                        '/queue/notifications-user',
+                      ) ==
+                      true)) {
             final decoded = jsonDecode(frame.body);
             if (decoded is! Map) {
-              throw const FormatException('Notification event must be an object');
+              throw const FormatException(
+                'Notification event must be an object',
+              );
             }
             _onNotification?.call(Map<String, dynamic>.from(decoded));
             break;
           }
           if (frame.headers['destination'] == '/topic/sessions' ||
               (_onDraw == null && _onSessionChanged != null)) {
-            _onSessionChanged?.call();
+            if (_onSessionChanged != null) {
+              final decoded = jsonDecode(frame.body);
+              if (decoded is! Map) {
+                throw const FormatException('Session event must be an object');
+              }
+              final changedSessionId = (decoded['sessionId'] as num?)?.toInt();
+              if (_sessionId == null || changedSessionId == _sessionId) {
+                _onSessionChanged?.call();
+              }
+            }
             break;
           }
           final decoded = jsonDecode(frame.body);

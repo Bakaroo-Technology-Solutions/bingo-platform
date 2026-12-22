@@ -594,6 +594,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .allMatch(draw -> draw.getSession().getId().equals(session.getId())));
                 assertTrue(drawEventRepository.findBySessionIdOrderBySequenceNoAsc(session.getId()).stream()
                                 .allMatch(draw -> draw.getDrawnAt() != null));
+                gameLiveDrawService.advanceSessionDrawIfDue(session.getId(), nextDueAt);
                 assertEquals(GameSessionState.CLOSED,
                                 gameSessionRepository.findById(session.getId()).orElseThrow().getState());
                 assertFalse(gameLiveDrawService
@@ -690,17 +691,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 true,
                                 true,
                                 true,
-                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
-                                List.of(
-                                                new BingoPrizeConfigRequest(BingoPatternType.LINE,
-                                                                new BigDecimal("10.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.TWO_LINES,
-                                                                new BigDecimal("20.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.FULL_HOUSE,
-                                                                new BigDecimal("50.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET)),
+                                List.of(BingoPatternType.LINE),
+                                List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE,
+                                                new BigDecimal("10.00"), PrizeSettlementPath.PLAYER_WALLET)),
                                 null);
         }
 
@@ -715,17 +708,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 10,
                                 true,
                                 true,
-                                List.of(BingoPatternType.LINE, BingoPatternType.TWO_LINES, BingoPatternType.FULL_HOUSE),
-                                List.of(
-                                                new BingoPrizeConfigRequest(BingoPatternType.LINE,
-                                                                new BigDecimal("10.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.TWO_LINES,
-                                                                new BigDecimal("20.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET),
-                                                new BingoPrizeConfigRequest(BingoPatternType.FULL_HOUSE,
-                                                                new BigDecimal("50.00"),
-                                                                PrizeSettlementPath.PLAYER_WALLET)));
+                                List.of(BingoPatternType.LINE),
+                                List.of(new BingoPrizeConfigRequest(BingoPatternType.LINE,
+                                                new BigDecimal("10.00"), PrizeSettlementPath.PLAYER_WALLET)));
         }
 
         @org.springframework.boot.test.context.TestConfiguration

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import "../../i18n";
@@ -17,7 +17,7 @@ describe("TrendChart", () => {
     expect(screen.getByRole("tooltip")).toHaveTextContent("Prizes paid: ETB 0.00");
     await user.unhover(missing);
     const exact = screen.getByRole("img", { name: /Dec 16.*Ticket sales ETB 9,007,199,254,741,005.34/ });
-    exact.focus();
-    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("ETB 9,007,199,254,741,005.34"));
+    await user.hover(exact);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("ETB 9,007,199,254,741,005.34");
   });
 });

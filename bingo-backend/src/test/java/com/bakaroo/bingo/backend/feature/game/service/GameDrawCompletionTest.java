@@ -62,7 +62,7 @@ class GameDrawCompletionTest {
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.DRAWING));
     }
 
-    @Test void theSeventyFifthNumberClosesAndPublishesTheSession() {
+    @Test void theSeventyFifthNumberClosesAfterItsFinalClaimWindow() {
         List<DrawEvent> previousDraws = new ArrayList<>();
         for (int number = 1; number <= 74; number++) {
             DrawEvent previous = new DrawEvent();
@@ -78,9 +78,42 @@ class GameDrawCompletionTest {
         when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
-        assertEquals(GameSessionState.CLOSED,game.getState());
-        assertEquals(now,game.getEndedAt());
-        verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.CLOSED));
+        assertEquals(GameSessionState.DRAWING,game.getState());
+        assertNull(game.getEndedAt());
+    }
+
+    @Test void theSeventyFifthNumberClosesWhenItsClaimWindowExpires() {
+        List<DrawEvent> allDraws = new ArrayList<>();
+        for (int number = 1; number <= 74; number++) {
+            DrawEvent previous = new DrawEvent();
+            previous.setSession(game);
+            previous.setSequenceNo(number);
+            previous.setNumberDrawn(number);
+            previous.setDrawnAt(now.minusSeconds((75 - number) * 10L));
+            allDraws.add(previous);
+        }
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenAnswer(i -> List.copyOf(allDraws));
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenAnswer(i ->
+                allDraws.isEmpty() ? Optional.empty() : Optional.of(allDraws.getLast()));
+        when(draws.countBySessionId(42L)).thenAnswer(i -> (long) allDraws.size());
+        when(draws.save(any(DrawEvent.class))).thenAnswer(i -> {
+            DrawEvent event = i.getArgument(0);
+            allDraws.add(event);
+            return event;
+        });
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        var cadence = mock(RoomSessionCadenceService.class);
+        var notifications = mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class);
+        var serviceWithClaims = new GameLiveDrawService(sessions, draws, events, mock(AuditLogService.class),
+                manager, cadence, notifications, mock(WinClaimRepository.class),
+                new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()));
+
+        assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now).isPresent());
+        assertEquals(GameSessionState.DRAWING, game.getState());
+        assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now.plusSeconds(10)).isEmpty());
+        assertEquals(GameSessionState.CLOSED, game.getState());
+        assertEquals(now.plusSeconds(10), game.getEndedAt());
     }
 
     @Test void drawsEveryTenSecondsAndWaitsTwentySecondsAfterEveryTenthDraw() {

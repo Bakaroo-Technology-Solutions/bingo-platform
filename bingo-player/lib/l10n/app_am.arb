@@ -97,7 +97,7 @@
       }
     }
   },
-  "claimReviewHint": "የአሸናፊ ጥያቄዎች በራስ-ሰር ይቀርባሉ እና በድጋፍ ቡድን ይገመገማሉ።",
+  "claimReviewHint": "ቀጣዩ ቁጥር ከመጠራቱ በፊት ቢንጎን ይጫኑ። የተላኩ ጥያቄዎች በድጋፍ ቡድን ይገመገማሉ።",
   "claimDeadlineReminder": "ይህን ሽልማት እስከ {deadline} ድረስ ይጠይቁ።",
   "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "በዚህ ጨዋታ ውስጥ በቲኬቶች ላይ የተመለከቱ ቁጥሮችን ሁሉ ያጽዱ? አዲስ የሚጠሩ ቁጥሮች በራስ-ሰር መመልከታቸው ይቀጥላል።",
@@ -298,10 +298,10 @@
   "claimSettlementLabel": "የሽልማት ክሬዲት ሁኔታ",
   "claimSettlementUnavailableBody": "የጸደቁ ሽልማቶች በቀጥታ ወደ ሊተላለፍ የሚችል የቦርሳ ቀሪ ሂሳብዎ ይገባሉ። የጸደቀ ሽልማት ካልገባ ድጋፍን ያነጋግሩ።",
   "claimSubmitted": "ብቁ የሆነው ጥያቄዎ በሰራተኞች ግምገማ ላይ ነው።",
-  "claimAutoSubmitting": "አገልጋዩ አሸናፊ ቲኬትዎን እያረጋገጠ ነው። ብቁ ጥያቄዎች ለሰራተኞች ግምገማ በራስ-ሰር ይላካሉ።",
-  "automaticClaimProcessing": "የአሸናፊነት ጥያቄ በራስ-ሰር እየተሰራ ነው።",
-  "automaticClaimPolicy": "ብቁ አሸናፊ ቲኬቶች ለሰራተኞች ግምገማ በራስ-ሰር ይላካሉ፤ ተጫዋቹ ምንም ማድረግ አያስፈልገውም።",
-  "automaticClaimLabel": "በራስ-ሰር የጥያቄ ሁኔታ",
+  "claimAutoSubmitting": "ቀጣዩ ቁጥር ከመጠራቱ በፊት ቢንጎን ይጫኑ።",
+  "automaticClaimProcessing": "ድልዎን ለመጠየቅ በጨዋታው ውስጥ ቢንጎን ይጫኑ።",
+  "automaticClaimPolicy": "የማሸነፊያ ጥያቄ የሚላከው ቢንጎን ከጫኑ በኋላ ብቻ ነው።",
+  "automaticClaimLabel": "ለመጠየቅ ቢንጎን ይጫኑ",
   "myPrizeClaims": "የእኔ የሽልማት ጥያቄዎች",
   "claimStatus": "ሁኔታ፡ {status}",
   "@claimStatus": { "placeholders": { "status": { "type": "String" } } },
@@ -344,12 +344,13 @@
   "generalGameRulesTicketGrid": "እያንዳንዱ ትኬት 24 ቁጥሮች ያሉበት 5 × 5 ፍርግርግና በመሃል ነፃ (FREE) ሳጥን ይይዛል።",
   "generalGameRulesDrawnNumbers": "ከ1 እስከ 75 ያሉ ቁጥሮች ሳይደገሙ በዘፈቀደ ይወጣሉ።",
   "generalGameRulesAutomaticMarking": "የተጠሩ ቁጥሮች በትኬቶችዎ ላይ በራስ-ሰር ምልክት ይደረግባቸዋል።",
-  "generalGameRulesWinningPattern": "ለማሸነፍ የተወሰነውን የማሸነፊያ ቅርጽ ያሟሉ።",
+  "generalGameRulesWinningPattern": "ቲኬትዎ የማሸነፊያ ቅርጽ ሲያሟላ ቀጣዩ ቁጥር ከመጠራቱ በፊት ቢንጎን ይጫኑ። ካልጫኑ ያ ድል ይሰረዛልና ጨዋታው ይቀጥላል።",
   "generalGameRulesGameSpecificHeading": "3. ለጨዋታው የተለዩ ህጎች",
   "generalGameRulesGameDetailsBeforeRegistration": "ምዝገባ ከመዘጋቱ በፊት እያንዳንዱ ጨዋታ የማሸነፊያ ቅርጹን፣ የትኬት ዋጋውን፣ ከፍተኛውን ሽልማት፣ የትኬት ገደቡን እና የመጀመሪያ ሰዓቱን ያሳያል።",
   "generalGameRulesTicketsCannotChange": "ምዝገባው ከተዘጋ በኋላ ትኬቶችን መቀየር አይቻልም።",
   "generalGameRulesWinningAndPrizesHeading": "4. አሸናፊነትና ሽልማቶች",
-  "generalGameRulesAutomaticVerification": "አሸናፊ ትኬቶች በጨዋታው ስርዓት በራስ-ሰር ይረጋገጣሉ።",
+  "generalGameRulesAutomaticVerification": "እያንዳንዱ ድል ተጫዋቹ ቢንጎን እንዲጫን ይፈልጋል። የጨዋታው ስርዓት የተላከውን ጥያቄ ያረጋግጣል።",
+  "generalGameRulesGameContinuation": "ማንኛውም የተወሰነ ሽልማት ገና ካልተጠየቀ ጨዋታው ይቀጥላል። ሁሉም ሽልማቶች ከተጠየቁ ወይም 75ቱም ቁጥሮች ከተጠሩ ይጠናቀቃል።",
   "generalGameRulesPrizePoolBeforeGame": "የመጨረሻው የሽልማት ገንዘብ ጨዋታው ከመጀመሩ በፊት ይወሰናል።",
   "generalGameRulesPrizeShared": "በአንድ የተጠራ ቁጥር ላይ ብዙ ትኬቶች ካሸነፉ፣ ሽልማቱ በሁሉም አሸናፊ ትኬቶች መካከል በእኩል ይከፋፈላል።",
   "generalGameRulesExampleLabel": "ምሳሌ፦",
@@ -804,6 +805,9 @@
     }
   },
   "ticketDidNotWin": "ይህ ቲኬት በዚህ ጨዋታ አላሸነፈም።",
+  "noBingoClaimResult": "ሁሉም 75 ቁጥሮች ከመውጣታቸው በፊት የተረጋገጠ የቢንጎ ጥያቄ አልነበረም።",
+  "claimPrize": "ሽልማት ይጠይቁ",
+  "claimWaitingForWin": "ቲኬትዎ አሸናፊ ቅርጽ ሲያሟላ ቀጣዩ ቁጥር ከመውጣቱ በፊት ቢንጎ ይጫኑ።",
   "winnerLabel": "አሸናፊ",
   "winningTicketTitle": "አሸናፊ ቲኬት",
   "winningTicketsTitle": "አሸናፊ ቲኬቶች",
@@ -1017,5 +1021,6 @@
   "notificationFrequencyLimitHours": "ቢበዛ በየ{hours} ሰዓቱ አንድ ጊዜ",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
   "hideBalances": "ቀሪ ሂሳቦችን ደብቅ",
-  "showBalances": "ቀሪ ሂሳቦችን አሳይ"
+  "showBalances": "ቀሪ ሂሳቦችን አሳይ",
+  "noBingoWinnerTitle": "ምንም አሸናፊ አልተገኘም"
 }

@@ -328,6 +328,7 @@ class _UnusedLiveGameTransport implements LiveGameTransport {
     required String accessToken,
     required int sessionId,
     required void Function(LiveDrawEvent event) onDraw,
+    void Function()? onSessionChanged,
     required void Function(Object error) onError,
     required void Function() onDisconnected,
   }) async {}

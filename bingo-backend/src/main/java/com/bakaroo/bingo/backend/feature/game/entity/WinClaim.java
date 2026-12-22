@@ -48,6 +48,9 @@ public class WinClaim {
     @Column(name = "server_validation_passed", nullable = false)
     private boolean serverValidationPassed;
 
+    @Column(name = "player_initiated", nullable = false)
+    private boolean playerInitiated;
+
     @Column(name = "server_validation_code", length = 80)
     private String serverValidationCode;
 
@@ -56,6 +59,9 @@ public class WinClaim {
 
     @Column(name = "draw_sequence_snapshot", nullable = false)
     private int drawSequenceSnapshot;
+
+    @Column(name = "winning_draw_sequence")
+    private Integer winningDrawSequence;
 
     @Column(name = "called_numbers_snapshot_json", nullable = false, columnDefinition = "text")
     private String calledNumbersSnapshotJson;
@@ -150,6 +156,14 @@ public class WinClaim {
         return serverValidationPassed;
     }
 
+    public boolean isPlayerInitiated() {
+        return playerInitiated;
+    }
+
+    public void setPlayerInitiated(boolean playerInitiated) {
+        this.playerInitiated = playerInitiated;
+    }
+
     public void setServerValidationPassed(boolean serverValidationPassed) {
         this.serverValidationPassed = serverValidationPassed;
     }
@@ -176,6 +190,14 @@ public class WinClaim {
 
     public void setDrawSequenceSnapshot(int drawSequenceSnapshot) {
         this.drawSequenceSnapshot = drawSequenceSnapshot;
+    }
+
+    public Integer getWinningDrawSequence() {
+        return winningDrawSequence;
+    }
+
+    public void setWinningDrawSequence(Integer winningDrawSequence) {
+        this.winningDrawSequence = winningDrawSequence;
     }
 
     public String getCalledNumbersSnapshotJson() {
