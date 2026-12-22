@@ -118,11 +118,6 @@ public class PaymentGatewayEventService {
                 metrics.parsingFailure();
                 return PaymentGatewayEventResult.rejected(event.eventId(), "REFERENCE_NORMALIZATION_MISMATCH");
             }
-            if ("PAYMENT".equals(event.eventKind()) && !"INCOMING".equals(event.transactionDirection())) {
-                recordRejected(principal);
-                metrics.parsingFailure();
-                return PaymentGatewayEventResult.rejected(event.eventId(), "PAYMENT_NOT_INCOMING");
-            }
             if (event.payerPhoneNumber() != null && !event.payerPhoneNumber().isBlank()) {
                 if (MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())) {
                     if (MaskedPhoneNumber.parse(event.payerPhoneNumber()).isEmpty()) {
@@ -231,7 +226,7 @@ public class PaymentGatewayEventService {
                 event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
                         ? null : phoneFingerprints.create(event.payerPhoneNumber(), now);
         ExistingEvent paymentIdentity = findPaymentIdentity(assignment.paymentProvider(),
-                assignment.receivingBankAccountId(), event.normalizedTransactionReference());
+                assignment.receivingBankAccountId(), event.normalizedTransactionReference(), event.eventKind());
         if (paymentIdentity != null) {
             String conflictCode = evidenceConflict(paymentIdentity, assignment.paymentProvider(),
                     assignment.receivingBankAccountId(), event, payerFingerprint);
@@ -243,6 +238,12 @@ public class PaymentGatewayEventService {
             recordConflictingDelivery(paymentIdentity.id(), principal, assignment, event, payerFingerprint, conflictCode);
             return new PersistedEvent(PaymentGatewayEventResult.conflict(
                     event.eventId(), "GATEWAY_PAYMENT_EVIDENCE_CONFLICT"));
+        }
+
+        if ("PAYMENT".equals(event.eventKind()) && !"INCOMING".equals(event.transactionDirection())) {
+            recordRejected(principal);
+            metrics.parsingFailure();
+            return new PersistedEvent(PaymentGatewayEventResult.rejected(event.eventId(), "PAYMENT_NOT_INCOMING"));
         }
 
         // A provider pause suspends uncommitted work without deleting or permanently rejecting it.
@@ -373,7 +374,7 @@ public class PaymentGatewayEventService {
                     event.payerPhoneNumber() == null || MaskedPhoneNumber.containsMaskMarker(event.payerPhoneNumber())
                             ? null : phoneFingerprints.create(event.payerPhoneNumber(), Instant.now());
             ExistingEvent paymentIdentity = findPaymentIdentity(assignment.paymentProvider(),
-                    assignment.receivingBankAccountId(), event.normalizedTransactionReference());
+                    assignment.receivingBankAccountId(), event.normalizedTransactionReference(), event.eventKind());
             if (paymentIdentity != null) {
                 String conflictCode = evidenceConflict(paymentIdentity, assignment.paymentProvider(),
                         assignment.receivingBankAccountId(), event, payerFingerprint);
@@ -610,7 +611,8 @@ public class PaymentGatewayEventService {
                 """, result -> result.next() ? mapExisting(result) : null, eventId);
     }
 
-    private ExistingEvent findPaymentIdentity(String provider, long accountId, String normalizedReference) {
+    private ExistingEvent findPaymentIdentity(
+            String provider, long accountId, String normalizedReference, String eventKind) {
         return jdbc.query("""
                 select id, gateway_device_id, payment_provider, receiving_bank_account_id,
                        assignment_version, device_subscription_id,
@@ -620,10 +622,10 @@ public class PaymentGatewayEventService {
                        message_fingerprint, parser_version
                 from payment_gateway_events
                 where payment_provider=? and receiving_bank_account_id=?
-                  and normalized_transaction_reference=?
+                  and normalized_transaction_reference=? and event_kind=?
                 for update
                 """, result -> result.next() ? mapExisting(result) : null,
-                provider, accountId, normalizedReference);
+                provider, accountId, normalizedReference, eventKind);
     }
 
     private ExistingEvent mapExisting(ResultSet result) throws SQLException {

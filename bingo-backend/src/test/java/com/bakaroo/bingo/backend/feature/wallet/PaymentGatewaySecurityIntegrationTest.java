@@ -156,6 +156,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("delete from payment_gateway_matching_outbox where payment_event_id in "
                 + "(select id from payment_gateway_events where gateway_device_id in "
                 + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
+        jdbc.update("delete from payment_gateway_event_delivery_conflicts where payment_event_id in "
+                + "(select id from payment_gateway_events where gateway_device_id in "
+                + "(select id from payment_gateway_devices where registered_by_user_id=?))", admin.getId());
         jdbc.update("delete from payment_gateway_events where gateway_device_id in "
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_device_assignments where device_id in "
@@ -300,7 +303,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         ObjectNode queuedFromV2Gateway = (ObjectNode) eventNode(
                 UUID.randomUUID().toString(), "QUEUED-V2-" + runId);
         queuedFromV2Gateway.put("parserVersion", "telebirr-incoming-template-v2");
-        assertEquals("ACCEPTED", submitSingle(path, objectMapper.writeValueAsString(queuedFromV2Gateway),
+        String singlePath = "/api/v1/payment-gateway/devices/" + deviceId + "/events";
+        assertEquals("ACCEPTED", submitSingle(singlePath, objectMapper.writeValueAsString(queuedFromV2Gateway),
                 keys, device.get("credentialKeyId").asText()));
 
         String wrongAccountBody = eventBody(UUID.randomUUID().toString(), "OTHER-" + runId)
@@ -532,10 +536,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         TestGateway first = registerGateway();
         TestGateway second = registerGateway();
         String reference = "CROSS-DEVICE-" + runId;
-        assertEquals("ACCEPTED", submitGatewayEvent(first, reference, new BigDecimal("25.00"),
-                null, "PAYMENT", "INCOMING", null));
-        assertEquals("DUPLICATE", submitGatewayEvent(second, reference, new BigDecimal("25.00"),
-                null, "PAYMENT", "INCOMING", null));
+        submitGatewayEvent(first, reference, new BigDecimal("25.00"),
+                null, "PAYMENT", "INCOMING", null);
+        submitGatewayEvent(second, reference, new BigDecimal("25.00"),
+                null, "PAYMENT", "INCOMING", null, "DUPLICATE");
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from payment_gateway_events
                 where normalized_transaction_reference=? and receiving_bank_account_id=?
@@ -1218,6 +1222,13 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
     private String submitGatewayEvent(TestGateway gateway, String reference, BigDecimal amount,
             String payerPhone, String eventKind, String direction, Instant providerAt) throws Exception {
+        return submitGatewayEvent(gateway, reference, amount, payerPhone, eventKind, direction,
+                providerAt, "ACCEPTED");
+    }
+
+    private String submitGatewayEvent(TestGateway gateway, String reference, BigDecimal amount,
+            String payerPhone, String eventKind, String direction, Instant providerAt, String expectedStatus)
+            throws Exception {
         String eventId = UUID.randomUUID().toString();
         String path = "/api/v1/payment-gateway/devices/" + gateway.device().get("deviceIdentifier").asText()
                 + "/events";
@@ -1227,7 +1238,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         MvcResult result = mockMvc.perform(gatewayRequest(signPost(path, body, gateway.keys(), keyId), body))
                 .andExpect(status().isOk())
                 .andReturn();
-        assertEquals("ACCEPTED", objectMapper.readTree(result.getResponse().getContentAsString())
+        assertEquals(expectedStatus, objectMapper.readTree(result.getResponse().getContentAsString())
                 .get("result").get("status").asText());
         return eventId;
     }
