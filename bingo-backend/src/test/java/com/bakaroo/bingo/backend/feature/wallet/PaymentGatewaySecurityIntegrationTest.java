@@ -1186,6 +1186,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .put("currency", "ETB")
                 .put("parserVersion", PaymentGatewayProviderSettingsService.PARSER_VERSION);
         event.put("assignmentVersion", 1);
+        event.put("providerConfigurationVersion", 1);
+        event.putNull("deviceSubscriptionId");
         if (payerPhone == null) {
             event.putNull("payerPhoneNumber");
         } else {
@@ -1197,6 +1199,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
             event.put("providerTransactionTimestamp", providerAt.toString());
         }
         event.put("smsReceivedTimestamp", Instant.now().toString());
+        event.putNull("deviceCapturedTimestamp");
         return event;
     }
 

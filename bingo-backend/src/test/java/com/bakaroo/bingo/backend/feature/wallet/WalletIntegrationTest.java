@@ -243,10 +243,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from payment_gateway_devices");
                 jdbcTemplate.update("delete from wallet_withdrawal_requests");
                 jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from deposit_claim_receiving_account_remediations");
                 jdbcTemplate.update("delete from deposit_accounting_journal_lines");
                 jdbcTemplate.update("delete from deposit_accounting_journals");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from financial_ledger_journal_lines");

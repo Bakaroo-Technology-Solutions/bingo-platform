@@ -491,9 +491,10 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
     }
 
     private void insertDepositJournal(long claimId, long eventId, String reference) {
+        // This schema fixture models a legacy journal, not a new verified posting.
         jdbc.update("insert into deposit_accounting_journals (deposit_claim_id,posting_reference,currency,simulated,"
-                        + "verifier_user_id,approver_user_id,created_at,payment_event_id) "
-                        + "values (?,?,'ETB',true,?,?,?,?)",
+                        + "verifier_user_id,approver_user_id,created_at,payment_event_id,evidence_policy_version) "
+                        + "values (?,?,'ETB',true,?,?,?,?,0)",
                 claimId, reference + suffix.substring(0, 6), staffOneId, staffTwoId, now(), eventId);
     }
 
