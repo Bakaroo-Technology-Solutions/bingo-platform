@@ -1,5 +1,6 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
@@ -24,6 +25,43 @@ class _Transport implements LiveGameTransport {
 }
 
 void main() {
+  testWidgets(
+    'uncalled number cells match the page background in both themes',
+    (tester) async {
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(brightness: brightness),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: BingoNumberBoard(
+                calledNumbers: {1},
+                compactRows: true,
+                forceCompactRows: true,
+              ),
+            ),
+          ),
+        );
+
+        final board = find.byKey(
+          const ValueKey('ticket-transparency-number-board'),
+        );
+        final pageBackground = Theme.of(
+          tester.element(board),
+        ).scaffoldBackgroundColor;
+        final uncalledCell = tester.widget<Container>(
+          find.byKey(const ValueKey('spectator-number-75')),
+        );
+        expect(
+          (uncalledCell.decoration! as BoxDecoration).color,
+          pageBackground,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
   test('BINGO column colors are light and readable with dark text', () {
     for (final color in BingoNumberBoard.columnColors) {
       final luminance = color.computeLuminance();
@@ -85,9 +123,9 @@ void main() {
           BingoNumberBoard.columnColors[(number - 1) ~/ 15],
         );
       }
-      final colors = Theme.of(
+      final pageBackground = Theme.of(
         tester.element(find.byKey(const ValueKey('spectator-number-board'))),
-      ).colorScheme;
+      ).scaffoldBackgroundColor;
       final latestDecoration =
           tester
                   .widget<Container>(
@@ -104,7 +142,7 @@ void main() {
         75,
         (i) => i + 1,
       ).firstWhere((n) => !controller.state.calledNumbers.contains(n));
-      expect(color(uncalled), colors.surfaceContainerLow);
+      expect(color(uncalled), pageBackground);
       controller.state = state(6, ownedCount: 0);
       await tester.pump();
       expect(
