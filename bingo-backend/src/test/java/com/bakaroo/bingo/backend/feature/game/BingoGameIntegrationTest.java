@@ -677,6 +677,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.serverValidationPassed").value(true));
                 drawEventRepository.delete(laterDraw);
+                DrawEvent latestDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.id())
+                                .orElseThrow();
+                latestDraw.setDrawnAt(Instant.now().minusSeconds(30));
+                drawEventRepository.saveAndFlush(latestDraw);
 
                 WinClaimRequest fullHouseBeforeDraws = new WinClaimRequest(BingoPatternType.FULL_HOUSE);
                 mockMvc.perform(post("/api/v1/tickets/" + ticket.getId() + "/win-claims")
@@ -1785,6 +1789,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 }
                 var claim = bingoGameService.submitWinClaim(ticket.getId(), player,
                                 new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+                DrawEvent latestDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.id())
+                                .orElseThrow();
+                latestDraw.setDrawnAt(Instant.now().minusSeconds(30));
+                drawEventRepository.saveAndFlush(latestDraw);
                 assertTrue(claim.serverValidationPassed());
                 assertEquals(1, notificationCount("WIN_CLAIM_SUBMITTED", playerOne.getId()));
                 ExecutorService workers = Executors.newFixedThreadPool(2);

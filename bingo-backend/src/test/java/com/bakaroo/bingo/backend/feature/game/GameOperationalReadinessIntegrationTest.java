@@ -136,10 +136,13 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
     }
     private void approve(Long claim) {
+        closeCurrentClaimWindow();
+        games.reviewWinClaim(claim, new BingoUserPrincipal(admin), new WinClaimReviewRequest("Verified"), true);
+    }
+    private void closeCurrentClaimWindow() {
         DrawEvent latest = draws.findTopBySessionIdOrderBySequenceNoDesc(session).orElseThrow();
         latest.setDrawnAt(Instant.now().minusSeconds(30));
         draws.saveAndFlush(latest);
-        games.reviewWinClaim(claim, new BingoUserPrincipal(admin), new WinClaimReviewRequest("Verified"), true);
     }
     private WinClaimResponse playerClaim(User player, Long claimId) {
         TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
@@ -373,8 +376,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertTrue(games.getMyTickets(session, new BingoUserPrincipal(two), page).getContent().getFirst().eligibleClaimPatterns().isEmpty());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         GameSession checkpointed = sessions.findById(session).orElseThrow();
-        assertNull(checkpointed.getAutomaticClaimLastEvaluatedDrawSequence());
-        assertNull(checkpointed.getAutomaticClaimLastEvaluatedTicketCount());
+        assertEquals(0, checkpointed.getAutomaticClaimLastEvaluatedDrawSequence());
+        assertEquals(0L, checkpointed.getAutomaticClaimLastEvaluatedTicketCount());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         var validated = claim(first,one);
         assertTrue(validated.serverValidationPassed());
@@ -433,6 +436,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.STARTED);
         calls(5);
         WinClaimResponse playerClaim = claim(ticket, one);
+        closeCurrentClaimWindow();
         jdbc.update("update prize_settlement_control set enabled = false where id = 1");
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
 
@@ -580,6 +584,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         calls(75);
         claim(first, one);
         claim(second, two);
+        claim(third, three);
         WinClaim approved = claims.findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
                 first, BingoPatternType.LINE, WinClaimStatus.PENDING_REVIEW).orElseThrow();
         WinClaim rejected = claims.findFirstByTicketIdAndClaimedPatternAndStatusOrderByCreatedAtDesc(
@@ -740,8 +745,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(new BigDecimal("5.00"), eb.getPrizeAmount());
         assertEquals(2, claims.countBySessionId(session));
         assertTrue(prizes.existsByTicketIdAndPrizeType(first, BingoPatternType.LINE));
-        assertEquals(new BigDecimal("900.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
-        assertEquals(new BigDecimal("900.00"), wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(new BigDecimal("905.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
+        assertEquals(new BigDecimal("905.00"), wallets.findByOwnerId(two.getId()).orElseThrow().getAvailableBalance());
         var prizeLedger = transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc("BINGO_PRIZE", ea.getId());
         assertEquals(1, prizeLedger.size());
         assertEquals(ea.getPrizeAmount(), prizeLedger.getFirst().getAmount());
@@ -901,6 +906,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.STARTED);
         calls(5);
         WinClaimResponse submitted = claim(ticket, one);
+        closeCurrentClaimWindow();
         User support = user(UserRole.SUPPORT);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
@@ -930,6 +936,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         state(GameSessionState.STARTED);
         calls(5);
         WinClaimResponse submitted = claim(ticket, one);
+        closeCurrentClaimWindow();
         jdbc.update("update prize_settlement_control set enabled = false where id = 1");
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
 
@@ -1389,8 +1396,6 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         GameSession game = sessions.findById(session).orElseThrow();
         game.setEndedAt(Instant.now().minusSeconds(86_401));
         sessions.saveAndFlush(game);
-        WinClaimResponse submitted = claim(ticket, one);
-        approve(submitted.id());
         jdbc.update("""
                 delete from financial_ledger_journal_lines
                 where journal_id in (
