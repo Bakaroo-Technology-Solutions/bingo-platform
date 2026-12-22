@@ -28,6 +28,9 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     long countBySessionIdAndClaimedPatternAndStatus(Long sessionId, BingoPatternType claimedPattern,
             WinClaimStatus status);
 
+    boolean existsBySessionIdAndPlayerInitiatedTrueAndServerValidationPassedTrueAndStatusIn(
+            Long sessionId, List<WinClaimStatus> statuses);
+
     @Query(value = """
             select claim from WinClaim claim
             join claim.claimant claimant

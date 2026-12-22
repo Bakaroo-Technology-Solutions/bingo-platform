@@ -386,12 +386,23 @@ public class BingoGameService {
                 Map.of("gameName", session.getSessionName(), "roomName", session.getRoom().getName())));
     }
 
-    public record SpectatorWinningTicket(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) { }
+    public record SpectatorWinningTicket(
+            List<List<Integer>> grid, List<BingoPatternType> winningPatterns, String ticketCode) {
+        public SpectatorWinningTicket(List<List<Integer>> grid, List<BingoPatternType> winningPatterns) {
+            this(grid, winningPatterns, "");
+        }
+    }
 
     public record SpectatorBoard(
             List<List<Integer>> grid,
             List<BingoPatternType> winningPatterns,
-            List<SpectatorWinningTicket> winningTickets) { }
+            List<SpectatorWinningTicket> winningTickets,
+            boolean playerClaimSubmitted) {
+        public SpectatorBoard(List<List<Integer>> grid, List<BingoPatternType> winningPatterns,
+                List<SpectatorWinningTicket> winningTickets) {
+            this(grid, winningPatterns, winningTickets, false);
+        }
+    }
 
     @Transactional(readOnly = true)
     public SpectatorBoard getSpectatorBoard(Long sessionId, BingoUserPrincipal principal) {
@@ -403,13 +414,7 @@ public class BingoGameService {
         List<BingoPatternType> completed = new java.util.ArrayList<>();
         List<SpectatorWinningTicket> winningTickets = new ArrayList<>();
         if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
-            Map<Long, Set<BingoPatternType>> patternsByTicket = new LinkedHashMap<>();
-            for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
-                var result = winners.winners(sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
-                for (Long ticketId : result.ticketIds()) {
-                    patternsByTicket.computeIfAbsent(ticketId, ignored -> new LinkedHashSet<>()).add(pattern);
-                }
-            }
+            Map<Long, Set<BingoPatternType>> patternsByTicket = claimedWinningPatternsByTicket(sessionId);
             if (!patternsByTicket.isEmpty()) {
                 Map<Long, Ticket> ticketsById = new LinkedHashMap<>();
                 sold.forEach(ticket -> ticketsById.put(ticket.getId(), ticket));
@@ -419,13 +424,17 @@ public class BingoGameService {
                         throw new IllegalStateException("Winning ticket " + entry.getKey() + " was not found");
                     }
                     winningTickets.add(new SpectatorWinningTicket(
-                            readGrid(ticket.getGridJson()), List.copyOf(entry.getValue())));
+                            readGrid(ticket.getGridJson()), List.copyOf(entry.getValue()),
+                            ticket.getPublicTicketCode()));
                 }
                 displayed = ticketsById.get(patternsByTicket.keySet().iterator().next());
                 completed.addAll(patternsByTicket.get(displayed.getId()));
             }
         }
-        return new SpectatorBoard(readGrid(displayed.getGridJson()), completed, winningTickets);
+        boolean playerClaimSubmitted = winClaimRepository
+                .existsBySessionIdAndPlayerInitiatedTrueAndServerValidationPassedTrueAndStatusIn(
+                        sessionId, List.of(WinClaimStatus.PENDING_REVIEW, WinClaimStatus.APPROVED));
+        return new SpectatorBoard(readGrid(displayed.getGridJson()), completed, winningTickets, playerClaimSubmitted);
     }
 
     @Transactional(readOnly = true)
@@ -443,13 +452,7 @@ public class BingoGameService {
             return List.of();
         }
 
-        Map<Long, Set<BingoPatternType>> winningPatternsByTicket = new LinkedHashMap<>();
-        for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
-            for (Long ticketId : winners.winners(
-                    sessionId, pattern, session.isAllowMultipleWinnersPerPrize()).ticketIds()) {
-                winningPatternsByTicket.computeIfAbsent(ticketId, ignored -> new LinkedHashSet<>()).add(pattern);
-            }
-        }
+        Map<Long, Set<BingoPatternType>> winningPatternsByTicket = claimedWinningPatternsByTicket(sessionId);
         if (winningPatternsByTicket.isEmpty()) return List.of();
 
         Map<Long, Ticket> ticketsById = new LinkedHashMap<>();
@@ -473,6 +476,20 @@ public class BingoGameService {
                 .map(entry -> new SessionWinnerResponse(
                         entry.getKey(), playerNames.get(entry.getKey()), List.copyOf(entry.getValue())))
                 .toList();
+    }
+
+    private Map<Long, Set<BingoPatternType>> claimedWinningPatternsByTicket(Long sessionId) {
+        Map<Long, Set<BingoPatternType>> claimed = new LinkedHashMap<>();
+        for (WinClaim claim : winClaimRepository.findBySessionIdOrderByCreatedAtDesc(sessionId)) {
+            if (!claim.isPlayerInitiated() || !claim.isServerValidationPassed()
+                    || (claim.getStatus() != WinClaimStatus.PENDING_REVIEW
+                            && claim.getStatus() != WinClaimStatus.APPROVED)) {
+                continue;
+            }
+            claimed.computeIfAbsent(claim.getTicket().getId(), ignored -> new LinkedHashSet<>())
+                    .add(claim.getClaimedPattern());
+        }
+        return claimed;
     }
 
     @Transactional(readOnly = true)
@@ -765,22 +782,9 @@ public class BingoGameService {
                 throw new ConflictException("SESSION_DRAWS_INCOMPLETE",
                         "All 75 numbers must be drawn before closing the game");
             }
-            for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
-                GameWinnerService.Winners identified = winners.winners(
-                        sessionId, pattern, session.isAllowMultipleWinnersPerPrize());
-                if (identified.ticketIds().isEmpty()) {
-                    throw new ConflictException("SESSION_PRIZES_INCOMPLETE", "Continue drawing until all configured patterns have winners");
-                }
-                for (Long ticketId : identified.ticketIds()) {
-                    Ticket winningTicket = ticketRepository.findById(ticketId)
-                            .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Winning ticket not found"));
-                    enqueueGameNotification("WINNING_TICKET_IDENTIFIED",
-                            "winning-ticket:" + sessionId + ":" + pattern + ":" + ticketId,
-                            NotificationCategory.WIN_CLAIM, NotificationPriority.NORMAL,
-                            winningTicket.getOwner().getId(), "/tickets/" + ticketId,
-                            Map.of("gameName", session.getSessionName(),
-                                    "ticketCode", winningTicket.getPublicTicketCode()));
-                }
+            if (!isCurrentDrawClaimWindowClosed(session)) {
+                throw new ConflictException("CLAIM_WINDOW_OPEN",
+                        "The final ball claim window must close before closing the game");
             }
         }
         if (next == GameSessionState.SETTLED) {
@@ -1239,106 +1243,107 @@ public class BingoGameService {
     public IdempotentResult<WinClaimResponse> submitWinClaim(Long ticketId, BingoUserPrincipal principal,
             WinClaimRequest request,
             String idempotencyKey) {
-        requirePlayer(principal);
-        throw new ConflictException("WIN_CLAIMS_AUTOMATIC",
-                "Eligible winning claims are submitted automatically by the server");
+        User player = requirePlayer(principal);
+        String path = "/api/v1/tickets/" + ticketId + "/win-claims";
+        String hash = requestHashService.hash("POST", path, request);
+        String operationId = UUID.randomUUID().toString();
+        return idempotencyService.execute(player.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), WinClaimResponse.class,
+                () -> submitManualWinClaim(ticketId, player, request, operationId));
+    }
+
+    private WinClaimResponse submitManualWinClaim(Long ticketId, User player, WinClaimRequest request,
+            String operationId) {
+        Ticket ticket = ticketRepository.findById(ticketId)
+                .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Ticket not found"));
+        if (!ticket.getOwner().getId().equals(player.getId())) {
+            throw new AccessDeniedException("Players can only claim their own tickets");
+        }
+        GameSession session = gameSessionRepository.findByIdForUpdate(ticket.getSession().getId())
+                .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
+        winClaimSessionValidator.validate(session.getState());
+        BingoPatternType pattern = request.claimedPattern();
+        if (!readPatterns(session.getPatternsSnapshotJson()).contains(pattern)) {
+            throw new BadRequestException("PRIZE_NOT_CONFIGURED", "Pattern is not configured for this session");
+        }
+        List<WinClaim> acceptedClaims = winClaimRepository.findBySessionIdOrderByCreatedAtDesc(session.getId())
+                .stream()
+                .filter(claim -> claim.isServerValidationPassed()
+                        && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                                || claim.getStatus() == WinClaimStatus.APPROVED))
+                .toList();
+        WinClaim matchingAcceptedClaim = acceptedClaims.stream()
+                .filter(claim -> claim.getTicket().getId().equals(ticketId)
+                        && claim.getClaimedPattern() == pattern)
+                .findFirst()
+                .orElse(null);
+        if (matchingAcceptedClaim != null) {
+            matchingAcceptedClaim.setPlayerInitiated(true);
+            matchingAcceptedClaim.setWinningDrawSequence(winners.winningSequence(ticket, pattern));
+            winClaimRepository.save(matchingAcceptedClaim);
+            return toWinClaimResponse(matchingAcceptedClaim);
+        }
+        int currentSequence = currentDrawSequence(session.getId());
+        if (session.getState() == GameSessionState.CLOSED) {
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
+                    "The game has closed and its claim windows are finalized");
+        }
+        boolean patternFinalized = acceptedClaims.stream().anyMatch(claim -> claim.isPlayerInitiated()
+                && claim.getClaimedPattern() == pattern && isClaimWindowFinalized(claim, session));
+        if (patternFinalized) {
+            throw new ConflictException("WIN_ALREADY_CLAIMED", "This prize claim window has already closed");
+        }
+        if (isCurrentDrawClaimWindowClosed(session)) {
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED", "The claim window for the current ball has closed");
+        }
+        GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern,
+                session.isAllowMultipleWinnersPerPrize());
+        if (eligible.sequence() == 0 || eligible.sequence() > currentSequence
+                || !eligible.ticketIds().contains(ticketId)) {
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
+                    "Another ticket completed this pattern before the claim was submitted");
+        }
+        int ticketWinningSequence = winners.winningSequence(ticket, pattern);
+        if (!session.isAllowMultipleWinnersPerPrize()
+                && ticketWinningSequence == eligible.sequence()
+                && !winners.winners(session.getId(), pattern, false).ticketIds().contains(ticketId)) {
+            throw new ConflictException("WIN_ALREADY_CLAIMED",
+                    "Only one ticket can claim when multiple winners are disabled");
+        }
+        List<WinClaim> alreadyClaimed = acceptedClaims.stream()
+                .filter(WinClaim::isPlayerInitiated)
+                .filter(claim -> claim.getClaimedPattern() == pattern)
+                .toList();
+        if (!alreadyClaimed.isEmpty()) {
+            boolean sameBall = alreadyClaimed.stream().allMatch(claim -> {
+                int existingWinningSequence = claim.getWinningDrawSequence() == null
+                        ? winners.winningSequence(claim.getTicket(), pattern)
+                        : claim.getWinningDrawSequence();
+                return existingWinningSequence == ticketWinningSequence;
+            });
+            boolean oneWinnerOnly = !session.isAllowMultipleWinnersPerPrize()
+                    && alreadyClaimed.stream().anyMatch(claim -> !claim.getTicket().getId().equals(ticketId));
+            if (!sameBall || oneWinnerOnly) {
+                throw new ConflictException("WIN_ALREADY_CLAIMED",
+                        "A winner from another ball call has already claimed this prize");
+            }
+        }
+        WinClaim claim = persistWinClaim(session, ticket, player, pattern, operationId, eligible);
+        claim.setPlayerInitiated(true);
+        claim.setWinningDrawSequence(ticketWinningSequence);
+        winClaimRepository.save(claim);
+        return toWinClaimResponse(claim);
     }
 
     public int submitAutomaticWinClaimsForSweep() {
-        return processAutomaticWinClaimsForSweep().automaticClaimsCreated();
+        // Compatibility hook for old job wiring. Player action is required to submit a claim.
+        return 0;
     }
 
     public AutomaticClaimSweepResult processAutomaticWinClaimsForSweep() {
-        long startedAtNanos = System.nanoTime();
-        int evaluated = 0;
-        int succeeded = 0;
-        int failed = 0;
-        int submitted = 0;
-        int latestDrawSequence = 0;
-        int incompleteClosedSweeps = 0;
-        long eligibleClaimsAwaitingCreation = 0;
-        boolean eligibleCountKnown = true;
-        Instant lastSuccessfulAt = null;
-        long afterId = 0;
-        while (true) {
-            List<Long> sessionIds = gameSessionRepository.findAutomaticClaimSessionIds(
-                    afterId, org.springframework.data.domain.PageRequest.of(0, 100));
-            if (sessionIds.isEmpty()) break;
-            for (Long sessionId : sessionIds) {
-                evaluated++;
-                long sessionStartedAtNanos = System.nanoTime();
-                Integer drawSequence = null;
-                try {
-                    Integer checkpointedDrawSequence = alreadyEvaluatedDrawSequence(sessionId);
-                    if (checkpointedDrawSequence != null) {
-                        succeeded++;
-                        latestDrawSequence = Math.max(latestDrawSequence, checkpointedDrawSequence);
-                        lastSuccessfulAt = Instant.now();
-                        resolveAutomaticClaimFailure(sessionId);
-                        continue;
-                    }
-                    AutomaticClaimSessionResult result = isolatedSessionTransaction.execute(
-                            status -> createAutomaticWinClaims(sessionId));
-                    if (result == null) {
-                        succeeded++;
-                        lastSuccessfulAt = Instant.now();
-                        resolveAutomaticClaimFailure(sessionId);
-                        continue;
-                    }
-                    drawSequence = result.drawSequence();
-                    latestDrawSequence = Math.max(latestDrawSequence, result.drawSequence());
-                    eligibleClaimsAwaitingCreation += result.eligibleClaimsAwaitingCreation();
-                    if (result.closedSweepIncomplete()) {
-                        failed++;
-                        incompleteClosedSweeps++;
-                        int consecutiveFailures = recordAutomaticClaimFailure(
-                                sessionId, drawSequence, result.eligibleClaimsAwaitingCreation(),
-                                "RECONCILIATION_INCOMPLETE",
-                                "Closed-session claim reconciliation found unresolved records.",
-                                sessionStartedAtNanos);
-                        logAutomaticClaimFailure(sessionId, "RECONCILIATION_INCOMPLETE", consecutiveFailures);
-                    } else {
-                        succeeded++;
-                        submitted += result.claimsCreated();
-                        lastSuccessfulAt = Instant.now();
-                        resolveAutomaticClaimFailure(sessionId);
-                    }
-                } catch (RuntimeException failure) {
-                    failed++;
-                    drawSequence = readDrawSequenceForFailure(sessionId);
-                    latestDrawSequence = Math.max(latestDrawSequence, drawSequence == null ? 0 : drawSequence);
-                    Long outstandingClaims = countEligibleAutomaticClaimsForFailure(sessionId);
-                    if (outstandingClaims == null) eligibleCountKnown = false;
-                    else eligibleClaimsAwaitingCreation += outstandingClaims;
-                    String code = automaticClaimFailureCode(failure);
-                    int consecutiveFailures = recordAutomaticClaimFailure(
-                            sessionId, drawSequence, outstandingClaims, code,
-                            automaticClaimFailureDescription(code), sessionStartedAtNanos);
-                    logAutomaticClaimFailure(sessionId, code, consecutiveFailures);
-                }
-            }
-            afterId = sessionIds.get(sessionIds.size() - 1);
-        }
-        long durationMillis = Math.max(0, (System.nanoTime() - startedAtNanos) / 1_000_000L);
-        return new AutomaticClaimSweepResult(
-                evaluated, succeeded, failed, submitted,
-                eligibleCountKnown ? eligibleClaimsAwaitingCreation : null,
-                incompleteClosedSweeps, latestDrawSequence, durationMillis, lastSuccessfulAt);
-    }
-
-    private Integer alreadyEvaluatedDrawSequence(Long sessionId) {
-        return isolatedSessionTransaction.execute(status -> {
-            GameSession session = gameSessionRepository.findById(sessionId).orElse(null);
-            if (session == null || (session.getState() != GameSessionState.STARTED
-                    && session.getState() != GameSessionState.DRAWING)) {
-                return null;
-            }
-            int drawSequence = currentDrawSequence(sessionId);
-            long ticketCount = ticketRepository.countBySessionId(sessionId);
-            return session.getAutomaticClaimLastEvaluatedDrawSequence() == drawSequence
-                    && session.getAutomaticClaimLastEvaluatedTicketCount() == ticketCount
-                            ? drawSequence : null;
-        });
+        // Current games require an explicit player Bingo claim. Keep this method
+        // as a compatibility hook for the scheduled process monitor.
+        return new AutomaticClaimSweepResult(0, 0, 0, 0, 0L, 0, 0, 0, Instant.now());
     }
 
     private AutomaticClaimSessionResult createAutomaticWinClaims(Long sessionId) {
@@ -1352,8 +1357,6 @@ public class BingoGameService {
         if (closed && session.getAutomaticClaimSweepCompletedAt() != null) {
             return null;
         }
-        winClaimSessionValidator.validate(session.getState());
-
         int drawSequence = currentDrawSequence(sessionId);
         long ticketCount = ticketRepository.countBySessionId(sessionId);
         if (!closed
@@ -1566,6 +1569,7 @@ public class BingoGameService {
         claim.setClaimant(player);
         claim.setClaimedPattern(pattern);
         claim.setDrawSequenceSnapshot(evaluation == null ? currentDrawSequence(sessionId) : evaluation.drawSequence());
+        claim.setWinningDrawSequence(winners.winningSequence(ticket, pattern));
         claim.setCalledNumbersSnapshotJson(writeIntegerList(calledNumbers));
         claim.setEvidenceJson(writeEvidence(ticketCard, calledNumbers, pattern));
         claim.setOperationId(operationId);
@@ -1591,7 +1595,7 @@ public class BingoGameService {
         claim.setServerValidationCode(validationCode);
         claim.setServerValidationMessage(validationMessage);
         claim.setStatus(valid ? WinClaimStatus.PENDING_REVIEW : WinClaimStatus.FAILED_SERVER_VALIDATION);
-        claim = winClaimRepository.save(claim);
+        claim = winClaimRepository.saveAndFlush(claim);
         Map<String, Object> claimVariables = Map.of("gameName", session.getSessionName(),
                 "claimReference", String.valueOf(claim.getId()));
         if (!valid) {
@@ -1600,8 +1604,8 @@ public class BingoGameService {
                     "/claims/" + claim.getId(), Map.of("gameName", session.getSessionName(),
                             "rejectionReason", publicClaimValidationReason(validationCode)));
         } else {
-            enqueueGameNotification("AUTOMATIC_WIN_CLAIM_SUBMITTED",
-                    "win-claim:" + claim.getId() + ":automatic-submitted",
+            enqueueGameNotification("WIN_CLAIM_SUBMITTED",
+                    "win-claim:" + claim.getId() + ":submitted",
                     NotificationCategory.WIN_CLAIM, NotificationPriority.NORMAL, player.getId(),
                     "/claims/" + claim.getId(), claimVariables);
         }
@@ -1660,6 +1664,7 @@ public class BingoGameService {
         Instant now = Instant.now();
         List<UnclaimedWinResponse> result = new ArrayList<>();
         for (GameSession session : ticketRepository.findOwnedClaimableSessions(player.getId())) {
+            if (session.getState() != GameSessionState.DRAWING) continue;
             Instant deadline = null;
             boolean processingIncomplete = session.getState() == GameSessionState.CLOSED
                     && isAutomaticClaimProcessingIncomplete(session);
@@ -1676,21 +1681,20 @@ public class BingoGameService {
                     .findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(session.getId(), player.getId()).stream()
                     .collect(java.util.stream.Collectors.toMap(Ticket::getId, ticket -> ticket));
             for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
-                List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
+                List<Long> winnersForPattern = winners.eligibleWinners(session.getId(), pattern,
                         session.isAllowMultipleWinnersPerPrize()).ticketIds();
                 if (winnersForPattern.isEmpty()) continue;
                 BigDecimal pool = readPrizes(session.getPrizesSnapshotJson()).stream()
                         .filter(prize -> prize.prizeType() == pattern).map(BingoPrizeConfig::amount)
                         .findFirst().orElse(BigDecimal.ZERO);
-                for (int index = 0; index < winnersForPattern.size(); index++) {
-                    Long ticketId = winnersForPattern.get(index);
+                for (Long ticketId : winnersForPattern) {
                     Ticket ticket = ownedTickets.get(ticketId);
                     if (ticket == null
                             || winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
                                     ticketId, pattern)) continue;
                     result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticketId,
                             ticket.getPublicTicketCode(), player.getId(), player.getDisplayName(), pattern,
-                            GameWinnerService.split(pool, winnersForPattern.size(), index),
+                            pool,
                             session.getCurrencySnapshot(), deadline, session.getState(),
                             resultStatus));
                 }
@@ -1805,6 +1809,10 @@ public class BingoGameService {
         WinClaim claim = winClaimRepository.findByIdForUpdate(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
         winClaimSessionValidator.validate(lockedSession.getState());
+        if (approve && !isClaimWindowFinalized(claim, lockedSession)) {
+            throw new ConflictException("CLAIM_WINDOW_OPEN",
+                    "The claim window must close before this prize can be finalized");
+        }
         if (approve && !claim.isServerValidationPassed()) {
             throw new ConflictException("SERVER_VALIDATION_FAILED",
                     "Server validation failed for this claim and cannot be overridden");
@@ -2411,17 +2419,20 @@ public class BingoGameService {
         List<BingoPrizeConfig> prizes = readPrizes(session.getPrizesSnapshotJson());
         Set<BingoPatternType> selected = new HashSet<>(patterns);
         Set<BingoPatternType> configured = new HashSet<>();
-        if (patterns.isEmpty() || prizes.isEmpty() || selected.size() != patterns.size()) {
-            throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Configure unique patterns and prizes");
+        if (patterns.size() != 1 || prizes.size() != 1 || selected.size() != 1) {
+            throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION",
+                    "Each session must have exactly one winning pattern and one prize");
         }
         for (BingoPrizeConfig prize : prizes) {
             if (!configured.add(prize.prizeType()) || prize.amount() == null
                     || prize.amount().signum() <= 0 || prize.settlementPath() == null) {
-                throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Each pattern requires one valid prize");
+                throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION",
+                        "The session prize must have a valid amount and settlement path");
             }
         }
         if (!selected.equals(configured)) {
-            throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION", "Prizes must match the selected patterns");
+            throw new BadRequestException("INVALID_SESSION_PRIZE_CONFIGURATION",
+                    "The single prize must match the session winning pattern");
         }
         long minimumWinnerCount =
                 session.getRoom().isPrivateRoom()
@@ -2499,7 +2510,11 @@ public class BingoGameService {
         if (request.configuredPatterns() == null || request.configuredPatterns().isEmpty()
                 || request.configuredPrizes() == null || request.configuredPrizes().isEmpty()) {
             throw new BadRequestException("ROOM_PRIZE_CONFIGURATION_REQUIRED",
-                    "Select at least one pattern and configure its prize");
+                    "Select one winning pattern and configure its prize");
+        }
+        if (request.configuredPatterns().size() != 1 || request.configuredPrizes().size() != 1) {
+            throw new BadRequestException("ROOM_SINGLE_PRIZE_REQUIRED",
+                    "A room must have exactly one winning pattern and one prize");
         }
         EnumSet<BingoPatternType> selectedPatterns = EnumSet.copyOf(request.configuredPatterns());
         if (selectedPatterns.size() != request.configuredPatterns().size()) {
@@ -2531,16 +2546,35 @@ public class BingoGameService {
     private java.util.Map<BingoPatternType, List<Long>> winningTicketsByPattern(GameSession session) {
         var result = new java.util.EnumMap<BingoPatternType, List<Long>>(BingoPatternType.class);
         if (session.getState() != GameSessionState.STARTED && session.getState() != GameSessionState.DRAWING
-                && session.getState() != GameSessionState.CLOSED) return result;
+                && session.getState() != GameSessionState.CLOSED && session.getState() != GameSessionState.SETTLED) {
+            return result;
+        }
+        List<WinClaim> accepted = winClaimRepository.findBySessionIdOrderByCreatedAtDesc(session.getId()).stream()
+                .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
+                        && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                                || claim.getStatus() == WinClaimStatus.APPROVED))
+                .toList();
         for (var pattern : readPatterns(session.getPatternsSnapshotJson())) {
-            result.put(pattern, winners.winners(session.getId(), pattern,
-                    session.isAllowMultipleWinnersPerPrize()).ticketIds());
+            List<WinClaim> patternClaims = accepted.stream()
+                    .filter(claim -> claim.getClaimedPattern() == pattern).toList();
+            if (patternClaims.stream().anyMatch(claim -> isClaimWindowFinalized(claim, session))) {
+                result.put(pattern, patternClaims.stream().map(claim -> claim.getTicket().getId()).distinct().toList());
+                continue;
+            }
+            if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
+                continue;
+            }
+            GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern,
+                    session.isAllowMultipleWinnersPerPrize());
+            // Keep provisional winners visible only while the drawing is still open.
+            // At ball 75, an unclaimed game closes with no winning ticket in its result.
+            result.put(pattern, eligible.ticketIds());
         }
         return result;
     }
 
     private List<UnclaimedWinResponse> unclaimedWinningTickets(GameSession session) {
-        if (session.getState() != GameSessionState.DRAWING && session.getState() != GameSessionState.CLOSED) {
+        if (session.getState() != GameSessionState.DRAWING) {
             return List.of();
         }
         Instant deadline = session.getState() == GameSessionState.CLOSED
@@ -2551,21 +2585,26 @@ public class BingoGameService {
                         && isAutomaticClaimProcessingIncomplete(session));
         List<UnclaimedWinResponse> result = new ArrayList<>();
         for (BingoPatternType pattern : readPatterns(session.getPatternsSnapshotJson())) {
-            List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
+            List<WinClaim> accepted = winClaimRepository.findBySessionIdOrderByCreatedAtDesc(session.getId()).stream()
+                    .filter(claim -> claim.isServerValidationPassed() && claim.getClaimedPattern() == pattern
+                            && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                                    || claim.getStatus() == WinClaimStatus.APPROVED))
+                    .toList();
+            if (accepted.stream().anyMatch(claim -> isClaimWindowFinalized(claim, session))) continue;
+            List<Long> winnersForPattern = winners.eligibleWinners(session.getId(), pattern,
                     session.isAllowMultipleWinnersPerPrize()).ticketIds();
             if (winnersForPattern.isEmpty()) continue;
             BigDecimal pool = readPrizes(session.getPrizesSnapshotJson()).stream()
                     .filter(prize -> prize.prizeType() == pattern).map(BingoPrizeConfig::amount)
                     .findFirst().orElse(BigDecimal.ZERO);
-            for (int index = 0; index < winnersForPattern.size(); index++) {
-                Long winnerId = winnersForPattern.get(index);
+            for (Long winnerId : winnersForPattern) {
                 if (winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
                         winnerId, pattern)) continue;
                 Ticket ticket = ticketRepository.findById(winnerId).orElse(null);
                 if (ticket == null) continue;
                 result.add(new UnclaimedWinResponse(session.getId(), session.getSessionName(), ticket.getId(),
                         ticket.getPublicTicketCode(), ticket.getOwner().getId(), ticket.getOwner().getDisplayName(),
-                        pattern, GameWinnerService.split(pool, winnersForPattern.size(), index),
+                        pattern, pool,
                         session.getCurrencySnapshot(), deadline, session.getState(), resultStatus));
             }
         }
@@ -2594,7 +2633,7 @@ public class BingoGameService {
         for (var prize : readPrizes(ticket.getSession().getPrizesSnapshotJson())) {
             var winningIds = eligibility.getOrDefault(prize.prizeType(), List.of());
             int index = winningIds.indexOf(ticket.getId());
-            if (index >= 0) amounts.put(prize.prizeType(), GameWinnerService.split(prize.amount(), winningIds.size(), index));
+            if (index >= 0) amounts.put(prize.prizeType(), prize.amount());
         }
         return new TicketResponse(
                 ticket.getId(), ticket.getSession().getId(), ticket.getOwner().getId(),
@@ -2635,6 +2674,8 @@ public class BingoGameService {
                 claim.getClaimedPattern(),
                 claim.getStatus(),
                 claim.isServerValidationPassed(),
+                claim.isPlayerInitiated(),
+                claim.getWinningDrawSequence(),
                 claim.getServerValidationCode(),
                 claim.getServerValidationMessage(),
                 claim.getDrawSequenceSnapshot(),
@@ -2664,6 +2705,29 @@ public class BingoGameService {
                     claim.getId(), conflict.getCode());
             return new ClaimPrizePreview(null, true);
         }
+    }
+
+    private boolean isClaimWindowFinalized(WinClaim claim, GameSession session) {
+        if (currentDrawSequence(session.getId()) > claim.getDrawSequenceSnapshot()
+                || session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
+            return true;
+        }
+        var draw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId()).orElse(null);
+        return draw != null && draw.getSequenceNo() == claim.getDrawSequenceSnapshot()
+                && !draw.getDrawnAt().plusSeconds(claimWindowSeconds(session, draw)).isAfter(Instant.now());
+    }
+
+    private boolean isCurrentDrawClaimWindowClosed(GameSession session) {
+        var draw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId()).orElse(null);
+        return draw != null
+                && !draw.getDrawnAt().plusSeconds(claimWindowSeconds(session, draw)).isAfter(Instant.now());
+    }
+
+    private int claimWindowSeconds(GameSession session, DrawEvent draw) {
+        return session.isPeriodicPauseEnabled() && session.getCallsBetweenPauses() > 0
+                && draw.getSequenceNo() % session.getCallsBetweenPauses() == 0
+                        ? session.getPeriodicPauseIntervalSeconds()
+                        : session.getDrawIntervalSeconds();
     }
 
     record ClaimPrizePreview(BigDecimal amount, boolean requiresSupport) {

@@ -92,7 +92,7 @@ void main() {
     },
   );
 
-  testWidgets('shows the server-configured call and pause timing', (tester) async {
+  testWidgets('hides the explanatory call timing copy', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -112,12 +112,7 @@ void main() {
       ),
     );
 
-    expect(
-      find.text(
-        'Numbers are called every 10 seconds, with a 20-second pause every 10 calls.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Numbers are called every'), findsNothing);
   });
 
   testWidgets('alerts only on new connected calls after reconnection', (
@@ -175,9 +170,7 @@ void main() {
     expect(alerts.single['body'], 'Bingo number 3 was called.');
   });
 
-  testWidgets('finished status aligns with the ball without recent calls', (
-    tester,
-  ) async {
+  testWidgets('completed status hides live call details', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -189,6 +182,7 @@ void main() {
               isLive: false,
               connected: true,
               finished: true,
+              completed: true,
             ),
           ),
         ),
@@ -196,20 +190,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final ballRect = tester.getRect(
-      find.byKey(const ValueKey('current-call-number-ball')),
-    );
-    final currentNumberRect = tester.getRect(find.text('Current number'));
-    final finishedRect = tester.getRect(
-      find.byKey(const ValueKey('call-timing')),
-    );
-
+    expect(find.text('Completed'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('call-timing'))).data,
-      'Completed',
+      find.byKey(const ValueKey('current-call-number-ball')),
+      findsNothing,
     );
-    expect(currentNumberRect.center.dy, closeTo(ballRect.center.dy, 1));
-    expect(finishedRect.center.dy, closeTo(ballRect.center.dy, 1));
+    expect(find.byKey(const ValueKey('current-call-draw-count')), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>

@@ -204,6 +204,7 @@ function roomToDraft(room: BingoRoomResponse): RoomDraft {
     active: room.active,
     configuredPrizes: room.configuredPrizes
       .filter((prize) => isPatternValue(prize.prizeType))
+      .slice(0, 1)
       .map((prize) => ({
         prizeType: prize.prizeType as PatternValue,
         amount: String(prize.amount),
@@ -256,8 +257,8 @@ function validateRoomDraft(draft: RoomDraft): string | null {
   ) {
     return "Session capacity must be a positive whole number.";
   }
-  if (draft.configuredPrizes.length === 0) {
-    return "Add at least one prize pattern.";
+  if (draft.configuredPrizes.length !== 1) {
+    return "Configure exactly one winning pattern and prize.";
   }
   if (
     new Set(draft.configuredPrizes.map((prize) => prize.prizeType)).size !==

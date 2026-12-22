@@ -5,15 +5,18 @@ class SpectatorWinningTicket {
   const SpectatorWinningTicket({
     required this.grid,
     required this.winningPatterns,
+    this.ticketCode = '',
   });
 
   final List<List<int>> grid;
   final List<String> winningPatterns;
+  final String ticketCode;
 
   factory SpectatorWinningTicket.fromJson(Map<String, dynamic> json) {
     return SpectatorWinningTicket(
       grid: _spectatorGridFromJson(json['grid']),
       winningPatterns: _spectatorPatternsFromJson(json['winningPatterns']),
+      ticketCode: json['ticketCode']?.toString() ?? '',
     );
   }
 }
@@ -23,11 +26,13 @@ class SpectatorBoardResponse {
     required this.grid,
     required this.winningPatterns,
     this.winningTickets = const [],
+    this.playerClaimSubmitted = false,
   });
 
   final List<List<int>> grid;
   final List<String> winningPatterns;
   final List<SpectatorWinningTicket> winningTickets;
+  final bool playerClaimSubmitted;
 
   factory SpectatorBoardResponse.fromJson(Map<String, dynamic> json) {
     final grid = _spectatorGridFromJson(json['grid']);
@@ -51,6 +56,7 @@ class SpectatorBoardResponse {
               ),
             ]
           : winningTickets,
+      playerClaimSubmitted: jsonBool(json['playerClaimSubmitted']),
     );
   }
 }
@@ -91,8 +97,7 @@ class LiveDrawEvent {
       sequenceNo: (json['sequenceNo'] as num?)?.toInt() ?? 0,
       numberDrawn: (json['numberDrawn'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString(),
-      drawnAt:
-          tryParseApiInstant(json['drawnAt']?.toString() ?? '') ??
+      drawnAt: tryParseApiInstant(json['drawnAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
@@ -107,6 +112,8 @@ class WinClaimRecord {
     required this.claimedPattern,
     required this.status,
     required this.serverValidationPassed,
+    this.playerInitiated = false,
+    this.winningDrawSequence,
     required this.drawSequenceSnapshot,
     required this.calledNumbersSnapshot,
     required this.operationId,
@@ -136,6 +143,8 @@ class WinClaimRecord {
   final String claimedPattern;
   final String status;
   final bool serverValidationPassed;
+  final bool playerInitiated;
+  final int? winningDrawSequence;
   final String? serverValidationCode;
   final String? serverValidationMessage;
   final String? publicTicketCode;
@@ -166,6 +175,8 @@ class WinClaimRecord {
       claimedPattern: json['claimedPattern']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
       serverValidationPassed: jsonBool(json['serverValidationPassed']),
+      playerInitiated: jsonBool(json['playerInitiated']),
+      winningDrawSequence: (json['winningDrawSequence'] as num?)?.toInt(),
       serverValidationCode: json['serverValidationCode']?.toString(),
       serverValidationMessage: json['serverValidationMessage']?.toString(),
       publicTicketCode: json['publicTicketCode']?.toString(),
@@ -190,11 +201,9 @@ class WinClaimRecord {
       ),
       nextAction: json['nextAction']?.toString(),
       prizeCreditEnabled: jsonBool(json['prizeCreditEnabled']),
-      createdAt:
-          tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
+      createdAt: tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt:
-          tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
+      updatedAt: tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
