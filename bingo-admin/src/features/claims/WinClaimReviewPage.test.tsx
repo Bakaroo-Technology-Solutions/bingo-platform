@@ -22,6 +22,8 @@ import type {
 import i18n from "../../i18n";
 import { WinClaimReviewPage } from "./WinClaimReviewPage";
 
+const sessionRoles = vi.hoisted(() => ({ value: ["ADMIN"] as string[] }));
+
 vi.mock("../../api/admin", () => ({
   adminPrizeEntitlement: vi.fn(),
   adminSessionDetail: vi.fn(),
@@ -30,6 +32,10 @@ vi.mock("../../api/admin", () => ({
   approveWinClaim: vi.fn(),
   rejectWinClaim: vi.fn(),
   sessionDraws: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: { roles: sessionRoles.value } }),
 }));
 
 const adminPrizeEntitlementMock = vi.mocked(adminPrizeEntitlement);
@@ -158,6 +164,7 @@ describe("WinClaimReviewPage", () => {
   afterEach(cleanup);
 
   beforeEach(async () => {
+    sessionRoles.value = ["ADMIN"];
     await i18n.changeLanguage("en");
     adminPrizeEntitlementMock.mockReset();
     adminSessionDetailMock.mockReset();
@@ -193,6 +200,15 @@ describe("WinClaimReviewPage", () => {
     expect(await screen.findByText(/cannot be approved until an Admin resumes crediting/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled());
+  });
+
+  it("allows Support to approve claims without exposing the Admin-only reject action", async () => {
+    sessionRoles.value = ["SUPPORT"];
+    renderReviewPage();
+
+    const approveButton = await screen.findByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approveButton).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
 
   it("requires a rejection reason from the dropdown", async () => {

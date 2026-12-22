@@ -17,6 +17,7 @@ import static org.mockito.Mockito.*;
 class SpectatorBoardTest {
     @Mock GameSessionRepository gameSessionRepository;
     @Mock TicketRepository ticketRepository;
+    @Mock WinClaimRepository winClaimRepository;
     @Mock GameWinnerService winners;
     @Spy ObjectMapper objectMapper = new ObjectMapper();
     @Spy @InjectMocks BingoGameService service;
@@ -38,8 +39,16 @@ class SpectatorBoardTest {
         when(first.getId()).thenReturn(1L);
         when(winner.getId()).thenReturn(2L);
         when(winner.getGridJson()).thenReturn("[[2]]");
-        when(winners.winners(42L, BingoPatternType.LINE, session.isAllowMultipleWinnersPerPrize()))
-                .thenReturn(new GameWinnerService.Winners(5, List.of(2L)));
+        when(winner.getPublicTicketCode()).thenReturn("");
+        WinClaim claim = new WinClaim();
+        claim.setTicket(winner);
+        claim.setClaimedPattern(BingoPatternType.LINE);
+        claim.setPlayerInitiated(true);
+        claim.setServerValidationPassed(true);
+        claim.setStatus(WinClaimStatus.PENDING_REVIEW);
+        when(winClaimRepository.findBySessionIdOrderByCreatedAtDesc(42L)).thenReturn(List.of(claim));
+        when(winClaimRepository.existsBySessionIdAndPlayerInitiatedTrueAndServerValidationPassedTrueAndStatusIn(
+                eq(42L), anyList())).thenReturn(true);
         var board = service.getSpectatorBoard(42L, principal);
         assertEquals(List.of(List.of(2)), board.grid());
         assertEquals(List.of(BingoPatternType.LINE), board.winningPatterns());
@@ -53,7 +62,7 @@ class SpectatorBoardTest {
         doReturn(null).when(service).getPlayerSession(42L, principal);
         GameSession session = new GameSession();
         session.setState(GameSessionState.CLOSED);
-        session.setPatternsSnapshotJson("[\"LINE\",\"FULL_HOUSE\"]");
+        session.setPatternsSnapshotJson("[\"LINE\"]");
         session.setAllowMultipleWinnersPerPrize(true);
         when(gameSessionRepository.findById(42L)).thenReturn(Optional.of(session));
 
@@ -63,14 +72,28 @@ class SpectatorBoardTest {
         when(first.getId()).thenReturn(1L);
         when(lineWinner.getId()).thenReturn(2L);
         when(lineWinner.getGridJson()).thenReturn("[[2]]");
+        when(lineWinner.getPublicTicketCode()).thenReturn("");
         when(multiplePatternWinner.getId()).thenReturn(3L);
         when(multiplePatternWinner.getGridJson()).thenReturn("[[3]]");
+        when(multiplePatternWinner.getPublicTicketCode()).thenReturn("");
         when(ticketRepository.findBySessionIdOrderByIdAsc(42L))
                 .thenReturn(List.of(first, lineWinner, multiplePatternWinner));
-        when(winners.winners(42L, BingoPatternType.LINE, true))
-                .thenReturn(new GameWinnerService.Winners(5, List.of(2L, 3L)));
-        when(winners.winners(42L, BingoPatternType.FULL_HOUSE, true))
-                .thenReturn(new GameWinnerService.Winners(6, List.of(3L)));
+        WinClaim firstClaim = new WinClaim();
+        firstClaim.setTicket(lineWinner);
+        firstClaim.setClaimedPattern(BingoPatternType.LINE);
+        firstClaim.setPlayerInitiated(true);
+        firstClaim.setServerValidationPassed(true);
+        firstClaim.setStatus(WinClaimStatus.PENDING_REVIEW);
+        WinClaim secondClaim = new WinClaim();
+        secondClaim.setTicket(multiplePatternWinner);
+        secondClaim.setClaimedPattern(BingoPatternType.LINE);
+        secondClaim.setPlayerInitiated(true);
+        secondClaim.setServerValidationPassed(true);
+        secondClaim.setStatus(WinClaimStatus.PENDING_REVIEW);
+        when(winClaimRepository.findBySessionIdOrderByCreatedAtDesc(42L))
+                .thenReturn(List.of(firstClaim, secondClaim));
+        when(winClaimRepository.existsBySessionIdAndPlayerInitiatedTrueAndServerValidationPassedTrueAndStatusIn(
+                eq(42L), anyList())).thenReturn(true);
 
         var board = service.getSpectatorBoard(42L, principal);
 
@@ -80,7 +103,7 @@ class SpectatorBoardTest {
                 new BingoGameService.SpectatorWinningTicket(
                         List.of(List.of(2)), List.of(BingoPatternType.LINE)),
                 new BingoGameService.SpectatorWinningTicket(
-                        List.of(List.of(3)), List.of(BingoPatternType.LINE, BingoPatternType.FULL_HOUSE))),
+                        List.of(List.of(3)), List.of(BingoPatternType.LINE))),
                 board.winningTickets());
     }
 

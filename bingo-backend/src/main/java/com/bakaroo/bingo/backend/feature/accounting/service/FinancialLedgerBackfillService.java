@@ -740,13 +740,19 @@ public class FinancialLedgerBackfillService {
     private void postPrizeEntitlement(PrizeEntitlement entitlement, boolean dryRun, Set<String> plannedSources,
             Map<String, FinancialLedgerPosting> plannedPostings, Counters counters,
             Map<Long, List<LegacyWalletTransaction>> transactionsByReference) {
-        Long actorUserId = entitlement.getSettledBy() == null ? null : entitlement.getSettledBy().getId();
+        Long reviewerUserId = entitlement.getWinClaim().getReviewedBy() == null
+                ? null
+                : entitlement.getWinClaim().getReviewedBy().getId();
+        Long settlementActorUserId = entitlement.getSettledBy() == null
+                ? null
+                : entitlement.getSettledBy().getId();
         post(posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_ENTITLEMENT_CREATED",
                 entitlement.getOperationId(), "PRIZE-ENTITLEMENT-" + entitlement.getId(),
                 entitlement.getCurrency(), "Eligible bingo prize entitlement created", false,
                 entitlement.getCreatedAt(), List.of(
                         FinancialLedgerLine.debit("PRIZE_EXPENSE", null, entitlement.getPrizeAmount()),
-                        FinancialLedgerLine.credit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()))),
+                        FinancialLedgerLine.credit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount())),
+                reviewerUserId),
                 dryRun, plannedSources, plannedPostings, counters);
         if (entitlement.getStatus() == PrizeEntitlementStatus.VOID) {
             post(posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_ENTITLEMENT_SUSPENSE",
@@ -768,15 +774,43 @@ public class FinancialLedgerBackfillService {
                                 + " requires exactly one matching wallet-credit transaction; found IDs " + ids(credits));
                 return;
             }
-            post(posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_WALLET_CREDIT",
+            FinancialLedgerPosting payoutPosting = posting("PRIZE_ENTITLEMENT", entitlement.getId(),
+                    "PRIZE_WALLET_CREDIT",
                     entitlement.getOperationId(), "PRIZE-SETTLEMENT-" + entitlement.getId(),
                     entitlement.getCurrency(), "Approved bingo prize credited to player wallet", false,
                     entitlement.getSettledAt() == null ? entitlement.getCreatedAt() : entitlement.getSettledAt(),
                     List.of(
                             FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
                             FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", entitlement.getClaimant().getId(),
-                                    entitlement.getPrizeAmount()))),
-                    dryRun, plannedSources, plannedPostings, counters);
+                                    entitlement.getPrizeAmount())),
+                    settlementActorUserId);
+            if (settlementActorUserId == null) {
+                JournalAssessment recordedActorAssessment = ledger.assessWithRecordedActor(payoutPosting);
+                if (recordedActorAssessment.existingJournalId() == null) {
+                    counters.recordEvidenceGap("PRIZE_ENTITLEMENT", entitlement.getId().toString(),
+                            "PRIZE_WALLET_CREDIT", "settled prize entitlement #" + entitlement.getId()
+                                    + " has no recorded settlement actor or payout journal actor");
+                    return;
+                }
+                if (recordedActorAssessment.status() != JournalAssessment.Status.MATCHED
+                        || recordedActorAssessment.existingActorUserId() == null) {
+                    counters.recordAssessment(payoutPosting, recordedActorAssessment);
+                    counters.recordException("journal PRIZE_ENTITLEMENT|" + entitlement.getId()
+                            + "|PRIZE_WALLET_CREDIT cannot be reconciled to its recorded settlement actor: "
+                            + String.join(", ", recordedActorAssessment.mismatchReasons()));
+                    return;
+                }
+                payoutPosting = posting("PRIZE_ENTITLEMENT", entitlement.getId(), "PRIZE_WALLET_CREDIT",
+                        entitlement.getOperationId(), "PRIZE-SETTLEMENT-" + entitlement.getId(),
+                        entitlement.getCurrency(), "Approved bingo prize credited to player wallet", false,
+                        entitlement.getSettledAt() == null ? entitlement.getCreatedAt() : entitlement.getSettledAt(),
+                        List.of(
+                                FinancialLedgerLine.debit("PRIZE_PAYABLE", null, entitlement.getPrizeAmount()),
+                                FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY",
+                                        entitlement.getClaimant().getId(), entitlement.getPrizeAmount())),
+                        recordedActorAssessment.existingActorUserId());
+            }
+            post(payoutPosting, dryRun, plannedSources, plannedPostings, counters);
         }
     }
 

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.game.controller.AdminGameController;
+import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryProcessRequest;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
@@ -148,6 +149,14 @@ class AdminGameAuthorizationTest {
         assertThatThrownBy(() -> controller.session(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> controller.sessionWinners(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> controller.ticket(23L)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.assessHistoricalWinClaims(principal(UserRole.PLAYER), 0, 20))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.historicalWinClaimAssessment(1L))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.processHistoricalWinClaimAssessment(
+                1L, principal(UserRole.PLAYER),
+                new HistoricalClaimRecoveryProcessRequest("a".repeat(64))))
+                .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getSession(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getSessionWinners(17L)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getAdminTicket(23L)).isInstanceOf(AccessDeniedException.class);
@@ -245,7 +254,7 @@ class AdminGameAuthorizationTest {
                     mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class), null,
                     mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class), null,
-                    null, null);
+                    null, null, null, null);
         }
 
         @Bean

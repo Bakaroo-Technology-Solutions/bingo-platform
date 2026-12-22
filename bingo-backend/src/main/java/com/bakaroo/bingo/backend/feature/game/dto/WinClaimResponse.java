@@ -18,6 +18,8 @@ public record WinClaimResponse(
         BingoPatternType claimedPattern,
         WinClaimStatus status,
         boolean serverValidationPassed,
+        boolean playerInitiated,
+        Integer winningDrawSequence,
         String serverValidationCode,
         String serverValidationMessage,
         int drawSequenceSnapshot,

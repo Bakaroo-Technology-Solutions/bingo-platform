@@ -67,7 +67,7 @@
       }
     }
   },
-  "claimReviewHint": "Winning claims are submitted automatically and reviewed by support.",
+  "claimReviewHint": "Press Bingo before the next number is drawn. Submitted claims are reviewed by support.",
   "claimDeadlineReminder": "Claim this prize by {deadline}.",
   "@claimDeadlineReminder": { "placeholders": { "deadline": { "type": "String" } } },
   "clearManualMarksConfirm": "Clear all currently marked numbers on tickets in this game? New calls will still be auto-marked.",
@@ -268,10 +268,10 @@
   "claimSettlementLabel": "Prize credit status",
   "claimSettlementUnavailableBody": "Approved prizes are credited directly to your transferable wallet balance. Contact support if an approved prize is not credited.",
   "claimSubmitted": "Your eligible claim is with staff for review.",
-  "claimAutoSubmitting": "The server is checking your winning ticket. Eligible claims are submitted automatically for staff review.",
-  "automaticClaimProcessing": "Winning claim is being processed automatically.",
-  "automaticClaimPolicy": "Eligible winning tickets are automatically submitted for staff review; no player action is required.",
-  "automaticClaimLabel": "Automatic claim status",
+  "claimAutoSubmitting": "Press Bingo before the next number is drawn.",
+  "automaticClaimProcessing": "Press Bingo in the game to claim your win.",
+  "automaticClaimPolicy": "A winning claim is submitted only after you press Bingo.",
+  "automaticClaimLabel": "Press Bingo to claim",
   "myPrizeClaims": "My prize claims",
   "claimStatus": "Status: {status}",
   "@claimStatus": { "placeholders": { "status": { "type": "String" } } },
@@ -314,12 +314,13 @@
   "generalGameRulesTicketGrid": "Each ticket contains a 5 × 5 grid with 24 numbers and a FREE center square.",
   "generalGameRulesDrawnNumbers": "Numbers from 1 to 75 are randomly drawn without repetition.",
   "generalGameRulesAutomaticMarking": "Matching numbers are automatically marked on your tickets.",
-  "generalGameRulesWinningPattern": "Complete the designated winning pattern to win.",
+  "generalGameRulesWinningPattern": "When your ticket completes a winning pattern, press Bingo before the next number is drawn. If you miss it, that win expires and the game continues.",
   "generalGameRulesGameSpecificHeading": "3. Game-Specific Rules",
   "generalGameRulesGameDetailsBeforeRegistration": "Each game displays its winning pattern, ticket price, maximum prize, ticket limit and starting time before registration.",
   "generalGameRulesTicketsCannotChange": "Tickets cannot be changed after registration closes.",
   "generalGameRulesWinningAndPrizesHeading": "4. Winning and Prizes",
-  "generalGameRulesAutomaticVerification": "Winning tickets are automatically verified by the game system.",
+  "generalGameRulesAutomaticVerification": "Every win requires the player to press Bingo. The game system verifies each submitted claim.",
+  "generalGameRulesGameContinuation": "The game continues while any configured prize remains unclaimed. It ends after every prize has been claimed, or when all 75 numbers have been drawn.",
   "generalGameRulesPrizePoolBeforeGame": "The final prize pool is determined before the game begins.",
   "generalGameRulesPrizeShared": "If multiple tickets win on the same called number, the prize is divided equally among all winning tickets.",
   "generalGameRulesExampleLabel": "Example:",
@@ -355,7 +356,6 @@
   "completedGamesFilter": "Completed",
   "noCompletedGames": "No completed games yet.",
   "completedGamesEmptyBody": "Games you played will appear here after they end.",
-  "claimPrize": "Claim prize",
   "claimAvailable": "Claim available",
   "claimAvailableUntil": "Claim available until",
   "viewGame": "View game",
@@ -543,7 +543,6 @@
   "contractGapBody": "The current API does not expose everything the UI can show yet. The app will surface only real backend data and clearly label missing coverage.",
   "noTicketsPurchasedTitle": "No tickets for this game",
   "noTicketsPurchasedBody": "Tickets you buy for this game will appear here.",
-  "noClaimsForGame": "You have not submitted a claim for this game.",
   "ticketPreviewButton": "Ticket information",
   "ticketPreviewTitle": "Ticket information",
   "ticketPreviewLoadError": "Couldn't load ticket information. Check your connection and retry.",
@@ -797,7 +796,6 @@
   "liveGameDetails": "Game details",
   "claimDialogDismiss": "OK",
   "winningTicketReady": "You won {pattern}!",
-  "claimWaitingForWin": "Your claim will be submitted automatically when you complete a winning pattern.",
   "errorClaimPatternIncomplete": "This ticket has not completed the winning pattern.",
   "@winningTicketReady": {
     "placeholders": {
@@ -807,6 +805,9 @@
     }
   },
   "ticketDidNotWin": "This ticket did not win this game.",
+  "noBingoClaimResult": "No Bingo claim was confirmed before all 75 numbers were drawn.",
+  "claimPrize": "Claim prize",
+  "claimWaitingForWin": "Press Bingo when your ticket completes a winning pattern, before the next number is drawn.",
   "winnerLabel": "Winner",
   "winningTicketTitle": "Winning Ticket",
   "winningTicketsTitle": "Winning Tickets",
@@ -1020,5 +1021,6 @@
   "notificationFrequencyLimitHours": "At most once every {hours} hours",
   "@notificationFrequencyLimitHours": {"placeholders": {"hours": {"type": "int"}}},
   "hideBalances": "Hide balances",
-  "showBalances": "Show balances"
+  "showBalances": "Show balances",
+  "noBingoWinnerTitle": "No winner found"
 }

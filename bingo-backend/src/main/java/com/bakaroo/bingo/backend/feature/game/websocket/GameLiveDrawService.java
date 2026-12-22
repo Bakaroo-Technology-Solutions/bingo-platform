@@ -8,6 +8,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.DrawEvent;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
+import com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus;
+import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
+import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
 import com.bakaroo.bingo.backend.feature.game.repository.DrawEventRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
@@ -27,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.security.SecureRandom;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -48,22 +52,35 @@ public class GameLiveDrawService {
     private final TransactionTemplate transactionTemplate;
     private final RoomSessionCadenceService roomSessionCadence;
     private final NotificationEventService notifications;
+    private final WinClaimRepository winClaims;
+    private final GameSnapshotMapper snapshots;
     private final SecureRandom secureRandom = new SecureRandom();
     private final ConcurrentHashMap<Long, AtomicInteger> consecutiveDrawFailures = new ConcurrentHashMap<>();
 
+    @Autowired
     public GameLiveDrawService(GameSessionRepository gameSessionRepository,
             DrawEventRepository drawEventRepository,
             ApplicationEventPublisher applicationEventPublisher,
             AuditLogService auditLogService,
             PlatformTransactionManager transactionManager, RoomSessionCadenceService roomSessionCadence,
-            NotificationEventService notifications) {
+            NotificationEventService notifications, WinClaimRepository winClaims, GameSnapshotMapper snapshots) {
         this.roomSessionCadence = roomSessionCadence;
         this.notifications = notifications;
+        this.winClaims = winClaims;
+        this.snapshots = snapshots;
         this.gameSessionRepository = gameSessionRepository;
         this.drawEventRepository = drawEventRepository;
         this.applicationEventPublisher = applicationEventPublisher;
         this.auditLogService = auditLogService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
+
+    public GameLiveDrawService(GameSessionRepository gameSessionRepository,
+            DrawEventRepository drawEventRepository, ApplicationEventPublisher applicationEventPublisher,
+            AuditLogService auditLogService, PlatformTransactionManager transactionManager,
+            RoomSessionCadenceService roomSessionCadence, NotificationEventService notifications) {
+        this(gameSessionRepository, drawEventRepository, applicationEventPublisher, auditLogService,
+                transactionManager, roomSessionCadence, notifications, null, null);
     }
 
     public List<DrawEventResponse> advanceDueDraws(Instant now) {
@@ -149,6 +166,26 @@ public class GameLiveDrawService {
             return Optional.empty();
         }
 
+        int currentSequence = lastDraw.map(DrawEvent::getSequenceNo).orElse(0);
+        if (currentSequence > 0 && winClaims != null && snapshots != null) {
+            List<com.bakaroo.bingo.backend.feature.game.entity.WinClaim> accepted =
+                    winClaims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
+                            .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
+                                    && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                                            || claim.getStatus() == WinClaimStatus.APPROVED))
+                            .toList();
+            List<com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType> patterns =
+                    snapshots.readPatterns(session.getPatternsSnapshotJson());
+            boolean allPrizesClaimed = !patterns.isEmpty() && patterns.stream().allMatch(pattern -> accepted.stream()
+                    .anyMatch(claim -> claim.getClaimedPattern() == pattern
+                            && claim.getDrawSequenceSnapshot() <= currentSequence));
+            if (allPrizesClaimed || currentSequence >= 75) {
+                closeFinishedSession(session, now);
+                publishStateChangeIfNeeded(session, initialState);
+                return Optional.empty();
+            }
+        }
+
         List<Integer> remainingNumbers = remainingNumbers(sessionId);
         if (remainingNumbers.isEmpty()) {
             closeFinishedSession(session, now);
@@ -168,10 +205,6 @@ public class GameLiveDrawService {
         draw.setDrawnBy(requestedBy);
         draw.setDrawnAt(now.truncatedTo(ChronoUnit.MICROS));
         draw = drawEventRepository.save(draw);
-
-        if (remainingNumbers.size() == 1) {
-            closeFinishedSession(session, now);
-        }
 
         DrawEventResponse response = new DrawEventResponse(draw.getId(), session.getId(), draw.getSequenceNo(),
                 draw.getNumberDrawn(), draw.getOperationId(), draw.getDrawnAt());

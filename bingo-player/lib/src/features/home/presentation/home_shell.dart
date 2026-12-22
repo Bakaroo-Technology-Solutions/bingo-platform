@@ -64,6 +64,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final newId = next.session?.user.id;
       final tokenChanged =
           previous?.session?.accessToken != next.session?.accessToken;
+      if (oldId != null && oldId != newId) {
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+      }
       unawaited(_pushService.updateSession(next.session));
       if (oldId != newId || tokenChanged) {
         _notificationUserId = newId;
@@ -175,7 +178,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
       };
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Row(
+            children: [
+              Expanded(child: Text(message)),
+              IconButton(
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                onPressed: ScaffoldMessenger.of(context).hideCurrentSnackBar,
+                icon: const Icon(Icons.close),
+                color: Theme.of(context).colorScheme.onInverseSurface,
+              ),
+            ],
+          ),
           duration: const Duration(seconds: 3),
           action: SnackBarAction(
             label: AppLocalizations.of(context)!.notificationsTitle,

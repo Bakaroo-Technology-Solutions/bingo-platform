@@ -199,9 +199,16 @@ public class NotificationOutboxWorker {
         String global = "PUSH".equals(channel)
                 ? " and coalesce((select s.push_enabled from player_notification_settings s where s.user_id=nr.user_id),0)=1"
                 : "";
+        String playerPreference = "PUSH".equals(channel)
+                ? "case when e.event_type in ('NEXT_GAME_AVAILABLE','GAME_AVAILABLE','GAME_REGISTRATION_OPENED') "
+                    + "then coalesce((select pg.enabled from player_game_reminder_preferences pg where pg.user_id=nr.user_id),0) "
+                    + "else coalesce((select p.enabled from notification_preferences p where p.user_id=nr.user_id "
+                    + "and p.category=n.category and p.channel='PUSH'),0) end"
+                : "coalesce((select p.enabled from notification_preferences p where p.user_id=nr.user_id "
+                    + "and p.category=n.category and p.channel='" + channel + "'),0)";
         return "(coalesce((select d.enabled from notification_event_channel_defaults d where d.event_type=e.event_type and d.channel='" + channel + "'),0)="
                 + "1 and coalesce((select r.enabled from notification_rules r where r.category=n.category and r.channel='" + channel + "'),0)=1"
-                + " and coalesce((select p.enabled from notification_preferences p where p.user_id=nr.user_id and p.category=n.category and p.channel='" + channel + "'),0)=1" + global + ")";
+                + " and " + playerPreference + "=1" + global + ")";
     }
 
     private void publishRealtimeAfterCommit(List<Recipient> recipients, long notificationId) {

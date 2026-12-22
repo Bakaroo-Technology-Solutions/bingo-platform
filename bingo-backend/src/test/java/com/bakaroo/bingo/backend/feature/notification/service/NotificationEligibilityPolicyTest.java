@@ -1,10 +1,18 @@
 package com.bakaroo.bingo.backend.feature.notification.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationChannel;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 
 class NotificationEligibilityPolicyTest {
     @Test
@@ -40,5 +48,59 @@ class NotificationEligibilityPolicyTest {
                 NotificationCategory.ANNOUNCEMENT, NotificationCategory.SYSTEM}) {
             assertThat(NotificationEligibilityPolicy.mandatoryHistory(category)).isFalse();
         }
+    }
+
+    @Test
+    void publicGameDiscoveryUsesItsExplicitOptInOnlyForPush() {
+        for (String event : new String[] {"NEXT_GAME_AVAILABLE", "GAME_AVAILABLE", "GAME_REGISTRATION_OPENED"}) {
+            assertThat(NotificationEligibilityPolicy.usesPublicGameOptIn(event, NotificationChannel.PUSH)).isTrue();
+            assertThat(NotificationEligibilityPolicy.usesPublicGameOptIn(event, NotificationChannel.IN_APP)).isFalse();
+            assertThat(NotificationEligibilityPolicy.usesPublicGameOptIn(event, NotificationChannel.EMAIL)).isFalse();
+        }
+    }
+
+    @Test
+    void registeredRemindersAndEssentialGameUpdatesDoNotUsePublicDiscoveryOptIn() {
+        for (String event : new String[] {"GAME_UPCOMING_REMINDER", "GAME_SESSION_CANCELLED_REFUND",
+                "GAME_CANCELLED", "PRIVATE_GAME_INVITATION", "GAME_SESSION_SCHEDULE_CHANGED"}) {
+            assertThat(NotificationEligibilityPolicy.usesPublicGameOptIn(event, NotificationChannel.PUSH)).isFalse();
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void publicGamePushRechecksDedicatedOptInAndDoesNotUseReminderCategoryPreference() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(contains("notification_event_channel_defaults"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+        when(jdbc.query(contains("notification_rules"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+        when(jdbc.query(contains("player_game_reminder_preferences"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+        when(jdbc.query(contains("player_notification_settings"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+
+        assertThat(new NotificationEligibilityPolicy(jdbc).external(71L, NotificationCategory.GAME,
+                "GAME_AVAILABLE", NotificationChannel.PUSH, true)).isTrue();
+
+        verify(jdbc).query(contains("player_game_reminder_preferences"), any(ResultSetExtractor.class), any(Object[].class));
+        verify(jdbc, never()).query(contains("notification_preferences"), any(ResultSetExtractor.class), any(Object[].class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void optedOutPublicPlayerFailsFinalEligibilityEvenWhenOtherPushControlsAreEnabled() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(contains("notification_event_channel_defaults"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+        when(jdbc.query(contains("notification_rules"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+        when(jdbc.query(contains("player_game_reminder_preferences"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(false);
+        when(jdbc.query(contains("player_notification_settings"), any(ResultSetExtractor.class), any(Object[].class)))
+                .thenReturn(true);
+
+        assertThat(new NotificationEligibilityPolicy(jdbc).external(71L, NotificationCategory.GAME,
+                "GAME_REGISTRATION_OPENED", NotificationChannel.PUSH, true)).isFalse();
     }
 }

@@ -39,21 +39,53 @@ public class GameScheduledJobs {
             drawPolicyService.activateDuePolicies(executionAt);
             int sessionsStarted = bingoGameService.startDueScheduledSessions(executionAt);
             int drawsAdvanced = liveDrawService.advanceDueDraws(executionAt).size();
-            int automaticClaims = bingoGameService.submitAutomaticWinClaimsForSweep();
-            if (sessionsStarted > 0 || drawsAdvanced > 0 || automaticClaims > 0) {
+            Instant completedAt = Instant.now();
+            if (sessionsStarted > 0 || drawsAdvanced > 0) {
                 log.info(
-                        "Completed live game sweep: sessionsStarted={}, drawsAdvanced={}, automaticClaims={}",
+                        "Completed live game sweep: sessionsStarted={}, drawsAdvanced={}",
                         sessionsStarted,
-                        drawsAdvanced,
-                        automaticClaims);
+                        drawsAdvanced);
             }
-            processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(),
-                    (long) sessionsStarted + drawsAdvanced + automaticClaims, null);
+            processHealth.succeeded(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, completedAt,
+                    (long) sessionsStarted + drawsAdvanced, null);
         } catch (RuntimeException | Error failure) {
             processHealth.failed(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, Instant.now(), failure);
             throw failure;
         }
     }
+
+    @Scheduled(
+            fixedDelayString = "${app.jobs.automatic-claim-sweep-delay:1000}",
+            initialDelayString = "${app.jobs.automatic-claim-sweep-initial-delay:1000}",
+            scheduler = "automaticClaimTaskScheduler")
+    public void runAutomaticClaimSweep() {
+        Instant startedAt = Instant.now();
+        processHealth.started(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, startedAt);
+        try {
+            BingoGameService.AutomaticClaimSweepResult result = bingoGameService.processAutomaticWinClaimsForSweep();
+            Instant completedAt = Instant.now();
+            int claimsCreated = result.automaticClaimsCreated();
+            processHealth.recordAutomaticClaimSweep(
+                    result.sessionsEvaluated(), result.successfulSessionEvaluations(),
+                    result.failedSessionEvaluations(), claimsCreated, result.eligibleClaimsAwaitingCreation(),
+                    result.incompleteClosedSessionSweeps(), result.lastEvaluatedDrawSequence(),
+                    result.durationMillis(), completedAt, result.lastSuccessfulProcessingAt());
+            if (result.failedSessionEvaluations() == 0) {
+                processHealth.succeeded(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, completedAt,
+                        (long) claimsCreated, null);
+            } else if (result.successfulSessionEvaluations() == 0) {
+                processHealth.failed(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, completedAt,
+                        ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP_FAILED);
+            } else {
+                processHealth.degraded(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, completedAt,
+                        ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SESSION_FAILURES);
+            }
+        } catch (RuntimeException | Error failure) {
+            processHealth.failed(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, Instant.now(), failure);
+            throw failure;
+        }
+    }
+
 
     @Scheduled(
             fixedDelayString = "${app.jobs.unclaimed-win-report-delay:300000}",

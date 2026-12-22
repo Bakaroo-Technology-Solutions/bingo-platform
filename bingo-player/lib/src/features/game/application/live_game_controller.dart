@@ -76,8 +76,10 @@ class LiveGameState {
     this.allTickets = const [],
     this.winningTickets = const [],
     this.claimPage,
+    List<WinClaimRecord>? claims,
     this.draws = const [],
     this.isPurchasingTicket = false,
+    this.isSubmittingWinClaim = false,
     this.purchaseOutcomeUncertain = false,
     this.purchaseRecoveryBlocked = false,
     this.pendingPurchaseIdempotencyKey,
@@ -89,7 +91,7 @@ class LiveGameState {
     this.infoMessage,
     this.errorMessage,
     this.apiError,
-  });
+  }) : claims = claims ?? const [];
 
   final bool isLoading;
   final LiveGameConnectionState connectionState;
@@ -100,8 +102,10 @@ class LiveGameState {
   final int ticketPageIndex;
   final int selectedTicketIndex;
   final PageResult<WinClaimRecord>? claimPage;
+  final List<WinClaimRecord> claims;
   final List<LiveDrawEvent> draws;
   final bool isPurchasingTicket;
+  final bool isSubmittingWinClaim;
   final bool purchaseOutcomeUncertain;
   final bool purchaseRecoveryBlocked;
   final String? pendingPurchaseIdempotencyKey;
@@ -113,6 +117,9 @@ class LiveGameState {
   final String? infoMessage;
   final String? errorMessage;
   final ApiError? apiError;
+
+  List<WinClaimRecord> get claimRecords =>
+      claims.isNotEmpty ? claims : claimPage?.content ?? const [];
 
   bool get isTerminalSession {
     final state = session?.state.toUpperCase();
@@ -165,8 +172,10 @@ class LiveGameState {
     int? ticketPageIndex,
     int? selectedTicketIndex,
     Object? claimPage = _stateUnset,
+    Object? claims = _stateUnset,
     Object? draws = _stateUnset,
     bool? isPurchasingTicket,
+    bool? isSubmittingWinClaim,
     bool? purchaseOutcomeUncertain,
     bool? purchaseRecoveryBlocked,
     Object? pendingPurchaseIdempotencyKey = _stateUnset,
@@ -193,8 +202,15 @@ class LiveGameState {
       claimPage: claimPage == _stateUnset
           ? this.claimPage
           : claimPage as PageResult<WinClaimRecord>?,
+      claims: claims == _stateUnset
+          ? claimPage == _stateUnset
+                ? this.claims
+                : (claimPage as PageResult<WinClaimRecord>?)?.content ??
+                      const <WinClaimRecord>[]
+          : claims as List<WinClaimRecord>,
       draws: draws == _stateUnset ? this.draws : draws as List<LiveDrawEvent>,
       isPurchasingTicket: isPurchasingTicket ?? this.isPurchasingTicket,
+      isSubmittingWinClaim: isSubmittingWinClaim ?? this.isSubmittingWinClaim,
       purchaseOutcomeUncertain:
           purchaseOutcomeUncertain ?? this.purchaseOutcomeUncertain,
       purchaseRecoveryBlocked:
@@ -282,18 +298,27 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   bool _syncingSnapshot = false;
   int _snapshotGeneration = 0;
 
-  bool get selectedClaimAlreadySubmitted {
+  WinClaimRecord? get selectedClaim {
     final selectedTicket = state.selectedTicket;
     final selectedPattern = state.selectedClaimPattern;
-    if (selectedTicket == null || selectedPattern == null) return false;
+    if (selectedTicket == null || selectedPattern == null) return null;
 
-    return (state.claimPage?.content ?? const <WinClaimRecord>[]).any(
-      (claim) =>
-          claim.ticketId == selectedTicket.id &&
+    WinClaimRecord? latest;
+    for (final claim in state.claimRecords) {
+      if (claim.ticketId == selectedTicket.id &&
           claim.claimedPattern == selectedPattern &&
-          claim.serverValidationPassed,
-    );
+          (latest == null ||
+              claim.updatedAt.isAfter(latest.updatedAt) ||
+              (claim.updatedAt.isAtSameMomentAs(latest.updatedAt) &&
+                  claim.id > latest.id))) {
+        latest = claim;
+      }
+    }
+    return latest;
   }
+
+  bool get selectedClaimAlreadySubmitted =>
+      selectedClaim?.serverValidationPassed ?? false;
 
   Future<void> start() async {
     if (_disposed || _connecting) {
@@ -312,6 +337,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     }
     if (!state.isTerminalSession || state.isClaimWindowOpen) {
       await start();
+    } else {
+      _pauseRequested = false;
+      await refreshClaims();
     }
   }
 
@@ -333,6 +361,96 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       return;
     }
     await _connectAndSync(isResume: true);
+  }
+
+  Future<void> refreshClaims() async {
+    if (_disposed) {
+      return;
+    }
+    await _syncSnapshot();
+  }
+
+  Future<WinClaimRecord?> submitSelectedWinClaim() async {
+    final ticket = state.selectedTicket;
+    final pattern = state.selectedClaimPattern;
+    if (_disposed ||
+        ticket == null ||
+        pattern == null ||
+        state.isSubmittingWinClaim ||
+        selectedClaimAlreadySubmitted) {
+      return null;
+    }
+    state = state.copyWith(
+      isSubmittingWinClaim: true,
+      errorMessage: null,
+      apiError: null,
+    );
+    try {
+      final claim = await _repository.submitWinClaim(
+        ticket.id,
+        pattern,
+        _uuid.v4(),
+      );
+      if (!claim.serverValidationPassed) {
+        state = state.copyWith(
+          errorMessage:
+              claim.serverValidationMessage ??
+              'The server could not verify this Bingo claim.',
+        );
+        return null;
+      }
+      final currentPage = state.claimPage;
+      final wasAlreadyPresent =
+          currentPage?.content.any((existing) => existing.id == claim.id) ??
+          false;
+      final configuredPageSize = currentPage?.size ?? 20;
+      final pageSize = configuredPageSize > 0 ? configuredPageSize : 20;
+      final claims = [
+        claim,
+        ...(currentPage?.content ?? const <WinClaimRecord>[])
+            .where((existing) => existing.id != claim.id)
+            .take(pageSize > 0 ? pageSize - 1 : 0),
+      ];
+      state = state.copyWith(
+        claimPage: PageResult(
+          content: claims,
+          page: currentPage?.page ?? 0,
+          size: pageSize,
+          totalElements: currentPage == null
+              ? claims.length
+              : currentPage.totalElements + (wasAlreadyPresent ? 0 : 1),
+          totalPages: currentPage == null
+              ? 1
+              : ((currentPage.totalElements + (wasAlreadyPresent ? 0 : 1)) /
+                        pageSize)
+                    .ceil(),
+          first: currentPage?.first ?? true,
+          last: currentPage?.last ?? true,
+        ),
+      );
+      unawaited(_refreshAfterWinClaim(ticket.id));
+      return claim;
+    } catch (error) {
+      if (_isAuthError(error)) {
+        await _expireSession(reason: _sessionExpiryReason(error));
+      }
+      state = state.copyWith(
+        errorMessage: error.toString(),
+        apiError: normalizeApiError(error),
+      );
+      return null;
+    } finally {
+      if (!_disposed) state = state.copyWith(isSubmittingWinClaim: false);
+    }
+  }
+
+  Future<void> _refreshAfterWinClaim(int ticketId) async {
+    try {
+      await _loadSnapshotAndHistory(selectedTicketId: ticketId);
+    } catch (_) {
+      // The accepted claim is already stored locally; the regular live snapshot
+      // refresh can reconcile session state after a transient read failure.
+    }
   }
 
   bool _purchaseFlowInProgress = false;
@@ -817,10 +935,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   }
 
   void selectClaimPattern(String pattern) {
-    state = state.copyWith(
-      selectedClaimPattern: pattern,
-      errorMessage: null,
-    );
+    state = state.copyWith(selectedClaimPattern: pattern, errorMessage: null);
   }
 
   @override
@@ -897,6 +1012,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         accessToken: authSession.accessToken,
         sessionId: sessionId,
         onDraw: _bufferIncomingDraw,
+        onSessionChanged: () => unawaited(_syncSnapshot()),
         onError: _handleTransportError,
         onDisconnected: _handleTransportDisconnected,
       );
@@ -961,7 +1077,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         state = state.copyWith(
           connectionState: LiveGameConnectionState.finished,
         );
-        await _transport.disconnect();
+        if (!state.isClaimWindowOpen) await _transport.disconnect();
       }
     } catch (error) {
       if (_isAuthError(error)) {
@@ -1114,6 +1230,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           .toList(),
       selectedTicketIndex: selectedTicketIndex,
       claimPage: claimPage,
+      claims: List<WinClaimRecord>.unmodifiable(allClaims),
       selectedClaimPattern: selectedClaimPattern,
       infoMessage: null,
       errorMessage: null,

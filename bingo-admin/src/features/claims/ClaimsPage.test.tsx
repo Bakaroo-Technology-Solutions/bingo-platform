@@ -124,7 +124,7 @@ describe("ClaimsPage", () => {
     await waitFor(() => expect(expireUnclaimedWinMock).toHaveBeenCalledWith(81, "LINE", "Claim period expired", expect.any(String)));
   });
 
-  it("labels drawing wins provisional and prevents expiry disposition before closure", async () => {
+  it("labels drawing wins provisional and blocks expiry while claim processing is incomplete", async () => {
     unclaimedWinsMock.mockResolvedValue([{
       sessionId: 15,
       sessionName: "Friday Game",
@@ -143,8 +143,32 @@ describe("ClaimsPage", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
     expect(await screen.findByText("Provisional (draw in progress)")).toBeInTheDocument();
-    expect(screen.getByText("Wins shown during a draw are provisional. Closed-session wins remain liabilities until claimed or staff records an expired-win disposition after the deadline.")).toBeInTheDocument();
+    expect(screen.getByText("Winning tickets are submitted automatically after the game closes. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")).toBeInTheDocument();
     expect(screen.getByText("Available after session closure")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record expired disposition" })).toBeDisabled();
+  });
+
+  it("shows overdue system-processing exceptions without enabling expiration", async () => {
+    unclaimedWinsMock.mockResolvedValue([{
+      sessionId: 15,
+      sessionName: "Friday Game",
+      ticketId: 81,
+      ticketCode: "81",
+      playerId: 10,
+      playerName: "Player One",
+      pattern: "LINE",
+      prizeAmount: "25.00",
+      currency: "ETB",
+      claimDeadline: "2020-01-01T00:00:00Z",
+      sessionState: "CLOSED",
+      resultStatus: "BLOCKED",
+    }]);
+    render(<ClaimsPage />, { wrapper: createWrapper });
+
+    await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
+    expect(await screen.findByText(
+      "Blocked: automatic processing is incomplete or the claim deadline is unavailable",
+    )).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record expired disposition" })).toBeDisabled();
   });
 

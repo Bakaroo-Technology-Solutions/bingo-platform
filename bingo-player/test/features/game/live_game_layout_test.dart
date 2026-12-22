@@ -8,6 +8,9 @@ import 'package:bingo_player/src/core/navigation/active_game_navigation_scope.da
 import 'package:bingo_player/src/core/theme/app_theme.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
+import 'package:bingo_player/src/features/auth/data/auth_models.dart';
+import 'package:bingo_player/src/core/storage/session_storage.dart';
+import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/features/game/application/live_game_transport.dart';
 import 'package:bingo_player/src/features/game/data/game_repository.dart';
@@ -16,6 +19,7 @@ import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/presentation/bingo_number_board.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
+import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -167,9 +171,12 @@ Future<LiveGameController> mount(
   int sessionCapacity = 50,
   List<BingoPrizeConfig>? configuredPrizes,
   bool initialLoading = false,
+  int? cardsOnBoard,
   List<TicketResponse> initialWinningTickets = const [],
   List<SpectatorWinningTicket>? spectatorWinningTickets,
   ValueNotifier<bool>? tabVisibility,
+  LiveGameRepository? repository,
+  AuthSessionState? authState,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -186,7 +193,7 @@ Future<LiveGameController> mount(
   final controller =
       LiveGameController(
           sessionId: 42,
-          repository: _UnusedRepository(),
+          repository: repository ?? _UnusedRepository(),
           transport: _Transport(),
           readAuthSession: () => const AuthSessionState(isLoading: false),
           clearAuthSession: ({String? reason}) async {},
@@ -212,6 +219,19 @@ Future<LiveGameController> mount(
     ProviderScope(
       overrides: [
         liveGameControllerProvider(42).overrideWith((ref) => controller),
+        if (authState != null)
+          authSessionControllerProvider.overrideWith(
+            (ref) => _LayoutAuthSessionController(authState),
+          ),
+        if (authState != null || cardsOnBoard != null)
+          playerPreferencesProvider.overrideWith((ref) {
+            final preferences = PlayerPreferences()
+              ..loaded = cardsOnBoard != null;
+            if (cardsOnBoard != null) {
+              preferences.cardsOnBoard = cardsOnBoard;
+            }
+            return preferences;
+          }),
         spectatorBoardProvider(42).overrideWith(
           (ref) async => SpectatorBoardResponse(
             grid: ticket().grid,
@@ -226,6 +246,9 @@ Future<LiveGameController> mount(
                 ],
           ),
         ),
+        completedDrawHistoryProvider(
+          42,
+        ).overrideWith((ref) async => controller.state.draws),
         appConfigProvider.overrideWithValue(
           const AppConfig(
             apiBaseUrl: 'https://example.invalid',
@@ -265,7 +288,87 @@ Future<LiveGameController> mount(
     ),
   );
   await tester.pump(const Duration(milliseconds: 300));
+  final bingoPromptClose = find.byKey(
+    const ValueKey('manual-bingo-claim-close'),
+  );
+  if (bingoPromptClose.evaluate().isNotEmpty) {
+    await tester.tap(bingoPromptClose);
+    await tester.pumpAndSettle();
+  }
   return controller;
+}
+
+AuthSessionState _playerAuthState() => AuthSessionState(
+  isLoading: false,
+  session: AuthSession(
+    accessToken: 'test-token',
+    expiresAt: DateTime.utc(2030),
+    user: UserProfile(
+      id: 7,
+      displayName: 'Player',
+      phoneNumber: '251911000007',
+      roles: const ['PLAYER'],
+      status: 'ACTIVE',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ),
+  ),
+);
+
+class _LayoutAuthSessionController extends AuthSessionController {
+  _LayoutAuthSessionController(AuthSessionState value)
+    : super(const SessionStorage(), restoreOnInit: false) {
+    super.state = value;
+  }
+}
+
+class _NotificationRefreshRepository implements LiveGameRepository {
+  int claimRequests = 0;
+
+  @override
+  Future<GameSession> getSession(int sessionId) async => game();
+
+  @override
+  Future<PageResult<TicketResponse>> getMyTickets(
+    int sessionId, {
+    required int page,
+    required int size,
+  }) async => PageResult(
+    content: [ticket()],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    first: true,
+    last: true,
+  );
+
+  @override
+  Future<PageResult<WinClaimRecord>> getMyWinClaims({
+    required int page,
+    required int size,
+  }) async {
+    claimRequests++;
+    return PageResult(
+      content: const <WinClaimRecord>[],
+      page: 0,
+      size: size,
+      totalElements: 0,
+      totalPages: 0,
+      first: true,
+      last: true,
+    );
+  }
+
+  @override
+  Future<List<LiveDrawEvent>> getDraws(
+    int sessionId, {
+    int? afterSequence,
+  }) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('Notification refresh test called an unexpected API.');
 }
 
 Future<void> capture(WidgetTester tester, String name) async {
@@ -295,6 +398,47 @@ void main() {
         ..addFont(File(font.$2).readAsBytes().then(ByteData.sublistView));
       await loader.load();
     }
+  });
+
+  testWidgets('refreshes claim state after a realtime claim notification', (
+    tester,
+  ) async {
+    final repository = _NotificationRefreshRepository();
+    final authState = AuthSessionState(
+      isLoading: false,
+      session: AuthSession(
+        accessToken: 'test-token',
+        expiresAt: DateTime.utc(2030),
+        user: UserProfile(
+          id: 7,
+          displayName: 'Player',
+          phoneNumber: '251911000007',
+          roles: const ['PLAYER'],
+          status: 'ACTIVE',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+    );
+    await mount(tester, repository: repository, authState: authState);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SessionDetailScreen)),
+    );
+
+    container
+        .read(notificationRealtimeEventProvider.notifier)
+        .state = const NotificationRealtimeEvent(
+      userId: 7,
+      type: 'NOTIFICATION_CREATED',
+      notificationId: 901,
+      unreadCount: 1,
+      sequence: 1,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(repository.claimRequests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -542,7 +686,7 @@ void main() {
     expect(find.byKey(const ValueKey('live-session-overview')), findsNothing);
     expect(find.byKey(const ValueKey('live-session-prize')), findsNothing);
     expect(find.byKey(const ValueKey('live-your-ticket-count')), findsNothing);
-    expect(find.textContaining('Ticket '), findsNothing);
+    expect(find.text('Ticket price'), findsOneWidget);
     expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
     expect(find.byKey(const ValueKey('live-game-rules')), findsNothing);
     expect(find.byKey(const ValueKey('current-call-area')), findsOneWidget);
@@ -581,9 +725,20 @@ void main() {
     expect(board.hitTestable(), findsOneWidget);
     final title = find.byKey(const ValueKey('live-game-overview-title'));
     final ticketCount = find.byKey(const ValueKey('live-game-ticket-count'));
+    final ticketPrice = find.byKey(const ValueKey('live-game-ticket-price'));
     final prize = find.byKey(const ValueKey('live-game-prize'));
-    expect(find.textContaining('Tickets: 1/1'), findsOneWidget);
-    expect(find.textContaining('Prize: 2 ETB · 32 ETB'), findsOneWidget);
+    expect(
+      find.descendant(of: ticketCount, matching: find.text('Tickets')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: ticketCount, matching: find.text('1/1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: prize, matching: find.text('2 ETB · 32 ETB')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: title, matching: find.textContaining('FULL HOUSE')),
       findsNothing,
@@ -592,15 +747,25 @@ void main() {
       find.descendant(of: title, matching: find.textContaining('LINE')),
       findsNothing,
     );
-    final drawCount = find.byKey(const ValueKey('live-game-draw-count'));
-    expect(drawCount, findsOneWidget);
+    expect(find.byKey(const ValueKey('live-game-draw-count')), findsNothing);
+    expect(ticketPrice, findsOneWidget);
+    expect(find.text('Ticket price'), findsOneWidget);
+    expect(find.text('5 ETB'), findsOneWidget);
+    final summaryLabels = [
+      find.descendant(of: ticketCount, matching: find.text('Tickets')),
+      find.descendant(of: ticketPrice, matching: find.text('Ticket price')),
+      find.descendant(of: prize, matching: find.text('Prize')),
+    ];
+    for (final label in summaryLabels) {
+      expect(tester.widget<Text>(label).maxLines, 1);
+    }
     expect(
-      tester.getTopLeft(ticketCount).dy,
-      lessThanOrEqualTo(tester.getTopLeft(prize).dy),
+      tester.getTopLeft(ticketCount).dx,
+      lessThan(tester.getTopLeft(prize).dx),
     );
     expect(
-      tester.getTopLeft(drawCount).dy,
-      greaterThanOrEqualTo(tester.getTopLeft(prize).dy),
+      tester.getTopLeft(prize).dx,
+      greaterThan(tester.getTopLeft(ticketCount).dx),
     );
     expect(find.text('Bonus'), findsNothing);
     expect(
@@ -666,7 +831,13 @@ void main() {
       ],
     );
 
-    expect(find.text('Prize: 600 ETB'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('live-game-prize')),
+        matching: find.text('600 ETB'),
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -694,7 +865,13 @@ void main() {
   testWidgets('ticket list scrolls while call and board stay fixed', (
     tester,
   ) async {
-    await mount(tester, size: const Size(320, 800), count: 5, ownedCount: 4);
+    await mount(
+      tester,
+      size: const Size(320, 800),
+      count: 5,
+      ownedCount: 4,
+      cardsOnBoard: 4,
+    );
 
     final list = find.byKey(const ValueKey('live-ticket-list-scroll'));
     final currentCall = find.byKey(const ValueKey('current-call-area'));
@@ -837,7 +1014,18 @@ void main() {
     await mount(tester, size: const Size(320, 800), count: 12, ownedCount: 2);
 
     expect(find.text('75-number game board'), findsNothing);
-    expect(find.text('12/75'), findsNothing);
+    expect(find.text('12/75'), findsOneWidget);
+    final callDrawCount = tester.getRect(
+      find.byKey(const ValueKey('current-call-draw-count')),
+    );
+    final currentCallBall = tester.getRect(
+      find.byKey(const ValueKey('current-call-number-ball')),
+    );
+    expect(callDrawCount.left, greaterThan(currentCallBall.right));
+    final drawCountText = tester.widget<Text>(
+      find.byKey(const ValueKey('current-call-draw-count')),
+    );
+    expect(drawCountText.style?.fontSize, 24);
     expect(find.byKey(const ValueKey('call-count-progress')), findsNothing);
     expect(find.byKey(const ValueKey('view-all-calls')), findsNothing);
     final currentNumber = tester.widget<Text>(
@@ -850,19 +1038,6 @@ void main() {
           .getSize(find.byKey(const ValueKey('current-call-number-ball')))
           .width,
       greaterThan(48),
-    );
-    final currentNumberLabel = find.text('Current number');
-    final callTiming = find.byKey(const ValueKey('call-timing'));
-    final callBallRect = tester.getRect(
-      find.byKey(const ValueKey('current-call-number-ball')),
-    );
-    expect(
-      tester.getRect(currentNumberLabel).center.dy,
-      closeTo(callBallRect.center.dy, 1),
-    );
-    expect(
-      tester.getRect(callTiming).center.dy,
-      closeTo(callBallRect.center.dy, 1),
     );
     expect(
       find.byWidgetPredicate(
@@ -1142,6 +1317,8 @@ void main() {
     controller.state = state(5, status: 'CLOSED');
     await tester.pump();
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('completed-winner-link')));
+    await tester.pumpAndSettle();
 
     expect(find.text('Winning Tickets'), findsOneWidget);
     expect(
@@ -1192,6 +1369,13 @@ void main() {
       controller.state = state(0, status: 'CLOSED').copyWith(draws: draws);
       await tester.pump();
       await tester.pumpAndSettle();
+      if (find
+          .byKey(const ValueKey('completed-winner-link'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const ValueKey('completed-winner-link')));
+        await tester.pumpAndSettle();
+      }
 
       final cell = find.byKey(
         const ValueKey('completed-winning-ticket-cell-0-0'),
@@ -1561,23 +1745,22 @@ void main() {
 
   testWidgets('call timing never estimates a server deadline', (tester) async {
     final controller = await mount(tester, count: 1);
-    expect(find.text('Waiting for the next call'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('current-call-draw-count')),
+      findsOneWidget,
+    );
     controller.state = state(21);
     await tester.pump();
-    expect(find.text('Waiting for the next call'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('current-call-draw-count')),
+      findsOneWidget,
+    );
     expect(find.textContaining('Next call in about'), findsNothing);
     controller.state = state(
       21,
     ).copyWith(connectionState: LiveGameConnectionState.reconnecting);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('current-call-area')),
-        matching: find.text('Reconnecting...'),
-      ),
-      findsOneWidget,
-    );
     expect(find.byKey(const ValueKey('call-progress')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1835,21 +2018,15 @@ void main() {
     controller.state = state(0).copyWith(session: game(status: 'CLOSED'));
     await tester.pump();
     expect(find.byKey(const ValueKey('eligible-claim-review')), findsNothing);
-    final claimStatus = find.byKey(
-      const ValueKey('claim-auto-submission-message'),
-    );
     expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
-    expect(claimStatus, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('claim-auto-submission-message')),
+      findsNothing,
+    );
     expect(find.textContaining('Claim this prize by'), findsNothing);
     expect(
       find.textContaining('Winning claims are submitted automatically'),
       findsNothing,
-    );
-    expect(
-      tester.getTopLeft(claimStatus).dy,
-      greaterThan(
-        tester.getTopLeft(find.byKey(const ValueKey('live-tickets'))).dy,
-      ),
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1924,13 +2101,18 @@ void main() {
   });
 
   testWidgets(
-    'final live-game winners see their celebration once with exact totals and OK',
+    'claimed live-game winners see one celebration without provisional prize amounts',
     (tester) async {
-      final controller = await mount(tester, count: 21);
+      final controller = await mount(
+        tester,
+        count: 21,
+        authState: _playerAuthState(),
+      );
       final winners = [
         for (final id in [1042, 1043, 1045])
           TicketResponse.fromJson({
             'id': id,
+            'ownerId': 7,
             'grid': ticket().grid,
             'eligibleClaimPatterns': ['LINE'],
             'winningPrizeAmounts': {'LINE': 200},
@@ -1938,8 +2120,28 @@ void main() {
           }),
       ];
       final winnerState = state(21).copyWith(
-        session: game(status: 'CLOSED'),
         winningTickets: winners,
+        claimPage: PageResult(
+          content: [
+            WinClaimRecord.fromJson({
+              'id': 55,
+              'ticketId': 1042,
+              'sessionId': 42,
+              'claimantId': 7,
+              'claimedPattern': 'LINE',
+              'status': 'PENDING_REVIEW',
+              'serverValidationPassed': true,
+              'playerInitiated': true,
+              'drawSequenceSnapshot': 21,
+            }),
+          ],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+          first: true,
+          last: true,
+        ),
         ticketPage: PageResult(
           content: [ticket()],
           page: 0,
@@ -1966,35 +2168,25 @@ void main() {
         findsNothing,
       );
       expect(find.text('3 Winning Tickets!'), findsOneWidget);
-      expect(find.text('Prize 1'), findsOneWidget);
-      expect(find.text('Prize 2'), findsOneWidget);
-      expect(find.text('Prize 3'), findsOneWidget);
-      expect(find.text('Ticket #1042'), findsNothing);
-      expect(find.text('200 ETB'), findsNWidgets(3));
-      expect(find.text('600 ETB'), findsNWidgets(2));
-      expect(find.text('3 of 5 tickets won'), findsOneWidget);
+      expect(find.text('200 ETB'), findsNothing);
+      expect(find.text('600 ETB'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('winner-celebration-close')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
+      expect(
+        find.text('Your eligible claim is with staff for review.'),
+        findsOneWidget,
+      );
       await capture(tester, 'winner-celebration');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.tap(find.byKey(const ValueKey('winner-celebration-ok')));
+      await tester.tap(find.byKey(const ValueKey('winner-celebration-close')));
       await tester.pump();
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('winner-celebration-dialog')),
         findsNothing,
       );
-      expect(
-        find.byKey(const ValueKey('completed-game-summary')),
-        findsOneWidget,
-      );
-      expect(find.text('Game results'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('completed-winning-ticket')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('completed-game-summary-close')),
-      );
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('completed-game-summary')),
         findsNothing,
@@ -2068,10 +2260,14 @@ void main() {
     },
   );
 
-  testWidgets('winning status is server-confirmed without a claim button', (
+  testWidgets('winning status presents the manual Bingo claim action', (
     tester,
   ) async {
-    final controller = await mount(tester, count: 0);
+    final controller = await mount(
+      tester,
+      count: 0,
+      authState: _playerAuthState(),
+    );
     final losingTicket = TicketResponse.fromJson({
       'id': 101,
       'sessionId': 42,
@@ -2091,22 +2287,38 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
+      expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
       expect(
         find.byKey(const ValueKey('winning-ticket-message')),
         findsNothing,
       );
     }
-    controller.state = state(21);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
-    expect(find.text('You won LINE!'), findsOneWidget);
-    expect(
-      find.text(
-        'The server is checking your winning ticket. Eligible claims are submitted automatically for staff review.',
+    final winningTicket = TicketResponse.fromJson({
+      'id': 101,
+      'ownerId': 7,
+      'grid': ticket().grid,
+      'eligibleClaimPatterns': ['LINE'],
+      'winningPrizeAmounts': {'LINE': 200},
+    });
+    controller.state = state(21).copyWith(
+      allTickets: [winningTicket],
+      ticketPage: PageResult(
+        content: [winningTicket],
+        page: 0,
+        size: 10,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
       ),
-      findsOneWidget,
+      winningTickets: [winningTicket],
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('claim-bingo-button')), findsOneWidget);
+    expect(find.text('1 Winning Ticket!'), findsOneWidget);
+    expect(find.textContaining('Press Bingo before'), findsNothing);
+    expect(find.text('200 ETB'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -2146,6 +2358,57 @@ void main() {
       findsNothing,
     );
     await capture(tester, 'claim-auto-submission-message');
+
+    final approvedClaim = WinClaimRecord.fromJson({
+      'id': 901,
+      'ticketId': 101,
+      'sessionId': 42,
+      'claimedPattern': 'LINE',
+      'status': 'APPROVED',
+      'serverValidationPassed': true,
+      'prizeStatus': 'SETTLED',
+      'drawSequenceSnapshot': 20,
+    });
+    controller.state = state(21).copyWith(
+      claimPage: PageResult(
+        content: [approvedClaim],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Status: Paid'), findsOneWidget);
+
+    final rejectedClaim = WinClaimRecord.fromJson({
+      'id': 902,
+      'ticketId': 101,
+      'sessionId': 42,
+      'claimedPattern': 'LINE',
+      'status': 'REJECTED',
+      'serverValidationPassed': true,
+      'drawSequenceSnapshot': 20,
+    });
+    controller.state = state(21).copyWith(
+      claimPage: PageResult(
+        content: [rejectedClaim],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Status: Rejected'), findsOneWidget);
+    expect(
+      find.text('Your eligible claim is with staff for review.'),
+      findsNothing,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -2186,7 +2449,7 @@ void main() {
 
   for (final language in ['en', 'am']) {
     testWidgets(
-      'celebration OK remains reachable with large $language text on a short phone',
+      'celebration close remains reachable with large $language text on a short phone',
       (tester) async {
         final controller = await mount(
           tester,
@@ -2194,15 +2457,40 @@ void main() {
           size: const Size(320, 640),
           scale: 2,
           locale: Locale(language),
+          authState: _playerAuthState(),
         );
         final win = TicketResponse.fromJson({
           'id': 1042,
+          'ownerId': 7,
           'grid': ticket().grid,
           'eligibleClaimPatterns': ['LINE'],
           'winningPrizeAmounts': {'LINE': 5.01},
           'prizeCurrency': 'ETB',
         });
-        controller.state = state(21).copyWith(winningTickets: [win]);
+        controller.state = state(21).copyWith(
+          winningTickets: [win],
+          claimPage: PageResult(
+            content: [
+              WinClaimRecord.fromJson({
+                'id': 55,
+                'ticketId': 1042,
+                'sessionId': 42,
+                'claimantId': 7,
+                'claimedPattern': 'LINE',
+                'status': 'PENDING_REVIEW',
+                'serverValidationPassed': true,
+                'playerInitiated': true,
+                'drawSequenceSnapshot': 21,
+              }),
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            first: true,
+            last: true,
+          ),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(
@@ -2210,11 +2498,11 @@ void main() {
           findsOneWidget,
         );
         await tester.ensureVisible(
-          find.byKey(const ValueKey('winner-celebration-ok')),
+          find.byKey(const ValueKey('winner-celebration-close')),
         );
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.tap(find.byKey(const ValueKey('winner-celebration-ok')));
+        await tester.tap(
+          find.byKey(const ValueKey('winner-celebration-close')),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(

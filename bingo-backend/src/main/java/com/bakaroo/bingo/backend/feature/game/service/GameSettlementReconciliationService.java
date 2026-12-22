@@ -65,6 +65,26 @@ public class GameSettlementReconciliationService {
                     or (p.status = 'SETTLED' and payout.id is null)
                     or (p.status = 'VOID' and suspense.id is null))
                 """, sessionId));
+        addIfPresent(exceptions, "MISMATCHED_PRIZE_JOURNAL_ACTOR", count("""
+                select count(*)
+                from bingo_prize_entitlements p
+                join bingo_win_claims c on c.id = p.win_claim_id
+                left join financial_ledger_journals created
+                  on created.source_type = 'PRIZE_ENTITLEMENT'
+                 and created.source_id = cast(p.id as char)
+                 and created.event_type = 'PRIZE_ENTITLEMENT_CREATED'
+                left join financial_ledger_journals payout
+                  on payout.source_type = 'PRIZE_ENTITLEMENT'
+                 and payout.source_id = cast(p.id as char)
+                 and payout.event_type = 'PRIZE_WALLET_CREDIT'
+                where p.session_id = ?
+                  and ((created.id is not null
+                        and (created.actor_user_id is null or c.reviewed_by_user_id is null
+                            or created.actor_user_id <> c.reviewed_by_user_id))
+                    or (p.status = 'SETTLED' and payout.id is not null
+                        and (payout.actor_user_id is null or p.settled_by_user_id is null
+                            or payout.actor_user_id <> p.settled_by_user_id)))
+                """, sessionId));
         addIfPresent(exceptions, "MISSING_REJECTED_CLAIM_JOURNAL", count("""
                 select count(*)
                 from bingo_win_claims c

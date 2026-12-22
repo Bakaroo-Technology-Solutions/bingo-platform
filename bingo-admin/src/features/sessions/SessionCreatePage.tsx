@@ -81,7 +81,7 @@ function createInitialDraft(): SessionDraft {
     sessionCapacity: "",
     maxTicketsPerPlayer: "",
     ticketSalesCloseOnSessionStart: true,
-    allowMultipleWinnersPerPrize: true,
+    allowMultipleWinnersPerPrize: false,
   };
 }
 

@@ -1,6 +1,7 @@
 import 'package:bingo_player/src/features/game/presentation/ticket_availability_purchase.dart';
 import 'package:bingo_player/src/features/game/presentation/ticket_quantity_dialog.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
+import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
 import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
@@ -804,7 +805,7 @@ class _CompletedGameCard extends StatelessWidget {
         .map(
           (claim) => (
             label:
-                '${claim.claimedPattern.replaceAll('_', ' ')}: ${_playerWinClaimStatus(localizations, claim)}',
+                '${claim.claimedPattern.replaceAll('_', ' ')}: ${localizedWinClaimStatus(localizations, claim)}',
             tone: _claimStatusTone(claim),
           ),
         )
@@ -1006,32 +1007,6 @@ class _GameStatusBadge extends StatelessWidget {
   }
 }
 
-String _playerWinClaimStatus(
-  AppLocalizations localizations,
-  WinClaimRecord claim,
-) {
-  switch (claim.prizeStatus?.toUpperCase()) {
-    case 'SETTLED':
-      return localizations.prizePaid;
-    case 'EXPIRED':
-      return localizations.prizeExpired;
-    case 'VOID':
-      return localizations.prizeVoid;
-  }
-  return switch (claim.status.toUpperCase()) {
-    'PENDING_REVIEW' => localizations.claimPatternPending,
-    'APPROVED' =>
-      claim.prizeStatus?.toUpperCase() == 'PENDING'
-          ? localizations.statusPending
-          : localizations.claimPatternApproved,
-    'REJECTED' => localizations.claimPatternRejected,
-    'FAILED_SERVER_VALIDATION' => localizations.claimPatternFailed,
-    'EXPIRED' => localizations.prizeExpired,
-    'VOID' => localizations.prizeVoid,
-    _ => localizations.statusPending,
-  };
-}
-
 class _SessionList extends StatelessWidget {
   const _SessionList({
     required this.sessions,
@@ -1087,12 +1062,19 @@ class _SessionList extends StatelessWidget {
                 'DRAWING',
               }.contains(session.state.toUpperCase());
               final now = DateTime.now();
-              final prizeIsFinal = session.startedAt != null ||
+              final prizeIsFinal =
+                  session.startedAt != null ||
                   !now.isBefore(
-                    session.scheduledStartAt.subtract(const Duration(minutes: 1)),
+                    session.scheduledStartAt.subtract(
+                      const Duration(minutes: 1),
+                    ),
                   ) ||
-                  const {'STARTED', 'DRAWING', 'CLOSED', 'SETTLED'}
-                      .contains(session.state.toUpperCase());
+                  const {
+                    'STARTED',
+                    'DRAWING',
+                    'CLOSED',
+                    'SETTLED',
+                  }.contains(session.state.toUpperCase());
               final prizeTicketCount = prizeIsFinal
                   ? session.ticketCount
                   : session.sessionCapacity;
@@ -1100,14 +1082,18 @@ class _SessionList extends StatelessWidget {
                 0,
                 (total, prize) => total + prize.amount,
               );
-              final capacitySales = session.sessionCapacity * session.ticketPrice;
+              final capacitySales =
+                  session.sessionCapacity * session.ticketPrice;
               final prizePercentage = session.prizePercentage > 0
                   ? session.prizePercentage
                   : capacitySales > 0 && configuredPrizePool > 0
                   ? configuredPrizePool / capacitySales * 100
                   : 0;
               final prizeAmount =
-                  prizeTicketCount * session.ticketPrice * prizePercentage / 100;
+                  prizeTicketCount *
+                  session.ticketPrice *
+                  prizePercentage /
+                  100;
               final ownedTicketCount = ownedTicketCounts?[session.id];
               final salesCutoff =
                   session.ticketSalesCutoffAt ??

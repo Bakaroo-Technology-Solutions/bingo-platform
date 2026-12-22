@@ -68,6 +68,7 @@ class _GeneralGameRulesContent extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _RuleBullet(localizations.generalGameRulesAutomaticVerification),
+          _RuleBullet(localizations.generalGameRulesGameContinuation),
           _RuleBullet(localizations.generalGameRulesPrizePoolBeforeGame),
           _RuleBullet(localizations.generalGameRulesPrizeShared),
           const SizedBox(height: 4),
