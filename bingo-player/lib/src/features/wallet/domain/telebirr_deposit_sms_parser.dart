@@ -35,8 +35,10 @@ class MaskedPhoneNumber {
     final match = RegExp(
       r'^(251[79][0-9]{0,4})([*xX•]{1,8})([0-9]{2,6})$',
     ).firstMatch(compact);
-    if (match == null || match.group(1)!.length + match.group(3)!.length >= 12)
+    if (match == null ||
+        match.group(1)!.length + match.group(3)!.length >= 12) {
       return null;
+    }
     return MaskedPhoneNumber(
       visiblePrefix: match.group(1)!,
       maskedPortion: match.group(2)!,
@@ -55,8 +57,9 @@ class MaskedPhoneNumber {
       return PayerPhoneValidationResult.numberUnavailable;
     }
     final normalizedExpected = normalizeEthiopianPhoneNumber(expected);
-    if (normalizedExpected == null)
+    if (normalizedExpected == null) {
       return PayerPhoneValidationResult.numberMismatch;
+    }
     if (!supplied.contains(RegExp(r'[*xX•]'))) {
       final normalizedSupplied = normalizeEthiopianPhoneNumber(supplied);
       return normalizedSupplied == normalizedExpected
@@ -170,9 +173,7 @@ ParsedTelebirrDeposit parseOutgoingTelebirrDepositSms(String message) {
   final normalizedRecipient = recipient == null
       ? null
       : normalizeEthiopianPhoneNumber(recipient);
-  final suffix =
-      masked?.visibleSuffix ??
-      (normalizedRecipient == null ? null : normalizedRecipient.substring(8));
+  final suffix = masked?.visibleSuffix ?? normalizedRecipient?.substring(8);
   final timestamp = parseTelebirrProviderTimestampToUtc(
     recipientMatch?.group(2),
   );
@@ -202,8 +203,9 @@ String? normalizeTelebirrAmount(String value) {
   if (value.length > 32) return null;
   if (!RegExp(
     r'^(?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?$',
-  ).hasMatch(value))
+  ).hasMatch(value)) {
     return null;
+  }
   final parts = value.replaceAll(',', '').split('.');
   final integerPart = parts.first.replaceFirst(RegExp(r'^0+(?=[0-9])'), '');
   final fraction = parts.length == 1 ? '' : parts.last;
@@ -232,7 +234,8 @@ DateTime? parseTelebirrProviderTimestampToUtc(String? value) {
       local.day != day ||
       local.hour != hour ||
       local.minute != minute ||
-      local.second != second)
+      local.second != second) {
     return null;
+  }
   return local.subtract(telebirrProviderUtcOffset);
 }
