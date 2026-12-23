@@ -383,7 +383,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(database.url(), database.username(), database.password());
         var configuration = Flyway.configure()
                 .dataSource(dataSource)
-                .locations("classpath:db/migration")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test")
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .cleanDisabled(false);
@@ -405,7 +405,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         TestDatabase database = requireIsolatedTestDatabase();
         return Flyway.configure()
                 .dataSource(new DriverManagerDataSource(database.url(), database.username(), database.password()))
-                .locations("classpath:db/migration")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test")
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .target(MigrationVersion.fromVersion("58"))
@@ -416,7 +416,7 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         TestDatabase database = requireIsolatedTestDatabase();
         return Flyway.configure()
                 .dataSource(new DriverManagerDataSource(database.url(), database.username(), database.password()))
-                .locations("classpath:db/migration")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test")
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .target(MigrationVersion.fromVersion("66"))
