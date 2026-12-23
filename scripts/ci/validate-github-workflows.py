@@ -134,7 +134,7 @@ def main():
     apk_job = apk_release["jobs"]["build-and-publish"]
     require(apk_job.get("environment") == "prod",
             "Android APK publication must use the prod environment")
-    require("refs/heads/release" in apk_job.get("if", ""),
+    require("github.event.workflow_run.head_branch == 'release'" in apk_job.get("if", ""),
             "Android APK publication must reject non-release refs")
     apk_steps = "\n".join(step.get("run", "") for step in apk_job.get("steps", []))
     require("build-production-apk.sh" in apk_steps,
