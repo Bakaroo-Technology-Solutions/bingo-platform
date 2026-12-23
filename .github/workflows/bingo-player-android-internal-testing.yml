@@ -12,6 +12,15 @@ on:
       - bingo-player/pubspec.yaml
       - bingo-player/pubspec.lock
       - bingo-player/l10n.yaml
+      - deployment/mobile/build-production-apk.sh
+      - deployment/mobile/build-packages.sh
+      - deployment/mobile/prepare-android-signing.py
+      - deployment/mobile/verify-android-package.py
+      - deployment/mobile/release_provenance.py
+      - deployment/mobile/production.json
+      - deployment/mobile/android-signing-certificates.json
+      - deployment/mobile/publish-production-apk.sh
+      - .github/workflows/bingo-player-android-apk-production.yml
   workflow_dispatch:
     inputs:
       release_notes:

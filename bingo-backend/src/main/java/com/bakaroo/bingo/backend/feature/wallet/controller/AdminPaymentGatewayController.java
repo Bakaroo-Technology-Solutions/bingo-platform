@@ -1,0 +1,231 @@
+package com.bakaroo.bingo.backend.feature.wallet.controller;
+
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceAuditResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayExceptionActionRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayInvitationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayAssignmentRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOverviewResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayOperationalAlertResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayReviewCaseResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsResponse;
+import com.bakaroo.bingo.backend.common.api.PageResponse;
+import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayAdminQueryService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayEnrollmentService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayExceptionReviewService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayFinancialReconciliationService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthMonitor;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderReportImportService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderSettingsService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthSettingsService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayReconciliationService;
+import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/admin/payment-gateway")
+@PreAuthorize("hasRole('ADMIN')")
+public class AdminPaymentGatewayController {
+    private final PaymentGatewayEnrollmentService service;
+    private final PaymentGatewayExceptionReviewService exceptionReviewService;
+    private final PaymentGatewayAdminQueryService queryService;
+    private final PaymentGatewayReconciliationService reconciliation;
+    private final PaymentGatewayFinancialReconciliationService financialReconciliation;
+    private final PaymentGatewayHealthMonitor healthMonitor;
+    private final PaymentGatewayProviderReportImportService providerReportImport;
+    private final PaymentGatewayProviderSettingsService providerSettings;
+    private final PaymentGatewayHealthSettingsService healthSettings;
+
+    public AdminPaymentGatewayController(PaymentGatewayEnrollmentService service,
+            PaymentGatewayExceptionReviewService exceptionReviewService,
+            PaymentGatewayAdminQueryService queryService,
+            PaymentGatewayReconciliationService reconciliation,
+            PaymentGatewayFinancialReconciliationService financialReconciliation,
+            PaymentGatewayHealthMonitor healthMonitor,
+            PaymentGatewayProviderReportImportService providerReportImport,
+            PaymentGatewayProviderSettingsService providerSettings,
+            PaymentGatewayHealthSettingsService healthSettings) {
+        this.service = service;
+        this.exceptionReviewService = exceptionReviewService;
+        this.queryService = queryService;
+        this.reconciliation = reconciliation;
+        this.financialReconciliation = financialReconciliation;
+        this.healthMonitor = healthMonitor;
+        this.providerReportImport = providerReportImport;
+        this.providerSettings = providerSettings;
+        this.healthSettings = healthSettings;
+    }
+
+    @GetMapping("/provider-settings")
+    public PaymentGatewayProviderSettingsResponse providerSettings() {
+        return providerSettings.get();
+    }
+
+    @PostMapping("/provider-settings")
+    public PaymentGatewayProviderSettingsResponse updateProviderSettings(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PaymentGatewayProviderSettingsRequest request) {
+        return providerSettings.update(principal, request);
+    }
+
+    @GetMapping("/health-settings")
+    public PaymentGatewayHealthSettingsResponse healthSettings() { return healthSettings.get(); }
+
+    @PostMapping("/health-settings")
+    public PaymentGatewayHealthSettingsResponse updateHealthSettings(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PaymentGatewayHealthSettingsRequest request) {
+        return healthSettings.update(principal, request);
+    }
+
+    @PostMapping("/enrollments")
+    public PaymentGatewayInvitationResponse createInvitation(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody PaymentGatewayInvitationRequest request) {
+        return service.makeInvitation(principal, request);
+    }
+
+    @GetMapping("/devices")
+    public List<PaymentGatewayDeviceResponse> devices() {
+        return service.listDevices();
+    }
+
+    @GetMapping("/exceptions")
+    public List<PaymentGatewayReviewCaseResponse> openExceptions() {
+        return exceptionReviewService.openCases();
+    }
+
+    @GetMapping("/overview")
+    public PaymentGatewayOverviewResponse overview() {
+        return queryService.overview();
+    }
+
+    @GetMapping("/events")
+    public PageResponse<PaymentGatewayEventResponse> events(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String matchingStatus,
+            @RequestParam(required = false) String verificationStatus,
+            @RequestParam(required = false) String parsingStatus,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "receivedAt") String sort,
+            @RequestParam(defaultValue = "desc") String direction) {
+        return queryService.events(query, provider, matchingStatus, verificationStatus, parsingStatus,
+                from, to, page, size, sort, direction);
+    }
+
+    @GetMapping("/devices/{deviceIdentifier}/audit")
+    public List<PaymentGatewayDeviceAuditResponse> deviceAudit(@PathVariable String deviceIdentifier) {
+        return queryService.deviceAudit(deviceIdentifier);
+    }
+
+    @PostMapping("/exceptions/{caseType}/{caseId}/resolve")
+    public void resolveException(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String caseType, @PathVariable long caseId,
+            @Valid @RequestBody PaymentGatewayExceptionActionRequest request) {
+        queryService.resolveException(principal, caseType, caseId, request.action(), request.reason());
+    }
+
+    @PostMapping("/events/{paymentEventId}/retry-matching")
+    public void retryMatching(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable long paymentEventId) {
+        queryService.retryMatching(principal, paymentEventId);
+    }
+
+    @GetMapping("/reconciliation/runs")
+    public List<PaymentGatewayProcessingRunResponse> reconciliationRuns(
+            @RequestParam(required = false) String processKey,
+            @RequestParam(defaultValue = "20") int limit) {
+        return reconciliation.recentRuns(processKey, limit);
+    }
+
+    @PostMapping("/reconciliation/run")
+    public PaymentGatewayProcessingRunResponse runMatchingReconciliation(
+            @AuthenticationPrincipal BingoUserPrincipal principal) {
+        return reconciliation.runManualMatching(principal.getUser());
+    }
+
+    @GetMapping("/reconciliation/daily-report")
+    public PaymentGatewayDailyReconciliationResponse dailyReconciliation(
+            @RequestParam(required = false) LocalDate date) {
+        LocalDate reportDate = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
+        return financialReconciliation.get(reportDate);
+    }
+
+    @PostMapping("/reconciliation/daily-report/run")
+    public PaymentGatewayProcessingRunResponse runDailyReconciliation(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestParam(required = false) LocalDate date) {
+        LocalDate reportDate = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
+        return reconciliation.runManualDailyReport(principal.getUser(), reportDate);
+    }
+
+    @GetMapping("/reconciliation/alerts")
+    public List<PaymentGatewayOperationalAlertResponse> reconciliationAlerts(
+            @RequestParam(defaultValue = "OPEN") String status,
+            @RequestParam(defaultValue = "100") int limit) {
+        return healthMonitor.alerts(status, limit);
+    }
+
+    @PostMapping("/provider-reports/import")
+    public ResponseEntity<PaymentGatewayProviderReportImportResponse> importProviderReport(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody PaymentGatewayProviderReportImportRequest request) {
+        IdempotentResult<PaymentGatewayProviderReportImportResponse> result =
+                providerReportImport.importReport(principal.getUser(), request, idempotencyKey);
+        return ResponseEntity.status(result.statusCode()).body(result.body());
+    }
+
+    @PostMapping("/devices/{deviceIdentifier}/suspend")
+    public void suspend(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String deviceIdentifier) {
+        service.setDeviceStatus(principal, deviceIdentifier, "DISABLED");
+    }
+
+    @PostMapping("/devices/{deviceIdentifier}/activate")
+    public void activate(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String deviceIdentifier) {
+        service.setDeviceStatus(principal, deviceIdentifier, "ACTIVE");
+    }
+
+    @PostMapping("/devices/{deviceIdentifier}/assignment")
+    public void updateAssignment(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String deviceIdentifier,
+            @Valid @RequestBody PaymentGatewayAssignmentRequest request) {
+        service.updateAssignment(principal, deviceIdentifier, request);
+    }
+
+    @PostMapping("/devices/{deviceIdentifier}/revoke")
+    public void revoke(@AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable String deviceIdentifier) {
+        service.setDeviceStatus(principal, deviceIdentifier, "REVOKED");
+    }
+}

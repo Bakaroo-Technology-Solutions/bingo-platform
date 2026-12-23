@@ -30,6 +30,12 @@ class PendingDeposit {
         submittedCashAmount: request['submittedCashAmount'] as num,
         currency: request['currency'] as String,
         telebirrReference: request['telebirrReference'] as String,
+        payerPhoneNumber: request['payerPhoneNumber'] as String?,
+        recipientAccountSuffix: request['recipientAccountSuffix'] as String?,
+        playerTransactionAt: DateTime.tryParse(
+          request['playerTransactionAt'] as String? ?? '',
+        ),
+        submissionMethod: request['submissionMethod'] as String? ?? 'MANUAL',
       ),
       idempotencyKey: json['idempotencyKey'] as String,
     );

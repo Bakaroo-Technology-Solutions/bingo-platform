@@ -452,6 +452,86 @@ class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
                 """, Integer.class, userId, idempotencyKey, operationId));
     }
 
+    @Test
+    void upgradesV115WithExistingDepositAndWalletRowsWithoutChangingFinancialValues() {
+        TestDatabase testDatabase = requireIsolatedTestDatabase();
+        DataSource dataSource = new DriverManagerDataSource(
+                testDatabase.url(), testDatabase.username(), testDatabase.password());
+        Flyway current = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .defaultSchema(DATABASE)
+                .schemas(DATABASE)
+                .cleanDisabled(false)
+                .load();
+        current.clean();
+        Flyway throughV115 = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .defaultSchema(DATABASE)
+                .schemas(DATABASE)
+                .target(MigrationVersion.fromVersion("115"))
+                .load();
+        throughV115.migrate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        String phone = String.format(java.util.Locale.ROOT, "09%09d",
+                new java.security.SecureRandom().nextInt(1_000_000_000));
+        String reference = ("V115" + suffix).toUpperCase(java.util.Locale.ROOT);
+        String referralCode = ("V" + suffix.substring(0, 5)).toUpperCase(java.util.Locale.ROOT);
+        String depositOperation = UUID.randomUUID().toString();
+        String walletOperation = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into users (normalized_phone, display_name, password_hash, status, referral_code,
+                                   created_at, updated_at)
+                values (?, 'V115 deposit fixture', 'not-a-login-hash', 'ACTIVE', ?, now(6), now(6))
+                """, phone, referralCode);
+        Long playerId = jdbc.queryForObject(
+                "select id from users where normalized_phone=?", Long.class, phone);
+        jdbc.update("""
+                insert into deposit_claims
+                    (player_id, submitted_cash_amount, currency, conversion_rate_snapshot,
+                     calculated_credit_amount, normalized_telebirr_reference, status, submitted_at, operation_id)
+                values (?, 27.50, 'ETB', 1.000000, 27.50, ?, 'APPROVED', now(6), ?)
+                """, playerId, reference, depositOperation);
+        Long claimId = jdbc.queryForObject(
+                "select id from deposit_claims where operation_id=?", Long.class, depositOperation);
+        jdbc.update("""
+                insert into wallets
+                    (owner_id, currency, available_balance, promotional_balance, version, created_at, updated_at)
+                values (?, 'ETB', 27.50, 0.00, 0, now(6), now(6))
+                """, playerId);
+        Long walletId = jdbc.queryForObject("select id from wallets where owner_id=?", Long.class, playerId);
+        jdbc.update("""
+                insert into wallet_transactions
+                    (wallet_id, operation_id, transaction_type, amount, balance_before, balance_after,
+                     transferable_balance_before, transferable_balance_after,
+                     promotional_balance_before, promotional_balance_after, currency,
+                     reference_type, reference_id, created_at)
+                values (?, ?, 'DEPOSIT_CREDIT', 27.50, 0.00, 27.50, 0.00, 27.50,
+                        0.00, 0.00, 'ETB', 'DEPOSIT_CLAIM', ?, now(6))
+                """, walletId, walletOperation, claimId);
+
+        current.migrate();
+        assertDoesNotThrow(current::validate);
+        assertEquals(27.50, jdbc.queryForObject(
+                "select available_balance from wallets where id=?", java.math.BigDecimal.class, walletId)
+                .doubleValue(), 0.001);
+        assertEquals(27.50, jdbc.queryForObject(
+                "select amount from wallet_transactions where operation_id=?",
+                java.math.BigDecimal.class, walletOperation).doubleValue(), 0.001);
+        assertEquals(reference, jdbc.queryForObject(
+                "select normalized_telebirr_reference from deposit_claims where id=?",
+                String.class, claimId));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='116' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='117' and success=true", Integer.class));
+    }
+
     private static MigrationVersion latestVersion(Flyway flyway) {
         return Arrays.stream(flyway.info().all())
                 .map(MigrationInfo::getVersion)

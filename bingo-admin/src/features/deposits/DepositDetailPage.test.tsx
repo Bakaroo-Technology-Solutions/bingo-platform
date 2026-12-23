@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approveDeposit, confirmDeposit, deposit, rejectDeposit } from "../../api/admin";
+import { approveDeposit, confirmDeposit, deposit, depositPaymentEvidence, rejectDeposit } from "../../api/admin";
 import { clearSession, writeSession } from "../../api/session";
 import i18n from "../../i18n";
 import { DepositDetailPage } from "./DepositDetailPage";
@@ -13,12 +13,14 @@ vi.mock("../../api/admin", () => ({
   approveDeposit: vi.fn(),
   confirmDeposit: vi.fn(),
   deposit: vi.fn(),
+  depositPaymentEvidence: vi.fn(),
   rejectDeposit: vi.fn(),
 }));
 
 const approveMock = vi.mocked(approveDeposit);
 const confirmMock = vi.mocked(confirmDeposit);
 const depositMock = vi.mocked(deposit);
+const paymentEvidenceMock = vi.mocked(depositPaymentEvidence);
 const rejectMock = vi.mocked(rejectDeposit);
 
 function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
@@ -35,6 +37,7 @@ function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
     calculatedCreditAmount: "100.00",
     normalizedTelebirrReference: "TXN-8842",
     status,
+    verificationMode: "MANUAL",
     submittedAt: "2026-10-20T15:07:22Z",
     reviewedBy: null,
     reviewedAt: null,
@@ -42,6 +45,7 @@ function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
     verifiedBy: null,
     verifiedAt: null,
     statementRecordedByUserId: null,
+    sufficientVerificationEvidence: true,
     paymentInstructions: null,
     approvalPaymentReference: null,
     approvalReason: null,
@@ -93,6 +97,7 @@ describe("DepositDetailPage", () => {
     clearSession();
     staff(["SUPPORT"]);
     depositMock.mockReset().mockResolvedValue(claim());
+    paymentEvidenceMock.mockReset().mockResolvedValue([]);
     approveMock.mockReset().mockResolvedValue(claim("COMPLETION_PENDING", {
       approvalPaymentReference: "TXN-8842",
       approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
@@ -120,6 +125,51 @@ describe("DepositDetailPage", () => {
     }));
     expect(confirmMock).not.toHaveBeenCalled();
     expect(await screen.findByText("Approval submitted. A different administrator must confirm before the player's wallet is credited.")).toBeInTheDocument();
+  });
+
+  it("shows SMS matches as unverified evidence without bypassing the existing approval workflow", async () => {
+    depositMock.mockResolvedValue(claim("PENDING", {
+      verificationMode: "SMS_ASSISTED",
+      submissionMethod: "SMS_PASTE",
+      playerTransactionAt: "2026-10-20T15:07:22Z",
+    }));
+    paymentEvidenceMock.mockResolvedValue([{
+      paymentEventId: 91,
+      eventIdentifier: "gateway-event-91",
+      paymentProvider: "TELEBIRR",
+      eventKind: "PAYMENT",
+      transactionDirection: "INCOMING",
+      amount: "100.00",
+      currency: "ETB",
+      matchingResult: "EXACT",
+      matchingFailureReason: null,
+      matchedAt: "2026-10-20T15:08:22Z",
+      providerTransactionAt: "2026-10-20T15:07:22Z",
+      smsReceivedAt: "2026-10-20T15:07:30Z",
+      backendReceivedAt: "2026-10-20T15:08:22Z",
+      matchingStatus: "MATCHED",
+      verificationStatus: "UNVERIFIED",
+      settlementStatus: "UNKNOWN",
+      transactionReference: "TXN-8842",
+      receivingAccountId: 7,
+      payerPhoneMasked: "***0014",
+      payerValidationStatus: "MATCHED",
+      receivingAccountValidationStatus: "MATCHED",
+      timestampValidationStatus: "MATCHED",
+    }]);
+
+    render(<DepositDetailPage />, { wrapper });
+
+    expect(await screen.findByText("SMS matching is supporting evidence only. Continue through the authorized deposit review; SMS does not verify payment or authorize wallet credit.")).toBeInTheDocument();
+    expect(await screen.findByText("Gateway payment evidence #91")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Player and gateway payment comparison" })).toBeInTheDocument();
+    expect(screen.getByText("Company received")).toBeInTheDocument();
+    expect(screen.getAllByText("TXN-8842").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("***0014").length).toBeGreaterThan(0);
+    expect(screen.getByText("SMS_PASTE")).toBeInTheDocument();
+    expect(screen.getByText("UNVERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("UNKNOWN")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit for independent confirmation" })).toBeInTheDocument();
   });
 
   it("shows a payment reference mismatch beside the payment reference field", async () => {
@@ -178,6 +228,21 @@ describe("DepositDetailPage", () => {
     render(<DepositDetailPage />, { wrapper });
 
     expect(await screen.findByText("You submitted this approval. A different administrator must confirm it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm approval and credit wallet" })).toBeDisabled();
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks final confirmation when independent statement verification is missing", async () => {
+    staff(["ADMIN"]);
+    depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
+      approvalMakerUserId: 8,
+      approvalPaymentReference: "TXN-8842",
+      approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
+      sufficientVerificationEvidence: false,
+    }));
+    render(<DepositDetailPage />, { wrapper });
+
+    expect(await screen.findByText("Verification required")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm approval and credit wallet" })).toBeDisabled();
     expect(confirmMock).not.toHaveBeenCalled();
   });

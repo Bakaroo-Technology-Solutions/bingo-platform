@@ -1,4 +1,5 @@
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/platform/referral_invite.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -246,6 +247,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final useLocalOrTestBackground = ref
+        .watch(appConfigProvider)
+        .isLocalOrTestEnvironment;
     final localizations = AppLocalizations.of(context)!;
     final displayNameError = fieldErrorMessage(
       _apiError,
@@ -280,6 +284,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (useLocalOrTestBackground) ...[
+                          Container(
+                            key: const ValueKey('auth-testing-banner'),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFE000),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'TESTING',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: const Color(0xFF1E293B),
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.2,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         ClipRRect(
                           borderRadius: BorderRadius.circular(24),
                           child: AspectRatio(

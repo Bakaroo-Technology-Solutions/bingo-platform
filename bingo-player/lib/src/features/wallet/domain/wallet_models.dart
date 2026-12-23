@@ -308,6 +308,8 @@ class DepositClaim {
     required this.normalizedTelebirrReference,
     required this.status,
     required this.submittedAt,
+    this.verificationMode = 'MANUAL',
+    this.paymentProgress = 'WAITING_FOR_PAYMENT',
     this.reviewedBy,
     this.reviewedAt,
     this.reviewNote,
@@ -324,6 +326,8 @@ class DepositClaim {
   final String normalizedTelebirrReference;
   final String status;
   final DateTime submittedAt;
+  final String verificationMode;
+  final String paymentProgress;
   final int? reviewedBy;
   final DateTime? reviewedAt;
   final String? reviewNote;
@@ -333,6 +337,7 @@ class DepositClaim {
       status == 'APPROVED' || status == 'REJECTED' ? status : 'PENDING';
 
   factory DepositClaim.fromJson(Map<String, dynamic> json) {
+    final verificationMode = json['verificationMode']?.toString() ?? 'MANUAL';
     return DepositClaim(
       id: (json['id'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString() ?? '',
@@ -344,6 +349,12 @@ class DepositClaim {
       normalizedTelebirrReference:
           json['normalizedTelebirrReference']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
+      verificationMode: verificationMode,
+      paymentProgress:
+          json['paymentProgress']?.toString() ??
+          (verificationMode == 'SMS_ASSISTED'
+              ? 'PAYMENT_MATCHED'
+              : 'WAITING_FOR_PAYMENT'),
       submittedAt:
           tryParseApiInstant(json['submittedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
@@ -365,12 +376,20 @@ class DepositRequest {
     required this.submittedCashAmount,
     required this.currency,
     required this.telebirrReference,
+    this.payerPhoneNumber,
+    this.recipientAccountSuffix,
+    this.playerTransactionAt,
+    this.submissionMethod = 'MANUAL',
   });
 
   final int? receivingBankAccountId;
   final num submittedCashAmount;
   final String currency;
   final String telebirrReference;
+  final String? payerPhoneNumber;
+  final String? recipientAccountSuffix;
+  final DateTime? playerTransactionAt;
+  final String submissionMethod;
 
   Map<String, dynamic> toJson() => {
     if (receivingBankAccountId != null)
@@ -378,6 +397,13 @@ class DepositRequest {
     'submittedCashAmount': submittedCashAmount,
     'currency': currency,
     'telebirrReference': telebirrReference,
+    'submissionMethod': submissionMethod,
+    if (payerPhoneNumber != null && payerPhoneNumber!.trim().isNotEmpty)
+      'payerPhoneNumber': payerPhoneNumber!.trim(),
+    if (recipientAccountSuffix != null)
+      'recipientAccountSuffix': recipientAccountSuffix,
+    if (playerTransactionAt != null)
+      'playerTransactionAt': playerTransactionAt!.toUtc().toIso8601String(),
   };
 }
 

@@ -1,0 +1,124 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+android {
+    namespace = "com.bakaroo.bingogateway"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.bakaroo.bingogateway"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"development\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "false")
+        }
+        create("qa") {
+            dimension = "environment"
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"qa\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+        }
+        create("prod") {
+            dimension = "environment"
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"production\"")
+            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+        }
+    }
+
+    val releaseStorePath = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PATH").orNull
+    val releaseStorePassword = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.environmentVariable("GATEWAY_ANDROID_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.environmentVariable("GATEWAY_ANDROID_KEY_PASSWORD").orNull
+    val releaseSigningAvailable = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+        .all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (releaseSigningAvailable) {
+            create("companyRelease") {
+                storeFile = file(requireNotNull(releaseStorePath))
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    gradle.taskGraph.whenReady {
+        val packagesProductionRelease = allTasks.any { task ->
+            task.name.endsWith("ProdRelease") &&
+                (task.name.startsWith("package") || task.name.startsWith("bundle"))
+        }
+        if (packagesProductionRelease) {
+            check(releaseSigningAvailable && file(requireNotNull(releaseStorePath)).isFile) {
+                "Production release requires an authorized company keystore and GATEWAY_ANDROID_KEYSTORE_* environment variables"
+            }
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    buildTypes {
+        release {
+            if (releaseSigningAvailable) {
+                signingConfig = signingConfigs.getByName("companyRelease")
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+dependencies {
+    // Keep Compose artifacts compatible with the stable API 36 toolchain.
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
+    implementation(composeBom)
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+    implementation("com.squareup.okhttp3:okhttp:5.3.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

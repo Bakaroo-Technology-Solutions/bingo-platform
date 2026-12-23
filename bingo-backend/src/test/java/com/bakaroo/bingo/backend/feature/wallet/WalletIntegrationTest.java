@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositRejectionRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReviewRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
@@ -42,6 +43,7 @@ import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositRejectionReason;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositVerificationMode;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -59,6 +61,7 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletDepositPolicyRe
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransferRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
+import com.bakaroo.bingo.backend.feature.wallet.service.DepositAutomationControlService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
@@ -172,6 +175,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         DepositFinancialService depositFinancialService;
 
         @Autowired
+        DepositAutomationControlService depositAutomationControlService;
+
+        @Autowired
         DepositBankAccountService depositBankAccountService;
 
         @Autowired
@@ -221,12 +227,26 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservation_sources");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservations");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_migration_issues");
+                jdbcTemplate.update("delete from payment_gateway_exceptions");
+                jdbcTemplate.update("delete from deposit_payment_match_selections");
+                jdbcTemplate.update("delete from deposit_payment_matches");
+                jdbcTemplate.update("delete from payment_gateway_matching_outbox");
+                jdbcTemplate.update("delete from payment_gateway_event_delivery_conflicts");
+                jdbcTemplate.update("delete from payment_gateway_events");
+                jdbcTemplate.update("delete from payment_gateway_provider_report_rows");
+                jdbcTemplate.update("delete from payment_gateway_provider_report_imports");
+                jdbcTemplate.update("delete from payment_gateway_processing_runs");
+                jdbcTemplate.update("delete from payment_gateway_enrollment_invitations");
+                jdbcTemplate.update("delete from payment_gateway_request_nonces");
+                jdbcTemplate.update("delete from payment_gateway_rate_windows");
+                jdbcTemplate.update("delete from payment_gateway_device_assignments");
+                jdbcTemplate.update("delete from payment_gateway_operational_alerts");
+                jdbcTemplate.update("delete from payment_gateway_devices");
                 jdbcTemplate.update("delete from wallet_withdrawal_requests");
-                jdbcTemplate.update("delete from audit_log_entries");
-                jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from deposit_claim_receiving_account_remediations");
                 jdbcTemplate.update("delete from deposit_accounting_journal_lines");
                 jdbcTemplate.update("delete from deposit_accounting_journals");
+                jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journal_lines");
                 jdbcTemplate.update("delete from wallet_adjustment_accounting_journals");
                 jdbcTemplate.update("delete from financial_ledger_journal_lines");
@@ -254,11 +274,14 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 walletTransferPolicyRepository.deleteAll();
                 walletWithdrawalPolicyRepository.deleteAll();
                 walletDepositPolicyRepository.deleteAll();
+                jdbcTemplate.update("delete from deposit_payment_claim_conflicts");
                 depositClaimRepository.deleteAll();
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
                 walletRepository.deleteAll();
                 idempotencyRecordRepository.deleteAll();
+                jdbcTemplate.update("update deposit_automation_control set updated_by_user_id = null where id = 1");
                 jdbcTemplate.update("update prize_settlement_control set updated_by_user_id = null where id = 1");
+                jdbcTemplate.update("delete from audit_log_entries");
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
@@ -292,6 +315,14 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         private DepositClaimRequest depositRequest(BigDecimal amount, String currency, String reference) {
                 return new DepositClaimRequest(receivingAccountId, amount, currency, reference);
+        }
+
+        private Long reconcileStatementEntry(User recorder, String reference, BigDecimal amount,
+                        String idempotencyKey) {
+                return depositFinancialService.reconcileStatementEntry(new BingoUserPrincipal(recorder),
+                                new DepositStatementReconciliationRequest(receivingAccountId, reference, amount,
+                                                "ETB", java.time.LocalDate.now(), "SETTLED"),
+                                idempotencyKey).body().id();
         }
 
         @Test
@@ -372,6 +403,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 new BingoUserPrincipal(verifier)).normalizedTelebirrReference());
                 assertEquals("*****EF42", depositFinancialService.verificationHistory(depositId,
                                 new BingoUserPrincipal(verifier)).get(0).transactionReference());
+                assertTrue(walletService.getAdminDeposit(depositId, new BingoUserPrincipal(administrator))
+                                .sufficientVerificationEvidence());
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_verification_attempts where statement_entry_id=?",
                                 Integer.class, entry.id()));
@@ -400,10 +433,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 """, Integer.class, depositId));
                 assertEquals(1, jdbcTemplate.queryForObject("""
                                 select count(*) from deposit_accounting_journals
-                                where deposit_claim_id=? and statement_recorded_by_user_id is null
-                                  and player_reference_match=true and verifier_user_id=?
+                                where deposit_claim_id=? and statement_recorded_by_user_id=?
+                                  and verification_attempt_id is not null and player_reference_match=false
+                                  and verifier_user_id=? and approval_maker_user_id=?
                                   and approver_user_id=? and verifier_user_id <> approver_user_id
-                                """, Integer.class, depositId, approver.getId(), administrator.getId()));
+                                """, Integer.class, depositId, recorder.getId(), verifier.getId(),
+                                approver.getId(), administrator.getId()));
                 assertThrows(org.springframework.jdbc.UncategorizedSQLException.class, () ->
                                 jdbcTemplate.update("update deposit_accounting_journals "
                                                 + "set statement_recorded_by_user_id=verifier_user_id where deposit_claim_id=?",
@@ -1253,6 +1288,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .content(requestJson))
                                 .andExpect(status().isCreated())
                                 .andExpect(jsonPath("$.status").value("PENDING"))
+                                .andExpect(jsonPath("$.paymentProgress").value("WAITING_FOR_PAYMENT"))
                                 .andExpect(jsonPath("$.receivingBankAccountId").value(receivingAccountId))
                                 .andExpect(jsonPath("$.normalizedTelebirrReference").value("*****3456"))
                                 .andExpect(jsonPath("$.paymentInstructions.providerName").value("Telebirr"))
@@ -1586,7 +1622,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void playerReferenceMatchPostsBalancedJournalOnceWithSupportVerification() {
+        void playerReferenceAloneCannotVerifyOrCreditProductionDeposit() {
                 User verifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
                 BingoUserPrincipal playerPrincipal = new BingoUserPrincipal(playerUser);
                 IdempotentResult<DepositClaimResponse> submitted = walletService.submitDeposit(playerPrincipal,
@@ -1596,73 +1632,152 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1, countPlayerNotifications("DEPOSIT_SUBMITTED", playerUser.getId()));
                 assertNull(submitted.body().receivingBankAccountId());
 
-                var verification = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("tbr-verified-001"));
-                assertEquals("MATCHED", verification.outcome());
-                assertNull(verification.statementEntryId());
-                assertEquals("PLAYER_REFERENCE_MATCH", verification.evidenceSource());
-                assertFalse(verification.synthetic());
+                ConflictException untrusted = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
+                                                new DepositVerificationRequest("tbr-verified-001")));
+                assertEquals("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED", untrusted.getCode());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(depositId).orElseThrow().getStatus());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_UNDER_REVIEW", playerUser.getId()));
-                IdempotentResult<DepositClaimResponse> submittedApproval = submitDepositApproval(depositId, verifier,
-                                DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "approve-verified-1");
-                assertEquals("COMPLETION_PENDING", submittedApproval.body().status());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_COMPLETION_PENDING", playerUser.getId()));
-                assertEquals(0, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
                 assertEquals(new BigDecimal("0.00"),
                                 walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
-                IdempotentResult<DepositClaimResponse> approved = depositFinancialService.confirmApproval(depositId,
-                                new BingoUserPrincipal(adminUser), "confirm-verified-1");
-                assertEquals("APPROVED", approved.body().status());
-                assertEquals(1, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
-                assertEquals(verifier.getId(), approved.body().approvalMakerUserId());
+                assertEquals(0L, walletTransactionRepository.count());
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_verification_attempts where deposit_claim_id=?",
+                                Integer.class, depositId));
+        }
 
-                Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
-                assertEquals(new BigDecimal("60.00"), wallet.getAvailableBalance());
-                assertEquals(1L, walletTransactionRepository.count());
-                assertEquals(1, jdbcTemplate.queryForObject("select count(*) from notification_events where event_type='DEPOSIT_APPROVED'", Integer.class));
-                assertEquals(1L, jdbcTemplate.queryForObject(
+        @Test
+        void confirmationRequiresCurrentExactSettledStatementEvidenceAndPersistsRealActors() throws Exception {
+                User maker = financeUser("0911000201", Set.of(UserRole.SUPPORT));
+                User verifier = financeUser("0911000202", Set.of(UserRole.SUPPORT));
+                User recorder = financeUser("0911000203", Set.of(UserRole.SUPPORT));
+                User checker = financeUser("0911000204", Set.of(UserRole.ADMIN));
+                Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
+                                depositRequest(new BigDecimal("17.25"), "ETB", "TBR-PG02-EXACT"),
+                                "pg02-exact-deposit").body().id();
+                submitDepositApproval(depositId, maker, DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED,
+                                "pg02-exact-approval");
+
+                ConflictException missingEvidence = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.confirmApproval(depositId,
+                                                new BingoUserPrincipal(checker), "pg02-no-evidence"));
+                assertEquals("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED", missingEvidence.getCode());
+                mockMvc.perform(post("/api/v1/admin/deposits/{id}/confirm", depositId)
+                                .header("Authorization", "Bearer " + jwtService.generateToken(checker))
+                                .header("Idempotency-Key", "pg02-api-no-evidence")
+                                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED"));
+                assertEquals(new BigDecimal("0.00"), walletRepository.findByOwnerId(playerUser.getId())
+                                .orElseThrow().getAvailableBalance());
+
+                Long statementId = reconcileStatementEntry(recorder, "TBR-PG02-EXACT", new BigDecimal("17.24"),
+                                "pg02-statement");
+                assertEquals("AMOUNT_MISMATCH", depositFinancialService.verify(depositId,
+                                new BingoUserPrincipal(verifier), new DepositVerificationRequest(statementId)).outcome());
+                jdbcTemplate.update("update deposit_bank_statement_entries set amount=17.25 where id=?", statementId);
+                assertEquals("MATCHED", depositFinancialService.verify(depositId,
+                                new BingoUserPrincipal(verifier), new DepositVerificationRequest(statementId)).outcome());
+                jdbcTemplate.update("update deposit_bank_statement_entries set settlement_state='REVERSED' where id=?",
+                                statementId);
+                ConflictException reversed = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.confirmApproval(depositId,
+                                                new BingoUserPrincipal(checker), "pg02-reversed-payment"));
+                assertEquals("DEPOSIT_INDEPENDENT_EVIDENCE_REQUIRED", reversed.getCode());
+                assertEquals(0L, walletTransactionRepository.count());
+                assertEquals(0L, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
                                 Long.class, depositId));
-                assertTrue(jdbcTemplate.queryForObject(
-                                "select player_reference_match from deposit_accounting_journals where deposit_claim_id=?",
-                                Boolean.class, depositId));
-                BigDecimal debitTotal = jdbcTemplate.queryForObject("""
-                                select sum(debit_amount) from deposit_accounting_journal_lines l
-                                join deposit_accounting_journals j on j.id=l.journal_id
-                                where j.deposit_claim_id=?
-                                """, BigDecimal.class, depositId);
-                assertEquals(0, new BigDecimal("60.00").compareTo(debitTotal));
-                BigDecimal creditTotal = jdbcTemplate.queryForObject("""
-                                select sum(credit_amount) from deposit_accounting_journal_lines l
-                                join deposit_accounting_journals j on j.id=l.journal_id
-                                where j.deposit_claim_id=?
-                                """, BigDecimal.class, depositId);
-                assertEquals(0, new BigDecimal("60.00").compareTo(creditTotal));
-                IdempotentResult<DepositClaimResponse> retry = depositFinancialService.confirmApproval(depositId,
-                                new BingoUserPrincipal(adminUser), "confirm-verified-1");
-                assertEquals(approved.body().operationId(), retry.body().operationId());
-                assertEquals(new BigDecimal("60.00"),
-                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+
+                jdbcTemplate.update("update deposit_bank_statement_entries set settlement_state='SETTLED' where id=?",
+                                statementId);
+                assertEquals("APPROVED", depositFinancialService.confirmApproval(depositId,
+                                new BingoUserPrincipal(checker), "pg02-valid-payment").body().status());
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                                select count(*) from deposit_accounting_journals
+                                where deposit_claim_id=? and statement_recorded_by_user_id=?
+                                  and verifier_user_id=? and approval_maker_user_id=? and approver_user_id=?
+                                  and player_reference_match=false and verification_attempt_id is not null
+                                """, Long.class, depositId, recorder.getId(), verifier.getId(), maker.getId(),
+                                checker.getId()));
+                assertEquals("APPROVED", depositFinancialService.confirmApproval(depositId,
+                                new BingoUserPrincipal(checker), "pg02-idempotent-replay").body().status());
                 assertEquals(1L, walletTransactionRepository.count());
+        }
+
+        @Test
+        void automaticVerifiedDepositCannotBeConfirmedWithoutTrustedVerificationSupport() {
+                User maker = financeUser("0911000193", Set.of(UserRole.SUPPORT));
+                Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
+                                depositRequest(new BigDecimal("25.00"), "ETB", "TBR-AUTO-UNAVAILABLE"),
+                                "auto-unavailable-deposit").body().id();
+                DepositClaim claim = depositClaimRepository.findById(depositId).orElseThrow();
+                claim.setVerificationMode(DepositVerificationMode.AUTOMATIC_VERIFIED);
+                depositClaimRepository.save(claim);
+                assertEquals("COMPLETION_PENDING", submitDepositApproval(depositId, maker,
+                                DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED,
+                                "auto-unavailable-approval").body().status());
+
+                ConflictException unavailable = assertThrows(ConflictException.class,
+                                () -> depositFinancialService.confirmApproval(depositId,
+                                                new BingoUserPrincipal(adminUser), "auto-unavailable-confirm"));
+                assertEquals("AUTOMATIC_DEPOSIT_APPROVAL_UNAVAILABLE", unavailable.getCode());
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                                Integer.class, depositId));
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' "
+                                                + "and reference_id=?", Integer.class, depositId));
+                assertEquals(new BigDecimal("0.00"),
+                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow().getAvailableBalance());
+        }
+
+        @Test
+        void automationPauseIsAdminControlledAndNeverAdvertisesUnavailableAutomation() {
+                User support = financeUser("0911000194", Set.of(UserRole.SUPPORT));
+                depositAutomationControlService.update(adminUser,
+                                new DepositAutomationControlRequest(true, "Reset test control"));
+                assertTrue(depositAutomationControlService.current().paused());
+
+                ConflictException unauthorized = assertThrows(ConflictException.class,
+                                () -> depositAutomationControlService.update(support,
+                                                new DepositAutomationControlRequest(false, "Test attempt")));
+                assertEquals("DEPOSIT_AUTOMATION_ADMIN_REQUIRED", unauthorized.getCode());
+
+                try {
+                        var resumed = depositAutomationControlService.update(adminUser,
+                                        new DepositAutomationControlRequest(false, "Resume review testing"));
+                        assertFalse(resumed.paused());
+                        assertFalse(resumed.automaticApprovalAvailable());
+                        assertEquals(adminUser.getId(), resumed.updatedByUserId());
+                } finally {
+                        var paused = depositAutomationControlService.update(adminUser,
+                                        new DepositAutomationControlRequest(true, "Pause review testing"));
+                        assertTrue(paused.paused());
+                        assertFalse(paused.automaticApprovalAvailable());
+                }
         }
 
         @Test
         void adminDepositVerificationReplaysForSameKeyAndRejectsChangedPayload() {
                 User verifier = financeUser("0911000181", Set.of(UserRole.SUPPORT));
+                User recorder = financeUser("0911000186", Set.of(UserRole.SUPPORT));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("9.00"), "ETB", "TBR-IDEMPOTENT-VERIFY"),
                                 "idempotent-verify-deposit").body().id();
+                Long statementEntryId = reconcileStatementEntry(recorder, "TBR-IDEMPOTENT-VERIFY",
+                                new BigDecimal("9.00"), "idempotent-verify-statement");
+                Long differentStatementEntryId = reconcileStatementEntry(recorder, "TBR-IDEMPOTENT-VERIFY-CHANGED",
+                                new BigDecimal("9.00"), "idempotent-verify-different-statement");
                 var first = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("TBR-IDEMPOTENT-VERIFY"), "verify-key-1");
+                                new DepositVerificationRequest(statementEntryId), "verify-key-1");
                 var replay = depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("TBR-IDEMPOTENT-VERIFY"), "verify-key-1");
+                                new DepositVerificationRequest(statementEntryId), "verify-key-1");
                 assertEquals(first.body().verificationId(), replay.body().verificationId());
                 assertEquals(1, depositFinancialService.verificationHistory(depositId, new BingoUserPrincipal(verifier)).size());
                 org.junit.jupiter.api.Assertions.assertThrows(ConflictException.class,
                                 () -> depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                                new DepositVerificationRequest("DIFFERENT"), "verify-key-1"));
+                                                new DepositVerificationRequest(differentStatementEntryId), "verify-key-1"));
                 assertEquals(1, depositFinancialService.verificationHistory(depositId, new BingoUserPrincipal(verifier)).size());
         }
 
@@ -1770,17 +1885,27 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long adminReviewDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("35.00"), "ETB", "TBR-FOUR-EYES-ADMIN"),
                                 "four-eyes-admin").body().id();
+                Long adminReviewStatementEntryId = reconcileStatementEntry(statementRecorder,
+                                "TBR-FOUR-EYES-ADMIN", new BigDecimal("35.00"),
+                                "four-eyes-admin-statement");
                 depositFinancialService.verify(adminReviewDepositId, new BingoUserPrincipal(supportVerifier),
-                                new DepositVerificationRequest("TBR-FOUR-EYES-ADMIN"));
+                                new DepositVerificationRequest(adminReviewStatementEntryId));
                 depositFinancialService.reject(adminReviewDepositId, new BingoUserPrincipal(rejectionSupport),
                                 new DepositRejectionRequest(DepositRejectionReason.PAYMENT_REFERENCE_MISMATCH),
                                 "four-eyes-reject");
                 assertEquals(1, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
+                var adminReviewEntries = depositFinancialService.searchStatementEntries(adminReviewDepositId,
+                                new BingoUserPrincipal(adminUser), "TBR-FOUR-EYES-ADMIN",
+                                org.springframework.data.domain.PageRequest.of(0, 10));
+                assertEquals(adminReviewStatementEntryId, adminReviewEntries.getContent().get(0).id());
                 var adminVerification = depositFinancialService.verify(adminReviewDepositId,
                                 new BingoUserPrincipal(adminUser),
-                                new DepositVerificationRequest("TBR-FOUR-EYES-ADMIN"));
+                                new DepositVerificationRequest(adminReviewStatementEntryId));
                 assertEquals(adminUser.getId(), adminVerification.verifierUserId());
                 assertEquals(2, depositFinancialService.verificationHistory(adminReviewDepositId, new BingoUserPrincipal(adminUser)).size());
+                assertEquals(2, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_verification_attempts where statement_entry_id=?",
+                                Integer.class, adminReviewStatementEntryId));
                 var reopened = submitDepositApproval(adminReviewDepositId, secondAdmin,
                                 DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED, "four-eyes-reopen");
                 assertEquals("COMPLETION_PENDING", reopened.body().status());
@@ -1790,6 +1915,11 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long adminApprovalDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("35.00"), "ETB", "TBR-FOUR-EYES-ADMIN-APPROVAL"),
                                 "four-eyes-admin-approval").body().id();
+                Long adminApprovalStatementId = reconcileStatementEntry(statementRecorder,
+                                "TBR-FOUR-EYES-ADMIN-APPROVAL", new BigDecimal("35.00"),
+                                "four-eyes-admin-approval-statement");
+                depositFinancialService.verify(adminApprovalDepositId, new BingoUserPrincipal(supportVerifier),
+                                new DepositVerificationRequest(adminApprovalStatementId));
                 String adminToken = jwtService.generateToken(adminUser);
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/approve", adminApprovalDepositId)
                                 .header("Authorization", "Bearer " + adminToken)
@@ -1816,9 +1946,13 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void depositVerificationAndApprovalRejectUnauthorizedUsersAtTheApiBoundary() throws Exception {
                 User supportVerifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
+                User statementRecorder = financeUser("0911000108", Set.of(UserRole.SUPPORT));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("10.00"), "ETB", "TBR-UNAUTHORIZED-REVIEW"),
                                 "unauthorized-review").body().id();
+                Long statementEntryId = reconcileStatementEntry(statementRecorder,
+                                "TBR-UNAUTHORIZED-REVIEW", new BigDecimal("10.00"),
+                                "unauthorized-review-statement");
                 String playerToken = loginToken("0911000102", "123456");
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/verify", depositId)
                                 .header("Authorization", "Bearer " + playerToken)
@@ -1829,7 +1963,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
 
                 depositFinancialService.verify(depositId, new BingoUserPrincipal(supportVerifier),
-                                new DepositVerificationRequest("TBR-UNAUTHORIZED-REVIEW"));
+                                new DepositVerificationRequest(statementEntryId));
                 mockMvc.perform(post("/api/v1/admin/deposits/{id}/approve", depositId)
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "unauthorized-approve")
@@ -1863,6 +1997,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("DEPOSIT_ADMIN_REVIEW_REQUIRED", adminDenied.getCode());
 
                 User supportAdmin = financeUser("0911000192", Set.of(UserRole.ADMIN, UserRole.SUPPORT));
+                User statementRecorder = financeUser("0911000193", Set.of(UserRole.SUPPORT));
                 String reference = "TBR-SUPPORT-ADMIN-REF";
                 Long multiRoleDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("11.00"), "ETB", reference),
@@ -1870,9 +2005,11 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 var multiRoleView = walletService.getAdminDeposit(multiRoleDepositId,
                                 new BingoUserPrincipal(supportAdmin));
                 assertEquals("TBRSUPPORTADMINREF", multiRoleView.normalizedTelebirrReference());
+                Long statementEntryId = reconcileStatementEntry(statementRecorder, reference,
+                                new BigDecimal("11.00"), "support-admin-statement");
                 assertEquals("MATCHED", depositFinancialService.verify(multiRoleDepositId,
                                 new BingoUserPrincipal(supportAdmin),
-                                new DepositVerificationRequest(reference)).outcome());
+                                new DepositVerificationRequest(statementEntryId)).outcome());
                 assertEquals("**************NREF", depositFinancialService.verificationHistory(multiRoleDepositId,
                                 new BingoUserPrincipal(supportAdmin)).get(0).transactionReference());
         }
@@ -1880,13 +2017,16 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void concurrentAuthorizedApprovalSubmissionsRequireOneIndependentConfirmation() throws Exception {
                 User verifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
+                User statementRecorder = financeUser("0911000107", Set.of(UserRole.SUPPORT));
                 User supportApprover = financeUser("0911000104", Set.of(UserRole.SUPPORT));
                 User adminApprover = financeUser("0911000105", Set.of(UserRole.ADMIN));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("80.00"), "ETB", "TBR-CONCURRENT-APPROVAL"),
                                 "concurrent-approval").body().id();
+                Long statementEntryId = reconcileStatementEntry(statementRecorder, "TBR-CONCURRENT-APPROVAL",
+                                new BigDecimal("80.00"), "concurrent-approval-statement");
                 depositFinancialService.verify(depositId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("TBR-CONCURRENT-APPROVAL"));
+                                new DepositVerificationRequest(statementEntryId));
 
                 ExecutorService executor = Executors.newFixedThreadPool(2);
                 CountDownLatch ready = new CountDownLatch(2);
@@ -1935,9 +2075,12 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void concurrentVerifyAndApproveBySameUserNeverCreditsDeposit() throws Exception {
                 User staff = financeUser("0911000103", Set.of(UserRole.ADMIN, UserRole.SUPPORT));
+                User statementRecorder = financeUser("0911000107", Set.of(UserRole.SUPPORT));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("45.00"), "ETB", "TBR-CONCURRENT-SELF"),
                                 "concurrent-self-review").body().id();
+                Long statementEntryId = reconcileStatementEntry(statementRecorder, "TBR-CONCURRENT-SELF",
+                                new BigDecimal("45.00"), "concurrent-self-statement");
                 ExecutorService executor = Executors.newFixedThreadPool(2);
                 CountDownLatch ready = new CountDownLatch(2);
                 CountDownLatch start = new CountDownLatch(1);
@@ -1947,7 +2090,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 start.await(10, TimeUnit.SECONDS);
                                 try {
                                         return depositFinancialService.verify(depositId, new BingoUserPrincipal(staff),
-                                                        new DepositVerificationRequest("TBR-CONCURRENT-SELF")).outcome();
+                                                        new DepositVerificationRequest(statementEntryId)).outcome();
                                 } catch (ConflictException exception) {
                                         return "CONFLICT:" + exception.getCode();
                                 }
@@ -1985,9 +2128,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void mismatchedPlayerReferencesNeverCreateDepositPostings() {
+        void mismatchedStatementEvidenceNeverCreatesDepositPostings() {
                 User verifier = financeUser("0911000103", Set.of(UserRole.SUPPORT));
                 User approver = financeUser("0911000104", Set.of(UserRole.ADMIN));
+                User statementRecorder = financeUser("0911000107", Set.of(UserRole.SUPPORT));
 
                 Long firstId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("2.50"), "ETB", "TBR-DUPLICATE-EVIDENCE"),
@@ -1995,10 +2139,13 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long secondId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("2.50"), "ETB", "TBR-DUPLICATE-EVIDENCE-2"),
                                 "duplicate-evidence-second").body().id();
+                Long duplicateStatementEntryId = reconcileStatementEntry(statementRecorder,
+                                "TBR-DUPLICATE-EVIDENCE", new BigDecimal("2.50"),
+                                "duplicate-evidence-statement");
                 assertEquals("MATCHED", depositFinancialService.verify(firstId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("TBR-DUPLICATE-EVIDENCE")).outcome());
+                                new DepositVerificationRequest(duplicateStatementEntryId)).outcome());
                 var duplicateEvidence = depositFinancialService.verify(secondId, new BingoUserPrincipal(verifier),
-                                new DepositVerificationRequest("TBR-DUPLICATE-EVIDENCE"));
+                                new DepositVerificationRequest(duplicateStatementEntryId));
                 assertEquals("REFERENCE_MISMATCH", duplicateEvidence.outcome());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(secondId).orElseThrow().getStatus());
@@ -2006,8 +2153,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long mismatchId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("3.00"), "ETB", "TBR-AMOUNT-MISMATCH"),
                                 "amount-mismatch-deposit").body().id();
+                Long mismatchStatementEntryId = reconcileStatementEntry(statementRecorder,
+                                "TBR-AMOUNT-OTHER", new BigDecimal("3.00"), "amount-mismatch-statement");
                 assertEquals("REFERENCE_MISMATCH", depositFinancialService.verify(mismatchId,
-                                new BingoUserPrincipal(verifier), new DepositVerificationRequest("TBR-AMOUNT-OTHER"))
+                                new BingoUserPrincipal(verifier), new DepositVerificationRequest(mismatchStatementEntryId))
                                 .outcome());
                 assertEquals(DepositClaimStatus.PENDING,
                                 depositClaimRepository.findById(mismatchId).orElseThrow().getStatus());
