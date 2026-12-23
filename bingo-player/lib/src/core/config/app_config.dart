@@ -11,6 +11,7 @@ class AppConfig {
     required this.apiBaseUrlLabel,
     String webSocketBaseUrl = '',
     this.isProduction = false,
+    this.isLocalDevelopment = false,
     this.allowInsecureTestApi = false,
     this.playerTicketPurchasesEnabled = false,
   }) : _apiBaseUrl = apiBaseUrl,
@@ -27,6 +28,9 @@ class AppConfig {
         isProduction: !kDebugMode &&
             !(kProfileMode &&
                 const bool.fromEnvironment('BINGO_LOCAL_DEVELOPMENT')),
+        isLocalDevelopment: const bool.fromEnvironment(
+          'BINGO_LOCAL_DEVELOPMENT',
+        ),
         allowInsecureTestApi: const bool.fromEnvironment(
           'BINGO_TEST_ALLOW_INSECURE_HTTP',
         ),
@@ -40,6 +44,7 @@ class AppConfig {
   final String _webSocketBaseUrl;
   final String apiBaseUrlLabel;
   final bool isProduction;
+  final bool isLocalDevelopment;
   final bool allowInsecureTestApi;
   final bool playerTicketPurchasesEnabled;
 
@@ -90,6 +95,18 @@ class AppConfig {
 
   bool get isValid => problem == null;
 
+  bool get isLocalOrTestEnvironment {
+    if (isLocalDevelopment) return true;
+    final uri = Uri.tryParse(apiBaseUrl);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    return host == 'api.test.bingo.bakaroo.com' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        _isLoopback(host) ||
+        _isPrivateNetworkHost(host);
+  }
+
   Uri? get apiBaseUri {
     if (!isValid) {
       return null;
@@ -127,6 +144,21 @@ class AppConfig {
         normalizedHost == '::1' ||
         normalizedHost == '0.0.0.0' ||
         normalizedHost == '10.0.2.2';
+  }
+
+  static bool _isPrivateNetworkHost(String host) {
+    final segments = host.split('.');
+    if (segments.length != 4) return false;
+    final octets = segments.map(int.tryParse).toList();
+    if (octets.any((value) => value == null || value < 0 || value > 255)) {
+      return false;
+    }
+    final first = octets[0]!;
+    final second = octets[1]!;
+    return first == 10 ||
+        (first == 192 && second == 168) ||
+        (first == 172 && second >= 16 && second <= 31) ||
+        (first == 169 && second == 254);
   }
 
   bool _isTestApiHttp(Uri uri) =>
