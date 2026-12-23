@@ -294,12 +294,16 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         SignedRequest suspendedRequest = signPost(path, suspendedBody, keys,
                 device.get("credentialKeyId").asText());
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/suspend")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Pause gateway during security review\"}"))
                 .andExpect(status().isOk());
         mockMvc.perform(gatewayRequest(suspendedRequest, suspendedBody))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/activate")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Security review completed\"}"))
                 .andExpect(status().isOk());
         String reactivatedBody = eventBody(UUID.randomUUID().toString(), "REACTIVATED-" + runId);
         mockMvc.perform(gatewayRequest(
@@ -339,7 +343,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/revoke")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Device decommissioned\"}"))
                 .andExpect(status().isOk());
         SignedRequest afterRevocation = signPost(path, eventBody(UUID.randomUUID().toString(), "REVOKED-" + runId),
                 keys, device.get("credentialKeyId").asText());

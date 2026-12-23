@@ -1429,13 +1429,20 @@ export interface DepositPaymentEvidenceResponse {
 }
 
 export interface PaymentGatewayOverviewResponse {
+  generatedAt: string;
+  businessTimezone: string;
   registeredDevices: number;
+  activeDevices: number;
+  pendingDevices: number;
   onlineDevices: number;
   offlineDevices: number;
   staleDevices: number;
   suspendedDevices: number;
   revokedDevices: number;
   paymentsReceivedToday: number;
+  paymentsMatchedToday: number;
+  paymentsVerifiedToday: number;
+  automaticallyApprovedAndPostedDepositsToday: number;
   matchedPayments: number;
   verifiedPayments: number;
   automaticallyApprovedDeposits: number;
@@ -1445,7 +1452,35 @@ export interface PaymentGatewayOverviewResponse {
   conflictingPaymentDeliveries: number;
   verificationExceptions: number;
   processingBacklog: number;
-  lastSuccessfulSynchronizationAt: string | null;
+  overdueProcessingBacklog: number;
+  failedProcessingEvents: number;
+  parserFailuresLastHour: number;
+  smsPermissionUnavailableDevices: number;
+  smsPermissionUnknownDevices: number;
+  deliveryStalledDevices: number;
+  lastDeviceHeartbeatAt: string | null;
+  lastSuccessfulEventDeliveryAt: string | null;
+  lastAcceptedPaymentEventReceivedAt: string | null;
+  overallStatus: "HEALTHY" | "WARNING" | "CRITICAL" | "DISABLED" | "NOT_CONFIGURED" | "UNKNOWN";
+  overallState: string;
+  healthIndicators: PaymentGatewayHealthIndicator[];
+  openOperationalAlerts: PaymentGatewayOperationalAlertSummary[];
+}
+
+export interface PaymentGatewayHealthIndicator {
+  id: string;
+  category: DashboardSystemHealthCategory;
+  state: string;
+  count: number | null;
+  lastObservedAt: string | null;
+  href: string;
+}
+
+export interface PaymentGatewayOperationalAlertSummary {
+  alertType: string;
+  count: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
 }
 
 export interface PaymentGatewayDeviceResponse {
@@ -1468,6 +1503,30 @@ export interface PaymentGatewayDeviceResponse {
     paymentUploadStalled: boolean;
   registeredAt: string;
   revokedAt: string | null;
+}
+
+export interface PaymentGatewayDeviceDetailsResponse {
+  device: PaymentGatewayDeviceResponse;
+  activity: {
+    receivedPaymentEvents: number;
+    matchedPayments: number;
+    unmatchedPayments: number;
+    pendingVerification: number;
+    verificationExceptions: number;
+    failedPaymentProcessing: number;
+  };
+  alerts: PaymentGatewayOperationalAlertResponse[];
+}
+
+export interface PaymentGatewayInvitationResponse {
+  invitationIdentifier: string;
+  enrollmentToken: string;
+  paymentProvider: string;
+  receivingBankAccountId: number;
+  expiresAt: string;
+  displayName: string;
+  receivingSubscriptionId: number | null;
+  singleSimAuthorized: boolean;
 }
 
 export interface PaymentGatewayEventResponse {
@@ -1499,6 +1558,7 @@ export interface PaymentGatewayEventResponse {
 export interface PaymentGatewayEventQuery {
   query?: string;
   provider?: string;
+  deviceIdentifier?: string;
   matchingStatus?: string;
   verificationStatus?: string;
   parsingStatus?: string;
@@ -1634,6 +1694,13 @@ export async function paymentGatewayDevices() {
   return data;
 }
 
+export async function paymentGatewayDeviceDetails(deviceIdentifier: string) {
+  const { data } = await http.get<PaymentGatewayDeviceDetailsResponse>(
+    `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}`,
+  );
+  return data;
+}
+
 export async function paymentGatewayEvents(query: PaymentGatewayEventQuery) {
   const { data } = await http.get<PageResponse<PaymentGatewayEventResponse>>(
     "/api/v1/admin/payment-gateway/events",
@@ -1669,16 +1736,7 @@ export async function createPaymentGatewayInvitation(
   receivingSubscriptionId: number | null,
   singleSimAuthorized: boolean,
 ) {
-  const { data } = await http.post<{
-    invitationIdentifier: string;
-    enrollmentToken: string;
-    paymentProvider: string;
-    receivingBankAccountId: number;
-    expiresAt: string;
-    displayName: string;
-    receivingSubscriptionId: number | null;
-    singleSimAuthorized: boolean;
-  }>("/api/v1/admin/payment-gateway/enrollments", {
+  const { data } = await http.post<PaymentGatewayInvitationResponse>("/api/v1/admin/payment-gateway/enrollments", {
     displayName,
     receivingBankAccountId,
     paymentProvider: "TELEBIRR",
@@ -1704,9 +1762,11 @@ export async function updatePaymentGatewayAssignment(
 export async function updatePaymentGatewayDevice(
   deviceIdentifier: string,
   action: "suspend" | "activate" | "revoke",
+  reason: string,
 ) {
   await http.post(
     `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/${action}`,
+    { reason },
   );
 }
 

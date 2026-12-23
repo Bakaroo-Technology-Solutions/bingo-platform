@@ -141,6 +141,26 @@ public class PaymentGatewayHealthMonitor {
                 normalized, limit);
     }
 
+    @Transactional(readOnly = true)
+    public List<PaymentGatewayOperationalAlertResponse> alertsForDevice(
+            String deviceIdentifier, int requestedLimit) {
+        int limit = Math.max(1, Math.min(200, requestedLimit));
+        return jdbc.query("""
+                select a.id, a.alert_type, d.device_identifier, a.status, a.first_seen_at,
+                       a.last_seen_at, a.occurrence_count, a.resolved_at
+                from payment_gateway_operational_alerts a
+                join payment_gateway_devices d on d.id=a.gateway_device_id
+                where a.status='OPEN' and d.device_identifier=?
+                order by a.last_seen_at desc, a.id desc
+                limit ?
+                """, (row, index) -> new PaymentGatewayOperationalAlertResponse(
+                row.getLong("id"), row.getString("alert_type"), row.getString("device_identifier"),
+                row.getString("status"), row.getTimestamp("first_seen_at").toInstant(),
+                row.getTimestamp("last_seen_at").toInstant(), row.getLong("occurrence_count"),
+                row.getTimestamp("resolved_at") == null ? null : row.getTimestamp("resolved_at").toInstant()),
+                deviceIdentifier, limit);
+    }
+
     private void upsert(String alertType, long deviceId) {
         upsert(alertType, subject(alertType, deviceId), deviceId);
     }

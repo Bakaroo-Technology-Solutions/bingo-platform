@@ -22,6 +22,8 @@ import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -56,17 +58,17 @@ public class PaymentGatewayEnrollmentService {
         User actor = requireAdmin(principal);
         requireSimAssignment(request.receivingSubscriptionId(), request.singleSimAuthorized());
         ReceivingAccount account = jdbc.query("""
-                select bank_name, currency, active
+                select bank_name, currency, active, player_deposits_enabled
                 from deposit_receiving_bank_accounts
                 where id=?
                 """, result -> result.next()
                 ? new ReceivingAccount(result.getString("bank_name"), result.getString("currency"),
-                        result.getBoolean("active"))
+                        result.getBoolean("active"), result.getBoolean("player_deposits_enabled"))
                 : null, request.receivingBankAccountId());
         if (account == null) {
             throw new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
         }
-        if (!account.active() || !"ETB".equals(account.currency())
+        if (!account.active() || !account.playerDepositsEnabled() || !"ETB".equals(account.currency())
                 || !"TELEBIRR".equalsIgnoreCase(account.bankName())) {
             throw new ConflictException("GATEWAY_ACCOUNT_NOT_ELIGIBLE",
                     "The selected active Telebirr receiving account cannot enroll a gateway");
@@ -134,15 +136,16 @@ public class PaymentGatewayEnrollmentService {
             throw invalidInvitation();
         }
         ReceivingAccount account = jdbc.query("""
-                select bank_name, currency, active
+                select bank_name, currency, active, player_deposits_enabled
                 from deposit_receiving_bank_accounts
                 where id=?
                 for update
                 """, result -> result.next()
                 ? new ReceivingAccount(result.getString("bank_name"), result.getString("currency"),
-                        result.getBoolean("active"))
+                        result.getBoolean("active"), result.getBoolean("player_deposits_enabled"))
                 : null, invitation.receivingBankAccountId());
-        if (account == null || !account.active() || !"ETB".equals(account.currency())
+        if (account == null || !account.active() || !account.playerDepositsEnabled()
+                || !"ETB".equals(account.currency())
                 || !"TELEBIRR".equalsIgnoreCase(account.bankName())) {
             throw invalidInvitation();
         }
@@ -213,35 +216,57 @@ public class PaymentGatewayEnrollmentService {
                        registered_at, revoked_at
                 from payment_gateway_devices
                 order by registered_at desc, id desc
-                """, (result, row) -> {
-            Timestamp heartbeat = result.getTimestamp("last_heartbeat_at");
-            Timestamp delivered = result.getTimestamp("last_successful_event_delivery_at");
-            String status = result.getString("status");
-            String key = result.getString("credential_key_id");
-            return new PaymentGatewayDeviceResponse(
-                    result.getString("device_identifier"),
-                    result.getString("display_name"),
-                    result.getString("payment_provider"),
-                    result.getLong("receiving_bank_account_id"),
-                    result.getInt("assignment_version"),
-                    result.getObject("receiving_subscription_id", Long.class),
-                    result.getBoolean("single_sim_authorized"),
-                    status,
-                    key == null ? "NOT_ENROLLED" : ("REVOKED".equals(status) ? "REVOKED" : "ACTIVE"),
-                    healthPolicy.connectivity(status, heartbeat == null ? null : heartbeat.toInstant(), now,
-                            settings.staleAfterMinutes(), settings.offlineAfterMinutes()),
-                    result.getString("application_version"),
-                    result.getString("reported_parser_version"),
-                    heartbeat == null ? null : heartbeat.toInstant(),
-                    delivered == null ? null : delivered.toInstant(),
-                    result.getInt("pending_event_count"),
-                    (Boolean) result.getObject("sms_permission_available"),
-                    result.getInt("pending_event_count") > 0 && (delivered == null
-                            || delivered.toInstant().isBefore(now.minus(Duration.ofMinutes(
-                                    settings.uploadStalledAfterMinutes())))),
-                    result.getTimestamp("registered_at").toInstant(),
-                    result.getTimestamp("revoked_at") == null ? null : result.getTimestamp("revoked_at").toInstant());
-        });
+                """, (result, row) -> deviceResponse(result, settings, now));
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentGatewayDeviceResponse getDevice(String deviceIdentifier) {
+        Instant now = Instant.now();
+        PaymentGatewayHealthSettingsResponse settings = healthSettings.get();
+        List<PaymentGatewayDeviceResponse> devices = jdbc.query("""
+                select device_identifier, display_name, payment_provider, receiving_bank_account_id,
+                       assignment_version, receiving_subscription_id, single_sim_authorized,
+                       status, credential_type, credential_key_id, application_version, reported_parser_version,
+                       last_heartbeat_at, last_successful_event_delivery_at, pending_event_count,
+                       sms_permission_available, registered_at, revoked_at
+                from payment_gateway_devices
+                where device_identifier=?
+                """, (result, row) -> deviceResponse(result, settings, now), deviceIdentifier);
+        if (devices.isEmpty()) {
+            throw new NotFoundException("GATEWAY_DEVICE_NOT_FOUND", "Payment gateway device not found");
+        }
+        return devices.get(0);
+    }
+
+    private PaymentGatewayDeviceResponse deviceResponse(ResultSet result,
+            PaymentGatewayHealthSettingsResponse settings, Instant now) throws SQLException {
+        Timestamp heartbeat = result.getTimestamp("last_heartbeat_at");
+        Timestamp delivered = result.getTimestamp("last_successful_event_delivery_at");
+        String status = result.getString("status");
+        String key = result.getString("credential_key_id");
+        return new PaymentGatewayDeviceResponse(
+                result.getString("device_identifier"),
+                result.getString("display_name"),
+                result.getString("payment_provider"),
+                result.getLong("receiving_bank_account_id"),
+                result.getInt("assignment_version"),
+                result.getObject("receiving_subscription_id", Long.class),
+                result.getBoolean("single_sim_authorized"),
+                status,
+                key == null ? "NOT_ENROLLED" : ("REVOKED".equals(status) ? "REVOKED" : "ACTIVE"),
+                healthPolicy.connectivity(status, heartbeat == null ? null : heartbeat.toInstant(), now,
+                        settings.staleAfterMinutes(), settings.offlineAfterMinutes()),
+                result.getString("application_version"),
+                result.getString("reported_parser_version"),
+                heartbeat == null ? null : heartbeat.toInstant(),
+                delivered == null ? null : delivered.toInstant(),
+                result.getInt("pending_event_count"),
+                (Boolean) result.getObject("sms_permission_available"),
+                result.getInt("pending_event_count") > 0 && (delivered == null
+                        || delivered.toInstant().isBefore(now.minus(Duration.ofMinutes(
+                                settings.uploadStalledAfterMinutes())))),
+                result.getTimestamp("registered_at").toInstant(),
+                result.getTimestamp("revoked_at") == null ? null : result.getTimestamp("revoked_at").toInstant());
     }
 
     @Transactional
@@ -273,18 +298,18 @@ public class PaymentGatewayEnrollmentService {
                     "The gateway assignment version cannot be incremented");
         }
         ReceivingAccount account = jdbc.query("""
-                select bank_name, currency, active
+                select bank_name, currency, active, player_deposits_enabled
                 from deposit_receiving_bank_accounts
                 where id=?
                 for update
                 """, result -> result.next()
                 ? new ReceivingAccount(result.getString("bank_name"), result.getString("currency"),
-                        result.getBoolean("active"))
+                        result.getBoolean("active"), result.getBoolean("player_deposits_enabled"))
                 : null, request.receivingBankAccountId());
         if (account == null) {
             throw new NotFoundException("DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found");
         }
-        if (!account.active() || !"ETB".equals(account.currency())
+        if (!account.active() || !account.playerDepositsEnabled() || !"ETB".equals(account.currency())
                 || !"TELEBIRR".equalsIgnoreCase(account.bankName())) {
             throw new ConflictException("GATEWAY_ACCOUNT_NOT_ELIGIBLE",
                     "The selected active Telebirr receiving account cannot enroll a gateway");
@@ -330,8 +355,16 @@ public class PaymentGatewayEnrollmentService {
     }
 
     @Transactional
-    public void setDeviceStatus(BingoUserPrincipal principal, String deviceIdentifier, String requestedStatus) {
+    public void setDeviceStatus(
+            BingoUserPrincipal principal,
+            String deviceIdentifier,
+            String requestedStatus,
+            String reason) {
         User actor = requireAdmin(principal);
+        if (reason == null || reason.isBlank() || reason.length() > 500) {
+            throw new BadRequestException("GATEWAY_STATUS_REASON_REQUIRED",
+                    "A status change reason is required and must be at most 500 characters");
+        }
         if (!List.of("DISABLED", "ACTIVE", "REVOKED").contains(requestedStatus)) {
             throw new IllegalArgumentException("Unsupported gateway device status");
         }
@@ -378,7 +411,8 @@ public class PaymentGatewayEnrollmentService {
             default -> "DEVICE_REVOKED";
         };
         writeAudit(device.id(), actor.getId(), null, action, device.provider(), device.accountId(),
-                device.keyId(), "{\"previousStatus\":\"" + device.status() + "\"}", now);
+                device.keyId(), "{\"previousStatus\":\"" + device.status()
+                        + "\",\"reason\":\"" + safeJson(reason.trim()) + "\"}", now);
     }
 
     @Transactional
@@ -515,7 +549,8 @@ public class PaymentGatewayEnrollmentService {
         return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
-    private record ReceivingAccount(String bankName, String currency, boolean active) {
+    private record ReceivingAccount(String bankName, String currency, boolean active,
+            boolean playerDepositsEnabled) {
     }
 
     private record Invitation(long id, String invitationIdentifier, String paymentProvider, String displayName,

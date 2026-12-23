@@ -256,6 +256,8 @@ function isNavItemActive(pathname: string, itemPath: string) {
 
 const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parentTo?: string }> = [
   { match: /^\/dashboard$/, title: "nav.dashboard" },
+  { match: /^\/payment-gateways\/devices\/new$/, title: "Register Gateway Device", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
+  { match: /^\/payment-gateways\/devices\/[^/]+$/, title: "Gateway Device Details", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
   ...paymentGatewaySections.map((section) => ({
     match: new RegExp(`^${section.to}/?$`),
     title: section.label,

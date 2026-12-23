@@ -127,6 +127,16 @@ describe("PaymentGatewayManagementPage", () => {
     });
   });
 
+  it("applies the device filter from a details-page payment link", async () => {
+    renderPage("/payment-gateways/payments?deviceIdentifier=gateway%2Fqa-01");
+
+    await screen.findByText("No payment events match these filters.");
+    expect(eventsMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      deviceIdentifier: "gateway/qa-01",
+    }));
+    expect(screen.getByText("Showing payment events for device gateway/qa-01.")).toBeInTheDocument();
+  });
+
   it("renders a contextual heading for every existing gateway route without horizontal tabs", () => {
     const routes = [
       ["/payment-gateways/overview", "Overview"],

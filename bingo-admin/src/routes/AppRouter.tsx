@@ -145,6 +145,16 @@ const PaymentGatewayManagementPage = lazy(() =>
     default: module.PaymentGatewayManagementPage,
   })),
 );
+const GatewayDeviceRegistrationPage = lazy(() =>
+  import("../features/finance/GatewayDeviceRegistrationPage").then((module) => ({
+    default: module.GatewayDeviceRegistrationPage,
+  })),
+);
+const GatewayDeviceDetailsPage = lazy(() =>
+  import("../features/finance/GatewayDeviceDetailsPage").then((module) => ({
+    default: module.GatewayDeviceDetailsPage,
+  })),
+);
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
@@ -230,6 +240,8 @@ export function AppRouter() {
               <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
               <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
               <Route path="finance/ledger" element={<FinancialLedgerPage />} />
+              <Route path="payment-gateways/devices/new" element={<GatewayDeviceRegistrationPage />} />
+              <Route path="payment-gateways/devices/:deviceIdentifier" element={<GatewayDeviceDetailsPage />} />
               <Route path="payment-gateways/*" element={<PaymentGatewayManagementPage />} />
               <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
               <Route path="wallet/telebirr-numbers" element={<Navigate to="/player-app?tab=telebirr" replace />} />

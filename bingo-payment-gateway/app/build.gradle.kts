@@ -2,7 +2,10 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("jacoco")
 }
+
+jacoco { toolVersion = "0.8.14" }
 
 android {
     namespace = "com.bakaroo.bingogateway"
@@ -96,6 +99,7 @@ android {
         buildConfig = true
     }
     buildTypes {
+        debug { enableUnitTestCoverage = true }
         release {
             if (releaseSigningAvailable) {
                 signingConfig = signingConfigs.getByName("companyRelease")
@@ -107,6 +111,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+tasks.register<JacocoReport>("jacocoLocalDebugUnitTestReport") {
+    dependsOn("testLocalDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    val kotlinClasses = fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/localDebug")) {
+        include("**/classes/**")
+    }
+    val javaClasses = fileTree(layout.buildDirectory.dir("intermediates/javac/localDebug")) {
+        include("**/classes/**")
+    }
+    classDirectories.setFrom(files(kotlinClasses, javaClasses))
+    sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
+    executionData.setFrom(fileTree(layout.buildDirectory) {
+        include("outputs/unit_test_code_coverage/localDebugUnitTest/testLocalDebugUnitTest.exec")
+    })
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

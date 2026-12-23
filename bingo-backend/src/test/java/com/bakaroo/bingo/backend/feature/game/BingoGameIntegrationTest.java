@@ -1278,7 +1278,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                         long ticketCount = ticketRepository.countBySessionId(session.id());
                         assertTrue(ticketCount == 1 || ticketCount == 2);
                         assertEquals(outcome.succeeded(), ticketCount == 2);
-                        assertEquals(initialBalance.subtract(ticketCount == 1
+                        assertEquals(initialBalance.subtract(outcome.succeeded()
                                         ? new BigDecimal("4.00") : BigDecimal.ZERO),
                                         walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
                         assertEquals(ticketCount, ticketPurchaseTransactionCount(session.id()));

@@ -2,6 +2,8 @@ package com.bakaroo.bingo.backend.feature.wallet.controller;
 
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceDetailsResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceStatusRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceAuditResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayEventResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayExceptionActionRequest;
@@ -114,6 +116,15 @@ public class AdminPaymentGatewayController {
         return service.listDevices();
     }
 
+    @GetMapping("/devices/{deviceIdentifier}")
+    public PaymentGatewayDeviceDetailsResponse deviceDetails(@PathVariable String deviceIdentifier) {
+        PaymentGatewayDeviceResponse device = service.getDevice(deviceIdentifier);
+        return new PaymentGatewayDeviceDetailsResponse(
+                device,
+                queryService.deviceActivitySummary(deviceIdentifier),
+                healthMonitor.alertsForDevice(deviceIdentifier, 100));
+    }
+
     @GetMapping("/exceptions")
     public List<PaymentGatewayReviewCaseResponse> openExceptions() {
         return exceptionReviewService.listOpenCases();
@@ -128,6 +139,7 @@ public class AdminPaymentGatewayController {
     public PageResponse<PaymentGatewayEventResponse> events(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String deviceIdentifier,
             @RequestParam(required = false) String matchingStatus,
             @RequestParam(required = false) String verificationStatus,
             @RequestParam(required = false) String parsingStatus,
@@ -137,7 +149,7 @@ public class AdminPaymentGatewayController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "receivedAt") String sort,
             @RequestParam(defaultValue = "desc") String direction) {
-        return queryService.events(query, provider, matchingStatus, verificationStatus, parsingStatus,
+        return queryService.events(query, provider, deviceIdentifier, matchingStatus, verificationStatus, parsingStatus,
                 from, to, page, size, sort, direction);
     }
 
@@ -206,14 +218,16 @@ public class AdminPaymentGatewayController {
 
     @PostMapping("/devices/{deviceIdentifier}/suspend")
     public void suspend(@AuthenticationPrincipal BingoUserPrincipal principal,
-            @PathVariable String deviceIdentifier) {
-        service.setDeviceStatus(principal, deviceIdentifier, "DISABLED");
+            @PathVariable String deviceIdentifier,
+            @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {
+        service.setDeviceStatus(principal, deviceIdentifier, "DISABLED", request.reason());
     }
 
     @PostMapping("/devices/{deviceIdentifier}/activate")
     public void activate(@AuthenticationPrincipal BingoUserPrincipal principal,
-            @PathVariable String deviceIdentifier) {
-        service.setDeviceStatus(principal, deviceIdentifier, "ACTIVE");
+            @PathVariable String deviceIdentifier,
+            @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {
+        service.setDeviceStatus(principal, deviceIdentifier, "ACTIVE", request.reason());
     }
 
     @PostMapping("/devices/{deviceIdentifier}/assignment")
@@ -225,7 +239,8 @@ public class AdminPaymentGatewayController {
 
     @PostMapping("/devices/{deviceIdentifier}/revoke")
     public void revoke(@AuthenticationPrincipal BingoUserPrincipal principal,
-            @PathVariable String deviceIdentifier) {
-        service.setDeviceStatus(principal, deviceIdentifier, "REVOKED");
+            @PathVariable String deviceIdentifier,
+            @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {
+        service.setDeviceStatus(principal, deviceIdentifier, "REVOKED", request.reason());
     }
 }

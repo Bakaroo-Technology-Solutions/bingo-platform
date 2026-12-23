@@ -37,11 +37,11 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: 'v8',
         reporter: ['text', 'lcov'],
+        include: ['src/components/**/*.{ts,tsx}'],
         thresholds: {
-          statements: 60,
-          branches: 60,
-          functions: 48,
-          lines: 60,
+          perFile: true,
+          statements: 90,
+          lines: 90,
         },
       },
     },
