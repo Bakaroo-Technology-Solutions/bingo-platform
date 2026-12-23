@@ -1078,6 +1078,11 @@ class _CreatePrivateGameScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
+                          l.privateInvitedPlayersOnly,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: PlayerSpacing.xs),
+                        Text(
                           l.privateInvitedPlayersOnlyHelp,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
@@ -1097,27 +1102,10 @@ class _CreatePrivateGameScreenState
                         ),
                         if (_selectedInvitees.isNotEmpty) ...[
                           const SizedBox(height: PlayerSpacing.xs),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 2,
-                            children: [
-                              for (final invitee in _selectedInvitees.take(3))
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    invitee.displayName.isEmpty
-                                        ? invitee.normalizedPhone
-                                        : invitee.displayName,
-                                  ),
-                                ),
-                              if (_selectedInvitees.length > 3)
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    '+${_selectedInvitees.length - 3}',
-                                  ),
-                                ),
-                            ],
+                          Text(
+                            '${l.privateInviteesFound}: ${_selectedInvitees.length}',
+                            key: const ValueKey('private-selected-invitees'),
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ],
