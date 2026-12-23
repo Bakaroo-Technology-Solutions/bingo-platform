@@ -1856,6 +1856,27 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('pregame summary starts expanded and can be collapsed', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 0);
+    controller.state = state(0).copyWith(session: game(status: 'OPEN'));
+    await tester.pump();
+
+    expect(find.text('Max prize'), findsOneWidget);
+    expect(find.text('Winning pattern'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-tickets')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('toggle-pregame-summary')));
+    await tester.pump();
+
+    expect(find.text('Max prize'), findsNothing);
+    expect(find.text('Winning pattern'), findsNothing);
+    expect(find.byKey(const ValueKey('live-tickets')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('purchase action label reflects owned ticket count', (
     tester,
   ) async {

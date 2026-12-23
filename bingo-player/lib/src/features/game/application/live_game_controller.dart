@@ -118,8 +118,18 @@ class LiveGameState {
   final String? errorMessage;
   final ApiError? apiError;
 
-  List<WinClaimRecord> get claimRecords =>
-      claims.isNotEmpty ? claims : claimPage?.content ?? const [];
+  List<WinClaimRecord> get claimRecords {
+    final recordsById = <int, WinClaimRecord>{
+      for (final claim in claimPage?.content ?? const <WinClaimRecord>[])
+        claim.id: claim,
+    };
+    // Local submit responses are newer than the last snapshot read. Keep them
+    // when both sources contain the same claim id.
+    for (final claim in claims) {
+      recordsById[claim.id] = claim;
+    }
+    return recordsById.values.toList(growable: false);
+  }
 
   bool get isTerminalSession {
     final state = session?.state.toUpperCase();
@@ -318,7 +328,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   }
 
   bool get selectedClaimAlreadySubmitted =>
-      selectedClaim?.serverValidationPassed ?? false;
+      selectedClaim?.serverValidationPassed == true &&
+      selectedClaim?.playerInitiated == true;
 
   Future<void> start() async {
     if (_disposed || _connecting) {
@@ -404,6 +415,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
             .take(pageSize > 0 ? pageSize - 1 : 0),
       ];
       state = state.copyWith(
+        claims: [
+          claim,
+          ...state.claims.where((existing) => existing.id != claim.id),
+        ],
         claimPage: PageResult(
           content: claims,
           page: currentPage?.page ?? 0,

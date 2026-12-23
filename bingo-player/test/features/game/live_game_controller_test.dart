@@ -89,6 +89,7 @@ WinClaimRecord _claim({
   required int sessionId,
   String status = 'PENDING_REVIEW',
   String? prizeStatus,
+  bool playerInitiated = true,
 }) => WinClaimRecord.fromJson({
   'id': id,
   'ticketId': ticketId,
@@ -97,6 +98,7 @@ WinClaimRecord _claim({
   'claimedPattern': 'LINE',
   'status': status,
   'serverValidationPassed': true,
+  'playerInitiated': playerInitiated,
   'prizeStatus': prizeStatus,
   'drawSequenceSnapshot': 20,
   'createdAt': '2026-01-01T00:00:00Z',
@@ -106,6 +108,78 @@ WinClaimRecord _claim({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'claim records include a newly submitted claim alongside the snapshot list',
+    () {
+      final previouslyLoaded = _claim(id: 1, ticketId: 101, sessionId: 42);
+      final failedBingo = WinClaimRecord.fromJson({
+        'id': 2,
+        'ticketId': 102,
+        'sessionId': 42,
+        'claimantId': 7,
+        'claimedPattern': 'LINE',
+        'status': 'DISQUALIFIED',
+        'serverValidationPassed': false,
+        'playerInitiated': true,
+        'drawSequenceSnapshot': 20,
+        'createdAt': '2026-01-02T00:00:00Z',
+        'updatedAt': '2026-01-02T00:00:00Z',
+      });
+      final gameState = LiveGameState(
+        isLoading: false,
+        connectionState: LiveGameConnectionState.connected,
+        ticketPageIndex: 0,
+        selectedTicketIndex: 0,
+        claims: [previouslyLoaded],
+        claimPage: PageResult(
+          content: [failedBingo],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+          first: true,
+          last: true,
+        ),
+      );
+
+      expect(gameState.claimRecords, contains(previouslyLoaded));
+      expect(gameState.claimRecords, contains(failedBingo));
+    },
+  );
+
+  test('a fresh claim response wins over the stale snapshot copy', () {
+    final staleAutomatic = _claim(
+      id: 10,
+      ticketId: 101,
+      sessionId: 42,
+      playerInitiated: false,
+    );
+    final freshPlayerClaim = _claim(
+      id: 10,
+      ticketId: 101,
+      sessionId: 42,
+      playerInitiated: true,
+    );
+    final gameState = LiveGameState(
+      isLoading: false,
+      connectionState: LiveGameConnectionState.connected,
+      ticketPageIndex: 0,
+      selectedTicketIndex: 0,
+      claims: [freshPlayerClaim],
+      claimPage: PageResult(
+        content: [staleAutomatic],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+
+    expect(gameState.claimRecords, [freshPlayerClaim]);
+  });
 
   test(
     'refreshes every owned ticket when an OPEN session page is incomplete',
@@ -227,7 +301,12 @@ void main() {
   test(
     'loads automatic claims across pages and refreshes approval outcomes',
     () async {
-      final targetClaim = _claim(id: 21, ticketId: 101, sessionId: 42);
+      final targetClaim = _claim(
+        id: 21,
+        ticketId: 101,
+        sessionId: 42,
+        playerInitiated: false,
+      );
       final repo = _FakeRepo()..ownedTickets.add(_ticket());
       repo.knownClaims.addAll([
         for (var index = 0; index < 20; index++)
@@ -256,7 +335,7 @@ void main() {
       expect(repo.claimPages, contains(1));
       expect(controller.state.claimPage?.content, hasLength(20));
       expect(controller.state.claims, hasLength(21));
-      expect(controller.selectedClaimAlreadySubmitted, isTrue);
+      expect(controller.selectedClaimAlreadySubmitted, isFalse);
       expect(controller.selectedClaim?.status, 'PENDING_REVIEW');
 
       repo.knownClaims[20] = _claim(
@@ -265,6 +344,7 @@ void main() {
         sessionId: 42,
         status: 'APPROVED',
         prizeStatus: 'SETTLED',
+        playerInitiated: false,
       );
       await controller.refreshClaims();
       expect(controller.selectedClaim?.status, 'APPROVED');
@@ -275,10 +355,11 @@ void main() {
         ticketId: 101,
         sessionId: 42,
         status: 'REJECTED',
+        playerInitiated: false,
       );
       await controller.refreshClaims();
       expect(controller.selectedClaim?.status, 'REJECTED');
-      expect(controller.selectedClaimAlreadySubmitted, isTrue);
+      expect(controller.selectedClaimAlreadySubmitted, isFalse);
     },
   );
 

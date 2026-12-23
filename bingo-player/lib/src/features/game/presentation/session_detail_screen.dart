@@ -43,6 +43,7 @@ class SessionDetailScreen extends ConsumerStatefulWidget {
 
 class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     with WidgetsBindingObserver {
+  bool _pregameSummaryExpanded = true;
   final Set<String> _celebratedWins = {};
   ValueChanged<bool>? _activeGameVisibilityChanged;
   bool? _lastActiveGameVisibility;
@@ -104,7 +105,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     );
     final state = ref.read(liveGameControllerProvider(widget.session.id));
     final session = state.session ?? widget.session;
-    if (session.state != 'STARTED' && session.state != 'DRAWING') return;
+    final sessionStatus = session.state.toUpperCase();
+    if (sessionStatus != 'STARTED' && sessionStatus != 'DRAWING') return;
     final matchingTickets = state.allTickets.where(
       (item) => item.id == ticketId,
     );
@@ -138,7 +140,20 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     if (pattern == null || !mounted) return;
     controller.selectClaimPattern(pattern);
     final claim = await controller.submitSelectedWinClaim();
-    if (!mounted || claim == null || claim.serverValidationPassed) return;
+    if (!mounted) return;
+    if (claim == null) {
+      final current = ref.read(liveGameControllerProvider(widget.session.id));
+      final message =
+          current.apiError?.userMessage(AppLocalizations.of(context)!) ??
+          current.errorMessage;
+      if (message != null && message.isNotEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+      return;
+    }
+    if (claim.serverValidationPassed) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -812,6 +827,11 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                           controller: controller,
                           localizations: localizations,
                           purchasesEnabled: purchasesEnabled,
+                          compactExpanded: _pregameSummaryExpanded,
+                          onToggleCompact: () => setState(() {
+                            _pregameSummaryExpanded =
+                                !_pregameSummaryExpanded;
+                          }),
                         ),
                       if (!isPreGame)
                         LiveCallPanel(
@@ -851,6 +871,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         controller: controller,
                         localizations: localizations,
                         showAllTickets: isPreGame,
+                        showLiveTicketGrid: isActiveGame,
                         showBingoButtons: true,
                         onSubmitTicketBingo: _submitTicketBingo,
                       ),
@@ -1715,6 +1736,8 @@ class _RuleMetric extends StatelessWidget {
 class _SessionSummaryCard extends ConsumerWidget {
   const _SessionSummaryCard({
     this.compact = false,
+    this.compactExpanded = true,
+    this.onToggleCompact,
     required this.session,
     required this.state,
     required this.controller,
@@ -1723,6 +1746,8 @@ class _SessionSummaryCard extends ConsumerWidget {
   });
 
   final bool compact;
+  final bool compactExpanded;
+  final VoidCallback? onToggleCompact;
   final GameSession session;
   final LiveGameState state;
   final LiveGameController controller;
@@ -1851,51 +1876,72 @@ class _SessionSummaryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(playerPreferencesProvider);
     final ownedTicketCount = state.ticketPage?.totalElements ?? 0;
-    final purchaseAction = session.state == 'OPEN'
-        ? FilledButton.icon(
-            key: const ValueKey('buy-ticket-button'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(54),
-              textStyle: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            onPressed: state.isPurchasingTicket
-                ? null
-                : () {
-                    if (!purchasesEnabled) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            localizations.ticketPurchaseDisabledBody,
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-                    if (state.purchaseOutcomeUncertain) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(localizations.purchaseUnknownOutcome),
-                        ),
-                      );
-                      return;
-                    }
-                    _confirmPurchase(context, ref);
-                  },
-            icon: state.isPurchasingTicket
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.confirmation_number_outlined),
-            label: Text(
-              ownedTicketCount > 0
-                  ? localizations.buyMoreTicketsButton
-                  : localizations.purchaseTicket,
-            ),
-          )
+    final purchaseAction = session.state.toUpperCase() == 'OPEN'
+        ? session.availableSeats == 0
+              ? Container(
+                  key: const ValueKey('tickets-sold-out-message'),
+                  width: double.infinity,
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    localizations.ticketsSoldOutTitle,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              : FilledButton.icon(
+                  key: const ValueKey('buy-ticket-button'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(54),
+                    textStyle: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: state.isPurchasingTicket
+                      ? null
+                      : () {
+                          if (!purchasesEnabled) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  localizations.ticketPurchaseDisabledBody,
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          if (state.purchaseOutcomeUncertain) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  localizations.purchaseUnknownOutcome,
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          _confirmPurchase(context, ref);
+                        },
+                  icon: state.isPurchasingTicket
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.confirmation_number_outlined),
+                  label: Text(
+                    ownedTicketCount > 0
+                        ? localizations.buyMoreTicketsButton
+                        : localizations.purchaseTicket,
+                  ),
+                )
         : const SizedBox.shrink();
     void openRules() {
       showModalBottomSheet<void>(
@@ -1925,9 +1971,6 @@ class _SessionSummaryCard extends ConsumerWidget {
                     ),
                     Text(
                       '${localizations.drawCountLabel}: ${state.draws.length}',
-                    ),
-                    Text(
-                      '${localizations.roomCapacityLabel}: ${session.sessionCapacity}',
                     ),
                     Text(
                       localizations.playingCardsCount(
@@ -1965,9 +2008,26 @@ class _SessionSummaryCard extends ConsumerWidget {
           );
     if (compact && !state.purchaseOutcomeUncertain) {
       final theme = Theme.of(context);
+      final maxPrize = session.configuredPrizes.fold<num>(
+        0,
+        (total, prize) => total + prize.amount,
+      );
+      final maxPrizeAmount = session.configuredPrizes.isEmpty
+          ? '—'
+          : formatCurrencyAmount(
+              maxPrize,
+              null,
+              localizations.localeName,
+              minimumFractionDigits: 2,
+            );
+      final patternText = session.configuredPatterns.isEmpty
+          ? '—'
+          : session.configuredPatterns
+                .map((pattern) => _patternLabel(localizations, pattern))
+                .join(' · ');
       return SectionCard(
         key: const ValueKey('compact-session-summary'),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -1976,40 +2036,118 @@ class _SessionSummaryCard extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    session.sessionName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  session.state,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
                     '${localizations.myTicketsTitle}: $ownedTicketCount',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyLarge,
+                    style: theme.textTheme.titleMedium,
                   ),
                 ),
-                rulesAction,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2F4E7),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    session.state.toUpperCase(),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: const Color(0xFF16843B),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('toggle-pregame-summary'),
+                  tooltip: compactExpanded
+                      ? localizations.hidePregameSummary
+                      : localizations.showPregameSummary,
+                  onPressed: compact ? onToggleCompact : null,
+                  icon: Icon(
+                    compactExpanded ? Icons.expand_less : Icons.expand_more,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 10),
+            if (compactExpanded) ...[
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        localizations.maxPrizeLabel,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                maxPrizeAmount,
+                                style: theme.textTheme.headlineMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            session.currency,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 76,
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  color: theme.colorScheme.outlineVariant,
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        localizations.winningPatternLabel,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        patternText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
             SizedBox(width: double.infinity, child: purchaseAction),
+            ],
           ],
         ),
       );
@@ -2057,10 +2195,6 @@ class _SessionSummaryCard extends ConsumerWidget {
               _InfoChip(
                 label: localizations.drawCountLabel,
                 value: state.draws.length.toString(),
-              ),
-              _InfoChip(
-                label: localizations.roomCapacityLabel,
-                value: session.sessionCapacity.toString(),
               ),
             ],
           ),
@@ -2197,9 +2331,11 @@ class _TicketsCard extends ConsumerWidget {
     required this.onSubmitTicketBingo,
     required this.showBingoButtons,
     this.showAllTickets = false,
+    this.showLiveTicketGrid = false,
   });
 
   final bool showAllTickets;
+  final bool showLiveTicketGrid;
   final LiveGameState state;
   final LiveGameController controller;
   final AppLocalizations localizations;
@@ -2226,6 +2362,7 @@ class _TicketsCard extends ConsumerWidget {
       for (var index = 0; index < orderedOwnedTickets.length; index++)
         orderedOwnedTickets[index].id: ticketOrdinalOffset + index + 1,
     };
+    final showTicketGrid = showAllTickets || showLiveTicketGrid;
     final boardTickets = showAllTickets
         ? _displayTickets(allTickets, state, preferences)
         : _visibleTickets(allTickets, preferences, state);
@@ -2251,8 +2388,8 @@ class _TicketsCard extends ConsumerWidget {
               title: localizations.selectMultipleCards,
               message: localizations.selectMultipleCardsDescription,
             )
-          else if (selectedTicket != null || showAllTickets) ...[
-            if (showAllTickets)
+          else if (selectedTicket != null || showTicketGrid) ...[
+            if (showTicketGrid)
               LayoutBuilder(
                 builder: (context, constraints) {
                   final preferredColumns = boardTickets.length == 1
@@ -2777,7 +2914,10 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                 decoration: BoxDecoration(
                   color: colors.surface,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.outlineVariant),
+                  border: Border.all(
+                    color: colors.outline.withValues(alpha: .5),
+                    width: 1,
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
@@ -3212,7 +3352,10 @@ class _CompletedWinningTicketGrid extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.outlineVariant),
+          border: Border.all(
+            color: colors.outline.withValues(alpha: .5),
+            width: 1,
+          ),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) => GridView.builder(

@@ -1292,14 +1292,6 @@ public class BingoGameService {
             throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
                     "The game has closed and its claim windows are finalized");
         }
-        boolean patternFinalized = acceptedClaims.stream().anyMatch(claim -> claim.isPlayerInitiated()
-                && claim.getClaimedPattern() == pattern && isClaimWindowFinalized(claim, session));
-        if (patternFinalized) {
-            throw new ConflictException("WIN_ALREADY_CLAIMED", "This prize claim window has already closed");
-        }
-        if (isCurrentDrawClaimWindowClosed(session)) {
-            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED", "The claim window for the current ball has closed");
-        }
         List<Integer> calledNumbers = currentCalledNumbers(session.getId());
         BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
         boolean matchesPattern = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
@@ -1314,17 +1306,10 @@ public class BingoGameService {
             winClaimRepository.save(invalidClaim);
             return toWinClaimResponse(invalidClaim);
         }
-        if (eligible.sequence() == 0 || eligible.sequence() > currentSequence
-                || !eligible.ticketIds().contains(ticketId)) {
-            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
-                    "Another ticket completed this pattern before the claim was submitted");
-        }
         int ticketWinningSequence = winners.winningSequence(ticket, pattern);
-        if (!session.isAllowMultipleWinnersPerPrize()
-                && ticketWinningSequence == eligible.sequence()
-                && !winners.winners(session.getId(), pattern, false).ticketIds().contains(ticketId)) {
-            throw new ConflictException("WIN_ALREADY_CLAIMED",
-                    "Only one ticket can claim when multiple winners are disabled");
+        if (ticketWinningSequence == 0 || ticketWinningSequence > currentSequence) {
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
+                    "This ticket has not completed the claimed pattern on a drawn number");
         }
         List<WinClaim> alreadyClaimed = acceptedClaims.stream()
                 .filter(WinClaim::isPlayerInitiated)
@@ -1344,7 +1329,12 @@ public class BingoGameService {
                         "A winner from another ball call has already claimed this prize");
             }
         }
-        WinClaim claim = persistWinClaim(session, ticket, player, pattern, operationId, eligible);
+        // A player's other ticket must not block this ticket from claiming its
+        // own valid pattern. Winner-count and tie rules are enforced below from
+        // already accepted player claims.
+        GameWinnerService.Winners ticketEligibility =
+                new GameWinnerService.Winners(ticketWinningSequence, List.of(ticketId));
+        WinClaim claim = persistWinClaim(session, ticket, player, pattern, operationId, ticketEligibility);
         claim.setPlayerInitiated(true);
         claim.setWinningDrawSequence(ticketWinningSequence);
         winClaimRepository.save(claim);
@@ -2581,8 +2571,10 @@ public class BingoGameService {
             if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
                 continue;
             }
-            GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern,
-                    session.isAllowMultipleWinnersPerPrize());
+            // Before a player claims, every ticket that has completed the
+            // pattern is a potential claimant. The multiple-winner setting is
+            // enforced when claims are submitted, not by hiding tickets here.
+            GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern, true);
             // Keep provisional winners visible only while the drawing is still open.
             // At ball 75, an unclaimed game closes with no winning ticket in its result.
             result.put(pattern, eligible.ticketIds());
