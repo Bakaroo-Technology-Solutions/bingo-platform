@@ -16,7 +16,7 @@ spring:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
   flyway:
     enabled: true
-    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/test}
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/production}
     baseline-on-migrate: false
     validate-on-migrate: true
     clean-disabled: true
