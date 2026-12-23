@@ -7,7 +7,6 @@ import org.junit.Test
 
 class GatewayConfigTest {
     private val config = GatewayConfig(
-        backendUrl = "https://gateway.example.test",
         deviceId = "gateway-test-01",
         credentialKeyId = "a".repeat(64),
         signingKeyAlias = "test-key",
@@ -84,17 +83,70 @@ class GatewayConfigTest {
     }
 
     @Test
-    fun qaAndProductionVariantsOnlyAcceptTheirPinnedHttpsBackend() {
-        if (BuildConfig.BACKEND_URL_LOCKED) {
-            assertTrue(AppContainer.isBackendUrlAllowed(BuildConfig.DEFAULT_BACKEND_URL))
-            assertTrue(AppContainer.isBackendUrlAllowed(BuildConfig.DEFAULT_BACKEND_URL + "/"))
-            assertFalse(AppContainer.isBackendUrlAllowed("https://attacker.example"))
-            assertFalse(AppContainer.isBackendUrlAllowed("http://${BuildConfig.DEFAULT_BACKEND_URL.removePrefix("https://")}"))
-            assertFalse(AppContainer.isBackendUrlAllowed("https://user@${BuildConfig.DEFAULT_BACKEND_URL.removePrefix("https://")}"))
-        } else {
-            assertTrue(AppContainer.isBackendUrlAllowed("https://dev-api.example.test"))
-            assertFalse(AppContainer.isBackendUrlAllowed("http://dev-api.example.test"))
+    fun gatewayConfigurationIsBoundToTheBuildEnvironment() {
+        assertTrue(config.configured)
+        assertFalse(config.copy(environmentId = "another-environment").configured)
+        assertFalse(config.copy(environmentConflict = true).configured)
+    }
+
+    @Test
+    fun backendProfileUsesOnlyTheSupportedEnvironmentEndpoint() {
+        when (GatewayEnvironment.id) {
+            "local" -> {
+                assertEquals("Local", GatewayEnvironment.name)
+                assertEquals("http://10.0.2.2:8080", GatewayEnvironment.backendBaseUrl)
+                assertTrue(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+            }
+            "development" -> {
+                assertEquals("Development", GatewayEnvironment.name)
+                assertEquals("https://api.test.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
+                assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+            }
+            "qa" -> {
+                assertEquals("QA", GatewayEnvironment.name)
+                assertEquals("https://api.test.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
+                assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+            }
+            "production" -> {
+                assertEquals("Production", GatewayEnvironment.name)
+                assertEquals("https://api.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
+                assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+            }
+            else -> throw AssertionError("Unsupported gateway profile: ${GatewayEnvironment.id}")
         }
+    }
+
+    @Test
+    fun persistedConfigurationMustMatchItsProfileAndLegacyEndpoint() {
+        assertTrue(
+            GatewayEnvironment.persistedConfigurationMatches(
+                GatewayEnvironment.id,
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
+        assertTrue(
+            GatewayEnvironment.persistedConfigurationMatches(
+                null,
+                GatewayEnvironment.backendBaseUrl + "/",
+            ),
+        )
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                "another-environment",
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                null,
+                if (GatewayEnvironment.id == "production") {
+                    "https://api.test.bingo.bakaroo.com"
+                } else {
+                    "https://api.bingo.bakaroo.com"
+                },
+            ),
+        )
+        assertFalse(GatewayEnvironment.persistedConfigurationMatches(null, null))
     }
 
     @Test

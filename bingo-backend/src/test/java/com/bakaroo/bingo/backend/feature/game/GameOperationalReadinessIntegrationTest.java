@@ -287,16 +287,26 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void automaticStartNeverStartsASessionWithNoTicketsEvenWhenMinimumSalesIsZero() {
         var policy = scheduledStartPolicy.current();
-        scheduledStartPolicy.update(new BingoUserPrincipal(admin),
-                new ScheduledSessionStartPolicyRequest(policy.gracePeriodMinutes(), 0,
-                        "Do not automatically start sessions without tickets", policy.version()),
-                UUID.randomUUID().toString());
-        Instant now = Instant.now();
-        jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
-                java.sql.Timestamp.from(now.minusSeconds(60)), session);
+        try {
+            scheduledStartPolicy.update(new BingoUserPrincipal(admin),
+                    new ScheduledSessionStartPolicyRequest(policy.gracePeriodMinutes(), 0,
+                            "Do not automatically start sessions without tickets", policy.version()),
+                    UUID.randomUUID().toString());
+            Instant now = Instant.now();
+            jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
+                    java.sql.Timestamp.from(now.minusSeconds(60)), session);
 
-        assertEquals(0, games.startDueScheduledSessions(now));
-        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
+            assertEquals(0, games.startDueScheduledSessions(now));
+            assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
+        } finally {
+            jdbc.update("""
+                    update scheduled_session_start_policy
+                    set grace_period_minutes = ?, minimum_ticket_sales_percentage = ?, version = ?,
+                        reason = ?, changed_by_user_id = null, changed_at = ?
+                    where id = 1
+                    """, policy.gracePeriodMinutes(), policy.minimumTicketSalesPercentage(),
+                    policy.version(), policy.reason(), java.sql.Timestamp.from(policy.changedAt()));
+        }
     }
 
     @Test

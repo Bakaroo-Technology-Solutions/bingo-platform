@@ -33,6 +33,7 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
       exclude: ['tests/e2e/**'],
       testTimeout: 20000,
+      maxWorkers: 3,
       coverage: {
         provider: 'v8',
         reporter: ['text', 'lcov'],

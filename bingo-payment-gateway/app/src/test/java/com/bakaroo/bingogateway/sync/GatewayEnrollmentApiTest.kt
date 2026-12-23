@@ -1,6 +1,7 @@
 package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.security.CryptoVault
+import com.bakaroo.bingogateway.GatewayEnvironment
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -9,7 +10,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,7 +37,7 @@ class GatewayEnrollmentApiTest {
             """{"deviceIdentifier":"$deviceId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":$receivingAccountId,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
         ) { request ->
             requestSeen.set(true)
-            assertEquals("https", request.url.scheme)
+            assertTrue(request.url.toString().startsWith("${GatewayEnvironment.backendBaseUrl}/"))
             assertEquals("/api/v1/payment-gateway/enrollments", request.url.encodedPath)
             assertEquals(null, request.header("Authorization"))
             val payload = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
@@ -45,7 +45,6 @@ class GatewayEnrollmentApiTest {
         }
 
         val result = GatewayEnrollmentApi(client).enroll(
-            "https://gateway.example.test",
             "single-use-test-token",
             "Test gateway",
             "0.1.0",
@@ -69,7 +68,6 @@ class GatewayEnrollmentApiTest {
 
         assertThrows(IllegalStateException::class.java) {
             GatewayEnrollmentApi(client).enroll(
-                "https://gateway.example.test",
                 "single-use-test-token",
                 "Test gateway",
                 "0.1.0",
@@ -79,14 +77,18 @@ class GatewayEnrollmentApiTest {
     }
 
     @Test
-    fun enrollmentRejectsInsecureBackendBeforeSendingInvitation() {
+    fun enrollmentUsesBuildProfileEndpointWithoutAcceptingAUserUrl() {
         val requestSeen = AtomicBoolean(false)
-        val api = GatewayEnrollmentApi(fakeClient("{}") { requestSeen.set(true) })
+        val api = GatewayEnrollmentApi(fakeClient(
+            """{"deviceIdentifier":"${UUID.randomUUID()}","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+        ) { request ->
+            requestSeen.set(true)
+            assertTrue(request.url.toString().startsWith("${GatewayEnvironment.backendBaseUrl}/"))
+        })
 
-        assertThrows(IllegalArgumentException::class.java) {
-            api.enroll("http://gateway.example.test", "synthetic-token", "Test gateway", "0.1.0", signingKey)
-        }
-        assertFalse(requestSeen.get())
+        api.enroll("synthetic-token", "Test gateway", "0.1.0", signingKey)
+
+        assertTrue(requestSeen.get())
     }
 
     private fun fakeClient(body: String, onRequest: (Request) -> Unit): OkHttpClient =

@@ -38,6 +38,7 @@ class CryptoVaultTest {
         val request = "POST\n/api/v1/payment-gateway/heartbeat\n1700000000000".toByteArray()
         try {
             assertTrue(vault.hasSigningKey(key.alias))
+            assertTrue(key.alias.startsWith("sunset-gateway-${com.bakaroo.bingogateway.BuildConfig.ENVIRONMENT_ID}-sign-v1-"))
             val publicKey = KeyFactory.getInstance("EC").generatePublic(
                 X509EncodedKeySpec(Base64.getDecoder().decode(key.publicKeyBase64)),
             )

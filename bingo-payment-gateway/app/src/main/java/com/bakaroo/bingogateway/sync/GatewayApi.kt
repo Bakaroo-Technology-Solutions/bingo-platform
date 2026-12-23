@@ -2,6 +2,7 @@ package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.GatewayConfig
 import com.bakaroo.bingogateway.AppContainer
+import com.bakaroo.bingogateway.GatewayEnvironment
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.data.PaymentEvent
 import com.bakaroo.bingogateway.security.CryptoVault
@@ -173,7 +174,7 @@ class GatewayApi(
         val body = json.toString().toByteArray(StandardCharsets.UTF_8)
         val keyId = config.credentialKeyId
         val requestBuilder = Request.Builder()
-            .url(config.backendUrl.trimEnd('/') + path)
+            .url(GatewayEnvironment.backendBaseUrl + path)
             .header("Accept", "application/json")
             .post(body.toRequestBody(jsonType))
         val canonical = canonicalRequest("POST", requestBuilder.build().url.encodedPath,

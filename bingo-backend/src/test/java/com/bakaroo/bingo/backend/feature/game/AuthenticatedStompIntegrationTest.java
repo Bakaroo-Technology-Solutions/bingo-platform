@@ -17,6 +17,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeSettlementPath;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
+import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameSessionStateChangedEvent;
@@ -94,6 +97,12 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
     BingoGameService bingoGameService;
 
     @Autowired
+    GameSessionRepository gameSessionRepository;
+
+    @Autowired
+    TicketRepository ticketRepository;
+
+    @Autowired
     GameLiveDrawService gameLiveDrawService;
 
     @Autowired
@@ -154,6 +163,13 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
                 session.id(),
                 new GameSessionStateUpdateRequest(GameSessionState.OPEN));
         sessionId = session.id();
+        Ticket ticket = new Ticket();
+        ticket.setSession(gameSessionRepository.findById(sessionId).orElseThrow());
+        ticket.setOwner(player);
+        ticket.setPublicTicketCode("STOMP-" + UUID.randomUUID().toString().substring(0, 12));
+        ticket.setOperationId(UUID.randomUUID().toString());
+        ticket.setGridJson("[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]");
+        ticketRepository.saveAndFlush(ticket);
         org.mockito.Mockito.when(winners.winners(
                 org.mockito.ArgumentMatchers.nullable(Long.class),
                 org.mockito.ArgumentMatchers.nullable(BingoPatternType.class),

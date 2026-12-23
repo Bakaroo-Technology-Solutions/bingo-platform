@@ -1,5 +1,6 @@
 package com.bakaroo.bingogateway.security
 
+import com.bakaroo.bingogateway.BuildConfig
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.nio.charset.StandardCharsets
@@ -57,7 +58,7 @@ class CryptoVault {
     }
 
     fun createSigningKey(): SigningKey {
-            val alias = "sunset-gateway-sign-v1-${UUID.randomUUID()}"
+            val alias = "sunset-gateway-${BuildConfig.ENVIRONMENT_ID}-sign-v1-${UUID.randomUUID()}"
             val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
             generator.initialize(
                 KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)

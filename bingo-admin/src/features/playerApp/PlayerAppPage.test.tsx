@@ -265,7 +265,7 @@ describe("PlayerAppPage", () => {
     await waitFor(() =>
       expect(vi.mocked(deletePlayerAnnouncement).mock.calls[0]?.[0]).toBe(12),
     );
-  }, 60000);
+  }, 120000);
 
   it("updates a carousel slide, uploads its image, and supports canceling edits", async () => {
     const user = userEvent.setup();

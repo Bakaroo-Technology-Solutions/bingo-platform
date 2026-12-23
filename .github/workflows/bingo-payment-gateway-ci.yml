@@ -47,15 +47,22 @@ jobs:
       - name: Run gateway unit tests and lint
         run: >-
           ./gradlew
+          :app:testLocalDebugUnitTest
           :app:testDevDebugUnitTest
           :app:testQaDebugUnitTest
           :app:testProdDebugUnitTest
+          :app:lintLocalDebug
           :app:lintDevDebug
           :app:lintQaDebug
           :app:lintProdDebug
 
-      - name: Build development and QA debug variants
-        run: ./gradlew :app:assembleDevDebug :app:assembleQaDebug
+      - name: Build local, development, QA, and production debug variants
+        run: >-
+          ./gradlew
+          :app:assembleLocalDebug
+          :app:assembleDevDebug
+          :app:assembleQaDebug
+          :app:assembleProdDebug
 
       - name: Upload test reports
         if: always()

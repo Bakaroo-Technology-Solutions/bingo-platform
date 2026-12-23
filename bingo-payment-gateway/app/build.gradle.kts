@@ -18,27 +18,39 @@ android {
     }
     flavorDimensions += "environment"
     productFlavors {
+        create("local") {
+            dimension = "environment"
+            applicationIdSuffix = ".local"
+            versionNameSuffix = "-local"
+            buildConfigField("String", "ENVIRONMENT_ID", "\"local\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Local\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "true")
+        }
         create("dev") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"development\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "false")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"development\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Development\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
         create("qa") {
             dimension = "environment"
             applicationIdSuffix = ".qa"
             versionNameSuffix = "-qa"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"qa\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"qa\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"QA\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
         create("prod") {
             dimension = "environment"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"production\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"production\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Production\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
     }
 
@@ -61,6 +73,13 @@ android {
     }
 
     gradle.taskGraph.whenReady {
+        val packagesLocalRelease = allTasks.any { task ->
+            task.name.endsWith("LocalRelease") &&
+                (task.name.startsWith("package") || task.name.startsWith("bundle"))
+        }
+        check(!packagesLocalRelease) {
+            "The local backend profile is debug-only and must not be packaged as a release APK"
+        }
         val packagesProductionRelease = allTasks.any { task ->
             task.name.endsWith("ProdRelease") &&
                 (task.name.startsWith("package") || task.name.startsWith("bundle"))

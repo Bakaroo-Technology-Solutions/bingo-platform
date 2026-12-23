@@ -22,7 +22,10 @@ import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.DrawEvent;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeSettlementPath;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import com.bakaroo.bingo.backend.feature.game.repository.DrawEventRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -105,6 +108,12 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
     DrawEventRepository drawEventRepository;
+
+    @Autowired
+    GameSessionRepository gameSessionRepository;
+
+    @Autowired
+    TicketRepository ticketRepository;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -257,6 +266,13 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
                         new BigDecimal("1.00"),
                         PrizeSettlementPath.PLAYER_WALLET))));
         bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.OPEN));
+        Ticket ticket = new Ticket();
+        ticket.setSession(gameSessionRepository.findById(session.id()).orElseThrow());
+        ticket.setOwner(admin);
+        ticket.setPublicTicketCode("DRAW-" + UUID.randomUUID().toString().substring(0, 12));
+        ticket.setOperationId(UUID.randomUUID().toString());
+        ticket.setGridJson("[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]");
+        ticketRepository.saveAndFlush(ticket);
         var started = bingoGameService.updateSessionState(
                 session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
         assertNotNull(started.startedAt());

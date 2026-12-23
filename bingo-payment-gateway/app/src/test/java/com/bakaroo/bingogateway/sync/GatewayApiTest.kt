@@ -2,6 +2,7 @@ package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.AppContainer
 import com.bakaroo.bingogateway.GatewayConfig
+import com.bakaroo.bingogateway.GatewayEnvironment
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.data.PaymentEvent
 import okhttp3.OkHttpClient
@@ -28,7 +29,6 @@ import java.util.concurrent.atomic.AtomicReference
 @Config(sdk = [35])
 class GatewayApiTest {
     private val config = GatewayConfig(
-        backendUrl = "https://gateway.example.test",
         deviceId = "gateway-test-01",
         credentialKeyId = "a".repeat(64),
         signingKeyAlias = "synthetic-test-key",
@@ -69,6 +69,7 @@ class GatewayApiTest {
         assertEquals(setOf("event-test-01"), api.upload(listOf(event to payload)).durablyAcceptedEventIds)
 
         val request = captured.get()
+        assertTrue(request.url.toString().startsWith("${GatewayEnvironment.backendBaseUrl}/"))
         assertEquals(null, request.header("Authorization"))
         assertEquals(config.deviceId, request.header("X-Gateway-Device-Id"))
         assertEquals(config.credentialKeyId, request.header("X-Gateway-Key-Id"))

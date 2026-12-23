@@ -9,16 +9,16 @@ import com.bakaroo.bingogateway.data.GatewayDatabase
 import com.bakaroo.bingogateway.security.CryptoVault
 import org.json.JSONObject
 import org.json.JSONArray
-import java.net.URI
 import java.util.Base64
 import java.time.ZoneId
 
 data class GatewayConfig(
-    val backendUrl: String,
     val deviceId: String,
     val credentialKeyId: String,
     val signingKeyAlias: String,
     val allowedSenderIds: Set<String>,
+    val environmentId: String = BuildConfig.ENVIRONMENT_ID,
+    val environmentConflict: Boolean = false,
     val credentialRevoked: Boolean = false,
     val paymentProvider: String? = null,
     val receivingBankAccountId: Long? = null,
@@ -32,7 +32,8 @@ data class GatewayConfig(
     val providerConfigurationVersion: Int = 0,
     val supportedParserVersions: Set<String> = emptySet(),
 ) {
-    val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
+    val configured get() = environmentId == BuildConfig.ENVIRONMENT_ID
+        && !environmentConflict
         && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
         && signingKeyAlias.isNotBlank()
         && !credentialRevoked
@@ -76,45 +77,59 @@ class AppContainer(context: Context) {
     private val pendingRotationKey = "encrypted_pending_rotation_v1"
     private val pendingEnrollmentKey = "encrypted_pending_enrollment_v1"
 
+    fun hasStoredConfig(): Boolean = preferences.contains(configKey)
+
     fun config(): GatewayConfig? = runCatching {
         val stored = preferences.getString(configKey, null) ?: return null
         JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(stored)), Charsets.UTF_8)).let {
+            val storedEnvironmentId = it.optString("environmentId").takeIf(String::isNotBlank)
+            val legacyBackendUrl = it.optString("url").takeIf(String::isNotBlank)
+            val environmentConflict = !GatewayEnvironment.persistedConfigurationMatches(
+                storedEnvironmentId,
+                legacyBackendUrl,
+            )
             val keyAlias = it.optString("signingKeyAlias")
-            if (keyAlias.isBlank() && it.optString("credential").isNotBlank()) {
-                preferences.edit { remove(configKey) }
-                recordDiagnostic("LEGACY_BEARER_CREDENTIAL_CLEARED")
-                return@let null
-            }
-            if (keyAlias.isBlank() && !it.optBoolean("credentialRevoked", false)) return@let null
+            val credentialRevoked = it.optBoolean("credentialRevoked", false)
+            val hasUnsupportedLegacyCredential =
+                keyAlias.isBlank() && it.optString("credential").isNotBlank()
+            if (keyAlias.isBlank() && !credentialRevoked
+                && !environmentConflict && !hasUnsupportedLegacyCredential) return@let null
             val storedSenders = it.optJSONArray("allowedSenderIds") ?: JSONArray()
             val senders = (0 until storedSenders.length())
                 .mapNotNull { index -> normalizeSender(storedSenders.optString(index)) }
                 .toSet()
             val loadedConfig = GatewayConfig(
-                it.getString("url"),
-                it.getString("deviceId"),
-                it.optString("credentialKeyId"),
-                keyAlias,
-                senders,
-                it.optBoolean("credentialRevoked", false),
-                it.optString("paymentProvider").takeIf(String::isNotBlank),
-                it.optLong("receivingBankAccountId").takeIf { accountId -> accountId > 0 },
-                if (it.isNull("authorizedSubscriptionId")) null
+                deviceId = it.getString("deviceId"),
+                credentialKeyId = it.optString("credentialKeyId"),
+                signingKeyAlias = keyAlias,
+                allowedSenderIds = senders,
+                environmentId = storedEnvironmentId
+                    ?: if (environmentConflict) "legacy" else BuildConfig.ENVIRONMENT_ID,
+                environmentConflict = environmentConflict,
+                credentialRevoked = credentialRevoked,
+                paymentProvider = it.optString("paymentProvider").takeIf(String::isNotBlank),
+                receivingBankAccountId = it.optLong("receivingBankAccountId")
+                    .takeIf { accountId -> accountId > 0 },
+                authorizedSubscriptionId = if (it.isNull("authorizedSubscriptionId")) null
                 else it.optLong("authorizedSubscriptionId", -1L)
                     .takeIf { subscriptionId -> subscriptionId >= 0 },
-                it.optBoolean("singleSimAuthorized", false),
-                it.optInt("assignmentVersion", 0),
-                it.optBoolean("providerEnabled", false),
-                it.optString("providerCurrency").takeIf(String::isNotBlank),
-                it.optString("providerTimezone").takeIf(String::isNotBlank),
-                it.optString("supportedParserVersion").takeIf(String::isNotBlank),
-                it.optInt("providerConfigurationVersion", 0),
-                it.optJSONArray("supportedParserVersions")?.let { versions ->
+                singleSimAuthorized = it.optBoolean("singleSimAuthorized", false),
+                assignmentVersion = it.optInt("assignmentVersion", 0),
+                providerEnabled = it.optBoolean("providerEnabled", false),
+                providerCurrency = it.optString("providerCurrency").takeIf(String::isNotBlank),
+                providerTimezone = it.optString("providerTimezone").takeIf(String::isNotBlank),
+                supportedParserVersion = it.optString("supportedParserVersion").takeIf(String::isNotBlank),
+                providerConfigurationVersion = it.optInt("providerConfigurationVersion", 0),
+                supportedParserVersions = it.optJSONArray("supportedParserVersions")?.let { versions ->
                     (0 until versions.length()).map { index -> versions.optString(index) }.toSet()
                 } ?: emptySet(),
             )
-            if (!isBackendUrlAllowed(loadedConfig.backendUrl)) {
+            if (environmentConflict) {
                 recordDiagnostic("BACKEND_ENVIRONMENT_MISMATCH")
+                return@let loadedConfig
+            }
+            if (hasUnsupportedLegacyCredential) {
+                recordDiagnostic("LEGACY_BEARER_CREDENTIAL_UNSUPPORTED")
                 return@let null
             }
             if (loadedConfig.signingKeyAlias.isNotBlank()
@@ -122,19 +137,18 @@ class AppContainer(context: Context) {
                 recordDiagnostic("SIGNING_KEY_UNAVAILABLE")
                 loadedConfig.copy(signingKeyAlias = "")
             } else {
+                if (storedEnvironmentId == null || legacyBackendUrl != null) {
+                    persistConfig(loadedConfig)
+                    recordDiagnostic("BACKEND_PROFILE_MIGRATED")
+                }
                 loadedConfig
             }
         }
     }.onFailure { recordDiagnostic("CONFIG_DECRYPTION_FAILED") }.getOrNull()
 
     fun saveConfig(config: GatewayConfig) {
-        val uri = URI(config.backendUrl.trim())
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
-            && uri.userInfo == null && uri.query == null && uri.fragment == null) {
-            "Backend URL must be a valid HTTPS URL"
-        }
-        require(isBackendUrlAllowed(uri.toString().trimEnd('/'))) {
-            "Backend URL does not match the ${BuildConfig.ENVIRONMENT_NAME} build environment"
+        require(config.environmentId == BuildConfig.ENVIRONMENT_ID && !config.environmentConflict) {
+            "Gateway credentials must belong to the current build environment"
         }
         require(config.deviceId.matches(Regex("[A-Za-z0-9._-]{3,80}"))) { "Invalid device identifier" }
         require(config.credentialKeyId.matches(Regex("[0-9a-f]{64}"))) { "A registered device key is required" }
@@ -153,7 +167,6 @@ class AppContainer(context: Context) {
         val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
         require(senders.size == config.allowedSenderIds.size) { "Invalid provider sender identifier" }
         persistConfig(config.copy(
-            backendUrl = uri.toString().trimEnd('/'),
             allowedSenderIds = senders,
             credentialRevoked = false,
         ))
@@ -384,7 +397,7 @@ class AppContainer(context: Context) {
     private fun persistConfig(config: GatewayConfig) {
         val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
         val json = JSONObject()
-            .put("url", config.backendUrl.trimEnd('/'))
+            .put("environmentId", config.environmentId)
             .put("deviceId", config.deviceId)
             .put("credentialKeyId", config.credentialKeyId)
             .put("signingKeyAlias", config.signingKeyAlias)
@@ -416,19 +429,6 @@ class AppContainer(context: Context) {
         }
 
         const val TELEBIRR_PARSER_VERSION = "telebirr-incoming-template-v3"
-
-        fun isBackendUrlAllowed(candidate: String): Boolean {
-            val normalized = runCatching {
-                val uri = URI(candidate.trim())
-                require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
-                require(uri.userInfo == null && uri.query == null && uri.fragment == null)
-                uri.toString().trimEnd('/')
-            }.getOrNull() ?: return false
-            return !BuildConfig.BACKEND_URL_LOCKED || normalized.equals(
-                BuildConfig.DEFAULT_BACKEND_URL,
-                ignoreCase = true,
-            )
-        }
 
         fun normalizeSender(sender: String?): String? =
             sender?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,32}")) }

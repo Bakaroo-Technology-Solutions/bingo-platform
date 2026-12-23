@@ -10,14 +10,25 @@ Installable development/QA debug builds are signed only with the local Android d
 
 ### Environment variants and release signing
 
-The `dev`, `qa`, and `prod` product flavors use separate Android application IDs for development and QA (`.dev` and `.qa` suffixes); production retains `com.bakaroo.bingogateway` for upgrades. QA is pinned to `https://api.test.bingo.bakaroo.com`; production is pinned to `https://api.bingo.bakaroo.com`. QA and production enrollment screens are read-only for the backend URL, and the app refuses to save a configuration for another host. Development defaults to the QA service and permits an HTTPS override for an approved development backend.
+The backend origin is compiled into each Android product flavor and is shared by enrollment, heartbeat, event ingestion, provider-configuration synchronization, credential rotation, and retry. There is no runtime URL override or editable backend URL.
+
+| Flavor | Displayed environment | Application ID | Backend origin | Cleartext |
+| --- | --- | --- | --- | --- |
+| `local` | Local | `com.bakaroo.bingogateway.local` | `http://10.0.2.2:8080` | Local debug variant only |
+| `dev` | Development | `com.bakaroo.bingogateway.dev` | `https://api.test.bingo.bakaroo.com` | No |
+| `qa` | QA | `com.bakaroo.bingogateway.qa` | `https://api.test.bingo.bakaroo.com` | No |
+| `prod` | Production | `com.bakaroo.bingogateway` | `https://api.bingo.bakaroo.com` | No |
+
+Development and QA currently share the configured test API origin; distinct flavor IDs and app data keep their device credentials isolated, but server-side separation requires the respective service configuration. The local flavor uses the Android emulator host alias and port 8080, matching `scripts/Start-BingoBackendLocal.ps1`. Local HTTP is enabled only by the local manifest overlay, and Local release packaging is prohibited. Remote flavors require HTTPS; redirects remain disabled.
+
+On upgrade, an older saved backend URL is used only to verify that the existing device configuration belongs to this flavor. A matching legacy configuration is migrated to the profile marker and the saved URL is discarded. A mismatch or unverifiable saved configuration pauses synchronization and prevents re-enrollment from the screen. Credentials and queued events are retained for authorized recovery; do not clear app data or install another environment build over an active installation to resolve a conflict. Newly generated signing-key aliases include the environment ID; existing aliases are retained so upgrades do not invalidate enrolled keys.
 
 Use Java 17, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 9.3.1). From this directory:
 
 ```powershell
-.\gradlew.bat :app:testDevDebugUnitTest :app:testQaDebugUnitTest :app:testProdDebugUnitTest
-.\gradlew.bat :app:lintDevDebug :app:lintQaDebug :app:lintProdDebug
-.\gradlew.bat :app:assembleDevDebug :app:assembleQaDebug
+.\gradlew.bat :app:testLocalDebugUnitTest :app:testDevDebugUnitTest :app:testQaDebugUnitTest :app:testProdDebugUnitTest
+.\gradlew.bat :app:lintLocalDebug :app:lintDevDebug :app:lintQaDebug :app:lintProdDebug
+.\gradlew.bat :app:assembleLocalDebug :app:assembleDevDebug :app:assembleQaDebug :app:assembleProdDebug
 ```
 
 Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. To create a company-signed production APK locally, first obtain the authorized company keystore through the approved secret-management process, store it outside the checkout, and set these process-scoped environment variables in the same terminal:
@@ -41,7 +52,7 @@ Use a company-owned, MDM-enrolled phone running Android 8.0/API 26 or later with
 1. Confirm that MDM/private app distribution supports this APK’s required `RECEIVE_SMS` permission. Android treats this permission as hard-restricted: an ordinary browser/download sideload may install the APK but still leave SMS reception unavailable. Have the managed installer allowlist the permission and the device policy grant it. Never make this app the default SMS app to work around policy.
 2. Install the organization-issued Telebirr SIM in the designated phone and confirm with the authorized account owner that it is the SIM receiving payments for the intended company Telebirr account. Record only the approved device/account assignment in Admin; do not put account secrets or PINs in the app.
 3. Obtain the QA APK only through the approved private QA distribution channel. Use QA with an isolated QA backend/account and synthetic events. Production APKs must be distributed privately by the release owner through the approved MDM channel after signature verification. Do not send APKs through public links or public stores.
-4. Open the gateway app, confirm the displayed build environment, then enter the single-use, short-lived invitation created by an active Admin. QA and production variants are pinned to their intended backend host. Confirm enrollment succeeds and a heartbeat appears in Admin before configuring payments.
+4. Open the gateway app, confirm the displayed build environment, then enter the single-use, short-lived invitation created by an active Admin. The app enrolls only with the backend pinned to that build. Confirm enrollment succeeds and a heartbeat appears in Admin before configuring payments.
 5. In Admin, assign provider `TELEBIRR`, the verified receiving account, and the authorized receiving SIM subscription ID. Use explicit single-SIM authorization only after confirming the handset has one SIM and the device configuration supports it. Never authorize single-SIM mode on multi-SIM hardware.
 6. Confirm the exact SMS originating sender identifier from sanitized, provider-approved evidence for the company’s Telebirr service. Configure it through Admin’s provider settings. Do not infer it from an unsanitized personal SMS, and do not treat the sender identifier as proof that a message is authentic.
 7. Validate parser compatibility with synthetic fixtures derived from a provider-approved sanitized template. Check a legitimate incoming-payment format, malformed amount/reference, outgoing transfer, fee/VAT/balance text, OTP, reversal, and unexpected sender. Do not paste a complete real SMS or personal identifiers into tickets, CI, logs, or documentation.
@@ -64,7 +75,7 @@ All functional QA uses synthetic messages and isolated QA accounts. Automatic pr
 
 ## Provisioning and backend contract
 
-An active Admin creates a ten-minute, single-use enrollment invitation for an active Telebirr receiving account through `POST /api/v1/admin/payment-gateway/enrollments`, including either an authorized SIM subscription ID or explicit single-SIM authorization. The invitation token is returned once and must be transferred only through the approved company provisioning channel. The app creates a P-256 signing key in Android Keystore and enrolls with `POST /api/v1/payment-gateway/enrollments`; the private key never leaves the phone. The server binds the resulting device to the account and versioned SIM assignment in the invitation. Admins can change that assignment through `POST /api/v1/admin/payment-gateway/devices/{deviceId}/assignment`; prior versions remain available for validating already-queued events. Do not paste player/Admin credentials or use a manually shared bearer secret. Configure TLS on the server with a publicly trusted or organization-managed certificate; cleartext HTTP and redirects are disabled.
+An active Admin creates a ten-minute, single-use enrollment invitation for an active Telebirr receiving account through `POST /api/v1/admin/payment-gateway/enrollments`, including either an authorized SIM subscription ID or explicit single-SIM authorization. The invitation token is returned once and must be transferred only through the approved company provisioning channel. The app creates a P-256 signing key in Android Keystore and enrolls with `POST /api/v1/payment-gateway/enrollments`; the private key never leaves the phone. The server binds the resulting device to the account and versioned SIM assignment in the invitation. Admins can change that assignment through `POST /api/v1/admin/payment-gateway/devices/{deviceId}/assignment`; prior versions remain available for validating already-queued events. Do not paste player/Admin credentials or use a manually shared bearer secret. Configure TLS on remote servers with a publicly trusted or organization-managed certificate; remote cleartext HTTP and redirects are disabled. The `localDebug` flavor alone permits HTTP to the explicitly configured emulator-host backend for local development.
 
 Device API calls use `X-Gateway-Device-Id`, `X-Gateway-Key-Id`, `X-Gateway-Timestamp`, `X-Gateway-Nonce`, and `X-Gateway-Signature` headers. The signature is ECDSA/SHA-256 over the method, encoded path, timestamp, nonce, key ID, and SHA-256 digest of the exact JSON request body. The backend enforces a five-minute clock window, single-use nonces, a 64 KiB request-body cap, batches of at most 50 events, and per-device/enrollment-attempt rate limits. Rotation is signed by the active key; the preceding key is accepted for a short five-minute recovery window so the client can safely retry if the rotation response is lost. Admins can list, suspend, reactivate, or revoke devices at `/api/v1/admin/payment-gateway/devices`. Health (`ONLINE`/`OFFLINE`) is derived separately from authorization status.
 
