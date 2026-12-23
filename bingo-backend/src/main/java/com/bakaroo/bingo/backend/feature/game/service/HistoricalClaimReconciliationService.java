@@ -169,7 +169,9 @@ public class HistoricalClaimReconciliationService {
             }
         }
 
-        List<WinClaim> sessionClaims = claims.findBySessionIdOrderByCreatedAtDesc(session.getId());
+        List<WinClaim> sessionClaims = claims.findBySessionIdOrderByCreatedAtDesc(session.getId()).stream()
+                .filter(claim -> claim.getStatus() != WinClaimStatus.DISQUALIFIED)
+                .toList();
         List<PrizeEntitlement> sessionEntitlements = entitlements.findBySessionId(session.getId());
         Map<String, Long> financialExceptions = new TreeMap<>(
                 settlementReconciliation.inspect(session.getId()).exceptions());

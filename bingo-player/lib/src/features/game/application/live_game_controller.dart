@@ -391,14 +391,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         pattern,
         _uuid.v4(),
       );
-      if (!claim.serverValidationPassed) {
-        state = state.copyWith(
-          errorMessage:
-              claim.serverValidationMessage ??
-              'The server could not verify this Bingo claim.',
-        );
-        return null;
-      }
       final currentPage = state.claimPage;
       final wasAlreadyPresent =
           currentPage?.content.any((existing) => existing.id == claim.id) ??
@@ -427,6 +419,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           first: currentPage?.first ?? true,
           last: currentPage?.last ?? true,
         ),
+        errorMessage: claim.serverValidationPassed
+            ? null
+            : claim.serverValidationMessage ??
+                  'This ticket was disqualified because it did not match a winning pattern.',
       );
       unawaited(_refreshAfterWinClaim(ticket.id));
       return claim;

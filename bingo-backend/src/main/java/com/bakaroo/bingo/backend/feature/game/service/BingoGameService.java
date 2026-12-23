@@ -794,7 +794,8 @@ public class BingoGameService {
                 throw new ConflictException("CLAIM_WINDOW_OPEN", "The claim window must expire before final settlement");
             }
             if (winClaimRepository.countBySessionIdAndStatus(sessionId, WinClaimStatus.PENDING_REVIEW) > 0
-                    || winClaimRepository.countBySessionIdAndStatus(sessionId, WinClaimStatus.FAILED_SERVER_VALIDATION) > 0) {
+                    || winClaimRepository.countBySessionIdAndStatusAndPlayerInitiatedFalse(
+                            sessionId, WinClaimStatus.FAILED_SERVER_VALIDATION) > 0) {
                 throw new ConflictException("SESSION_HAS_UNRESOLVED_OBLIGATIONS",
                         "Resolve pending or failed claims before settling the session");
             }
@@ -1259,6 +1260,9 @@ public class BingoGameService {
         if (!ticket.getOwner().getId().equals(player.getId())) {
             throw new AccessDeniedException("Players can only claim their own tickets");
         }
+        if (winClaimRepository.existsByTicketIdAndPlayerInitiatedTrueAndServerValidationPassedFalse(ticketId)) {
+            throw new ConflictException("TICKET_DISQUALIFIED", "This ticket was disqualified by an invalid Bingo claim");
+        }
         GameSession session = gameSessionRepository.findByIdForUpdate(ticket.getSession().getId())
                 .orElseThrow(() -> new NotFoundException("SESSION_NOT_FOUND", "Game session not found"));
         winClaimSessionValidator.validate(session.getState());
@@ -1296,8 +1300,20 @@ public class BingoGameService {
         if (isCurrentDrawClaimWindowClosed(session)) {
             throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED", "The claim window for the current ball has closed");
         }
+        List<Integer> calledNumbers = currentCalledNumbers(session.getId());
+        BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
+        boolean matchesPattern = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
+                pattern == BingoPatternType.BIG_Z && (session.getState() == GameSessionState.CLOSED
+                        || session.getState() == GameSessionState.SETTLED));
         GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern,
                 session.isAllowMultipleWinnersPerPrize());
+        if (!matchesPattern) {
+            WinClaim invalidClaim = persistWinClaim(session, ticket, player, pattern, operationId, eligible);
+            invalidClaim.setPlayerInitiated(true);
+            invalidClaim.setStatus(WinClaimStatus.DISQUALIFIED);
+            winClaimRepository.save(invalidClaim);
+            return toWinClaimResponse(invalidClaim);
+        }
         if (eligible.sequence() == 0 || eligible.sequence() > currentSequence
                 || !eligible.ticketIds().contains(ticketId)) {
             throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
@@ -1717,7 +1733,8 @@ public class BingoGameService {
             if (isAutomaticClaimProcessingIncomplete(session)
                     || !unclaimed.isEmpty()
                     || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.PENDING_REVIEW) > 0
-                    || winClaimRepository.countBySessionIdAndStatus(session.getId(), WinClaimStatus.FAILED_SERVER_VALIDATION) > 0
+                    || winClaimRepository.countBySessionIdAndStatusAndPlayerInitiatedFalse(
+                            session.getId(), WinClaimStatus.FAILED_SERVER_VALIDATION) > 0
                     || prizeEntitlementRepository.countBySessionIdAndStatus(session.getId(), PrizeEntitlementStatus.PENDING) > 0) {
                 stuckSessions++;
             }
@@ -2640,7 +2657,9 @@ public class BingoGameService {
                 ticket.getPublicTicketCode(), ticket.getOperationId(), readGrid(ticket.getGridJson()),
                 ticket.getPurchasedAt(), eligibility.entrySet().stream()
                         .filter(entry -> entry.getValue().contains(ticket.getId()))
-                        .map(java.util.Map.Entry::getKey).toList(), amounts, ticket.getSession().getCurrencySnapshot());
+                        .map(java.util.Map.Entry::getKey).toList(), amounts, ticket.getSession().getCurrencySnapshot(),
+                winClaimRepository.existsByTicketIdAndPlayerInitiatedTrueAndServerValidationPassedFalse(
+                        ticket.getId()));
     }
 
     private DrawEventResponse toDrawResponse(DrawEvent draw) {
@@ -2735,6 +2754,7 @@ public class BingoGameService {
 
     private String claimNextAction(WinClaim claim, PrizeEntitlement entitlement) {
         if (claim.getStatus() == WinClaimStatus.FAILED_SERVER_VALIDATION) return "CONTACT_SUPPORT";
+        if (claim.getStatus() == WinClaimStatus.DISQUALIFIED) return "PRIZE_VOIDED";
         if (claim.getStatus() == WinClaimStatus.EXPIRED || claim.getStatus() == WinClaimStatus.VOID) return "PRIZE_VOIDED";
         if (claim.getStatus() == WinClaimStatus.PENDING_REVIEW) return "WAIT_FOR_REVIEW";
         if (claim.getStatus() == WinClaimStatus.REJECTED) return "REVIEW_REJECTED";
