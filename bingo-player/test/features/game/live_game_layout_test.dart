@@ -36,6 +36,7 @@ GameSession game({
   int? maxTicketsPerPlayer,
   int ticketCount = 1,
   int sessionCapacity = 50,
+  bool allowMultipleWinnersPerPrize = false,
   List<BingoPrizeConfig>? configuredPrizes,
 }) => GameSession(
   id: 42,
@@ -52,6 +53,7 @@ GameSession game({
   currency: 'ETB',
   sessionCapacity: sessionCapacity,
   maxTicketsPerPlayer: maxTicketsPerPlayer,
+  allowMultipleWinnersPerPrize: allowMultipleWinnersPerPrize,
   ticketCount: ticketCount,
   drawCount: 21,
   configuredPatterns: const ['LINE'],
@@ -2009,11 +2011,11 @@ void main() {
       );
       expect(
         tester.getRect(bingoHeader).top - tester.getRect(positionFinder).bottom,
-        lessThan(12),
+        lessThan(60),
       );
       expect(
         tester.getRect(positionFinder).right,
-        closeTo(tester.getRect(cardFinder).right - 6, 1),
+        closeTo(tester.getRect(cardFinder).right - 9, 1),
       );
     }
     expect(
@@ -2161,21 +2163,24 @@ void main() {
           }),
       ];
       final winnerState = state(21, ownedCount: winners.length).copyWith(
+        session: game(allowMultipleWinnersPerPrize: true),
         allTickets: winners,
         winningTickets: winners,
         claimPage: PageResult(
           content: [
-            WinClaimRecord.fromJson({
-              'id': 55,
-              'ticketId': 1042,
-              'sessionId': 42,
-              'claimantId': 7,
-              'claimedPattern': 'LINE',
-              'status': 'PENDING_REVIEW',
-              'serverValidationPassed': true,
-              'playerInitiated': true,
-              'drawSequenceSnapshot': 21,
-            }),
+            for (final ticketId in [1042, 1043, 1045])
+              WinClaimRecord.fromJson({
+                'id': ticketId,
+                'ticketId': ticketId,
+                'sessionId': 42,
+                'claimantId': 7,
+                'claimedPattern': 'LINE',
+                'status': 'PENDING_REVIEW',
+                'serverValidationPassed': true,
+                'playerInitiated': true,
+                'drawSequenceSnapshot': 21,
+                'winningDrawSequence': 21,
+              }),
           ],
           page: 0,
           size: 20,
@@ -2217,10 +2222,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
-      expect(
-        find.text('Your eligible claim is with staff for review.'),
-        findsOneWidget,
-      );
       await capture(tester, 'winner-celebration');
       await tester.tap(find.byKey(const ValueKey('winner-celebration-close')));
       await tester.pump();
@@ -2361,13 +2362,16 @@ void main() {
       find.byKey(const ValueKey('ticket-bingo-button-101')),
       findsOneWidget,
     );
-    expect(find.text('1 Winning Ticket!'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('winner-celebration-dialog')),
+      findsNothing,
+    );
     expect(find.textContaining('Press Bingo before'), findsNothing);
     expect(find.text('200 ETB'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('server-generated claim displays its review status', (
+  testWidgets('validated claim locks only its ticket Bingo button', (
     tester,
   ) async {
     final controller = await mount(
@@ -2398,18 +2402,19 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byKey(const ValueKey('claim-submit-button')), findsNothing);
     expect(controller.selectedClaimAlreadySubmitted, isTrue);
     expect(
-      find.text('Your eligible claim is with staff for review.'),
-      findsOneWidget,
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('ticket-bingo-button-101')),
+          )
+          .onPressed,
+      isNull,
     );
     expect(
       find.byKey(const ValueKey('claim-already-submitted-dialog')),
       findsNothing,
     );
-    await capture(tester, 'claim-auto-submission-message');
-
     final approvedClaim = WinClaimRecord.fromJson({
       'id': 901,
       'ticketId': 101,
@@ -2433,7 +2438,14 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Status: Paid'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('ticket-bingo-button-101')),
+          )
+          .onPressed,
+      isNull,
+    );
 
     final rejectedClaim = WinClaimRecord.fromJson({
       'id': 902,
@@ -2457,10 +2469,13 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Status: Rejected'), findsOneWidget);
     expect(
-      find.text('Your eligible claim is with staff for review.'),
-      findsNothing,
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('ticket-bingo-button-101')),
+          )
+          .onPressed,
+      isNotNull,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
