@@ -285,7 +285,24 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void automaticStartNeverStartsASessionWithNoTicketsEvenWhenMinimumSalesIsZero() {
+        var policy = scheduledStartPolicy.current();
+        scheduledStartPolicy.update(new BingoUserPrincipal(admin),
+                new ScheduledSessionStartPolicyRequest(policy.gracePeriodMinutes(), 0,
+                        "Do not automatically start sessions without tickets", policy.version()),
+                UUID.randomUUID().toString());
+        Instant now = Instant.now();
+        jdbc.update("update bingo_sessions set scheduled_start_at=? where id=?",
+                java.sql.Timestamp.from(now.minusSeconds(60)), session);
+
+        assertEquals(0, games.startDueScheduledSessions(now));
+        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void belowThresholdSessionMovesToNextRoomCadenceAndCanStillBeStartedManually() {
+        buy(one);
         var roomEntity = rooms.findById(room).orElseThrow();
         roomEntity.setScheduleRule("HOURLY");
         rooms.saveAndFlush(roomEntity);
@@ -303,6 +320,16 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 new GameSessionStateUpdateRequest(GameSessionState.STARTED));
         assertEquals(GameSessionState.STARTED, manuallyStarted.state());
         assertTrue(manuallyStarted.startedAt().isBefore(deferred.getScheduledStartAt()));
+    }
+
+    @Test
+    void manualStartRejectsASessionWithoutSoldTickets() {
+        ConflictException error = assertThrows(ConflictException.class,
+                () -> games.updateSessionState(session,
+                        new GameSessionStateUpdateRequest(GameSessionState.STARTED)));
+
+        assertEquals("SESSION_NO_TICKETS_SOLD", error.getCode());
+        assertEquals(GameSessionState.OPEN, sessions.findById(session).orElseThrow().getState());
     }
 
     @Test void createSessionHonorsCapacityOverrideWithinRoomLimitAndUsesRoomCutoffDefault() {

@@ -116,7 +116,7 @@ public class AdminPaymentGatewayController {
 
     @GetMapping("/exceptions")
     public List<PaymentGatewayReviewCaseResponse> openExceptions() {
-        return exceptionReviewService.openCases();
+        return exceptionReviewService.listOpenCases();
     }
 
     @GetMapping("/overview")

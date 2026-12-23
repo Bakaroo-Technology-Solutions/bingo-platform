@@ -107,6 +107,13 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 Integer.class);
     }
 
+    @Test
+    void adminCanListPaymentGatewayExceptions() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/exceptions")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+    }
+
     @AfterEach
     void cleanUp() {
         if (admin == null) return;

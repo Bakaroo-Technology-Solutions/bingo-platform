@@ -1868,6 +1868,7 @@ export const adminUiTranslations = {
   "This game has ended. Drawing is closed.": "ይህ ጨዋታ ተጠናቋል። የቁጥር ጥሪ ተዘግቷል።",
   "Unable to load draw history. Refresh before making game decisions.": "የቁጥር ጥሪ ታሪክ መጫን አልተቻለም። የጨዋታ ውሳኔ ከማድረግዎ በፊት ያድሱ።",
   "Cancel this undrawn game and refund all sold tickets to players’ wallets? Original promotional funding returns to the promotional balance.": "ቁጥር ያልተጠራበትን ጨዋታ ሰርዘው የተሸጡ ቲኬቶችን ለተጫዋቾች ኪስ ቦርሳ ይመልሱ? የማስተዋወቂያ ገንዘብ ወደ ማስተዋወቂያ ቀሪ ሂሳብ ይመለሳል።",
+  "This game cannot be started because no tickets have been sold.": "ምንም ቲኬት ስላልተሸጠ ይህ ጨዋታ ሊጀመር አይችልም።",
   "Cannot start this session yet. Total ticket sales do not cover the configured prize pool, cost reserve, and required house margin; promotional balances do not count toward funding. Increase ticket sales or review the prize pool, cost reserve, and margin settings, then try again.": "ይህ ክፍለ ጊዜ ገና መጀመር አይችልም። ጠቅላላ የቲኬት ሽያጭ የተዋቀረውን የሽልማት ገንዳ፣ የክፍለ ጊዜ ወጪ ተቀማጭ እና የቤት ትርፍ ለመሸፈን በቂ አይደለም፤ የማስተዋወቂያ ቀሪ ሂሳቦች ለገንዘብ ሽፋን አይቆጠሩም። የቲኬት ሽያጭን ያሳድጉ ወይም የሽልማት ገንዳውን፣ የወጪ ተቀማጩን እና የትርፍ ቅንብሮችን ይከልሱ።",
   "Resolve pending claims and prize payments before settling this game.": "ይህን ጨዋታ ከማጠናቀቅዎ በፊት የሚጠበቁ ጥያቄዎችንና ሽልማት ክፍያዎችን ይፍቱ።",
   "Wait until the claim window closes before settling this game.": "ይህን ጨዋታ ከማጠናቀቅዎ በፊት የጥያቄ ማቅረቢያ ጊዜ እስኪዘጋ ይጠብቁ።",

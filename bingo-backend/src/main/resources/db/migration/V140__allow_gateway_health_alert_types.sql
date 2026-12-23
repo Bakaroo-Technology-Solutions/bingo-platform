@@ -7,10 +7,10 @@ ALTER TABLE payment_gateway_operational_alerts
             'EXTENDED_OFFLINE',
             'DEVICE_QUEUE_GROWING',
             'MESSAGE_DELIVERY_STALLED',
-            'SMS_PERMISSION_UNAVAILABLE',
-            'UNSUPPORTED_REVERSAL_MESSAGES',
             'PARSER_FAILURES',
             'PROCESSING_BACKLOG',
-            'MATCHING_FAILURES'
+            'MATCHING_FAILURES',
+            'SMS_PERMISSION_UNAVAILABLE',
+            'UNSUPPORTED_REVERSAL_MESSAGES'
         )
     );

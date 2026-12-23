@@ -87,6 +87,7 @@ const SAFE_MESSAGES = {
 } as const;
 
 const CODE_MESSAGES: Record<string, string> = {
+  SESSION_NO_TICKETS_SOLD: "This game cannot be started because no tickets have been sold.",
   SESSION_UNDERFUNDED: "Cannot start this session yet. Total ticket sales do not cover the configured prize pool, cost reserve, and required house margin; promotional balances do not count toward funding. Increase ticket sales or review the prize pool, cost reserve, and margin settings, then try again.",
   SESSION_HAS_UNRESOLVED_OBLIGATIONS: "Resolve pending claims and prize payments before settling this game.",
   SESSION_HAS_UNCLAIMED_WINS: "Automatic claim processing has not resolved every eligible winning ticket. Retry or investigate claim recovery before settling the session.",

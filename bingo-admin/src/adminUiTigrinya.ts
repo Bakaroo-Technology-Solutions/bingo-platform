@@ -385,6 +385,7 @@ export const adminUiTigrinya = {
   "Prize wallet credits are filtered by creation date.": "ክሬዲታት ሽልማት ብዕለት ምፍጣሮም ይጣርዩ።",
   "Prize credit": "ገንዘብ ሽልማት ኣብ ቦርሳ ምእታው",
   "Ticket refund": "ምምላስ ገንዘብ ቲኬት",
+  "This game cannot be started because no tickets have been sold.": "ምንም ቲኬት ስለዘይተሸይጠ እዚ ጸወታ ክጅምር ኣይክእልን።",
   "Cannot start this session yet. Total ticket sales do not cover the configured prize pool, cost reserve, and required house margin; promotional balances do not count toward funding. Increase ticket sales or review the prize pool, cost reserve, and margin settings, then try again.": "እዚ ክፍለ ግዜ ገና ክጅምር ኣይክእልን። ጠቕላላ ሽያጥ ቲኬት ነቲ ዝተወሰነ ገንዘብ ሽልማት፡ ተቐማጢ ወጻኢታት ክፍለ ግዜን ኣድላዪ ትርፊ ቤትን ኣይኣክልን፤ ቀሪ ሒሳብ ምልላይ ኣብ ሽያጥ ቲኬት ወይ ኣብ ስሌት ገንዘብ ክፍለ ግዜ ኣይቁጸርን። ሽያጥ ቲኬት ወስኽ ወይ ቅንብራት ገንዘብ ሽልማት፡ ተቐማጢ ወጻኢታትን ትርፊን ክለሳ።",
   "Record evidence that you verified the external transfer before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ፡ ወጻኢ ምትሕልላፍ ከም ዝረጋገጽካዮ ማስረጃ መዝግብ።",
   "Enter the external transfer reference before completing this withdrawal.": "እዚ ምውጻእ ቅድሚ ምዝዛሙ መወከሲ ወጻኢ ምትሕልላፍ ኣእቱ።",

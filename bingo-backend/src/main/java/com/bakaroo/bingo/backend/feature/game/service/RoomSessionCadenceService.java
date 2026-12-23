@@ -13,7 +13,6 @@ import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventS
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Optional;
@@ -22,8 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RoomSessionCadenceService {
-    private static final DateTimeFormatter SESSION_NAME_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z");
-
     private final BingoRoomRepository rooms;
     private final GameSessionRepository sessions;
     private final GamePolicyProperties policy;
@@ -125,11 +122,14 @@ public class RoomSessionCadenceService {
     }
 
     private String sessionName(BingoRoom room, Instant scheduled) {
-        String suffix = " - " + SESSION_NAME_TIME.format(scheduled.atZone(ZoneId.of(room.getTimezone())));
+        String cadence = Cadence.from(room.getScheduleRule())
+                .map(Cadence::displayName)
+                .orElse(room.getScheduleRule());
+        String prefix = cadence + " ";
         String roomName = room.getName();
-        int roomNameLength = Math.max(1, 120 - suffix.length());
+        int roomNameLength = Math.max(0, 120 - prefix.length());
         if (roomName.length() > roomNameLength) roomName = roomName.substring(0, roomNameLength);
-        return roomName + suffix;
+        return prefix + roomName;
     }
 
     private enum Cadence {
@@ -150,6 +150,11 @@ public class RoomSessionCadenceService {
         };
 
         abstract ZonedDateTime occurrence(ZonedDateTime anchor, int index);
+
+        String displayName() {
+            String value = name().toLowerCase(Locale.ROOT);
+            return Character.toUpperCase(value.charAt(0)) + value.substring(1);
+        }
 
         static Optional<Cadence> from(String value) {
             if (value == null) return Optional.empty();
