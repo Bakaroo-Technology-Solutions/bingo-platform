@@ -25,7 +25,6 @@ import 'package:bingo_player/src/features/game/data/game_api_provider.dart';
 import 'package:bingo_player/src/features/game/domain/live_game_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'package:bingo_player/src/features/game/domain/ticket_ranking.dart';
-import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
@@ -111,8 +110,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     );
     if (matchingTickets.isEmpty || matchingTickets.first.disqualified) return;
     final patterns = session.configuredPatterns;
-    if (patterns.isEmpty || !await controller.selectTicketById(ticketId))
+    if (patterns.isEmpty || !await controller.selectTicketById(ticketId)) {
       return;
+    }
 
     String? pattern;
     if (patterns.length == 1) {
@@ -1997,9 +1997,13 @@ class _SessionSummaryCard extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${localizations.myTicketsTitle}: $ownedTicketCount',
-                  style: theme.textTheme.bodyLarge,
+                Expanded(
+                  child: Text(
+                    '${localizations.myTicketsTitle}: $ownedTicketCount',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyLarge,
+                  ),
                 ),
                 rulesAction,
               ],
@@ -2662,6 +2666,9 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
           claim.serverValidationPassed &&
           (claim.status == 'PENDING_REVIEW' || claim.status == 'APPROVED'),
     );
+    final showWinningTrophy =
+        !isDisqualified &&
+        (ticket.eligibleClaimPatterns.isNotEmpty || hasValidatedClaim);
     final winningPatternCells = isCompletedGame && !isDisqualified
         ? {
             for (final pattern in ticket.confirmedPrizes.keys)
@@ -2812,7 +2819,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                if (hasValidatedClaim)
+                                if (showWinningTrophy)
                                   Icon(
                                     Icons.emoji_events,
                                     size: 16,
