@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.reporting.StableReportPageable;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
+import com.bakaroo.bingo.backend.common.exception.PersistedConflictException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
@@ -29,6 +30,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.WalletBalanceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletTransactionResponse;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
+import com.bakaroo.bingo.backend.feature.wallet.entity.DepositSubmissionMethod;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransaction;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
@@ -36,23 +38,20 @@ import com.bakaroo.bingo.backend.feature.wallet.payment.PaymentProvider;
 import com.bakaroo.bingo.backend.feature.wallet.repository.DepositClaimRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayPayerPhoneFingerprintService.Fingerprint;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.beans.factory.annotation.Value;
 
 @Service
 public class WalletService {
@@ -72,6 +71,11 @@ public class WalletService {
     private final WalletDepositPolicyService depositPolicyService;
     private final JdbcTemplate jdbc;
     private final NotificationEventService notificationEvents;
+    private final PaymentGatewayPayerPhoneFingerprintService phoneFingerprints;
+    private final PaymentGatewayClaimConflictRecorder claimConflictRecorder;
+    private final PaymentGatewayReferenceLockService referenceLocks;
+    private final ApplicationEventPublisher applicationEvents;
+    private final boolean simulationEnabled;
 
     public WalletService(WalletRepository walletRepository,
             WalletTransactionRepository walletTransactionRepository,
@@ -85,7 +89,12 @@ public class WalletService {
             DepositBankAccountService depositBankAccountService,
             WalletDepositPolicyService depositPolicyService,
             JdbcTemplate jdbc,
-            NotificationEventService notificationEvents) {
+            NotificationEventService notificationEvents,
+            PaymentGatewayPayerPhoneFingerprintService phoneFingerprints,
+            PaymentGatewayClaimConflictRecorder claimConflictRecorder,
+            PaymentGatewayReferenceLockService referenceLocks,
+            ApplicationEventPublisher applicationEvents,
+            @Value("${app.wallet.deposit-simulation-enabled:false}") boolean simulationEnabled) {
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.depositClaimRepository = depositClaimRepository;
@@ -99,6 +108,11 @@ public class WalletService {
         this.depositPolicyService = depositPolicyService;
         this.jdbc = jdbc;
         this.notificationEvents = notificationEvents;
+        this.phoneFingerprints = phoneFingerprints;
+        this.claimConflictRecorder = claimConflictRecorder;
+        this.referenceLocks = referenceLocks;
+        this.applicationEvents = applicationEvents;
+        this.simulationEnabled = simulationEnabled;
     }
 
     @Transactional
@@ -187,7 +201,7 @@ public class WalletService {
                 .map(DepositReportResponse::from);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = PersistedConflictException.class)
     public IdempotentResult<DepositClaimResponse> submitDeposit(BingoUserPrincipal principal,
             DepositClaimRequest request,
             String idempotencyKey) {
@@ -209,7 +223,7 @@ public class WalletService {
                     "Deposits require a configured 1:1 cash-to-credit conversion rate");
         }
         String normalizedReference = telebirrReferenceNormalizer.normalize(request.telebirrReference());
-        lockDepositReference(normalizedReference);
+        referenceLocks.lock(normalizedReference);
         String requestHash = requestHashService.hash("POST", "/api/v1/wallet/deposits", request);
         String operationId = UUID.randomUUID().toString();
 
@@ -226,8 +240,29 @@ public class WalletService {
                     if (request.receivingBankAccountId() != null) {
                         depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
                     }
-                    if (depositClaimRepository.existsByNormalizedTelebirrReference(normalizedReference)) {
-                        throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
+                    DepositClaim existingClaim = depositClaimRepository
+                            .findByNormalizedTelebirrReference(normalizedReference).orElse(null);
+                    Instant submittedAt = Instant.now();
+                    String payerPhoneNumber = request.payerPhoneNumber();
+                    if (payerPhoneNumber == null || payerPhoneNumber.isBlank()) {
+                        payerPhoneNumber = player.getNormalizedPhone();
+                    }
+                    Fingerprint payerFingerprint = phoneFingerprints.create(
+                            payerPhoneNumber, submittedAt);
+                    if (existingClaim != null) {
+                        boolean competing = !existingClaim.getPlayer().getId().equals(player.getId())
+                                || existingClaim.getSubmittedCashAmount().compareTo(submittedAmount) != 0
+                                || !existingClaim.getCurrency().equals(request.currency())
+                                || !java.util.Objects.equals(existingClaim.getReceivingBankAccountId(),
+                                        request.receivingBankAccountId())
+                                || !java.util.Objects.equals(existingClaim.getPayerPhoneFingerprint(),
+                                        payerFingerprint == null ? null : payerFingerprint.value());
+                        if (competing) {
+                            claimConflictRecorder.record(existingClaim.getId(), normalizedReference, player.getId(),
+                                    submittedAmount, request.currency(), request.receivingBankAccountId(),
+                                    payerFingerprint, operationId);
+                        }
+                        throw new PersistedConflictException("DUPLICATE_TELEBIRR_REFERENCE",
                                 "That telebirr reference has already been submitted");
                     }
 
@@ -243,9 +278,17 @@ public class WalletService {
                             creditAmount,
                             normalizedReference,
                             operationId,
-                            Instant.now(),
-                            request.receivingBankAccountId());
+                            submittedAt,
+                            request.receivingBankAccountId(),
+                            payerFingerprint == null ? null : payerFingerprint.value(),
+                            payerFingerprint == null ? null : payerFingerprint.keyId(),
+                            payerFingerprint == null ? null : payerFingerprint.expiresAt(),
+                            request.recipientAccountSuffix(),
+                            request.playerTransactionAt());
+                    claim.setSubmissionMethod(request.submissionMethod() == null
+                            ? DepositSubmissionMethod.MANUAL : request.submissionMethod());
                     claim = depositClaimRepository.save(claim);
+                    applicationEvents.publishEvent(new PaymentGatewayDepositSubmitted(claim.getId()));
 
                     notificationEvents.enqueueTemplated(new TemplatedNotificationEventRequest(
                             "deposit:" + claim.getId() + ":submitted", "DEPOSIT_SUBMITTED",
@@ -262,33 +305,6 @@ public class WalletService {
             }
             throw exception;
         }
-    }
-
-    private void lockDepositReference(String normalizedReference) {
-        String lockName;
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(normalizedReference.getBytes(StandardCharsets.UTF_8));
-            lockName = "deposit:" + HexFormat.of().formatHex(digest, 0, 28);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable for deposit reference locking", exception);
-        }
-
-        Integer acquired = jdbc.queryForObject("SELECT GET_LOCK(?, 30)", Integer.class, lockName);
-        if (!Integer.valueOf(1).equals(acquired)) {
-            throw new ConflictException("DEPOSIT_REFERENCE_BUSY",
-                    "Another deposit using this reference is still being processed");
-        }
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            jdbc.queryForObject("SELECT RELEASE_LOCK(?)", Integer.class, lockName);
-            throw new IllegalStateException("Deposit reference locking requires an active transaction");
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                jdbc.queryForObject("SELECT RELEASE_LOCK(?)", Integer.class, lockName);
-            }
-        });
     }
 
     private boolean isDuplicateTelebirrReference(Throwable failure) {
@@ -403,6 +419,7 @@ public class WalletService {
                 claim.getCalculatedCreditAmount(),
                 revealReference ? claim.getNormalizedTelebirrReference() : maskReference(claim.getNormalizedTelebirrReference()),
                 claim.getStatus().name(),
+                claim.getVerificationMode().name(),
                 claim.getSubmittedAt(),
                 claim.getReviewedBy() == null ? null : claim.getReviewedBy().getId(),
                 claim.getReviewedAt(),
@@ -415,6 +432,7 @@ public class WalletService {
                         where v.deposit_claim_id=? and v.outcome='MATCHED'
                         order by v.id desc limit 1
                         """, rs -> rs.next() ? rs.getLong(1) : null, claim.getId()),
+                hasSufficientVerificationEvidence(claim),
                 toPaymentInstructions(),
                 claim.getApprovalPaymentReference() == null
                         ? null
@@ -422,7 +440,65 @@ public class WalletService {
                                 : maskReference(claim.getApprovalPaymentReference()),
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
-                claim.getApprovalSubmittedAt());
+                claim.getApprovalSubmittedAt(),
+                paymentProgress(claim),
+                claim.getSubmissionMethod().name(),
+                claim.getRecipientAccountSuffix(),
+                claim.getPlayerTransactionAt());
+    }
+
+    private boolean hasSufficientVerificationEvidence(DepositClaim claim) {
+        if (claim.getReceivingBankAccountId() == null || claim.getVerifiedBy() == null || claim.getVerifiedAt() == null) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject("""
+                select count(*) from deposit_verification_attempts v
+                join deposit_bank_statement_entries s on s.id=v.statement_entry_id
+                join users verifier on verifier.id=v.reviewer_user_id and verifier.status='ACTIVE'
+                join user_roles role on role.user_id=verifier.id and role.role in ('SUPPORT','ADMIN')
+                where v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
+                  and v.outcome='MATCHED' and v.reviewer_user_id=? and s.settlement_state='SETTLED'
+                  and s.receiving_bank_account_id=? and s.transaction_reference=?
+                  and s.amount=? and s.currency=?
+                  and s.recorded_by_user_id<>v.reviewer_user_id
+                  and ((s.synthetic=false and s.source='BANK_STATEMENT_RECONCILIATION'
+                        and v.evidence_source='BANK_STATEMENT_RECONCILIATION')
+                    or (s.synthetic=true and ?=true and s.source='SYNTHETIC_QA_BANK_STATEMENT'
+                        and v.evidence_source='SYNTHETIC_QA_BANK_STATEMENT'))
+                  and not exists (select 1 from payment_gateway_events e
+                    where e.payment_provider='TELEBIRR' and e.receiving_bank_account_id=s.receiving_bank_account_id
+                      and e.normalized_transaction_reference=s.transaction_reference
+                      and e.event_kind='REVERSAL' and e.ingestion_status='ACCEPTED')
+                """, Integer.class, claim.getId(), claim.getVerifiedBy().getId(),
+                claim.getReceivingBankAccountId(), claim.getNormalizedTelebirrReference(),
+                claim.getSubmittedCashAmount(), claim.getCurrency(), simulationEnabled);
+        return count != null && count > 0;
+    }
+
+    private String paymentProgress(DepositClaim claim) {
+        if (claim.getStatus() != DepositClaimStatus.PENDING) {
+            return null;
+        }
+        return jdbc.queryForObject("""
+                select case
+                    when exists (
+                        select 1 from payment_gateway_exceptions
+                        where deposit_claim_id=? and status='OPEN'
+                    ) or exists (
+                        select 1 from deposit_payment_claim_conflicts
+                        where existing_deposit_claim_id=? and status='OPEN'
+                    ) then 'ADDITIONAL_REVIEW_REQUIRED'
+                    when exists (
+                        select 1 from deposit_payment_matches
+                        where deposit_claim_id=? and matching_result in ('EXACT', 'MANUAL_LINK')
+                    ) then 'PAYMENT_MATCHED'
+                    when exists (
+                        select 1 from deposit_payment_matches
+                        where deposit_claim_id=? and matching_result in ('MISMATCH', 'AMBIGUOUS')
+                    ) then 'ADDITIONAL_REVIEW_REQUIRED'
+                    else 'WAITING_FOR_PAYMENT'
+                end
+                """, String.class, claim.getId(), claim.getId(), claim.getId(), claim.getId());
     }
 
     private User requireFinanceViewer(BingoUserPrincipal principal) {

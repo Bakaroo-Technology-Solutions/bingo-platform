@@ -80,6 +80,19 @@ app:
   qa:
     synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
+  payment-gateway:
+    matching-recovery-enabled: ${APP_PAYMENT_GATEWAY_MATCHING_RECOVERY_ENABLED:true}
+    matching-poll-delay: ${APP_PAYMENT_GATEWAY_MATCHING_POLL_DELAY:5000}
+    matching-initial-delay: ${APP_PAYMENT_GATEWAY_MATCHING_INITIAL_DELAY:5000}
+    financial-reconciliation-enabled: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_ENABLED:true}
+    financial-reconciliation-delay: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_DELAY:86400000}
+    financial-reconciliation-initial-delay: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_INITIAL_DELAY:30000}
+    reconciliation-batch-size: ${APP_PAYMENT_GATEWAY_RECONCILIATION_BATCH_SIZE:25}
+    metrics-poll-delay: ${APP_PAYMENT_GATEWAY_METRICS_POLL_DELAY:15000}
+    payer-phone-fingerprint:
+      key-id: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_KEY_ID:v1}
+      secret: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_SECRET:}
+      retention-days: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_RETENTION_DAYS:30}
   jobs:
     enabled: ${APP_JOBS_ENABLED:true}
     live-draw-sweep-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_DELAY:1000}

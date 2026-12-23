@@ -22,10 +22,20 @@ void main() {
     tester,
   ) async {
     final repository = _DepositRepository();
+    var depositReads = 0;
     _setTestViewport(tester);
-    await tester.pumpWidget(_app(repository));
+    await tester.pumpWidget(
+      _app(
+        repository,
+        depositPage: (page) {
+          depositReads++;
+          return _emptyPage<DepositClaim>(page);
+        },
+      ),
+    );
     await tester.pumpAndSettle();
     final initialBalanceReads = repository.balanceCalls;
+    final initialDepositReads = depositReads;
     final container = ProviderScope.containerOf(
       tester.element(find.byType(WalletScreen)),
     );
@@ -48,47 +58,341 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.balanceCalls, greaterThan(initialBalanceReads));
+    expect(depositReads, greaterThan(initialDepositReads));
   });
 
-  testWidgets('shows deposit steps without the player phone number', (
+  testWidgets(
+    'shows matched and approved deposits as distinct lifecycle states',
+    (tester) async {
+      final repository = _DepositRepository();
+      final matched = DepositClaim(
+        id: 1,
+        operationId: 'deposit-matched',
+        playerId: 7,
+        submittedCashAmount: 25,
+        currency: 'ETB',
+        conversionRateSnapshot: 1,
+        calculatedCreditAmount: 25,
+        normalizedTelebirrReference: 'AB••23',
+        status: 'PENDING',
+        verificationMode: 'SMS_ASSISTED',
+        submittedAt: DateTime.utc(2026, 12, 20, 12),
+      );
+      final approved = DepositClaim(
+        id: 2,
+        operationId: 'deposit-approved',
+        playerId: 7,
+        submittedCashAmount: 50,
+        currency: 'ETB',
+        conversionRateSnapshot: 1,
+        calculatedCreditAmount: 50,
+        normalizedTelebirrReference: 'CD••45',
+        status: 'APPROVED',
+        submittedAt: DateTime.utc(2026, 12, 20, 13),
+      );
+      _setTestViewport(tester);
+      await tester.pumpWidget(
+        _app(
+          repository,
+          depositPage: (page) => PageResult(
+            content: [matched, approved],
+            page: page,
+            size: 10,
+            totalElements: 2,
+            totalPages: 1,
+            first: true,
+            last: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final localizations = AppLocalizations.of(
+        tester.element(find.byType(WalletScreen)),
+      )!;
+
+      expect(
+        find.text(localizations.depositStatusPaymentMatched),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(localizations.depositStatusMatchedDescription),
+        findsOneWidget,
+      );
+      expect(find.text(localizations.depositStatusApproved), findsOneWidget);
+      expect(
+        find.textContaining(localizations.depositStatusApprovedDescription),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(localizations.refresh), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'shows deposit instructions and offers SMS or manual deposit entry',
+    (tester) async {
+      final repository = _DepositRepository()
+        ..receivingAccounts = const [
+          DepositReceivingAccount(
+            id: 21,
+            bankName: 'Telebirr',
+            accountNumber: '0914708903',
+            accountHolderName: 'Ephrem Tesfaye',
+            currency: 'ETB',
+          ),
+          DepositReceivingAccount(
+            id: 22,
+            bankName: 'Other bank',
+            accountNumber: '1234567890',
+            accountHolderName: 'Not shown',
+            currency: 'ETB',
+          ),
+        ];
+      final copiedNumbers = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedNumbers.add(
+              (call.arguments as Map<dynamic, dynamic>)['text'] as String,
+            );
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Bingo 10:20 Deposit'), findsNothing);
+      expect(find.text('Pay with Telebirr'), findsOneWidget);
+      expect(find.text('Submit Payment Details'), findsOneWidget);
+      expect(find.text('Your phone number'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('deposit-phone-number-field')),
+        findsNothing,
+      );
+      expect(find.text('Paste Telebirr SMS'), findsOneWidget);
+      expect(find.text('Enter manually'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('deposit-payer-phone-field')),
+        findsNothing,
+      );
+      expect(find.text('Submit Deposit'), findsOneWidget);
+      expect(find.text('0914708903 (Ephrem)'), findsOneWidget);
+      expect(find.text('1234567890 (Not)'), findsNothing);
+      await tester.tap(find.byTooltip('Copy phone number'));
+      await tester.pumpAndSettle();
+
+      expect(copiedNumbers, ['0914708903']);
+      expect(find.text('Telebirr number copied.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'selects a receiving account and submits only the amount and reference',
+    (tester) async {
+      final repository = _DepositRepository()
+        ..receivingAccounts = const [
+          DepositReceivingAccount(
+            id: 21,
+            bankName: 'Telebirr',
+            accountNumber: '0914708903',
+            accountHolderName: 'Ephrem Tesfaye',
+            currency: 'ETB',
+          ),
+          DepositReceivingAccount(
+            id: 22,
+            bankName: 'Telebirr',
+            accountNumber: '0914708904',
+            accountHolderName: 'Marta Ali',
+            currency: 'ETB',
+          ),
+        ];
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('deposit-account-selector-null')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('0914708904 (Marta)').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-amount-field')),
+        '5.25',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-reference-field')),
+        'TBR-SELECTED',
+      );
+      final submit = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      expect(repository.calls, 1);
+      expect(repository.requests.single.receivingBankAccountId, 22);
+      expect(repository.requests.single.payerPhoneNumber, isNull);
+      expect(
+        repository.requests.single.toJson().containsKey('payerPhoneNumber'),
+        isFalse,
+      );
+      expect(repository.requests.single.recipientAccountSuffix, isNull);
+      expect(repository.requests.single.playerTransactionAt, isNull);
+      expect(repository.requests.single.submissionMethod, 'MANUAL');
+    },
+  );
+
+  testWidgets(
+    'submits parsed recipient suffix and provider time as support data',
+    (tester) async {
+      final repository = _DepositRepository();
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-sms-paste-area')),
+        '''
+You have transferred ETB 25.00 to Sunset Bingo
+(2519****8903) on 01/01/2026 10:20:30. Your transaction number is TBR-SUPPORT-123.
+''',
+      );
+      final extract = find.byKey(const ValueKey('deposit-sms-extract-button'));
+      await tester.ensureVisible(extract);
+      await tester.tap(extract);
+      await tester.pumpAndSettle();
+
+      final submit = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      final request = repository.requests.single;
+      expect(request.submittedCashAmount, 25);
+      expect(request.telebirrReference, 'TBR-SUPPORT-123');
+      expect(request.recipientAccountSuffix, '8903');
+      expect(request.playerTransactionAt, DateTime.utc(2026, 1, 1, 7, 20, 30));
+      expect(request.submissionMethod, 'SMS_PASTE');
+      expect(
+        request.toJson().values,
+        isNot(contains(contains('Sunset Bingo'))),
+      );
+    },
+  );
+
+  testWidgets(
+    'extracts pasted SMS fields, clears the message, and treats edits as manual claims',
+    (tester) async {
+      final repository = _DepositRepository();
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+
+      const sms = '''
+Dear Sender Name
+You have transferred ETB 25.00 to Sunset Bingo (0914708903) on 01/01/2026 10:20:30. Your transaction number is TBR-123-ABC.
+The service fee is ETB 1.00 and 15% VAT on the service fee is ETB 0.15.
+Your current E-Money Account balance is ETB 500.00.
+To download your payment information please click this link : https://example.invalid/receipt
+Thank you for using telebirr
+Ethio telecom
+''';
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-sms-paste-area')),
+        sms,
+      );
+      final extract = find.byKey(const ValueKey('deposit-sms-extract-button'));
+      await tester.ensureVisible(extract);
+      await tester.tap(extract);
+      await tester.pumpAndSettle();
+
+      final smsInput = tester.widget<TextField>(
+        find.byKey(const ValueKey('deposit-sms-paste-area')),
+      );
+      expect(smsInput.controller!.text, isEmpty);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('deposit-amount-field')),
+            )
+            .controller!
+            .text,
+        '25.00',
+      );
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('deposit-reference-field')),
+            )
+            .controller!
+            .text,
+        'TBR-123-ABC',
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-amount-field')),
+        '30.00',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-reference-field')),
+        'TBR-MANUAL',
+      );
+      final localizations = AppLocalizations.of(
+        tester.element(find.byType(DepositSubmissionScreen)),
+      )!;
+      expect(find.text(localizations.depositSmsEditedManual), findsOneWidget);
+
+      final submit = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      expect(repository.calls, 1);
+      expect(repository.requests.single.submittedCashAmount, 30);
+      expect(repository.requests.single.telebirrReference, 'TBR-MANUAL');
+      expect(repository.requests.single.submissionMethod, 'MANUAL');
+      expect(
+        repository.requests.single.toJson().containsKey('payerPhoneNumber'),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets('offers manual entry when the pasted SMS cannot be parsed', (
     tester,
   ) async {
-    final repository = _DepositRepository()
-      ..receivingAccounts = const [
-        DepositReceivingAccount(
-          id: 21,
-          bankName: 'Telebirr',
-          accountNumber: '0914708903',
-          accountHolderName: 'Ephrem Tesfaye',
-          currency: 'ETB',
-        ),
-        DepositReceivingAccount(
-          id: 22,
-          bankName: 'Other bank',
-          accountNumber: '1234567890',
-          accountHolderName: 'Not shown',
-          currency: 'ETB',
-        ),
-      ];
-    final copiedNumbers = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copiedNumbers.add(
-            (call.arguments as Map<dynamic, dynamic>)['text'] as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-
+    final repository = _DepositRepository();
     _setTestViewport(tester);
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
@@ -96,25 +400,35 @@ void main() {
       find.byKey(const ValueKey('wallet-open-deposit-form-button')),
     );
     await tester.pumpAndSettle();
-
-    expect(find.textContaining('Bingo 10:20 Deposit'), findsNothing);
-    expect(find.text('Pay with Telebirr'), findsOneWidget);
-    expect(find.text('Submit Payment Details'), findsOneWidget);
-    expect(find.text('Your phone number'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('deposit-phone-number-field')),
-      findsNothing,
+    await tester.enterText(
+      find.byKey(const ValueKey('deposit-sms-paste-area')),
+      'This is not a Telebirr confirmation.',
     );
-    expect(find.text('Payment Method'), findsNothing);
-    expect(find.text('Cash / Other Wallet'), findsNothing);
-    expect(find.text('Submit Deposit'), findsOneWidget);
-    expect(find.text('0914708903 (Ephrem)'), findsOneWidget);
-    expect(find.text('1234567890 (Not)'), findsNothing);
-    await tester.tap(find.byTooltip('Copy phone number'));
+    final extract = find.byKey(const ValueKey('deposit-sms-extract-button'));
+    await tester.ensureVisible(extract);
+    await tester.tap(extract);
     await tester.pumpAndSettle();
 
-    expect(copiedNumbers, ['0914708903']);
-    expect(find.text('Telebirr number copied.'), findsOneWidget);
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(DepositSubmissionScreen)),
+    )!;
+    expect(find.text(localizations.depositSmsParsingFailed), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('deposit-amount-field')),
+      '12.50',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('deposit-reference-field')),
+      'TBR-MANUAL',
+    );
+    final submit = find.byKey(const ValueKey('wallet-confirm-deposit-button'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(repository.calls, 1);
+    expect(repository.requests.single.submittedCashAmount, 12.50);
+    expect(repository.requests.single.telebirrReference, 'TBR-MANUAL');
   });
 
   testWidgets('renders transaction history with pagination controls', (
@@ -523,6 +837,7 @@ Widget _app(
   Locale locale = const Locale('en'),
   int initialTab = 1,
   PageResult<WalletTransaction> Function(int page)? transactionPage,
+  PageResult<DepositClaim> Function(int page)? depositPage,
   PendingWalletMutationStorage? mutationStorage,
 }) => ProviderScope(
   overrides: [
@@ -539,7 +854,8 @@ Widget _app(
           transactionPage?.call(page) ?? _emptyPage<WalletTransaction>(page),
     ),
     walletDepositsProvider.overrideWith(
-      (ref, page) async => _emptyPage<DepositClaim>(page),
+      (ref, page) async =>
+          depositPage?.call(page) ?? _emptyPage<DepositClaim>(page),
     ),
     walletWithdrawalsProvider.overrideWith(
       (ref, page) async => _emptyPage<WalletWithdrawal>(page),

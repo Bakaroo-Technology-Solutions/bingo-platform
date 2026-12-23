@@ -1384,6 +1384,7 @@ export interface DepositClaimResponse {
   calculatedCreditAmount: string;
   normalizedTelebirrReference: string;
   status: string;
+  verificationMode?: "MANUAL" | "SMS_ASSISTED" | "AUTOMATIC_VERIFIED";
   submittedAt: string;
   reviewedBy: number | null;
   reviewedAt: string | null;
@@ -1391,11 +1392,353 @@ export interface DepositClaimResponse {
   verifiedBy: number | null;
   verifiedAt: string | null;
   statementRecordedByUserId: number | null;
+  sufficientVerificationEvidence?: boolean;
   paymentInstructions: PaymentInstructionsResponse | null;
   approvalPaymentReference?: string | null;
   approvalReason?: DepositApprovalReason | null;
   approvalMakerUserId?: number | null;
   approvalSubmittedAt?: string | null;
+  submissionMethod?: "MANUAL" | "SMS_PASTE";
+  recipientAccountSuffix?: string | null;
+  playerTransactionAt?: string | null;
+}
+
+export interface DepositPaymentEvidenceResponse {
+  paymentEventId: number;
+  eventIdentifier: string;
+  paymentProvider: string;
+  eventKind: string;
+  transactionDirection: string;
+  amount: string;
+  currency: string;
+  matchingResult: string;
+  matchingFailureReason: string | null;
+  matchedAt: string;
+  providerTransactionAt: string | null;
+  smsReceivedAt: string | null;
+  backendReceivedAt: string;
+  matchingStatus: string;
+  verificationStatus: string;
+  settlementStatus: string;
+  transactionReference: string | null;
+  receivingAccountId: number;
+  payerPhoneMasked: string | null;
+  payerValidationStatus: string;
+  receivingAccountValidationStatus: string;
+  timestampValidationStatus: string;
+}
+
+export interface PaymentGatewayOverviewResponse {
+  registeredDevices: number;
+  onlineDevices: number;
+  offlineDevices: number;
+  staleDevices: number;
+  suspendedDevices: number;
+  revokedDevices: number;
+  paymentsReceivedToday: number;
+  matchedPayments: number;
+  verifiedPayments: number;
+  automaticallyApprovedDeposits: number;
+  pendingVerification: number;
+  unmatchedPayments: number;
+  duplicatePaymentDeliveries: number;
+  conflictingPaymentDeliveries: number;
+  verificationExceptions: number;
+  processingBacklog: number;
+  lastSuccessfulSynchronizationAt: string | null;
+}
+
+export interface PaymentGatewayDeviceResponse {
+  deviceIdentifier: string;
+  displayName: string;
+  paymentProvider: string;
+  receivingBankAccountId: number | null;
+  assignmentVersion: number;
+  receivingSubscriptionId: number | null;
+  singleSimAuthorized: boolean;
+  deviceStatus: string;
+  credentialStatus: string;
+  healthStatus: string;
+  applicationVersion: string | null;
+  reportedParserVersion: string | null;
+  lastHeartbeatAt: string | null;
+  lastSuccessfulEventDeliveryAt: string | null;
+  pendingEventCount: number;
+    smsPermissionAvailable: boolean | null;
+    paymentUploadStalled: boolean;
+  registeredAt: string;
+  revokedAt: string | null;
+}
+
+export interface PaymentGatewayEventResponse {
+  id: number;
+  eventIdentifier: string;
+  provider: string;
+  transactionReference: string | null;
+  payerPhoneMasked: string | null;
+  receivingAccountId: number | null;
+  receivingAccountName: string | null;
+  amount: string | number | null;
+  currency: string | null;
+  paymentAt: string | null;
+  receivedAt: string;
+  deviceIdentifier: string;
+  matchingStatus: string;
+  verificationStatus: string;
+  settlementStatus: string;
+  depositId: number | null;
+  depositOperationId: string | null;
+  depositStatus: string | null;
+  parserStatus: string;
+  smsReceivedAt: string | null;
+  parserVersion: string;
+  providerConfigurationVersion: number;
+  assignmentVersion: number;
+}
+
+export interface PaymentGatewayEventQuery {
+  query?: string;
+  provider?: string;
+  matchingStatus?: string;
+  verificationStatus?: string;
+  parsingStatus?: string;
+  from?: string;
+  to?: string;
+  page: number;
+  size: number;
+  sort?: "receivedAt" | "amount" | "provider" | "reference";
+  direction?: "asc" | "desc";
+}
+
+export interface PaymentGatewayProviderSettings {
+  providerName: string;
+  enabled: boolean;
+  authorizedSmsSenderIdentifiers: string[];
+  currency: string;
+  providerTimezone: string;
+  supportedParserVersion: string;
+  configurationVersion: number;
+  supportedParserVersions: string[];
+  deprecatedParserVersions: string[];
+  updatedByUserId: number | null;
+  updatedAt: string;
+  supportedVerificationModes: string[];
+  automaticVerifiedAvailable: boolean;
+}
+
+export interface PaymentGatewayHealthSettings {
+  staleAfterMinutes: number;
+  offlineAfterMinutes: number;
+  extendedOfflineAfterMinutes: number;
+  uploadStalledAfterMinutes: number;
+  configurationVersion: number;
+  updatedByUserId: number | null;
+  updatedAt: string;
+  automaticMatchingEnabled: boolean;
+  matchingRetryBaseSeconds: number;
+  matchingMaxAttempts: number;
+  processingBacklogThreshold: number;
+  processingBacklogAgeSeconds: number;
+  queuedEventAlertThreshold: number;
+  heartbeatIntervalMinutes: number;
+}
+
+export async function paymentGatewayHealthSettings() {
+  const { data } = await http.get<PaymentGatewayHealthSettings>("/api/v1/admin/payment-gateway/health-settings");
+  return data;
+}
+
+export async function updatePaymentGatewayHealthSettings(settings: Omit<PaymentGatewayHealthSettings,
+  "configurationVersion" | "updatedByUserId" | "updatedAt" | "heartbeatIntervalMinutes"> & {
+    reason: string;
+    expectedConfigurationVersion: number;
+  }) {
+  const { data } = await http.post<PaymentGatewayHealthSettings>(
+    "/api/v1/admin/payment-gateway/health-settings", settings,
+  );
+  return data;
+}
+
+export interface PaymentGatewayDeviceAuditResponse {
+  id: number;
+  action: string;
+  actorUserId: number | null;
+  reason: string | null;
+  occurredAt: string;
+}
+
+export interface PaymentGatewayExceptionResponse {
+  caseType: string;
+  caseId: number;
+  paymentEventId: number | null;
+  depositClaimId: number | null;
+  reasonCode: string;
+  status: string;
+  normalizedReference: string | null;
+  eventAmount: string | number | null;
+  contestedAmount: string | number | null;
+  currency: string | null;
+  receivingBankAccountId: number | null;
+  openedAt: string;
+}
+
+export interface PaymentGatewayOperationalAlertResponse {
+  id: number;
+  alertType: string;
+  deviceIdentifier: string | null;
+  status: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrenceCount: number;
+  resolvedAt: string | null;
+}
+
+export interface DepositAutomationControlResponse {
+  paused: boolean;
+  automaticApprovalAvailable: boolean;
+  version: number;
+  updatedByUserId: number | null;
+  updatedAt: string;
+  updateReason: string | null;
+}
+
+export async function paymentGatewayOverview() {
+  const { data } = await http.get<PaymentGatewayOverviewResponse>(
+    "/api/v1/admin/payment-gateway/overview",
+  );
+  return data;
+}
+
+export async function paymentGatewayProviderSettings() {
+  const { data } = await http.get<PaymentGatewayProviderSettings>(
+    "/api/v1/admin/payment-gateway/provider-settings",
+  );
+  return data;
+}
+
+export async function updatePaymentGatewayProviderSettings(
+  settings: Pick<PaymentGatewayProviderSettings, "enabled" | "authorizedSmsSenderIdentifiers"
+    | "currency" | "providerTimezone" | "supportedParserVersion"> & { reason: string; expectedConfigurationVersion: number },
+) {
+  const { data } = await http.post<PaymentGatewayProviderSettings>(
+    "/api/v1/admin/payment-gateway/provider-settings",
+    settings,
+  );
+  return data;
+}
+
+export async function paymentGatewayDevices() {
+  const { data } = await http.get<PaymentGatewayDeviceResponse[]>(
+    "/api/v1/admin/payment-gateway/devices",
+  );
+  return data;
+}
+
+export async function paymentGatewayEvents(query: PaymentGatewayEventQuery) {
+  const { data } = await http.get<PageResponse<PaymentGatewayEventResponse>>(
+    "/api/v1/admin/payment-gateway/events",
+    { params: query },
+  );
+  return data;
+}
+
+export async function paymentGatewayDeviceAudit(deviceIdentifier: string) {
+  const { data } = await http.get<PaymentGatewayDeviceAuditResponse[]>(
+    `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/audit`,
+  );
+  return data;
+}
+
+export async function paymentGatewayExceptions() {
+  const { data } = await http.get<PaymentGatewayExceptionResponse[]>(
+    "/api/v1/admin/payment-gateway/exceptions",
+  );
+  return data;
+}
+
+export async function paymentGatewayOperationalAlerts() {
+  const { data } = await http.get<PaymentGatewayOperationalAlertResponse[]>(
+    "/api/v1/admin/payment-gateway/reconciliation/alerts?status=OPEN&limit=100",
+  );
+  return data;
+}
+
+export async function createPaymentGatewayInvitation(
+  displayName: string,
+  receivingBankAccountId: number,
+  receivingSubscriptionId: number | null,
+  singleSimAuthorized: boolean,
+) {
+  const { data } = await http.post<{
+    invitationIdentifier: string;
+    enrollmentToken: string;
+    paymentProvider: string;
+    receivingBankAccountId: number;
+    expiresAt: string;
+    displayName: string;
+    receivingSubscriptionId: number | null;
+    singleSimAuthorized: boolean;
+  }>("/api/v1/admin/payment-gateway/enrollments", {
+    displayName,
+    receivingBankAccountId,
+    paymentProvider: "TELEBIRR",
+    receivingSubscriptionId,
+    singleSimAuthorized,
+  });
+  return data;
+}
+
+export async function updatePaymentGatewayAssignment(
+  deviceIdentifier: string,
+  receivingBankAccountId: number,
+  receivingSubscriptionId: number | null,
+  singleSimAuthorized: boolean,
+  reason: string,
+) {
+  await http.post(
+    `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/assignment`,
+    { receivingBankAccountId, receivingSubscriptionId, singleSimAuthorized, reason },
+  );
+}
+
+export async function updatePaymentGatewayDevice(
+  deviceIdentifier: string,
+  action: "suspend" | "activate" | "revoke",
+) {
+  await http.post(
+    `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/${action}`,
+  );
+}
+
+export async function resolvePaymentGatewayException(
+  caseType: string,
+  caseId: number,
+  action: "RESOLVED" | "IGNORED",
+  reason: string,
+) {
+  await http.post(
+    `/api/v1/admin/payment-gateway/exceptions/${encodeURIComponent(caseType)}/${caseId}/resolve`,
+    { action, reason },
+  );
+}
+
+export async function retryPaymentGatewayMatching(paymentEventId: number) {
+  await http.post(`/api/v1/admin/payment-gateway/events/${paymentEventId}/retry-matching`);
+}
+
+export async function depositAutomationControl() {
+  const { data } = await http.get<DepositAutomationControlResponse>(
+    "/api/v1/admin/deposits/automation-control",
+  );
+  return data;
+}
+
+export async function updateDepositAutomationControl(paused: boolean, reason: string) {
+  const { data } = await http.post<DepositAutomationControlResponse>(
+    "/api/v1/admin/deposits/automation-control",
+    { paused, reason },
+  );
+  return data;
 }
 
 export type DepositApprovalReason =
@@ -1918,6 +2261,13 @@ export async function reviewWithdrawal(id:number,action:'complete'|'reject',body
 
 export async function deposit(depositId: number) {
   const { data } = await http.get<DepositClaimResponse>(`/api/v1/admin/deposits/${depositId}`);
+  return data;
+}
+
+export async function depositPaymentEvidence(depositId: number) {
+  const { data } = await http.get<DepositPaymentEvidenceResponse[]>(
+    `/api/v1/admin/deposits/${depositId}/payment-evidence`,
+  );
   return data;
 }
 

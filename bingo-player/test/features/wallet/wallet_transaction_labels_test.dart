@@ -22,6 +22,63 @@ void main() {
     expect(depositWithStatus('REJECTED').displayStatus, 'REJECTED');
   });
 
+  test(
+    'deposit history labels the backend lifecycle in every player locale',
+    () async {
+      DepositClaim claim(
+        String status, {
+        String verificationMode = 'MANUAL',
+        String paymentProgress = 'WAITING_FOR_PAYMENT',
+      }) => DepositClaim.fromJson({
+        'status': status,
+        'verificationMode': verificationMode,
+        'paymentProgress': paymentProgress,
+      });
+      final smsMatched = claim('PENDING', verificationMode: 'SMS_ASSISTED');
+      final reviewRequired = claim(
+        'PENDING',
+        paymentProgress: 'ADDITIONAL_REVIEW_REQUIRED',
+      );
+
+      for (final locale in const [Locale('en'), Locale('am'), Locale('ti')]) {
+        final localizations = await AppLocalizations.delegate.load(locale);
+
+        expect(
+          depositClaimStatusLabel(localizations, claim('PENDING')),
+          localizations.depositStatusWaitingForPayment,
+        );
+        expect(
+          depositClaimStatusLabel(localizations, smsMatched),
+          localizations.depositStatusPaymentMatched,
+        );
+        expect(
+          depositClaimStatusDescription(localizations, smsMatched),
+          localizations.depositStatusMatchedDescription,
+        );
+        expect(
+          depositClaimStatusLabel(localizations, reviewRequired),
+          localizations.depositStatusAdditionalReview,
+        );
+        expect(
+          depositClaimStatusDescription(localizations, reviewRequired),
+          localizations.depositStatusAdditionalReviewDescription,
+        );
+        expect(
+          depositClaimStatusLabel(localizations, claim('COMPLETION_PENDING')),
+          localizations.depositStatusVerificationInProgress,
+        );
+        expect(
+          depositClaimStatusLabel(localizations, claim('APPROVED')),
+          localizations.depositStatusApproved,
+        );
+        expect(
+          depositClaimStatusLabel(localizations, claim('REJECTED')),
+          localizations.depositStatusRejected,
+        );
+      }
+    },
+  );
+
   test('campaign credit transaction labels are localized in English', () async {
     final localizations = await AppLocalizations.delegate.load(
       const Locale('en'),
@@ -45,24 +102,27 @@ void main() {
     );
   });
 
-  test('cancelled ticket refunds are labeled as refunds in player history', () async {
-    final localizations = await AppLocalizations.delegate.load(
-      const Locale('en'),
-    );
+  test(
+    'cancelled ticket refunds are labeled as refunds in player history',
+    () async {
+      final localizations = await AppLocalizations.delegate.load(
+        const Locale('en'),
+      );
 
-    expect(
-      walletTransactionDisplayLabel(
-        localizations,
-        WalletTransaction.fromJson({
-          'transactionType': 'TICKET_REFUND_CREDIT',
-          'amount': 100,
-          'currency': 'ETB',
-          'createdAt': '2026-12-07T21:00:00Z',
-        }),
-      ),
-      'Ticket refund',
-    );
-  });
+      expect(
+        walletTransactionDisplayLabel(
+          localizations,
+          WalletTransaction.fromJson({
+            'transactionType': 'TICKET_REFUND_CREDIT',
+            'amount': 100,
+            'currency': 'ETB',
+            'createdAt': '2026-12-07T21:00:00Z',
+          }),
+        ),
+        'Ticket refund',
+      );
+    },
+  );
 
   test('campaign credit transaction labels are localized in Amharic', () async {
     final localizations = await AppLocalizations.delegate.load(

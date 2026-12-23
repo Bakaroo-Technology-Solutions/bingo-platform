@@ -27,6 +27,11 @@ management:
       show-details: never
 
 app:
+  payment-gateway:
+    payer-phone-fingerprint:
+      key-id: test-v1
+      secret: test-only-payer-phone-fingerprint-secret-0123456789abcdef
+      retention-days: 30
   jobs:
     enabled: false
   reporting:

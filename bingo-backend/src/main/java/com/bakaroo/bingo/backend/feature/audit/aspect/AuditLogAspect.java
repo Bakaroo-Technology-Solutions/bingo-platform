@@ -51,7 +51,8 @@ public class AuditLogAspect {
     private static final List<String> SENSITIVE_KEY_PARTS = List.of(
             "password", "pin", "secret", "token", "credential", "authorization", "otp", "phone", "email",
             "document", "account", "bank", "card", "cvv", "code", "apikey", "accesskey", "message", "comment",
-            "description", "body", "text", "address", "birth", "nationalid");
+            "description", "body", "text", "address", "birth", "nationalid", "reason", "reviewnote",
+            "settlementnote", "payer");
 
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
@@ -96,7 +97,11 @@ public class AuditLogAspect {
                     auditLogService.recordFailure(failureActor, action, targetType, targetId, reason, operationId,
                             metadata);
                 } catch (RuntimeException auditFailure) {
-                    log.error("Unable to record failed audit event for {}", failureMethodName, auditFailure);
+                    // Exception messages and stack traces can contain request values (including
+                    // payer identifiers or provider message fragments). Keep operational logs
+                    // useful without copying that data into a less protected sink.
+                    log.error("Unable to record failed audit event for {} (audit failure type: {})",
+                            failureMethodName, auditFailure.getClass().getSimpleName());
                 }
             };
             if (TransactionSynchronizationManager.isActualTransactionActive()
@@ -376,7 +381,9 @@ public class AuditLogAspect {
             String name = names[index].toLowerCase(Locale.ROOT);
             if ((name.equals("reason") || name.endsWith("reviewnote") || name.endsWith("settlementnote"))
                     && arguments[index] instanceof CharSequence reason) {
-                return truncate(reason.toString(), 500);
+                // Free-form review reasons can accidentally contain payer data or copied
+                // provider messages. The action and outcome remain auditable without them.
+                return "[REDACTED]";
             }
         }
         return null;
@@ -388,7 +395,6 @@ public class AuditLogAspect {
             return snapshot;
         }
         snapshot.put("userId", actor.getId());
-        snapshot.put("displayName", actor.getDisplayName());
         snapshot.put("roles", actor.getRoles().stream().map(role -> role.name()).sorted().toList());
         return snapshot;
     }

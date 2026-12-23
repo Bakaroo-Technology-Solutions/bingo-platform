@@ -208,6 +208,121 @@ describe("AppShell", () => {
     expect(reviewsToggle).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("places all gateway pages in their own section after Finance", () => {
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="dashboard" element={<div>Dashboard content</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const navigation = within(screen.getByRole("navigation", { name: "Primary navigation" }));
+    const groupButtons = navigation.getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-controls")?.startsWith("nav-group-"));
+    const groupNames = groupButtons.map((button) => button.textContent?.replace(/[▾▸]/g, "").trim());
+    expect(groupNames).toEqual([
+      "Operations",
+      "Reviews & Support",
+      "Player Management",
+      "Finance",
+      "Payment Gateways",
+      "Reports & Analytics",
+      "Notifications",
+      "Administration",
+    ]);
+
+    fireEvent.click(navigation.getByRole("button", { name: "Finance" }));
+    expect(navigation.queryByRole("link", { name: "Payment Gateways" })).not.toBeInTheDocument();
+    for (const [label, path] of [
+      ["Promotional rewards", "/wallet/promotional-reward"],
+      ["Deposit policy", "/wallet/deposit-policy"],
+      ["Wallet transfers", "/wallet/transfers"],
+      ["Withdrawals", "/wallet/withdrawals"],
+      ["Financial ledger", "/finance/ledger"],
+      ["Prize credit control", "/finance/prize-credit-control"],
+    ]) {
+      expect(navigation.getByRole("link", { name: label })).toHaveAttribute("href", path);
+    }
+
+    fireEvent.click(navigation.getByRole("button", { name: "Payment Gateways" }));
+    for (const [label, path] of [
+      ["Overview", "/payment-gateways/overview"],
+      ["Gateway Devices", "/payment-gateways/devices"],
+      ["Received Payments", "/payment-gateways/payments"],
+      ["Unmatched Payments", "/payment-gateways/unmatched"],
+      ["Verification Exceptions", "/payment-gateways/exceptions"],
+      ["Reconciliation", "/payment-gateways/reconciliation"],
+      ["Settings", "/payment-gateways/settings"],
+    ]) {
+      expect(navigation.getByRole("link", { name: label })).toHaveAttribute("href", path);
+    }
+  });
+
+  it("expands and highlights a gateway child on direct access and retains its query string", () => {
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/payment-gateways/unmatched?query=bank&page=2&size=50"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="payment-gateways/:section" element={<div>Gateway page</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const navigation = within(screen.getByRole("navigation", { name: "Primary navigation" }));
+    expect(navigation.getByRole("button", { name: "Payment Gateways" })).toHaveAttribute("aria-expanded", "true");
+    expect(navigation.getByRole("link", { name: "Unmatched Payments" })).toHaveAttribute("aria-current", "page");
+    expect(navigation.getByRole("link", { name: "Unmatched Payments" })).toHaveAttribute(
+      "href",
+      "/payment-gateways/unmatched?query=bank&page=2&size=50",
+    );
+    const breadcrumbs = within(screen.getByRole("navigation", { name: "Breadcrumbs" }));
+    expect(breadcrumbs.getByRole("link", { name: "Payment Gateways" })).toHaveAttribute(
+      "href",
+      "/payment-gateways/overview?query=bank&page=2&size=50",
+    );
+    expect(breadcrumbs.getByText("Unmatched Payments")).toBeInTheDocument();
+    expect(document.title).toBe("Unmatched Payments | Sunset Bingo Admin");
+    expect(screen.getByText("Gateway page")).toBeInTheDocument();
+  });
+
+  it("includes gateway pages in global page search with their existing URLs", () => {
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/payment-gateways/payments?query=bank&page=2"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="payment-gateways/:section" element={<div>Gateway page</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByRole("textbox", { name: "Search pages" }), {
+      target: { value: "Gateway Devices" },
+    });
+    expect(dialog.getByRole("link", { name: /Gateway Devices/ })).toHaveAttribute(
+      "href",
+      "/payment-gateways/devices?query=bank&page=2",
+    );
+  });
+
   it("keeps session ticket lookup nested under Sessions in the navigation", () => {
     const queryClient = new QueryClient();
 
@@ -285,6 +400,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Deposit policy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Admin users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Payment Gateways" })).not.toBeInTheDocument();
   });
 
   it("uses the parent destination, active sidebar entry, breadcrumb, and document title on a player detail link", () => {
