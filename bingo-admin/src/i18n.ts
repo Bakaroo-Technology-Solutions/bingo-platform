@@ -73,6 +73,7 @@ void i18n.use(initReactI18next).init({
         "nav.reviews": "Reviews & Support",
         "nav.accounts": "Player Management",
         "nav.finance": "Finance",
+        "nav.paymentGateways": "Payment Gateways",
         "nav.administration": "Administration",
         "nav.reports": "Reports & Analytics",
         "nav.reportCatalog": "Report Catalog",

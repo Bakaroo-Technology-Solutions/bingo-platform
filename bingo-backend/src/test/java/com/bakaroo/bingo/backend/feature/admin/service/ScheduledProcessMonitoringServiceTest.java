@@ -76,7 +76,9 @@ class ScheduledProcessMonitoringServiceTest {
                 .filter(item -> item.id().equals(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP))
                 .findFirst().orElseThrow();
 
-        assertThat(response.processes()).hasSize(9);
+        assertThat(response.processes())
+                .extracting(item -> item.id())
+                .contains("payment-gateway-matching-recovery", "payment-gateway-daily-reconciliation");
         assertThat(draw.enabled()).isFalse();
         assertThat(draw.status()).isEqualTo("DISABLED");
         assertThat(claims.automaticClaimSweep().status()).isEqualTo("DISABLED");

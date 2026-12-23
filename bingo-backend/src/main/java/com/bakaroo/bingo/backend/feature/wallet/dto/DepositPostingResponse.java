@@ -14,6 +14,9 @@ public record DepositPostingResponse(
         BigDecimal walletBalanceAfter,
         Long verifierUserId,
         Long approverUserId,
+        Long approvalMakerUserId,
+        Long statementRecordedByUserId,
+        Long verificationAttemptId,
         Instant createdAt,
         List<DepositJournalLineResponse> lines) {
 }

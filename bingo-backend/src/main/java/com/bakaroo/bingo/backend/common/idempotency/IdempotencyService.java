@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.common.idempotency;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.exception.PersistedConflictException;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.IdempotencyRecord;
 import com.bakaroo.bingo.backend.feature.wallet.repository.IdempotencyRecordRepository;
@@ -34,7 +35,7 @@ public class IdempotencyService {
         this.objectMapper = objectMapper;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = PersistedConflictException.class)
     public <T> IdempotentResult<T> execute(Long actorId,
             String idempotencyKey,
             String requestHash,

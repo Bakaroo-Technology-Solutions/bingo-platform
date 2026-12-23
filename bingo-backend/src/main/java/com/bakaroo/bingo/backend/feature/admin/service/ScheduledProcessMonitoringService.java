@@ -112,6 +112,9 @@ public class ScheduledProcessMonitoringService {
         boolean gameJobs = scheduling && enabled("app.jobs.enabled", true);
         boolean notifications = scheduling && enabled("app.notifications.scheduled-dispatch-enabled", true);
         boolean reports = scheduling && enabled("app.reporting.schedules-enabled", true);
+        boolean gatewayMatching = scheduling && enabled("app.payment-gateway.matching-recovery-enabled", true);
+        boolean gatewayReconciliation = scheduling
+                && enabled("app.payment-gateway.financial-reconciliation-enabled", true);
         register("game-draw-sweep", "Scheduled game starts and automatic draws",
                 "app.jobs.live-draw-sweep-delay", 1_000, "app.jobs.live-draw-sweep-initial-delay", 0,
                 gameJobs, false, registeredAt);
@@ -134,6 +137,13 @@ public class ScheduledProcessMonitoringService {
         register("scheduled-report-dispatch", "Scheduled report generation and recovery",
                 "app.reporting.poll-delay", 5_000, "app.reporting.initial-delay", 5_000,
                 reports, false, registeredAt);
+        register("payment-gateway-matching-recovery", "Gateway event matching and retry recovery",
+                "app.payment-gateway.matching-poll-delay", 5_000,
+                "app.payment-gateway.matching-initial-delay", 5_000, gatewayMatching, false, registeredAt);
+        register("payment-gateway-daily-reconciliation", "Provider, deposit, wallet and ledger reconciliation",
+                "app.payment-gateway.financial-reconciliation-delay", 86_400_000,
+                "app.payment-gateway.financial-reconciliation-initial-delay", 30_000,
+                gatewayReconciliation, false, registeredAt);
         register("report-artifact-cleanup", "Expired scheduled report artifact cleanup",
                 "app.reporting.cleanup-delay", 3_600_000, "app.reporting.cleanup-delay", 3_600_000,
                 reports, true, registeredAt);
@@ -185,7 +195,8 @@ public class ScheduledProcessMonitoringService {
         }
         if (heartbeat.lastFailedAt() != null
                 && (heartbeat.lastSucceededAt() == null || heartbeat.lastFailedAt().isAfter(heartbeat.lastSucceededAt()))) {
-            if (ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SESSION_FAILURES.equals(heartbeat.lastFailure())) {
+            if (ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SESSION_FAILURES.equals(heartbeat.lastFailure())
+                    || heartbeat.lastFailure() != null && heartbeat.lastFailure().startsWith("DEGRADED:")) {
                 return "DEGRADED";
             }
             return "FAILED";
@@ -238,6 +249,16 @@ public class ScheduledProcessMonitoringService {
             case "scheduled-report-dispatch" -> count("""
                     select count(*) from scheduled_report_executions
                     where status in ('PENDING','RUNNING')
+                    """);
+            case "payment-gateway-matching-recovery" -> count("""
+                    select count(*) from payment_gateway_matching_outbox
+                    where status in ('PENDING','RETRY')
+                    """);
+            case "payment-gateway-daily-reconciliation" -> count("""
+                    select
+                      (select count(*) from payment_gateway_events where matching_status='UNMATCHED')
+                      + (select count(*) from payment_gateway_exceptions where status='OPEN')
+                      + (select count(*) from deposit_payment_claim_conflicts where status='OPEN')
                     """);
             case "report-artifact-cleanup" -> count("""
                     select count(*) from scheduled_report_executions

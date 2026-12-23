@@ -171,6 +171,35 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("audit logs page")).not.toBeInTheDocument();
   });
 
+  it("keeps Payment Gateway routes inaccessible to SUPPORT", () => {
+    writeSession({
+      accessToken: "support-token",
+      tokenType: "Bearer",
+      user: {
+        id: 8,
+        displayName: "Support User",
+        phoneNumber: "251911000008",
+        roles: ["SUPPORT"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/payment-gateways/settings"]}>
+        <Routes>
+          <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+            <Route path="/payment-gateways/settings" element={<div>gateway settings page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Access denied")).toBeInTheDocument();
+    expect(screen.queryByText("gateway settings page")).not.toBeInTheDocument();
+  });
+
   it("requires temporary-password users to change their password before opening other pages", () => {
     writeSession({
       accessToken: "temporary-token",

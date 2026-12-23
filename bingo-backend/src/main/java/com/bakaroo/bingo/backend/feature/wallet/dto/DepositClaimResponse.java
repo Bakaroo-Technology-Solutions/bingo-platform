@@ -16,6 +16,7 @@ public record DepositClaimResponse(
         BigDecimal calculatedCreditAmount,
         String normalizedTelebirrReference,
         String status,
+        String verificationMode,
         Instant submittedAt,
         Long reviewedBy,
         Instant reviewedAt,
@@ -23,9 +24,14 @@ public record DepositClaimResponse(
         Long verifiedBy,
         Instant verifiedAt,
         Long statementRecordedByUserId,
+        boolean sufficientVerificationEvidence,
         PaymentInstructionsResponse paymentInstructions,
         String approvalPaymentReference,
         String approvalReason,
         Long approvalMakerUserId,
-        Instant approvalSubmittedAt) {
+        Instant approvalSubmittedAt,
+        String paymentProgress,
+        String submissionMethod,
+        String recipientAccountSuffix,
+        Instant playerTransactionAt) {
 }

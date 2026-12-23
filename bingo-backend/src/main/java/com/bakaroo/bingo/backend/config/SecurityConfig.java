@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.config;
 import com.bakaroo.bingo.backend.common.api.ApiErrorResponseWriter;
 import com.bakaroo.bingo.backend.common.api.RequestLogSupport;
 import com.bakaroo.bingo.backend.feature.auth.security.JwtAuthenticationFilter;
+import com.bakaroo.bingo.backend.feature.wallet.security.PaymentGatewayAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserDetailsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
@@ -56,7 +57,9 @@ public class SecurityConfig {
                 configuration.setAllowedOrigins(allowedOrigins);
                 configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
                 configuration.setAllowedHeaders(
-                                List.of("Authorization", "Content-Type", "X-Correlation-Id", "Idempotency-Key"));
+                                List.of("Authorization", "Content-Type", "X-Correlation-Id", "Idempotency-Key",
+                                                "X-Gateway-Device-Id", "X-Gateway-Key-Id", "X-Gateway-Timestamp",
+                                                "X-Gateway-Nonce", "X-Gateway-Signature"));
                 configuration.setExposedHeaders(List.of("X-Correlation-Id"));
                 configuration.setAllowCredentials(true);
 
@@ -76,6 +79,7 @@ public class SecurityConfig {
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http,
                         JwtAuthenticationFilter jwtAuthenticationFilter,
+                        PaymentGatewayAuthenticationFilter paymentGatewayAuthenticationFilter,
                         ObjectMapper objectMapper,
                         DaoAuthenticationProvider daoAuthenticationProvider) throws Exception {
                 ApiErrorResponseWriter errorWriter = new ApiErrorResponseWriter(objectMapper);
@@ -108,6 +112,13 @@ public class SecurityConfig {
                                                                 "/swagger-ui/**", "/swagger-ui.html",
                                                                 "/actuator/health", "/ws", "/")
                                                 .permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/payment-gateway/enrollments")
+                                                .permitAll()
+                                                .requestMatchers("/api/v1/payment-gateway/devices/**")
+                                                .hasRole("PAYMENT_GATEWAY")
+                                                .requestMatchers("/api/v1/payment-gateway/**").denyAll()
+                                                .requestMatchers("/api/v1/admin/payment-gateway/**")
+                                                .hasRole("ADMIN")
                                                 .requestMatchers("/actuator/**").hasRole("ADMIN")
                                                 .requestMatchers("/api/v1/admin/me/password").hasAnyRole("ADMIN", "SUPPORT")
                                                 .requestMatchers("/api/v1/admin/support/**")
@@ -181,7 +192,8 @@ public class SecurityConfig {
                                                                                                                 request));
                                                                 });
                                 })
-                                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                                .addFilterBefore(paymentGatewayAuthenticationFilter, JwtAuthenticationFilter.class);
                 return http.build();
         }
 

@@ -1,8 +1,8 @@
 {
-  "planHash": "2edb6fdd84176c99903ef71a3af28b56ae40c7764235b8a00e52c458763cf229",
+  "planHash": "2a1fd7b02871061b829e2316baa7a5988be61c1d7d405f46b13274ad09d35292",
   "phase": "standalone",
-  "recordedAtUtc": "2026-12-02T03:19:32.0811440Z",
-  "retryCount": 1,
+  "recordedAtUtc": "2026-12-22T12:59:06.2072779Z",
+  "retryCount": 2,
   "resetBaseline": false,
   "complete": true,
   "result": {
@@ -19,8 +19,8 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": 0,
-        "outputSample": "\r\n\u003E bingo-admin@0.1.0 build\r\n\u003E tsc -b \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v6.4.5 \u001B[32mbuilding for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u001B[32m\u2713\u001B[39m 1115 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\n\u001B[2mdist/\u001B[22m\u001B[32mindex.html                                     \u001B[39m\u001B[1m\u001B[2m  0.43 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.29 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminTablePage-DXUDZb9K.js              \u001B[39m\u001B[1m\u001B[2m  0.18 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.17 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/listItemTextClasses-DFcsmbZV.js         \u001B[39m\u001B[1m\u001B[2m  0.20 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.17 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/isMuiElement-Db_6LNXR.js                \u001B[39m\u001B[1m\u001B[2m  0.24 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.20 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/useIdempotencyKey-Dz6oyLHC.js           \u001B[39m\u001B[1m\u001B[2m  0.25 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.20 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/dividerClasses-CbnPs6CK.js              \u001B[39m\u001B[1m\u001B[2m  0.31 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.23 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/usePrivateListSearch-BouCVyGa.js        \u001B[39m\u001B[1m\u001B[2m  0.32 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.23 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/useListSessionState-CfCPhdat.js         \u001B[39m\u001B[1m\u001B[2m  0.35 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.26 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/TableContainer-DWj9InED.js              \u001B[39m\u001B[1m\u001B[2m  0.61 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.39 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminStatusChip-B_CZubAE.js             \u001B[39m\u001B[1m\u001B[2m  0.62 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.41 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ConfirmDialog-DlHgxq4p.js               \u001B[39m\u001B[1m\u001B[2m  0.70 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.42 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminPageHeader-B13G1yJu.js             \u001B[39m\u001B[1m\u001B[2m  0.83 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.46 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/CardContent-yaFOXYYe.js                 \u001B[39m\u001B[1m\u001B[2m  1.05 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.50 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Toolbar-B0zEvXwu.js                     \u001B[39m\u001B[1m\u001B[2m  1.13 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.61 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/List-Bj9yg_pK.js                        \u001B[39m\u001B[1m\u001B[2m  1.21 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.64 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ListRefreshButton-BjZlrG9h.js           \u001B[39m\u001B[1m\u001B[2m  1.63 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.83 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/InputAdornment-C06yI6DQ.js              \u001B[39m\u001B[1m\u001B[2m  1.92 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.98 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ListItemText-Bte9AeC1.js                \u001B[39m\u001B[1m\u001B[2m  2.18 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.05 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/sessionScheduleTime-C2_oFWxZ.js         \u001B[39m\u001B[1m\u001B[2m  2.45 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.09 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/EthiopianDatePicker-DMO-7anz.js         \u001B[39m\u001B[1m\u001B[2m  2.68 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.34 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Avatar-D4BMF057.js                      \u001B[39m\u001B[1m\u001B[2m  2.72 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.38 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Link-BhQg5Hlr.js                        \u001B[39m\u001B[1m\u001B[2m  3.12 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.31 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/useMutation-BUP0UiGY.js                 \u001B[39m\u001B[1m\u001B[2m  3.21 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.31 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ethiopianDateTime-B681Pul1.js           \u001B[39m\u001B[1m\u001B[2m  3.67 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.65 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Divider-BRADTUMp.js                     \u001B[39m\u001B[1m\u001B[2m  3.78 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.33 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/MenuItem-CmcpWUZY.js                    \u001B[39m\u001B[1m\u001B[2m  3.79 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.47 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminAccountActivationPage-DCPz2zZt.js  \u001B[39m\u001B[1m\u001B[2m  4.06 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.81 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/PlayersPage-DLZH9HKL.js                 \u001B[39m\u001B[1m\u001B[2m  4.15 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.93 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/WalletTransferDetailPage-5vmo4s3_.js    \u001B[39m\u001B[1m\u001B[2m  4.40 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.80 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Grid-CW2Ix3m_.js                        \u001B[39m\u001B[1m\u001B[2m  \n\u2026[truncated]",
-        "durationMs": 29839
+        "outputSample": "\r\n\u003E bingo-admin@0.1.0 build\r\n\u003E tsc -b \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v6.4.6 \u001B[32mbuilding for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u001B[32m\u2713\u001B[39m 1145 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\n\u001B[2mdist/\u001B[22m\u001B[32mindex.html                                          \u001B[39m\u001B[1m\u001B[2m    0.49 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.32 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/bingo-ethiopia-hero-C03LogvN.png             \u001B[39m\u001B[1m\u001B[2m1,945.76 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminTablePage-CaF1ZZ4q.js                   \u001B[39m\u001B[1m\u001B[2m    0.22 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.18 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/sessionCancellation-Dv2PzzOX.js              \u001B[39m\u001B[1m\u001B[2m    0.26 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.20 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/KeyboardArrowRight-Bo7o6zpN.js               \u001B[39m\u001B[1m\u001B[2m    0.30 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.23 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/LastPage-BLYCojtF.js                         \u001B[39m\u001B[1m\u001B[2m    0.30 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.24 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/dividerClasses-Ot_umq94.js                   \u001B[39m\u001B[1m\u001B[2m    0.31 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.23 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/usePrivateListSearch-Cr2gHR3l.js             \u001B[39m\u001B[1m\u001B[2m    0.32 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.23 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/useListSessionState-C3Dbyjhg.js              \u001B[39m\u001B[1m\u001B[2m    0.35 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.26 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/paymentGatewaySections-fIG99mAo.js           \u001B[39m\u001B[1m\u001B[2m    0.57 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.22 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/TableContainer-BWLQL-FM.js                   \u001B[39m\u001B[1m\u001B[2m    0.61 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.39 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminStatusChip-DVjfSZcm.js                  \u001B[39m\u001B[1m\u001B[2m    0.62 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.41 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/PlayerNameLink-aLZ84_ZA.js                   \u001B[39m\u001B[1m\u001B[2m    0.74 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.47 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ConfirmDialog-BSsOl8FG.js                    \u001B[39m\u001B[1m\u001B[2m    0.74 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.44 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/TestEnvironmentBanner-Iop4PVd3.js            \u001B[39m\u001B[1m\u001B[2m    0.75 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.49 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/useIdempotencyKey-CEcAkxza.js                \u001B[39m\u001B[1m\u001B[2m    0.83 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.43 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/moneyFormatting-5fiQNGup.js                  \u001B[39m\u001B[1m\u001B[2m    0.86 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.54 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/DialogActions-RYIG5qHr.js                    \u001B[39m\u001B[1m\u001B[2m    0.87 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.50 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminPageHeader-BT0GDoqS.js                  \u001B[39m\u001B[1m\u001B[2m    0.88 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.49 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/CardContent-BZynnWYr.js                      \u001B[39m\u001B[1m\u001B[2m    1.05 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.50 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Toolbar-sVxPulLL.js                          \u001B[39m\u001B[1m\u001B[2m    1.13 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.61 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminTablePagination-CKjy9O8H.js             \u001B[39m\u001B[1m\u001B[2m    1.39 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.72 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/ListRefreshButton-GOaxt8t6.js                \u001B[39m\u001B[1m\u001B[2m    1.64 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.83 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/InputAdornment-B-3DjPLm.js                   \u001B[39m\u001B[1m\u001B[2m    1.92 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.98 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/AdminActionButton-Bh31Lhts.js                \u001B[39m\u001B[1m\u001B[2m    1.95 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.09 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/sessionScheduleTime-CJ1tudXa.js              \u001B[39m\u001B[1m\u001B[2m    2.51 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.11 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/EthiopianDatePicker-BC07oM2H.js              \u001B[39m\u001B[1m\u001B[2m    2.65 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.33 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Avatar-CnesBrR8.js                           \u001B[39m\u001B[1m\u001B[2m    2.72 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   1.38 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/Checkbox-B-vEkAJ5\n\u2026[truncated]",
+        "durationMs": 32320
       },
       {
         "name": "eslint",
@@ -32,7 +32,7 @@
         "skippedReason": null,
         "exitCode": 0,
         "outputSample": "\r\n\u003E bingo-admin@0.1.0 lint\r\n\u003E eslint src\r\n\r\n",
-        "durationMs": 21256
+        "durationMs": 28515
       },
       {
         "name": "tests-pass",
@@ -43,17 +43,29 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": 0,
-        "outputSample": "\r\n\u003E bingo-admin@0.1.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v4.1.12 D:/GitHub/bingo-platform/bingo-admin\r\n\r\n\r\n Test Files  43 passed (43)\r\n      Tests  255 passed (255)\r\n   Start at  22:18:28\r\n   Duration  63.04s (transform 15.96s, setup 34.00s, import 326.28s, tests 317.10s, environment 192.24s)\r\n\r\n",
-        "durationMs": 64755,
+        "outputSample": "\r\n\u003E bingo-admin@0.1.0 test\r\n\u003E vitest run --maxWorkers=8 --testTimeout=30000\r\n\r\n\r\n RUN  v4.1.12 D:/GitHub/bingo-platform/bingo-admin\r\n\r\n\r\n Test Files  69 passed (69)\r\n      Tests  435 passed (435)\r\n   Start at  07:56:14\r\n   Duration  158.12s (transform 11.30s, setup 29.81s, import 347.97s, tests 626.67s, environment 209.23s)\r\n\r\n",
+        "durationMs": 160079,
         "testResults": {
           "testFramework": "vitest",
           "runnerDetectedFrom": "package_json",
-          "testsTotal": 255,
-          "testsPassed": 255,
+          "testsTotal": 435,
+          "testsPassed": 435,
           "testsFailed": 0,
           "testsSkipped": 0,
           "parseFailed": false
         }
+      },
+      {
+        "name": "payment-gateway-navigation-browser",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E bingo-admin@0.1.0 e2e\r\n\u003E playwright test tests/e2e/payment-gateways-sidebar.spec.ts\r\n\r\n\r\nRunning 2 tests using 1 worker\r\n\r\n  ok 1 [chromium] \u203A tests\\e2e\\payment-gateways-sidebar.spec.ts:102:3 \u203A Admin Payment Gateways sidebar \u203A supports direct routes, search, history, refresh, and responsive navigation (6.7s)\r\n  ok 2 [chromium] \u203A tests\\e2e\\payment-gateways-sidebar.spec.ts:187:3 \u203A Admin Payment Gateways sidebar \u203A denies direct gateway-route access to a support-only user (796ms)\r\n\r\n  2 passed (9.5s)\r\n",
+        "durationMs": 11859
       },
       {
         "name": "login-route-http-200",
@@ -64,14 +76,46 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": null,
-        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\r\n\u003Chtml lang=\u0022en\u0022\u003E\r\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022\u003Eimport { injectIntoGlobalHook } from \u0022/@react-refresh\u0022;\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () =\u003E {};\nwindow.$RefreshSig$ = () =\u003E (type) =\u003E type;\u003C/script\u003E\n\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\r\n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\r\n    \u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1.0\u0022 /\u003E\r\n    \u003Ctitle\u003ESunset Bingo Admin\u003C/title\u003E\r\n  \u003C/head\u003E\r\n  \u003Cbody\u003E\r\n    \u003Cdiv id=\u0022root\u0022\u003E\u003C/div\u003E\r\n    \u003Cscript type=\u0022module\u0022 src=\u0022/src/main.tsx\u0022\u003E\u003C/script\u003E\r\n  \u003C/body\u003E\r\n\u003C/html\u003E\r\n",
-        "durationMs": 27
+        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\r\n\u003Chtml lang=\u0022en\u0022\u003E\r\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022\u003Eimport { injectIntoGlobalHook } from \u0022/@react-refresh\u0022;\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () =\u003E {};\nwindow.$RefreshSig$ = () =\u003E (type) =\u003E type;\u003C/script\u003E\n\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\r\n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\r\n    \u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1.0\u0022 /\u003E\r\n    \u003Clink rel=\u0022icon\u0022 type=\u0022image/svg\u002Bxml\u0022 href=\u0022/favicon.svg\u0022 /\u003E\r\n    \u003Ctitle\u003ESunset Bingo Admin\u003C/title\u003E\r\n  \u003C/head\u003E\r\n  \u003Cbody\u003E\r\n    \u003Cdiv id=\u0022root\u0022\u003E\u003C/div\u003E\r\n    \u003Cscript type=\u0022module\u0022 src=\u0022/src/main.tsx\u0022\u003E\u003C/script\u003E\r\n  \u003C/body\u003E\r\n\u003C/html\u003E\r\n\n--- server output ---\n\r\n\u003E bingo-admin@0.1.0 dev\r\n\u003E vite --host 127.0.0.1 --port 5175 --strictPort\r\n\r\n\r\n  \u001B[32m\u001B[1mVITE\u001B[22m v6.4.6\u001B[39m  \u001B[2mready in \u001B[0m\u001B[1m613\u001B[22m\u001B[2m\u001B[0m ms\u001B[22m\r\n\r\n  \u001B[32m\u279C\u001B[39m  \u001B[1mLocal\u001B[22m:   \u001B[36mhttp://127.0.0.1:\u001B[1m5175\u001B[22m/\u001B[39m\r\n",
+        "durationMs": 1668
       }
     ],
     "executions": [
       {
+        "source": "devServer",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "dev",
+          "--",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "5174",
+          "--strictPort"
+        ],
+        "cwd": "D:\\GitHub\\bingo-platform\\bingo-admin",
+        "env": {
+          "VITE_API_BASE_URL": "http://localhost:8080"
+        },
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 20820,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 6,
+          "Failure": null
+        }
+      },
+      {
         "source": "production-build",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "args": [
           "run",
           "build"
@@ -79,11 +123,23 @@
         "cwd": "D:\\GitHub\\bingo-platform\\bingo-admin",
         "env": {},
         "prependPath": [],
-        "platform": "win32"
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 7788,
+          "Completed": true,
+          "ProcessesObserved": 13,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
       },
       {
         "source": "eslint",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "args": [
           "run",
           "lint"
@@ -91,22 +147,75 @@
         "cwd": "D:\\GitHub\\bingo-platform\\bingo-admin",
         "env": {},
         "prependPath": [],
-        "platform": "win32"
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 41624,
+          "Completed": true,
+          "ProcessesObserved": 7,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
       },
       {
         "source": "tests-pass",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "args": [
-          "test"
+          "test",
+          "--",
+          "--maxWorkers=8",
+          "--testTimeout=30000"
         ],
         "cwd": "D:\\GitHub\\bingo-platform\\bingo-admin",
         "env": {},
         "prependPath": [],
-        "platform": "win32"
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 23704,
+          "Completed": true,
+          "ProcessesObserved": 81,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "payment-gateway-navigation-browser",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "e2e",
+          "--",
+          "tests/e2e/payment-gateways-sidebar.spec.ts"
+        ],
+        "cwd": "D:\\GitHub\\bingo-platform\\bingo-admin",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 21620,
+          "Completed": true,
+          "ProcessesObserved": 13,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
       },
       {
         "source": "login-route-http-200",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "args": [
           "run",
           "dev",
@@ -122,7 +231,19 @@
           "VITE_API_BASE_URL": "http://localhost:8080"
         },
         "prependPath": [],
-        "platform": "win32"
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.22.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.4",
+        "cleanup": {
+          "RootProcessId": 32652,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 6,
+          "Failure": null
+        }
       }
     ]
   }
