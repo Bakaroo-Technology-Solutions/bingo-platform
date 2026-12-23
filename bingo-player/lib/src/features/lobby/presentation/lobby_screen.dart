@@ -804,8 +804,13 @@ class _CompletedGameCard extends StatelessWidget {
     final claimSummaries = claims
         .map(
           (claim) => (
-            label:
-                '${claim.claimedPattern.replaceAll('_', ' ')}: ${localizedWinClaimStatus(localizations, claim)}',
+            label: localizations.claimTicketStatus(
+              claim.publicTicketCode?.isNotEmpty == true
+                  ? claim.publicTicketCode!
+                  : claim.ticketId.toString(),
+              claim.claimedPattern.replaceAll('_', ' '),
+              localizedWinClaimStatus(localizations, claim),
+            ),
             tone: _claimStatusTone(claim),
           ),
         )

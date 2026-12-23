@@ -1043,28 +1043,30 @@ class _CreatePrivateGameScreenState
               return ListView(
                 padding: const EdgeInsets.all(PlayerSpacing.lg),
                 children: [
-                  _PrivateGameSection(
-                    title: l.privateSectionDetails,
-                    icon: Icons.edit_note,
-                    child: TextField(
-                      controller: _name,
-                      maxLength: 80,
-                      enabled: !_busy,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.done,
-                      onChanged: (_) {
-                        setState(() {
-                          _changed();
-                          _error = null;
-                        });
-                      },
-                      decoration: InputDecoration(
-                        labelText: l.privateName,
-                        errorText:
-                            _error == l.requiredField &&
-                                _name.text.trim().isEmpty
-                            ? l.requiredField
-                            : null,
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(PlayerSpacing.md),
+                      child: TextField(
+                        controller: _name,
+                        maxLength: 80,
+                        enabled: !_busy,
+                        textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.done,
+                        onChanged: (_) {
+                          setState(() {
+                            _changed();
+                            _error = null;
+                          });
+                        },
+                        decoration: InputDecoration(
+                          hintText: l.privateName,
+                          counterText: '',
+                          errorText:
+                              _error == l.requiredField &&
+                                  _name.text.trim().isEmpty
+                              ? l.requiredField
+                              : null,
+                        ),
                       ),
                     ),
                   ),
@@ -1075,22 +1077,47 @@ class _CreatePrivateGameScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.verified_user_outlined),
-                          title: Text(l.privateInvitedPlayersOnly),
+                        Text(
+                          l.privateInvitedPlayersOnlyHelp,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        const SizedBox(height: PlayerSpacing.sm),
                         OutlinedButton.icon(
                           key: const ValueKey('private-choose-invitees'),
                           onPressed: _busy ? null : _chooseInvitees,
-                          icon: const Icon(Icons.person_search_outlined),
-                          label: Text(l.privateInvitePlayersSection),
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
+                          label: Text(
+                            _selectedInvitees.isEmpty
+                                ? l.privateInvitePlayersSection
+                                : '${l.privateInvitePlayersSection} (${_selectedInvitees.length})',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44),
+                          ),
                         ),
                         if (_selectedInvitees.isNotEmpty) ...[
                           const SizedBox(height: PlayerSpacing.xs),
-                          Text(
-                            '${l.privateInviteesFound}: ${_selectedInvitees.map((invitee) => invitee.normalizedPhone).join(', ')}',
-                            key: const ValueKey('private-selected-invitees'),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            children: [
+                              for (final invitee in _selectedInvitees.take(3))
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    invitee.displayName.isEmpty
+                                        ? invitee.normalizedPhone
+                                        : invitee.displayName,
+                                  ),
+                                ),
+                              if (_selectedInvitees.length > 3)
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '+${_selectedInvitees.length - 3}',
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ],
@@ -1100,163 +1127,196 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionSettings,
                     icon: Icons.tune,
-                    child: Column(
-                      children: [
-                        TextField(
-                          controller: _ticketPrice,
-                          enabled: !_busy,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.]'),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final fieldWidth =
+                            (constraints.maxWidth - PlayerSpacing.sm) / 2;
+                        return Wrap(
+                          spacing: PlayerSpacing.sm,
+                          runSpacing: PlayerSpacing.sm,
+                          children: [
+                            SizedBox(
+                              width: fieldWidth,
+                              child: TextField(
+                                controller: _ticketPrice,
+                                enabled: !_busy,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'[0-9.]'),
+                                  ),
+                                ],
+                                onChanged: (_) => setState(() {
+                                  _changed();
+                                  _error = null;
+                                }),
+                                decoration: InputDecoration(
+                                  labelText: l.privateTicketPrice,
+                                  suffixText: 'ETB',
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: fieldWidth,
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _capacity,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: l.privateMaximumPlayers,
+                                ),
+                                items: [2, 5, 10, 20, 30, 50]
+                                    .map(
+                                      (count) => DropdownMenuItem(
+                                        value: count,
+                                        child: Text('$count'),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _busy
+                                    ? null
+                                    : (value) => setState(() {
+                                        if (value == null) return;
+                                        _capacity = value;
+                                        _changed();
+                                      }),
+                              ),
+                            ),
+                            SizedBox(
+                              width: fieldWidth,
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _ticketsPerPlayer,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: l.privateTicketsPerPlayer,
+                                ),
+                                items: [1, 2, 3, 5, 10, 20, 50]
+                                    .map(
+                                      (count) => DropdownMenuItem(
+                                        value: count,
+                                        child: Text('$count'),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _busy
+                                    ? null
+                                    : (value) => setState(() {
+                                        if (value == null) return;
+                                        _ticketsPerPlayer = value;
+                                        _changed();
+                                      }),
+                              ),
+                            ),
+                            SizedBox(
+                              width: fieldWidth,
+                              child: DropdownButtonFormField<String>(
+                                key: const ValueKey('private-winning-pattern'),
+                                initialValue: _pattern,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: l.privateWinningPatterns,
+                                ),
+                                items: _privateWinningPatternOptions
+                                    .map(
+                                      (pattern) => DropdownMenuItem(
+                                        value: pattern,
+                                        child: Text(
+                                          _privatePatternLabel(l, pattern),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _busy
+                                    ? null
+                                    : (value) => setState(() {
+                                        if (value == null) return;
+                                        _pattern = value;
+                                        _changed();
+                                      }),
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const ValueKey('preview-winning-pattern'),
+                              onPressed: _busy ? null : _showPatternPreview,
+                              icon: const Icon(Icons.visibility_outlined),
+                              label: Text(l.privatePatternPreviewButton),
                             ),
                           ],
-                          onChanged: (_) => setState(() {
-                            _changed();
-                            _error = null;
-                          }),
-                          decoration: InputDecoration(
-                            labelText: l.privateTicketPrice,
-                            suffixText: 'ETB',
-                          ),
-                        ),
-                        const SizedBox(height: PlayerSpacing.md),
-                        DropdownButtonFormField<int>(
-                          initialValue: _capacity,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l.privateMaximumPlayers,
-                          ),
-                          items: [2, 5, 10, 20, 30, 50]
-                              .map(
-                                (count) => DropdownMenuItem(
-                                  value: count,
-                                  child: Text('$count'),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value == null) return;
-                                  _capacity = value;
-                                  _changed();
-                                }),
-                        ),
-                        const SizedBox(height: PlayerSpacing.md),
-                        DropdownButtonFormField<int>(
-                          initialValue: _ticketsPerPlayer,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l.privateTicketsPerPlayer,
-                          ),
-                          items: [1, 2, 3, 5, 10, 20, 50]
-                              .map(
-                                (count) => DropdownMenuItem(
-                                  value: count,
-                                  child: Text('$count'),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value == null) return;
-                                  _ticketsPerPlayer = value;
-                                  _changed();
-                                }),
-                        ),
-                        const SizedBox(height: PlayerSpacing.md),
-                        DropdownButtonFormField<String>(
-                          key: const ValueKey('private-winning-pattern'),
-                          initialValue: _pattern,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l.privateWinningPatterns,
-                          ),
-                          items: _privateWinningPatternOptions
-                              .map(
-                                (pattern) => DropdownMenuItem(
-                                  value: pattern,
-                                  child: Text(_privatePatternLabel(l, pattern)),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value == null) return;
-                                  _pattern = value;
-                                  _changed();
-                                }),
-                        ),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            key: const ValueKey('preview-winning-pattern'),
-                            onPressed: _busy ? null : _showPatternPreview,
-                            icon: const Icon(Icons.visibility_outlined),
-                            label: Text(l.privatePatternPreviewButton),
-                          ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: PlayerSpacing.md),
                   _PrivateGameSection(
                     title: l.privateSectionStart,
                     icon: Icons.schedule,
-                    child: RadioGroup<String>(
-                      groupValue: _startMode,
-                      onChanged: (value) {
-                        if (value == null || _busy) return;
-                        setState(() {
-                          _startMode = value;
-                          _changed();
-                        });
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          RadioListTile<String>(
-                            value: 'MANUAL',
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.privateManualStartMode),
-                          ),
-                          RadioListTile<String>(
-                            value: 'SCHEDULED',
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.privateScheduledStartMode),
-                          ),
-                          if (_startMode == 'SCHEDULED') ...[
-                            DropdownButtonFormField<int>(
-                              initialValue: _minutes,
-                              decoration: InputDecoration(
-                                labelText: l.privateStartsIn,
-                              ),
-                              items: [5, 10, 15, 30, 60]
-                                  .map(
-                                    (minutes) => DropdownMenuItem(
-                                      value: minutes,
-                                      child: Text(
-                                        '$minutes ${l.communityMinutes}',
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: _busy
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: PlayerSpacing.xs,
+                          runSpacing: PlayerSpacing.xs,
+                          children: [
+                            ChoiceChip(
+                              avatar: const Icon(Icons.touch_app_outlined),
+                              label: Text(l.privateManualStartMode),
+                              selected: _startMode == 'MANUAL',
+                              onSelected: _busy
                                   ? null
-                                  : (value) => setState(() {
-                                      if (value == null) return;
-                                      _minutes = value;
+                                  : (_) => setState(() {
+                                      _startMode = 'MANUAL';
+                                      _changed();
+                                    }),
+                            ),
+                            ChoiceChip(
+                              avatar: const Icon(Icons.schedule_outlined),
+                              label: Text(l.privateScheduledStartMode),
+                              selected: _startMode == 'SCHEDULED',
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => setState(() {
+                                      _startMode = 'SCHEDULED';
                                       _changed();
                                     }),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: PlayerSpacing.xs),
+                        Text(
+                          _startMode == 'MANUAL'
+                              ? l.privateManualStartHelp
+                              : l.privateScheduleHelp,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (_startMode == 'SCHEDULED') ...[
+                          const SizedBox(height: PlayerSpacing.sm),
+                          DropdownButtonFormField<int>(
+                            initialValue: _minutes,
+                            decoration: InputDecoration(
+                              labelText: l.privateStartsIn,
+                            ),
+                            items: [5, 10, 15, 30, 60]
+                                .map(
+                                  (minutes) => DropdownMenuItem(
+                                    value: minutes,
+                                    child: Text(
+                                      '$minutes ${l.communityMinutes}',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _busy
+                                ? null
+                                : (value) => setState(() {
+                                    if (value == null) return;
+                                    _minutes = value;
+                                    _changed();
+                                  }),
+                          ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: PlayerSpacing.md),
@@ -1343,7 +1403,7 @@ class _PrivateGameSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(PlayerSpacing.lg),
+      padding: const EdgeInsets.all(PlayerSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1363,7 +1423,7 @@ class _PrivateGameSection extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: PlayerSpacing.md),
+          const SizedBox(height: PlayerSpacing.xs),
           child,
         ],
       ),

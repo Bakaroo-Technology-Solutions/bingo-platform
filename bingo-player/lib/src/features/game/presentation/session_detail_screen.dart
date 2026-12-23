@@ -154,15 +154,25 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
       return;
     }
     if (claim.serverValidationPassed) return;
+    final localizations = AppLocalizations.of(context)!;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          claim.serverValidationMessage ??
-              'This ticket was disqualified because it did not match a winning pattern.',
-        ),
+        content: Text(_claimValidationMessage(claim, localizations)),
       ),
     );
   }
+
+  String _claimValidationMessage(
+    WinClaimRecord claim,
+    AppLocalizations localizations,
+  ) => switch (claim.serverValidationCode) {
+    'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS' =>
+      localizations.errorClaimPatternIncomplete,
+    'NOT_EARLIEST_WINNER' => localizations.errorClaimNotEligible,
+    'TICKET_DISQUALIFIED' => localizations.errorTicketDisqualified,
+    'WIN_ALREADY_CLAIMED' => localizations.errorPrizeAlreadyClaimed,
+    _ => localizations.errorTicketDisqualified,
+  };
 
   void _maybeCelebrate(
     LiveGameState state, {
@@ -331,6 +341,12 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                                       if (claim?.serverValidationPassed ==
                                           true) {
                                         submittedTickets.add(ticket);
+                                      } else if (claim != null) {
+                                        lastClaimError =
+                                            _claimValidationMessage(
+                                              claim,
+                                              localizations,
+                                            );
                                       } else {
                                         final current = dialogRef.read(
                                           liveGameControllerProvider(

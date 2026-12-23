@@ -2578,12 +2578,40 @@ public class BingoGameService {
             if (session.getState() == GameSessionState.CLOSED || session.getState() == GameSessionState.SETTLED) {
                 continue;
             }
-            // Before a player claims, every ticket that has completed the
-            // pattern is a potential claimant. The multiple-winner setting is
-            // enforced when claims are submitted, not by hiding tickets here.
-            GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern, true);
-            // Keep provisional winners visible only while the drawing is still open.
-            // At ball 75, an unclaimed game closes with no winning ticket in its result.
+            if (!patternClaims.isEmpty()) {
+                WinClaim firstClaim = patternClaims.get(patternClaims.size() - 1);
+                int claimedSequence = firstClaim.getWinningDrawSequence() == null
+                        ? winners.winningSequence(firstClaim.getTicket(), pattern)
+                        : firstClaim.getWinningDrawSequence();
+                List<Long> claimedAndTied = new ArrayList<>();
+                for (WinClaim claim : patternClaims) {
+                    int sequence = claim.getWinningDrawSequence() == null
+                            ? winners.winningSequence(claim.getTicket(), pattern)
+                            : claim.getWinningDrawSequence();
+                    if (!session.isAllowMultipleWinnersPerPrize() || sequence == claimedSequence) {
+                        claimedAndTied.add(claim.getTicket().getId());
+                    }
+                }
+                if (session.isAllowMultipleWinnersPerPrize()) {
+                    GameWinnerService.Winners eligible = winners.eligibleWinners(session.getId(), pattern, true);
+                    Map<Long, Ticket> eligibleTickets = ticketRepository.findAllById(eligible.ticketIds()).stream()
+                            .collect(java.util.stream.Collectors.toMap(Ticket::getId, ticket -> ticket));
+                    for (Long ticketId : eligible.ticketIds()) {
+                        Ticket ticket = eligibleTickets.get(ticketId);
+                        if (ticket != null && winners.winningSequence(ticket, pattern) == claimedSequence
+                                && !claimedAndTied.contains(ticketId)) {
+                            claimedAndTied.add(ticketId);
+                        }
+                    }
+                }
+                result.put(pattern, claimedAndTied);
+                continue;
+            }
+            // Before a claim, expose only the configured candidate set. In
+            // single-winner mode this keeps one ticket per player; after a
+            // claim, only its same-call tie group remains eligible.
+            GameWinnerService.Winners eligible = winners.eligibleWinners(
+                    session.getId(), pattern, session.isAllowMultipleWinnersPerPrize());
             result.put(pattern, eligible.ticketIds());
         }
         return result;
