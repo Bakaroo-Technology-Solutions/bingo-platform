@@ -168,6 +168,30 @@ class ReleaseProvenanceTest(unittest.TestCase):
                 "release",
             )
 
+    def test_in_progress_source_run_requires_explicit_permission(self):
+        run = {
+            "id": 123,
+            "path": ".github/workflows/bingo-player-android-internal-testing.yml",
+            "event": "push",
+            "status": "in_progress",
+            "conclusion": None,
+            "head_branch": "release",
+        }
+        with self.assertRaisesRegex(ValueError, "completed successfully"):
+            validate_source_run(
+                run,
+                "123",
+                ".github/workflows/bingo-player-android-internal-testing.yml",
+                "release",
+            )
+        validate_source_run(
+            run,
+            "123",
+            ".github/workflows/bingo-player-android-internal-testing.yml",
+            "release",
+            allow_in_progress=True,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

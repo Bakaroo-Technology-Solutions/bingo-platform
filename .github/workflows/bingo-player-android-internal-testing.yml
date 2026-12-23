@@ -253,7 +253,8 @@ jobs:
             --application-id "$ANDROID_PACKAGE_NAME" \
             --source-run-id "$SOURCE_WORKFLOW_RUN_ID" \
             --source-workflow-path .github/workflows/bingo-player-android-internal-testing.yml \
-            --source-branch release
+            --source-branch release \
+            --allow-in-progress-source-run
           echo "BINGO_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
 
       - name: Set up Java

@@ -107,14 +107,15 @@ def write_manifest(args):
     output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
-def validate_source_run(run, run_id, workflow_path, branch):
+def validate_source_run(run, run_id, workflow_path, branch, allow_in_progress=False):
     if str(run.get("id")) != str(run_id):
         raise ValueError("GitHub Actions source run ID does not match the requested run.")
     if str(run.get("path", "")).lstrip("/") != workflow_path:
         raise ValueError(f"Source run must use {workflow_path}.")
     if run.get("event") not in ("push", "workflow_dispatch"):
         raise ValueError("Source run must be a branch push or manually dispatched workflow.")
-    if run.get("status") != "completed" or run.get("conclusion") != "success":
+    successful = run.get("status") == "completed" and run.get("conclusion") == "success"
+    if not successful and not (allow_in_progress and run.get("status") == "in_progress"):
         raise ValueError("Source upload workflow must have completed successfully.")
     if run.get("head_branch") != branch:
         raise ValueError(f"Source upload workflow must run from the {branch} branch.")
@@ -168,7 +169,13 @@ def verify_manifest(args):
         raise ValueError("Release provenance does not belong to the selected source run.")
 
     run = _get_source_run(args.source_run_id)
-    validate_source_run(run, args.source_run_id, args.source_workflow_path, args.source_branch)
+    validate_source_run(
+        run,
+        args.source_run_id,
+        args.source_workflow_path,
+        args.source_branch,
+        allow_in_progress=getattr(args, "allow_in_progress_source_run", False),
+    )
     if manifest.get("source_branch") != args.source_branch:
         raise ValueError("Release provenance branch does not match the verified source run.")
     expected_workflow_ref = (
@@ -209,6 +216,7 @@ def main():
     verify.add_argument("--source-run-id", required=True)
     verify.add_argument("--source-workflow-path", required=True)
     verify.add_argument("--source-branch", required=True)
+    verify.add_argument("--allow-in-progress-source-run", action="store_true")
     args = parser.parse_args()
 
     try:
