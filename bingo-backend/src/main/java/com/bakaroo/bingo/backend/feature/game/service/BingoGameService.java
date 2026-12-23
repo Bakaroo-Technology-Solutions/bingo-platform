@@ -1292,6 +1292,13 @@ public class BingoGameService {
             throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
                     "The game has closed and its claim windows are finalized");
         }
+        if (currentSequence == 0) {
+            // Before the first ball there is no claim window to validate against.
+            // Treat an early tap as not ready instead of recording a failed claim
+            // that would disqualify the player's ticket.
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
+                    "A Bingo claim can be submitted after the first number is drawn");
+        }
         List<Integer> calledNumbers = currentCalledNumbers(session.getId());
         BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
         boolean matchesPattern = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
