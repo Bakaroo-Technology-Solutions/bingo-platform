@@ -61,7 +61,7 @@ class FlywayV7MigrationIntegrationTest extends MySqlIntegrationTest {
     private static Flyway migration(DataSource dataSource, MigrationVersion target) {
         var configuration = Flyway.configure()
                 .dataSource(dataSource)
-                .locations("classpath:db/migration")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test")
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .cleanDisabled(false);
