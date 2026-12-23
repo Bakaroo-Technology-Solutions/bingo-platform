@@ -1,6 +1,14 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 
+String formatTicketDisplayCode(String publicTicketCode, {int? fallbackId}) {
+  final digits = publicTicketCode.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty && fallbackId == null) return publicTicketCode;
+  final normalized = (digits.isEmpty ? '$fallbackId' : digits).padLeft(6, '0');
+  final suffix = normalized.substring(normalized.length - 6);
+  return '${suffix.substring(0, 3)}-${suffix.substring(3)}';
+}
+
 class TicketResponse {
   const TicketResponse({
     required this.id,
@@ -13,6 +21,7 @@ class TicketResponse {
     this.eligibleClaimPatterns = const [],
     this.winningPrizeAmounts = const {},
     this.prizeCurrency = '',
+    this.disqualified = false,
   });
 
   final int id;
@@ -25,6 +34,7 @@ class TicketResponse {
   final List<String> eligibleClaimPatterns;
   final Map<String, num> winningPrizeAmounts;
   final String prizeCurrency;
+  final bool disqualified;
 
   Map<String, num> get confirmedPrizes => Map.fromEntries(
     winningPrizeAmounts.entries.where(
@@ -47,6 +57,7 @@ class TicketResponse {
             .map((entry) => MapEntry(entry.key.toString(), entry.value as num)),
       ),
       prizeCurrency: json['prizeCurrency']?.toString() ?? '',
+      disqualified: json['disqualified'] == true,
       eligibleClaimPatterns:
           (json['eligibleClaimPatterns'] as List? ?? const [])
               .map((value) => value.toString())

@@ -20,7 +20,8 @@ on:
       - deployment/mobile/production.json
       - deployment/mobile/android-signing-certificates.json
       - deployment/mobile/publish-production-apk.sh
-      - .github/workflows/bingo-player-android-apk-production.yml
+      - deployment/lib/pinned-ssh-host.sh
+      - .github/workflows/bingo-player-android-internal-testing.yml
   workflow_dispatch:
     inputs:
       release_notes:
@@ -30,6 +31,7 @@ on:
         default: Internal testing release
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -202,3 +204,137 @@ jobs:
           path: ${{ runner.temp }}/bingo-release-provenance.json
           if-no-files-found: error
           retention-days: 90
+
+  build-and-publish-production-apk:
+    name: Build and publish the production APK
+    needs: upload
+    if: >-
+      github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
+      github.ref == 'refs/heads/release' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: prod
+    env:
+      ANDROID_PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.BINGO_ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.BINGO_ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.BINGO_ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.BINGO_ANDROID_KEY_PASSWORD }}
+      DEPLOY_HOST: ${{ secrets.LIGHTSAIL_HOST || vars.LIGHTSAIL_HOST }}
+      DEPLOY_USER: ${{ secrets.LIGHTSAIL_USER || vars.LIGHTSAIL_USER }}
+      DEPLOY_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
+      DEPLOY_SSH_HOST_KEY: ${{ secrets.DEPLOY_SSH_HOST_KEY }}
+      SOURCE_WORKFLOW_RUN_ID: ${{ github.run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Download release build provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: bingo-android-release-provenance
+          path: release-provenance
+
+      - name: Verify production build provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=release-provenance/bingo-release-provenance.json
+          [[ -s "$manifest" ]] || { echo 'Release build provenance is missing.' >&2; exit 1; }
+          build_number="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_number"])' "$manifest")"
+          app_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["app_version"])' "$manifest")"
+          python3 deployment/mobile/release_provenance.py verify \
+            --manifest "$manifest" \
+            --platform android \
+            --build-number "$build_number" \
+            --app-version "$app_version" \
+            --application-id "$ANDROID_PACKAGE_NAME" \
+            --source-run-id "$SOURCE_WORKFLOW_RUN_ID" \
+            --source-workflow-path .github/workflows/bingo-player-android-internal-testing.yml \
+            --source-branch release
+          echo "BINGO_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+
+      - name: Set up Java
+        uses: actions/setup-java@7a6d8a8234af8eb26422e24e3006232cccaa061b
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+
+      - name: Prepare the production signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [[ -n "${!name:-}" ]] || { echo "Missing prod Android signing secret: $name" >&2; exit 1; }
+          done
+          keystore="$RUNNER_TEMP/bingo-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          key_properties="$GITHUB_WORKSPACE/bingo-player/android/key.properties"
+          python3 - "$keystore" "$key_properties" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          def escape(value):
+              return value.replace('\\', '\\\\').replace(':', '\\:').replace('=', '\\=')
+
+          values = {
+              'storeFile': sys.argv[1],
+              'storePassword': os.environ['ANDROID_KEYSTORE_PASSWORD'],
+              'keyAlias': os.environ['ANDROID_KEY_ALIAS'],
+              'keyPassword': os.environ['ANDROID_KEY_PASSWORD'],
+          }
+          path = Path(sys.argv[2])
+          path.write_text(''.join(f'{key}={escape(value)}\n' for key, value in values.items()), encoding='utf-8')
+          path.chmod(0o600)
+          PY
+
+      - name: Build and verify production APK
+        run: bash deployment/mobile/build-production-apk.sh
+
+      - name: Configure pinned production SSH access
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${DEPLOY_HOST:?Configure LIGHTSAIL_HOST in the prod GitHub Environment}"
+          : "${DEPLOY_USER:?Configure LIGHTSAIL_USER in the prod GitHub Environment}"
+          : "${DEPLOY_SSH_KEY_B64:?Configure LIGHTSAIL_SSH_KEY_B64 in the prod GitHub Environment}"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          key="$RUNNER_TEMP/bingo-aws.pem"
+          printf '%s' "$DEPLOY_SSH_KEY_B64" | base64 -d > "$key"
+          chmod 600 "$key"
+          if ! ssh-keygen -y -P '' -f "$key" >/dev/null 2>&1; then
+            echo 'Invalid or passphrase-protected production SSH key.' >&2
+            exit 1
+          fi
+          known_hosts="$RUNNER_TEMP/bingo-known_hosts"
+          ssh-keyscan -T 20 -H "$DEPLOY_HOST" > "$known_hosts"
+          source deployment/lib/pinned-ssh-host.sh
+          configure_pinned_ssh_host "$DEPLOY_USER@$DEPLOY_HOST" "$known_hosts"
+          printf 'SSH_KEY=%s\nSERVER=%s@%s\nDEPLOY_SSH_KNOWN_HOSTS_FILE=%s\n' \
+            "$key" "$DEPLOY_USER" "$DEPLOY_HOST" "$DEPLOY_SSH_KNOWN_HOSTS_FILE" >> "$GITHUB_ENV"
+          ssh "${SSH_OPTIONS[@]}" -o ConnectTimeout=20 -i "$key" "$DEPLOY_USER@$DEPLOY_HOST" true
+
+      - name: Publish APK to the production download directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_version="$(python3 deployment/mobile/release_provenance.py app-version --pubspec bingo-player/pubspec.yaml)"
+          apk="deployment/mobile/artifacts/bingo-player-android-v${app_version}+${BINGO_BUILD_NUMBER}.apk"
+          bash deployment/mobile/publish-production-apk.sh \
+            "$apk" deployment/mobile/artifacts/bingo-player-android.compatibility.json
+
+      - name: Remove production signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bingo-release.keystore" "$RUNNER_TEMP/bingo-aws.pem" "$GITHUB_WORKSPACE/bingo-player/android/key.properties"

@@ -30,7 +30,6 @@ on:
       - .github/workflows/pr-validation-pipeline.yml
       - .github/workflows/bingo-player-android-internal-testing.yml
       - .github/workflows/bingo-player-android-production.yml
-      - .github/workflows/bingo-player-android-apk-production.yml
       - .github/workflows/bingo-player-ios-testflight.yml
       - .github/workflows/bingo-player-ios-app-store.yml
       - .github/workflows/validate-application-deployment.yml

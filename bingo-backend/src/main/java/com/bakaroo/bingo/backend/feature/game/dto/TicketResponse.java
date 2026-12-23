@@ -13,5 +13,6 @@ public record TicketResponse(
         Instant purchasedAt,
         List<com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType> eligibleClaimPatterns,
         java.util.Map<com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType, java.math.BigDecimal> winningPrizeAmounts,
-        String prizeCurrency) {
+        String prizeCurrency,
+        boolean disqualified) {
 }
