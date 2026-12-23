@@ -212,6 +212,7 @@ class WinClaimRecord {
       status == 'APPROVED' ||
       status == 'REJECTED' ||
       status == 'FAILED_SERVER_VALIDATION' ||
+      status == 'DISQUALIFIED' ||
       status == 'EXPIRED' ||
       status == 'VOID';
 

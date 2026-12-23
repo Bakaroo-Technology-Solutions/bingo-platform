@@ -47,9 +47,11 @@ public class GameWinnerService {
     public Evaluation evaluate(Long sessionId, Collection<BingoPatternType> patterns,
             boolean allowMultipleWinners, boolean preserveLegacyBigZ) {
         List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
+        Set<Long> disqualified = disqualifiedTicketIds(sessionId);
         Map<Long, Ticket> ticketById = new LinkedHashMap<>();
         Map<Long, BingoCard> cards = new LinkedHashMap<>();
         for (Ticket ticket : sold) {
+            if (disqualified.contains(ticket.getId())) continue;
             ticketById.put(ticket.getId(), ticket);
             cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
         }
@@ -90,9 +92,11 @@ public class GameWinnerService {
     public Winners eligibleWinners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
         boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
         List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
+        Set<Long> disqualified = disqualifiedTicketIds(sessionId);
         Map<Long, Ticket> ticketById = new LinkedHashMap<>();
         Map<Long, BingoCard> cards = new LinkedHashMap<>();
         for (Ticket ticket : sold) {
+            if (disqualified.contains(ticket.getId())) continue;
             ticketById.put(ticket.getId(), ticket);
             cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
         }
@@ -117,6 +121,15 @@ public class GameWinnerService {
             }
         }
         return new Winners(firstWinningSequence, List.copyOf(eligible));
+    }
+
+    private Set<Long> disqualifiedTicketIds(Long sessionId) {
+        if (claims == null) return Set.of();
+        return claims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
+                .filter(WinClaim::isPlayerInitiated)
+                .filter(claim -> !claim.isServerValidationPassed())
+                .map(claim -> claim.getTicket().getId())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     public Winners eligibleWinners(Long sessionId, BingoPatternType pattern) {

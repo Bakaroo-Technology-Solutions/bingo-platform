@@ -406,12 +406,14 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
 - `bingo-player-android-internal-testing.yml` builds/signs an Android App Bundle
   on `develop`/`release` pushes and uploads it to Play internal testing with
   the backend URL selected from the branch.
-- `bingo-player-android-apk-production.yml` runs after a successful release
-  Android internal-testing build, reuses that build's verified app version and
-  version code, builds with `build-production-apk.sh`, verifies the package and
-  pinned signing certificate, then publishes the versioned APK to
-  `/opt/bingo-apk` and atomically updates the stable download link. It keeps the
-  previous APK in `/opt/bingo-apk/backups/`, matching Admin APK upload behavior.
+- The release job in `bingo-player-android-internal-testing.yml` builds and
+  uploads the production Android App Bundle, then a dependent job reuses its
+  verified version code to build the production APK, verifies the package and
+  pinned signing certificate, and publishes the versioned APK to
+  `/opt/bingo-apk` while atomically updating the stable download link. It keeps
+  the previous APK in `/opt/bingo-apk/backups/`, matching Admin APK upload
+  behavior. Keeping both jobs in this active workflow ensures the APK job runs
+  after each successful release upload.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.
 - `bingo-player-ios-testflight.yml` builds/signs an IPA with the iOS 27 SDK or

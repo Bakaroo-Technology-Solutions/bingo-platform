@@ -25,6 +25,8 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
 
     long countBySessionIdAndStatus(Long sessionId, WinClaimStatus status);
 
+    long countBySessionIdAndStatusAndPlayerInitiatedFalse(Long sessionId, WinClaimStatus status);
+
     long countBySessionIdAndClaimedPatternAndStatus(Long sessionId, BingoPatternType claimedPattern,
             WinClaimStatus status);
 
@@ -86,6 +88,8 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
 
     boolean existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
             Long ticketId, BingoPatternType claimedPattern);
+
+    boolean existsByTicketIdAndPlayerInitiatedTrueAndServerValidationPassedFalse(Long ticketId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
