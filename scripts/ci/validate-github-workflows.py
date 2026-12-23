@@ -123,26 +123,20 @@ def main():
         require(job["env"].get("MOBILE_API_BASE_URL") == "https://api.bingo.bakaroo.com",
                 f"{name}: production actions must use the production API")
 
-    apk_release = workflows["bingo-player-android-apk-production.yml"]
-    require(set(apk_release["on"]) == {"workflow_run"},
-            "Android APK publication must follow the successful release Android build")
-    apk_trigger = apk_release["on"]["workflow_run"]
-    require(apk_trigger.get("workflows") == ["Bingo Player Android Internal Testing"]
-            and apk_trigger.get("branches") == ["release"]
-            and apk_trigger.get("types") == ["completed"],
-            "Android APK publication must follow completed release Android internal-testing runs")
-    apk_job = apk_release["jobs"]["build-and-publish"]
+    android_testing = workflows["bingo-player-android-internal-testing.yml"]
+    apk_job = android_testing["jobs"]["build-and-publish-production-apk"]
+    require(apk_job.get("needs") == "upload"
+            and "github.ref == 'refs/heads/release'" in apk_job.get("if", ""),
+            "Android APK publication must follow a successful release Play upload")
     require(apk_job.get("environment") == "prod",
             "Android APK publication must use the prod environment")
-    require("github.event.workflow_run.head_branch == 'release'" in apk_job.get("if", ""),
-            "Android APK publication must reject non-release refs")
     apk_steps = "\n".join(step.get("run", "") for step in apk_job.get("steps", []))
     require("build-production-apk.sh" in apk_steps,
             "Android APK publication must use the production APK build script")
     require("publish-production-apk.sh" in apk_steps and "/opt/bingo-apk" in
             (ROOT / "deployment/mobile/publish-production-apk.sh").read_text(encoding="utf-8"),
             "Android APK publication must target the admin-managed production APK storage")
-    require("workflow_run.id" in apk_job["env"].get("SOURCE_WORKFLOW_RUN_ID", "")
+    require("github.run_id" in apk_job["env"].get("SOURCE_WORKFLOW_RUN_ID", "")
             and "release_provenance.py verify" in apk_steps
             and "BINGO_BUILD_NUMBER" in apk_steps,
             "Android APK publication must use the verified release build's exact version code")
@@ -170,7 +164,8 @@ def main():
              "deployment/mobile/prepare-android-signing.py", "deployment/mobile/verify-android-package.py",
              "deployment/mobile/release_provenance.py", "deployment/mobile/production.json",
              "deployment/mobile/android-signing-certificates.json", "deployment/mobile/publish-production-apk.sh",
-             ".github/workflows/bingo-player-android-apk-production.yml"},
+             "deployment/lib/pinned-ssh-host.sh",
+             ".github/workflows/bingo-player-android-internal-testing.yml"},
         ),
         "bingo-player-ios-testflight.yml": (
             "IOS_BUNDLE_ID",
