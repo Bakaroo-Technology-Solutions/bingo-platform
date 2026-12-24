@@ -28,6 +28,10 @@ management:
 
 app:
   payment-gateway:
+    # Keep the recovery bean callable by integration tests without racing the
+    # persistent lease assertions with its background scheduler.
+    matching-initial-delay: 86400000
+    matching-poll-delay: 86400000
     payer-phone-fingerprint:
       key-id: test-v1
       secret: test-only-payer-phone-fingerprint-secret-0123456789abcdef
