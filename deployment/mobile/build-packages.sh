@@ -13,9 +13,10 @@ for app in "${apps[@]}"; do
   flutter gen-l10n
   build_number="${BINGO_BUILD_NUMBER:-$(sed -n 's/^version: .*+\([0-9][0-9]*\)$/\1/p' pubspec.yaml)}"
   [[ "$build_number" =~ ^[1-9][0-9]*$ ]] || { echo 'A positive BINGO_BUILD_NUMBER is required' >&2; exit 1; }
+  app_version="$(python3 "$ROOT/deployment/mobile/release_provenance.py" app-version --pubspec pubspec.yaml)"
   if [[ "$PLATFORM" == android ]]; then
     python3 "$ROOT/deployment/mobile/prepare-android-signing.py" "$app"
-    build_args=(--release --build-number="$build_number" --target-platform=android-arm,android-arm64,android-x64 --target=lib/main.dart)
+    build_args=(--release --build-name="$app_version" --build-number="$build_number" --target-platform=android-arm,android-arm64,android-x64 --target=lib/main.dart)
     if [[ "$app" == bingo-player ]]; then
       build_args+=(--dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true)
       if [[ -n "${FIREBASE_PROJECT_ID:-}${FIREBASE_API_KEY:-}${FIREBASE_APP_ID:-}${FIREBASE_MESSAGING_SENDER_ID:-}" ]]; then
@@ -58,7 +59,7 @@ PYFIREBASE
   else
     export_options="$ROOT/deployment/mobile/signing/$app-ExportOptions.plist"
     [[ -f "$export_options" ]] || { echo "Missing Ad Hoc export/signing configuration: $export_options" >&2; exit 1; }
-    flutter build ipa --release --build-number="$build_number" --target=lib/main.dart --export-options-plist="$export_options" --dart-define-from-file="$ROOT/deployment/mobile/production.json"
+    flutter build ipa --release --build-name="$app_version" --build-number="$build_number" --target=lib/main.dart --export-options-plist="$export_options" --dart-define-from-file="$ROOT/deployment/mobile/production.json"
     ipa="$(find build/ios/ipa -name '*.ipa' -print -quit)"
     [[ -n "$ipa" ]] || { echo 'No signed IPA produced' >&2; exit 1; }
     cp "$ipa" "$output/$app-ios.ipa"

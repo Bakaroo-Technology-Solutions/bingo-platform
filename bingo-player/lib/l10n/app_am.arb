@@ -327,6 +327,7 @@
   "claimPatternApproved": "ጸድቋል",
   "claimPatternRejected": "ተቃውሟል",
   "claimPatternFailed": "የbackend ማረጋገጫ አልተሳካም",
+  "claimPatternDisqualified": "ከጨዋታው ተሰርዟል",
   "claimTicketStatus": "ቲኬት {ticket} · {pattern}: {status}",
   "@claimTicketStatus": { "placeholders": { "ticket": { "type": "String" }, "pattern": { "type": "String" }, "status": { "type": "String" } } },
   "sessionTimesTitle": "የሰአት መረጃ",
