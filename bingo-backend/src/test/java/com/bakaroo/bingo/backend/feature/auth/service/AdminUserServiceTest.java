@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -125,8 +127,8 @@ class AdminUserServiceTest {
 
         @Test
         void getAdminUserDoesNotExposePlayersOrMissingAccounts() {
-                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(player, "id", 12L);
                 when(userRepository.findById(12L)).thenReturn(Optional.of(player));
 
@@ -274,6 +276,29 @@ class AdminUserServiceTest {
 
                 assertThrows(NotFoundException.class, () -> service.updateUser(99L, new AdminUserUpdateRequest(
                                 "Admin", "admin@example.com", "0911000005", AccountStatus.ACTIVE)));
+        }
+
+        @Test
+        void updateUserDoesNotModifyPlayerOrMigrationHoldIdentities() {
+                User player = User.create("251911000013", "Player", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                User held = User.create("251911000014", "Held", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.MIGRATION_HOLD, Set.of(),
+                                Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(player, "id", 43L);
+                ReflectionTestUtils.setField(held, "id", 44L);
+                when(userRepository.findByIdForUpdate(43L)).thenReturn(Optional.of(player));
+                when(userRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(held));
+                var request = new AdminUserUpdateRequest("Changed", "staff@example.com", "", AccountStatus.DISABLED);
+
+                assertThrows(NotFoundException.class, () -> service.updateUser(43L, request));
+                assertThrows(NotFoundException.class, () -> service.updateUser(44L, request));
+
+                assertThat(player.getDisplayName()).isEqualTo("Player");
+                assertThat(player.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                assertThat(held.getDisplayName()).isEqualTo("Held");
+                assertThat(held.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
         }
 
         @Test

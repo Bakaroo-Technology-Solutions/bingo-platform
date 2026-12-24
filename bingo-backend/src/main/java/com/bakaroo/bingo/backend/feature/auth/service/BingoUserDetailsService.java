@@ -1,7 +1,6 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -20,15 +19,20 @@ public class BingoUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) {
-        return userRepository.findByEmailIgnoreCase(username)
-                .filter(user -> user.getNormalizedPhone() == null)
-                .map(BingoUserPrincipal::new)
-                .orElseGet(() -> loadByPhone(username));
+        if (username.contains("@")) {
+            return userRepository.findByEmailIgnoreCase(username)
+                    .filter(user -> user.isPlayerIdentity() && user.getNormalizedPhone() == null)
+                    .map(BingoUserPrincipal::new)
+                    .orElseThrow(() -> new UsernameNotFoundException("User account not found"));
+        }
+        return loadByPhone(username);
     }
 
     private BingoUserPrincipal loadByPhone(String username) {
         String normalizedPhone = phoneNormalizer.normalize(username);
-        return userRepository.findByNormalizedPhoneAndRole(normalizedPhone, UserRole.PLAYER)
+        return userRepository.findByNormalizedPhoneAndIdentityType(normalizedPhone,
+                    com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType.PLAYER)
+            .filter(user -> user.isPlayerIdentity())
                 .map(BingoUserPrincipal::new)
             .orElseThrow(() -> new UsernameNotFoundException("User account not found"));
     }

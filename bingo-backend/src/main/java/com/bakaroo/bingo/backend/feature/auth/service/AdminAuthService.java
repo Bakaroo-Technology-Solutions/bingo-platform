@@ -83,7 +83,8 @@ public class AdminAuthService {
         User user = userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && candidate.isStaffIdentity())
+                        && candidate.isStaffIdentity()
+                        && !candidate.getEffectiveStaffPermissions().isEmpty())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid or expired"));
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -101,7 +102,8 @@ public class AdminAuthService {
         userRepository.findByAccountActivationTokenHash(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && candidate.isStaffIdentity())
+                        && candidate.isStaffIdentity()
+                        && !candidate.getEffectiveStaffPermissions().isEmpty())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid, expired or already used"));
     }
 
@@ -144,6 +146,10 @@ public class AdminAuthService {
         }
         User user = userRepository.findByIdForUpdate(actor.getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        if (!user.isActive() || !user.isStaffIdentity()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "An active staff account is required to change this password");
+        }
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new BadCredentialsException("Current password is incorrect");

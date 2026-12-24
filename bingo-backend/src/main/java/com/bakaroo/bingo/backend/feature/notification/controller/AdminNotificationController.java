@@ -79,7 +79,7 @@ public class AdminNotificationController {
         if(priority!=null&&!priority.isBlank()){where.append(" and n.priority=?");args.add(priority);} if(deliveryStatus!=null&&!deliveryStatus.isBlank()){where.append(" and d.status=?");args.add(deliveryStatus);}
         if("READ".equals(readStatus))where.append(" and nr.read_at is not null"); if("UNREAD".equals(readStatus))where.append(" and nr.read_at is null");
         if(from!=null&&!from.isBlank()){where.append(" and n.created_at>=?");args.add(Timestamp.from(Instant.parse(from)));} if(to!=null&&!to.isBlank()){where.append(" and n.created_at<?");args.add(Timestamp.from(Instant.parse(to)));}
-        String joins=" from notifications n join notification_recipients nr on nr.notification_id=n.id left join notification_events e on e.id=n.event_id left join notification_deliveries d on d.recipient_id=nr.id left join users u on u.id=nr.user_id ";
+        String joins=" from notifications n join notification_recipients nr on nr.notification_id=n.id join users u on u.id=nr.user_id and u.identity_type='PLAYER' left join notification_events e on e.id=n.event_id left join notification_deliveries d on d.recipient_id=nr.id ";
         Long total=jdbc.queryForObject("select count(distinct concat(n.id,':',nr.id,':',coalesce(d.id,0)))"+joins+where,args.toArray(),Long.class);
         args.add(limit); args.add(p*limit);
         var rows=jdbc.queryForList("select n.id notificationId,nr.user_id playerId,u.display_name playerName,e.event_type eventType,n.category,n.priority,d.channel,d.status deliveryStatus,nr.read_at readAt,d.provider_attempt_count attempts,d.processing_claim_count processingClaims,d.provider_failure_count providerFailures,d.deferral_count deferrals,d.last_error_code lastError,d.last_error_at lastAttempt,n.created_at createdAt"+joins+where+" order by n.created_at desc,n.id desc,nr.id desc limit ? offset ?",args.toArray());
@@ -149,6 +149,7 @@ public class AdminNotificationController {
               d.processing_claim_count processingClaims,d.provider_failure_count providerFailures,d.deferral_count deferrals,
               d.last_error_code lastError,d.last_error_at lastAttempt
             from notifications n join notification_recipients nr on nr.notification_id=n.id
+            join users u on u.id=nr.user_id and u.identity_type='PLAYER'
             left join notification_events e on e.id=n.event_id left join notification_deliveries d on d.recipient_id=nr.id
             where n.id=? and nr.user_id=? order by d.channel limit 1
             """,notificationId,playerId);

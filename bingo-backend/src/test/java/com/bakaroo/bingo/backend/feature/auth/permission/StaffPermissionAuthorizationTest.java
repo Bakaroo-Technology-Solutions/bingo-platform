@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth.permission;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,8 +19,8 @@ import org.springframework.security.access.AccessDeniedException;
 class StaffPermissionAuthorizationTest {
     @Test
     void legacyStaffRoleDoesNotGrantStaffPermissionsAndAssignmentRevokesTokens() {
-        User user = User.create("+251911000000", "Finance staff", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN), Instant.now());
+        User user = User.create("+251911000000", "Finance staff", "hash", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), Instant.now());
         BingoUserPrincipal principal = new BingoUserPrincipal(user);
 
         assertThatThrownBy(() -> principal.requirePermission("FINANCE_DEPOSIT_CONFIRM"))
@@ -40,8 +44,8 @@ class StaffPermissionAuthorizationTest {
 
     @Test
     void playerCannotUseStaffPermissionEvenWhenRoleDataIsPresent() {
-        User user = User.create("+251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User user = User.create("+251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         user.replaceStaffRoles(Set.of(new StaffRole("FINANCE_APPROVER", "Finance approver", "Approval", true,
                 Set.of(StaffPermission.FINANCE_DEPOSIT_CONFIRM), Instant.now())));
 

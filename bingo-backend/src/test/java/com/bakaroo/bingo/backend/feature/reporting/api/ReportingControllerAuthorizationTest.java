@@ -38,15 +38,15 @@ class ReportingControllerAuthorizationTest {
         SecurityContextHolder.getContext().setAuthentication(player);
         assertThrows(AccessDeniedException.class, () -> controller.categories(player));
 
-        var supportWithoutPermission = authentication("ROLE_SUPPORT");
-        SecurityContextHolder.getContext().setAuthentication(supportWithoutPermission);
+        var staffWithoutPermission = authentication("STAFF_IDENTITY");
+        SecurityContextHolder.getContext().setAuthentication(staffWithoutPermission);
         assertThrows(AccessDeniedException.class,
-                () -> controller.categories(supportWithoutPermission));
+                () -> controller.categories(staffWithoutPermission));
 
-        var support = authentication("ROLE_SUPPORT", "REPORT_VIEW", "SUPPORT_TICKET_VIEW", "GAME_SESSION_VIEW",
+        var staffWithReportPermissions = authentication("STAFF_IDENTITY", "REPORT_VIEW", "SUPPORT_TICKET_VIEW", "GAME_SESSION_VIEW",
                 "PLAYER_VIEW");
-        SecurityContextHolder.getContext().setAuthentication(support);
-        assertEquals(3, controller.catalog(support).size());
+        SecurityContextHolder.getContext().setAuthentication(staffWithReportPermissions);
+        assertEquals(3, controller.catalog(staffWithReportPermissions).size());
     }
 
     private static UsernamePasswordAuthenticationToken authentication(String role, String... permissions) {

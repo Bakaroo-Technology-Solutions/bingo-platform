@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
@@ -212,8 +216,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000201"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now);
                 adminUser = saveWithStaffRoles(adminUser, Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"));
                 jdbcTemplate.update("""
@@ -225,18 +229,18 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player One",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
                 playerTwo = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000203"),
                                 "Player Two",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
-                financeMaker = financeUser("0911000204", UserRole.SUPPORT, now);
-                financeChecker = financeUser("0911000205", UserRole.ADMIN, now);
+                financeMaker = financeUser("0911000204", StaffRoleTemplate.FINANCE_OFFICER, now);
+                financeChecker = financeUser("0911000205", StaffRoleTemplate.FINANCE_APPROVER, now);
 
                 walletService.createWalletIfMissing(playerOne);
                 walletService.createWalletIfMissing(playerTwo);
@@ -244,16 +248,16 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 fundWallet(playerTwo, "GAME-PLAYER-TWO");
         }
 
-        private User financeUser(String phone, UserRole role, Instant now) {
+        private User financeUser(String phone, StaffRoleTemplate role, Instant now) {
                 User user = User.create(
                                 phoneNormalizer.normalize(phone),
                                 "Finance " + role.name(),
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                role == UserRole.ADMIN ? Set.of(UserRole.ADMIN) : Set.of(UserRole.ADMIN, role),
+                                AccountStatus.ACTIVE, UserIdentityType.STAFF,
+                                Set.of(),
                                 now);
                 user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
-                                Set.of(role == UserRole.ADMIN ? "FINANCE_APPROVER" : "FINANCE_OFFICER"))));
+                                Set.of(role.name()))));
                 return userRepository.save(user);
         }
 
@@ -348,7 +352,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 String adminToken = loginToken("0911000201", "123456");
                 User suspendedPlayer = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000997"), "Suspended Player",
-                                passwordEncoder.encode("123456"), AccountStatus.SUSPENDED,
+                                passwordEncoder.encode("123456"), AccountStatus.SUSPENDED, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER), Instant.now()));
                 String suspendedToken = jwtService.generateToken(suspendedPlayer);
 
@@ -441,8 +445,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now());
                 support = saveWithStaffRoles(support, Set.of("CUSTOMER_SUPPORT"));
                 String supportToken = jwtService.generateToken(support);
@@ -503,8 +507,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000208"),
                                 "Room Support User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now());
                 support = saveWithStaffRoles(support, Set.of("CUSTOMER_SUPPORT"));
                 String supportToken = jwtService.generateToken(support);
@@ -715,8 +719,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support Claim Reviewer",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now()));
                 String supportToken = jwtService.generateToken(supportReviewer);
                 mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/reject")
@@ -739,8 +743,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000207"),
                                 "Finance Claim Reviewer",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now()), Set.of("FINANCE_APPROVER"));
                 String financeApproverToken = jwtService.generateToken(financeApprover);
                 mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/approve")
@@ -1798,7 +1802,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         private String loginToken(String phoneNumber, String password) throws Exception {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phoneNumber)).orElseThrow();
-                if (!user.hasRole(UserRole.PLAYER)) {
+                if (!user.isPlayerIdentity()) {
                         return jwtService.generateToken(user);
                 }
                 String response = mockMvc.perform(post("/api/v1/auth/login")

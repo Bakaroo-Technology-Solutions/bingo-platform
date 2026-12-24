@@ -102,8 +102,8 @@ class DeploymentAdminBootstrapServiceTest {
 
     @Test
     void staffBootstrapNeverPromotesAPlayerIdentity() {
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
 
         assertThrows(IllegalStateException.class, () -> staffIdentityBootstrap.assignSystemAdmin(player));
         verifyNoInteractions(staffRoles);

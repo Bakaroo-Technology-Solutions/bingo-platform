@@ -117,11 +117,16 @@ function Get-AccountStatus([string]$NormalizedPhone) {
 
 function Get-AdminStatus([string]$Email) {
     $escapedEmail = $Email.Replace("'", "''")
-    $rows = Invoke-QaMysql "SELECT CONCAT(COUNT(DISTINCT u.id),'|',COALESCE(MAX(u.status),'MISSING'),'|',COALESCE(SUM(r.role='ADMIN'),0)) FROM users u LEFT JOIN user_roles r ON r.user_id=u.id WHERE LOWER(u.email)=LOWER('$escapedEmail');"
+    $rows = Invoke-QaMysql "SELECT CONCAT(COUNT(*),'|',COALESCE(MAX(u.status),'MISSING'),'|',COALESCE(MAX(u.identity_type='STAFF'),0),'|',COALESCE(MAX(EXISTS(SELECT 1 FROM user_staff_roles ur JOIN staff_roles sr ON sr.role_key=ur.role_key JOIN staff_role_permissions srp ON srp.role_key=sr.role_key WHERE ur.user_id=u.id AND sr.role_key='SYSTEM_ADMIN' AND sr.active=1 AND srp.permission_key='DASHBOARD_VIEW')),0)) FROM users u WHERE LOWER(u.email)=LOWER('$escapedEmail');"
     if ($rows.Count -ne 1) { throw 'Admin account status query returned an unexpected shape.' }
     $parts = $rows[0].Split('|')
-    if ($parts.Count -ne 3) { throw 'Admin account status query was not parseable.' }
-    return [ordered]@{ matchingAccounts = [int]$parts[0]; status = $parts[1]; hasAdminRole = ([int]$parts[2] -gt 0) }
+    if ($parts.Count -ne 4) { throw 'Admin account status query was not parseable.' }
+    return [ordered]@{
+        matchingAccounts = [int]$parts[0]
+        status = $parts[1]
+        hasStaffIdentity = ([int]$parts[2] -gt 0)
+        hasUsableSystemAdminRole = ([int]$parts[3] -gt 0)
+    }
 }
 
 try {
@@ -274,7 +279,8 @@ try {
 
     if ($adminEmail -notmatch '^[^\s@]+@[^\s@]+\.[^\s@]+$') { throw 'BLOCKED: administrator email format is invalid.' }
     $adminBefore = Get-AdminStatus $adminEmail
-    if ($adminBefore.matchingAccounts -ne 1 -or $adminBefore.status -ne 'ACTIVE' -or -not $adminBefore.hasAdminRole) {
+    if ($adminBefore.matchingAccounts -ne 1 -or $adminBefore.status -ne 'ACTIVE' -or
+        -not $adminBefore.hasStaffIdentity -or -not $adminBefore.hasUsableSystemAdminRole) {
         throw 'BLOCKED: provided account is not exactly one ACTIVE ADMIN; no session was created.'
     }
     $null = New-Item -ItemType Directory -Path $evidenceDir -Force

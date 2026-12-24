@@ -16,7 +16,7 @@ import { parseApiError } from "../../api/types";
 import { SessionDetailPage } from "./SessionDetailPage";
 
 const sessionState = vi.hoisted(() => ({
-  roles: ["ADMIN"] as string[],
+  roles: [] as string[],
   permissions: ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"] as string[],
 }));
 
@@ -74,7 +74,7 @@ describe("SessionDetailPage automatic draws", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionState.roles = ["ADMIN"];
+    sessionState.roles = [];
     sessionState.permissions = ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"];
     vi.mocked(sessionDetail).mockResolvedValue(sessionFixture());
     vi.mocked(sessionDraws).mockResolvedValue([]);
@@ -379,7 +379,7 @@ describe("SessionDetailPage automatic draws", () => {
   });
 
   it("does not allow SUPPORT users to trigger draws", async () => {
-    sessionState.roles = ["SUPPORT"];
+    sessionState.roles = [];
     sessionState.permissions = [];
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

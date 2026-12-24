@@ -55,7 +55,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal BingoUserPrincipal principal) {
-        return authService.me(principal.getUser().getId());
+        return authService.me(principal);
     }
 
     @PostMapping("/logout")

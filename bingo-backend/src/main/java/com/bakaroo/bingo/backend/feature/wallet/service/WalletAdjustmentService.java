@@ -79,6 +79,7 @@ public class WalletAdjustmentService {
     public IdempotentResult<WalletAdjustmentRequestResponse> submit(Long playerId, BingoUserPrincipal principal,
             WalletAdjustmentSubmissionRequest input, String idempotencyKey) {
         User maker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST);
+        requirePlayerTarget(playerId);
         String path = "/api/v1/admin/players/" + playerId + "/wallet-adjustments/requests";
         String hash = requestHashService.hash("POST", path, input);
         return idempotencyService.execute(maker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -88,11 +89,9 @@ public class WalletAdjustmentService {
 
     private WalletAdjustmentRequestResponse submitOnce(Long playerId, User maker,
             WalletAdjustmentSubmissionRequest input) {
-        User player = users.findById(playerId)
+        User player = users.findByIdForUpdate(playerId)
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
-        if (!player.isPlayerIdentity()) {
-            throw new ConflictException("NOT_A_PLAYER", "Wallet adjustments can only target player accounts");
-        }
         BigDecimal amount;
         try {
             amount = MoneyValues.requireMoneyPrecision(input.amount());
@@ -244,10 +243,17 @@ public class WalletAdjustmentService {
 
     @Transactional(readOnly = true)
     public List<WalletAdjustmentRequestResponse> history(Long playerId) {
+        requirePlayerTarget(playerId);
         List<Long> ids = jdbc.query(
                 "select id from wallet_adjustment_requests where player_id=? order by submitted_at desc, id desc",
                 (rs, row) -> rs.getLong(1), playerId);
         return ids.stream().map(this::findRequest).toList();
+    }
+
+    private User requirePlayerTarget(Long playerId) {
+        return users.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 
     @Transactional(readOnly = true)

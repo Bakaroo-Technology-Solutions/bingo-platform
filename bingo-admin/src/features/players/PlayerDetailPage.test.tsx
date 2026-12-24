@@ -52,7 +52,7 @@ const player = {
   displayName: "Player Six",
   normalizedPhone: "251911000006",
   email: "player6@example.test",
-  roles: ["PLAYER"],
+  roles: ["PLAYER"] as "PLAYER"[],
   status: "ACTIVE",
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-10-20T00:00:00Z",

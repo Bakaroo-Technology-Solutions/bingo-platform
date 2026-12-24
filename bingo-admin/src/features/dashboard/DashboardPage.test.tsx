@@ -188,7 +188,7 @@ describe("DashboardPage", () => {
         id: 1,
         displayName: "Admin",
         phoneNumber: "251911000001",
-        roles: ["ADMIN"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: [
           "DASHBOARD_VIEW",
@@ -351,7 +351,7 @@ describe("DashboardPage", () => {
         id: 2,
         displayName: "Support",
         phoneNumber: "251911000002",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: [
           "DASHBOARD_VIEW",
@@ -602,7 +602,7 @@ describe("DashboardPage", () => {
         id: 2,
         displayName: "Support",
         phoneNumber: "251911000002",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: [
           "DASHBOARD_VIEW",

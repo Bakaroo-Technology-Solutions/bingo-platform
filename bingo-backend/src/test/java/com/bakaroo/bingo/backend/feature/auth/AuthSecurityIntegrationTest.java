@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
@@ -43,6 +47,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -135,6 +140,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         void setUp() {
                 jdbcTemplate.update("delete from authentication_attempt_buckets");
                 jdbcTemplate.update("delete from audit_log_entries");
+                jdbcTemplate.update("delete from staff_role_access_requests");
                 jdbcTemplate.update("delete from deposit_verification_attempts");
                 jdbcTemplate.update("delete from deposit_bank_statement_entries");
                 jdbcTemplate.update("delete from deposit_receiving_bank_accounts");
@@ -171,8 +177,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000001"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now);
                 admin.setEmail("qa-admin@example.test");
                 admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
@@ -182,13 +188,16 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000004"),
                                 "Player User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
         }
 
         @Test
         void registerLoginAndProtectionWork() throws Exception {
+                mockMvc.perform(post("/api/v1/auth/logout"))
+                                .andExpect(status().isUnauthorized());
+
                 String registerJson = """
                                 {"displayName":" Player One ","phoneNumber":" 09 11 00 00 03 ","password":"123456","roles":["ADMIN"],"status":"SUSPENDED"}
                                 """;
@@ -428,7 +437,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         void adminDashboardCountsOnlyActivePlayers() throws Exception {
                 Instant now = Instant.now();
                 User pendingPlayer = User.create(phoneNormalizer.normalize("0911000005"), "Pending Player",
-                                passwordEncoder.encode("123456"), AccountStatus.PENDING,
+                                passwordEncoder.encode("123456"), AccountStatus.PENDING, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER), now);
                 userRepository.save(pendingPlayer);
 
@@ -449,8 +458,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("09" + String.format("%08d", Long.parseLong(suffix))),
                                 "Support Verification Target",
                                 passwordEncoder.encode("NotUsedByApp123!"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now());
                 supportUser = saveWithStaffRole(supportUser, "CUSTOMER_SUPPORT");
                 String supportToken = jwtService.generateToken(supportUser);
@@ -459,16 +468,16 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000020"),
                                 "Finance Deposit Reviewer",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now()), "FINANCE_OFFICER");
                 String financeOfficerToken = jwtService.generateToken(financeOfficer);
                 User financeApprover = saveWithStaffRole(User.create(
                                 phoneNormalizer.normalize("0911000021"),
                                 "Finance Claim Reviewer",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now()), "FINANCE_APPROVER");
                 String financeApproverToken = jwtService.generateToken(financeApprover);
 
@@ -578,8 +587,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-role-transition-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(phoneNormalizer.normalize(phone), "Role Transition Target",
-                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT), Instant.now());
+                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(), Instant.now());
                 target.setEmail(email);
                 target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
                 String tokenIssuedAsSupport = jwtService.generateToken(target);
@@ -619,19 +628,50 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void concurrentAdminRoleAssignmentsRejectStaleSecurityTokenVersions() throws Exception {
+        void delegationScopeMigrationSeedsOwnedPermissionsAndProtectsControlPermissions() {
+                assertEquals(0, jdbcTemplate.queryForObject("""
+                                select count(*)
+                                from staff_role_permissions rolePermission
+                                join staff_roles role on role.role_key = rolePermission.role_key
+                                left join staff_role_delegation_permissions delegation
+                                  on delegation.role_key = rolePermission.role_key
+                                 and delegation.permission_key = rolePermission.permission_key
+                                where role.role_key <> 'SYSTEM_ADMIN'
+                                  and rolePermission.permission_key not in (
+                                      'ADMIN_ROLE_MANAGE', 'ADMIN_ROLE_ASSIGN', 'ADMIN_ROLE_ASSIGN_SENSITIVE'
+                                  )
+                                  and delegation.role_key is null
+                                """, Integer.class));
+                assertEquals(0, jdbcTemplate.queryForObject("""
+                                select count(*)
+                                from staff_role_delegation_permissions
+                                where role_key <> 'SYSTEM_ADMIN'
+                                  and permission_key in (
+                                      'ADMIN_ROLE_MANAGE', 'ADMIN_ROLE_ASSIGN', 'ADMIN_ROLE_ASSIGN_SENSITIVE'
+                                  )
+                                """, Integer.class));
+                assertEquals(jdbcTemplate.queryForObject("select count(*) from staff_permissions", Integer.class),
+                                jdbcTemplate.queryForObject("""
+                                                select count(*)
+                                                from staff_role_delegation_permissions
+                                                where role_key = 'SYSTEM_ADMIN'
+                                                """, Integer.class));
+        }
+
+        @Test
+        void concurrentSensitiveAssignmentsSupersedeThePendingRequestWithoutGrantingEarly() throws Exception {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-concurrent-role-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(
                                 phoneNormalizer.normalize(phone), "Concurrent Role Target",
-                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 Instant.now());
                 target.setEmail(email);
                 target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
                 String adminToken = issueTokenFor("0911000001");
                 String url = "/api/v1/admin/roles/users/" + target.getId();
-                String roleAssignment = "{\"roleKeys\":[\"SYSTEM_ADMIN\"],\"expectedSecurityTokenVersion\":"
+                String roleAssignment = "{\"roleKeys\":[\"SYSTEM_ADMIN\",\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
                                 + target.getSecurityTokenVersion()
                                 + ",\"reason\":\"Concurrent role assignment integration test\"}";
                 var executor = Executors.newFixedThreadPool(2);
@@ -658,18 +698,98 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                         start.countDown();
                         int firstStatus = firstAssignment.get(20, TimeUnit.SECONDS);
                         int secondStatus = secondAssignment.get(20, TimeUnit.SECONDS);
-                        assertTrue((firstStatus == 200 && secondStatus == 409)
-                                        || (firstStatus == 409 && secondStatus == 200));
+                        assertEquals(200, firstStatus);
+                        assertEquals(200, secondStatus);
                 } finally {
                         executor.shutdownNow();
                 }
 
                 User saved = userRepository.findById(target.getId()).orElseThrow();
-                assertEquals(Set.of(UserRole.SUPPORT), saved.getRoles());
-                assertEquals(Set.of("SYSTEM_ADMIN"), saved.getStaffRoleKeys());
+                assertEquals(Set.of(StaffRoleTemplate.CUSTOMER_SUPPORT), saved.getRoles());
+                assertEquals(Set.of("CUSTOMER_SUPPORT"), saved.getStaffRoleKeys());
                 assertEquals(1, jdbcTemplate.queryForObject(
-                                "select count(*) from audit_log_entries where action='STAFF_ROLES_ASSIGNED' and target_id=?",
+                                "select count(*) from staff_role_access_requests where target_user_id=? and status='PENDING'",
                                 Integer.class, target.getId()));
+                assertEquals(1, jdbcTemplate.queryForObject(
+                                "select count(*) from staff_role_access_requests where target_user_id=? and status='STALE'",
+                                Integer.class, target.getId()));
+        }
+
+        @Test
+        void sensitiveAssignmentRequiresIndependentApprovalAndResolvesAfterFreshLogin() throws Exception {
+                String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
+                String email = "qa-approved-role-" + UUID.randomUUID() + "@example.invalid";
+                User target = User.create(
+                                phoneNormalizer.normalize(phone), "Approval Target",
+                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(), Instant.now());
+                target.setEmail(email);
+                target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
+                String staleToken = issueTokenFor(phone);
+                String requesterToken = issueTokenFor("0911000001");
+                String assignUrl = "/api/v1/admin/roles/users/" + target.getId();
+                String requestJson = "{\"roleKeys\":[\"SYSTEM_ADMIN\",\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
+                                + target.getSecurityTokenVersion() + ",\"reason\":\"Independent approval integration test\"}";
+                String requestResponse = mockMvc.perform(put(assignUrl)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(requestJson)
+                                .header("Authorization", "Bearer " + requesterToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.accessRequestStatus").value("PENDING"))
+                                .andReturn().getResponse().getContentAsString();
+                long requestId = objectMapper.readTree(requestResponse).path("accessRequestId").asLong();
+
+                assertEquals(Set.of("CUSTOMER_SUPPORT"),
+                                userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys());
+                mockMvc.perform(post("/api/v1/admin/roles/access-requests/" + requestId + "/approve")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"expectedRequestVersion\":0,\"reason\":\"Cannot approve own request\"}")
+                                .header("Authorization", "Bearer " + requesterToken))
+                                .andExpect(status().isConflict());
+                assertEquals(Set.of("CUSTOMER_SUPPORT"),
+                                userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys());
+
+                User reviewer = User.create(
+                                phoneNormalizer.normalize("0911000013"), "Independent Reviewer",
+                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(), Instant.now());
+                reviewer.setEmail("qa-reviewer-" + UUID.randomUUID() + "@example.invalid");
+                reviewer.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
+                userRepository.saveAndFlush(reviewer);
+                String reviewerToken = issueTokenFor("0911000013");
+                mockMvc.perform(post("/api/v1/admin/roles/access-requests/" + requestId + "/approve")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"expectedRequestVersion\":0,\"reason\":\"Independent identity verification completed\"}")
+                                .header("Authorization", "Bearer " + reviewerToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+                User approved = userRepository.findById(target.getId()).orElseThrow();
+                assertEquals(Set.of("SYSTEM_ADMIN", "CUSTOMER_SUPPORT"), approved.getStaffRoleKeys());
+                mockMvc.perform(get("/api/v1/admin/support/tickets")
+                                .header("Authorization", "Bearer " + staleToken))
+                                .andExpect(status().isUnauthorized());
+                String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new LoginRequest(phone, "123456"))))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.user.staffRoles", hasItem("SYSTEM_ADMIN")))
+                                .andExpect(jsonPath("$.user.effectivePermissions", hasItem("ADMIN_ROLE_MANAGE")))
+                                .andReturn().getResponse().getContentAsString();
+                String refreshedToken = objectMapper.readTree(loginResponse).path("accessToken").asText();
+                mockMvc.perform(get("/api/v1/admin/users")
+                                .header("Authorization", "Bearer " + refreshedToken))
+                                .andExpect(status().isOk());
+
+                mockMvc.perform(put(assignUrl)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"roleKeys\":[\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
+                                                + approved.getSecurityTokenVersion()
+                                                + ",\"reason\":\"Emergency access removal\"}")
+                                .header("Authorization", "Bearer " + reviewerToken))
+                                .andExpect(status().isOk());
+                assertEquals(Set.of("CUSTOMER_SUPPORT"),
+                                userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys());
         }
 
                 private User saveWithStaffRole(User user, String roleKey) {
@@ -1145,7 +1265,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         private String issueTokenFor(String phone) {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phone))
                                 .orElseThrow();
-                if (user.hasRole(UserRole.PLAYER)) {
+                if (user.isPlayerIdentity()) {
                         String sessionId = user.getActivePlayerSessionId();
                         if (sessionId == null) {
                                 sessionId = jwtService.newPlayerSessionId();

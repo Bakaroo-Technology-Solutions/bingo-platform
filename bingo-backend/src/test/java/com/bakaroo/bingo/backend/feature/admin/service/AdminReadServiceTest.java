@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.admin.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -117,12 +119,14 @@ class AdminReadServiceTest {
                         BigDecimal.ZERO, java.time.Duration.ofHours(24)));
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
+        player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(player, "id", 11L);
-        pendingPlayer = User.create("251911000003", "Pending Player", "pw", AccountStatus.PENDING,
-                Set.of(UserRole.PLAYER), now);
+        pendingPlayer = User.create("251911000003", "Pending Player", "pw", AccountStatus.PENDING, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(pendingPlayer, "id", 13L);
-        adminUser = User.create("251911000002", "Admin One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+        adminUser = User.create("251911000002", "Admin One", "pw", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), now);
         ReflectionTestUtils.setField(adminUser, "id", 12L);
 
         wallet = Wallet.create(player, "ETB");
@@ -214,6 +218,18 @@ class AdminReadServiceTest {
         assertThat(playerDetail.walletTransactionCount()).isEqualTo(15L);
         assertThat(playerDetail.walletCurrency()).isEqualTo("ETB");
         assertThat(playerDetail.walletAvailableBalance()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void playerDetailDoesNotExposeStaffAccountResources() {
+        when(userRepository.findById(adminUser.getId())).thenReturn(Optional.of(adminUser));
+
+        assertThatThrownBy(() -> service.playerDetail(adminUser.getId()))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.NotFoundException.class)
+                .hasMessageContaining("Player account not found");
+
+        verifyNoInteractions(walletRepository, walletTransactionRepository, depositClaimRepository,
+                supportTicketRepository, ticketRepository, winClaimRepository);
     }
 
     @Test

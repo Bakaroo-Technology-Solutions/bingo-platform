@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
@@ -61,8 +65,8 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
                 "2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
                 "Draw policy admin",
                 "unused",
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
                 Instant.now());
         admin.replaceStaffRoles(Set.copyOf(staffRoles.findAllById(Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"))));
         admin = users.saveAndFlush(admin);

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
@@ -241,36 +245,36 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 phoneNormalizer.normalize("0911000201"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now), Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"));
                 playerUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
                 supportUser = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now), Set.of("CUSTOMER_SUPPORT"));
                 financeMaker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000203"),
                                 "Finance Verifier",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now), Set.of("FINANCE_OFFICER"));
                 financeChecker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000204"),
                                 "Finance Approver",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN, UserRole.SUPPORT),
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
                                 now), Set.of("FINANCE_APPROVER"));
                 walletService.createWalletIfMissing(playerUser);
                 var adjustment = walletAdjustmentService.submit(playerUser.getId(),
@@ -681,7 +685,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
 
         private String loginToken(String phoneNumber, String password) throws Exception {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phoneNumber)).orElseThrow();
-                if (!user.hasRole(UserRole.PLAYER)) {
+                if (!user.isPlayerIdentity()) {
                         return jwtService.generateToken(user);
                 }
                 String response = mockMvc.perform(post("/api/v1/auth/login")

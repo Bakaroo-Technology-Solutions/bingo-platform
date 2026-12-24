@@ -10,9 +10,11 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
+import org.springframework.core.annotation.Order;
 
 @Component
 @Profile("prod")
+@Order(10)
 public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(DeploymentAdminBootstrapRunner.class);
     private final DeploymentAdminBootstrapService service;

@@ -6,5 +6,7 @@ public record StaffRoleAssignmentResponse(
         Long userId,
         Set<String> staffRoles,
         Set<String> effectivePermissions,
-        long securityTokenVersion) {
+        long securityTokenVersion,
+        Long accessRequestId,
+        String accessRequestStatus) {
 }

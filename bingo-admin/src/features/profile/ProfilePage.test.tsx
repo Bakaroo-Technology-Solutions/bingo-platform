@@ -30,7 +30,7 @@ const session = {
     id: 1,
     displayName: "Admin Tester",
     phoneNumber: "251911000001",
-    roles: ["ADMIN"],
+    roles: [],
     staffRoles: ["SYSTEM_ADMIN"],
     status: "ACTIVE",
     createdAt: "2026-01-01T00:00:00.000Z",

@@ -50,7 +50,7 @@ describe("PromotionalRewardsPage", () => {
   it("switches between campaign management and grant history for admins", () => {
     useSessionMock.mockReturnValue({
       user: {
-        roles: ["ADMIN"],
+        roles: [],
         effectivePermissions: ["REWARD_CAMPAIGN_MANAGE", "REWARD_GRANT_VIEW"],
       },
     });
@@ -74,7 +74,7 @@ describe("PromotionalRewardsPage", () => {
   it("keeps the grant view available without exposing campaign management to support", () => {
     useSessionMock.mockReturnValue({
       user: {
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: ["REWARD_GRANT_VIEW"],
       },
     });

@@ -50,7 +50,7 @@ describe("WalletTransferManagementPage", () => {
   it("switches between transfer history and policy for admins", () => {
     useSessionMock.mockReturnValue({
       user: {
-        roles: ["ADMIN"],
+        roles: [],
         effectivePermissions: ["FINANCE_TRANSFER_VIEW", "FINANCE_TRANSFER_POLICY_MANAGE"],
       },
     });
@@ -73,7 +73,7 @@ describe("WalletTransferManagementPage", () => {
 
   it("keeps transfer history available to support without exposing policy controls", () => {
     useSessionMock.mockReturnValue({
-      user: { roles: ["SUPPORT"], effectivePermissions: ["FINANCE_TRANSFER_VIEW"] },
+      user: { roles: [], effectivePermissions: ["FINANCE_TRANSFER_VIEW"] },
     });
     renderPage("/wallet/transfers");
 

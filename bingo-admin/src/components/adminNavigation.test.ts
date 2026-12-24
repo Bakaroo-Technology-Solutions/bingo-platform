@@ -82,6 +82,27 @@ describe("admin navigation metadata", () => {
     expect(financeOperatorItems.some((item) => item.id === "withdrawals")).toBe(false);
     expect(financeOperatorItems.some((item) => item.id === "claims")).toBe(false);
 
+    const policyOnlyItems = visibleItems([
+      "FINANCE_WITHDRAWAL_POLICY_MANAGE",
+      "FINANCE_TRANSFER_POLICY_MANAGE",
+    ]);
+    expect(policyOnlyItems.map((item) => item.id)).toEqual([
+      "walletTransferPolicy",
+      "withdrawalPolicy",
+    ]);
+
+    expect(visibleItems(["NOTIFICATION_BROADCAST_MANAGE"])
+      .some((item) => item.id === "notificationBroadcasts")).toBe(true);
+    expect(visibleItems(["ADMIN_USER_CREATE"]).find((item) => item.id === "adminUsers")?.to)
+      .toBe("/admin-users/new");
+    expect(visibleItems(["GAME_SESSION_CREATE"]).find((item) => item.id === "sessions")?.to)
+      .toBe("/sessions/new");
+    expect(visibleItems(["ADMIN_APK_MANAGE"]).find((item) => item.id === "playerApk")?.to)
+      .toBe("/player-app/apk");
+    expect(visibleItems(["GATEWAY_DEVICE_ENROLL"]).find((item) => item.id === "gatewayDevices")?.to)
+      .toBe("/payment-gateways/devices/new");
+    expect(visibleItems(["GATEWAY_RECEIVING_ACCOUNT_MANAGE"]).find((item) => item.id === "gatewayAccounts")?.to)
+      .toBe("/payment-gateways/receiving-accounts/new");
     expect(visibleItems([]).some((item) => item.id === "staffRoles")).toBe(false);
     expect(visibleItems(["ADMIN_ROLE_VIEW"]).some((item) => item.id === "staffRoles")).toBe(true);
   });
@@ -93,7 +114,8 @@ describe("admin navigation metadata", () => {
       .toBe("nav.failedDeliveries");
     expect(getAdminRouteMetadata("/sessions/12/edit")?.navigationId).toBe("sessions");
     expect(getAdminRouteMetadata("/session-tickets")?.navigationId).toBe("sessionTickets");
-    expect(getAdminRouteMetadata("/wallet/transfer-policy")?.navigationId).toBe("walletTransfers");
+    expect(getAdminRouteMetadata("/wallet/transfer-policy")?.navigationId).toBe("walletTransferPolicy");
+    expect(getAdminRouteMetadata("/wallet/transfer-policy/new")?.title).toBe("Add transfer policy");
     expect(getAdminRouteMetadata("/wallet/withdrawals/44")?.navigationId).toBe("withdrawals");
     expect(getAdminRouteMetadata("/payment-gateways/providers/bank")?.navigationId)
       .toBe("gatewayProviders");

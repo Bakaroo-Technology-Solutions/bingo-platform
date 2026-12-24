@@ -76,12 +76,19 @@ function formatCell(value: unknown, dataType: string, timezone: string, calendar
 export function ReportsPage() {
   const { t } = useTranslation();
   const authSession = useSession();
+  const canViewReports = hasPermission(authSession?.user, "REPORT_VIEW");
+  const canManageReports = hasPermission(authSession?.user, "REPORT_SCHEDULE_MANAGE");
   const canExport = hasPermission(authSession?.user, "REPORT_EXPORT");
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
-  const catalogQuery = useQuery({ queryKey: ["reporting-catalog"], queryFn: reportingCatalog, staleTime: 60_000 });
+  const catalogQuery = useQuery({
+    queryKey: ["reporting-catalog"],
+    queryFn: reportingCatalog,
+    staleTime: 60_000,
+    enabled: canViewReports || canManageReports,
+  });
   const reports = useMemo(() => catalogQuery.data ?? [], [catalogQuery.data]);
   const requestedId = searchParams.get("report") ?? "";
   const [selectedId, setSelectedId] = useState(requestedId);
@@ -151,7 +158,7 @@ export function ReportsPage() {
   const reportQuery = useQuery({
     queryKey: ["report-execution", selectedId, request],
     queryFn: ({ signal }) => request ? executeReport(selectedId, request, signal) : Promise.reject(new Error("Choose a report.")),
-    enabled: Boolean(selected?.executable && request && searchParams.get("run") === "1"),
+    enabled: canViewReports && Boolean(selected?.executable && request && searchParams.get("run") === "1"),
     retry: 1,
   });
   const availableExportFormats = selected?.exportFormats ?? [];
@@ -184,7 +191,7 @@ export function ReportsPage() {
     setFavorites(next); localStorage.setItem(favoritesKey, JSON.stringify(next));
   }
   function runReport() {
-    if (!selected || !selected.executable || !request || invalidRange) return;
+    if (!canViewReports || !selected || !selected.executable || !request || invalidRange) return;
     const next = new URLSearchParams(searchParams); next.set("run", "1"); next.set("page", "0"); setSearchParams(next, { replace: true }); setPage(0);
     const nextRecent = [selected.id, ...recent.filter((id) => id !== selected.id)].slice(0, 6); setRecent(nextRecent); localStorage.setItem(recentKey, JSON.stringify(nextRecent));
   }
@@ -252,7 +259,7 @@ export function ReportsPage() {
               </Box>
               {selected.supportedDateFields.length ? <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center"><Typography variant="caption" color="text.secondary">{t("Date basis")}</Typography>{selected.supportedDateFields.length > 1 ? <FormControl size="small"><InputLabel id="report-date-field-label">{t("Date field")}</InputLabel><Select labelId="report-date-field-label" label={t("Date field")} value={dateField || selected.supportedDateFields[0]} onChange={(event) => setDateField(event.target.value)}>{selected.supportedDateFields.map((field) => <MenuItem key={field} value={field}>{metadataLabel(field, t)}</MenuItem>)}</Select></FormControl> : <Typography variant="caption">{metadataLabel(dateField || selected.supportedDateFields[0], t)}</Typography>}<Typography variant="caption" color="text.secondary">· {t("Calendar")}: {calendar === "ETHIOPIAN" ? t("Ethiopian") : t("Gregorian")} · {timezone}</Typography></Stack> : null}
               {invalidRange ? <Alert severity="warning">{t("Choose a valid date range within {{days}} days.", { days: selected.maximumPeriodDays })}</Alert> : null}
-              <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center"><Button variant="contained" onClick={runReport} disabled={reportQuery.isFetching || invalidRange || missingRequiredFilter}>{reportQuery.isFetching ? t("Generating…") : t("Run report")}</Button><Button variant="outlined" onClick={() => { setFilters({}); setPage(0); setFrom(localDate(new Date(Date.now() - 6 * 86400000))); setTo(localDate(new Date())); setSortBy(""); }}>{t("Reset filters")}</Button>{result ? <><ListRefreshButton refreshing={reportQuery.isFetching} label="Refresh results" onRefresh={() => void reportQuery.refetch()} />{canExport && availableExportFormats.length>1?<FormControl size="small"><InputLabel id="report-export-format-label">{t("Export format")}</InputLabel><Select labelId="report-export-format-label" label={t("Export format")} value={activeExportFormat} onChange={event=>setExportFormat(event.target.value)}>{availableExportFormats.map(format=><MenuItem key={format} value={format}>{format}</MenuItem>)}</Select></FormControl>:null}{canExport ? <Button variant="outlined" onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending}>{exportMutation.isPending ? t("Preparing export…") : t("Export {{format}}",{format:activeExportFormat})}</Button> : null}</> : null}</Stack>
+              <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">{canViewReports ? <Button variant="contained" onClick={runReport} disabled={reportQuery.isFetching || invalidRange || missingRequiredFilter}>{reportQuery.isFetching ? t("Generating…") : t("Run report")}</Button> : null}<Button variant="outlined" onClick={() => { setFilters({}); setPage(0); setFrom(localDate(new Date(Date.now() - 6 * 86400000))); setTo(localDate(new Date())); setSortBy(""); }}>{t("Reset filters")}</Button>{result ? <><ListRefreshButton refreshing={reportQuery.isFetching} label="Refresh results" onRefresh={() => void reportQuery.refetch()} />{canExport && availableExportFormats.length>1?<FormControl size="small"><InputLabel id="report-export-format-label">{t("Export format")}</InputLabel><Select labelId="report-export-format-label" label={t("Export format")} value={activeExportFormat} onChange={event=>setExportFormat(event.target.value)}>{availableExportFormats.map(format=><MenuItem key={format} value={format}>{format}</MenuItem>)}</Select></FormControl>:null}{canExport ? <Button variant="outlined" onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending}>{exportMutation.isPending ? t("Preparing export…") : t("Export {{format}}",{format:activeExportFormat})}</Button> : null}</> : null}</Stack>
             </> : null}
           </Stack></CardContent></Card>
 

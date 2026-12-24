@@ -56,7 +56,6 @@ function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
 }
 
 function staff(
-  roles: string[],
   id = 5,
   effectivePermissions = [
     "FINANCE_DEPOSIT_VIEW",
@@ -72,7 +71,7 @@ function staff(
       id,
       displayName: "Deposit Reviewer",
       phoneNumber: "251911000005",
-      roles,
+      roles: [],
       effectivePermissions,
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -105,7 +104,7 @@ describe("DepositDetailPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     clearSession();
-    staff(["SUPPORT"]);
+    staff();
     depositMock.mockReset().mockResolvedValue(claim());
     paymentEvidenceMock.mockReset().mockResolvedValue([]);
     approveMock.mockReset().mockResolvedValue(claim("COMPLETION_PENDING", {
@@ -211,7 +210,7 @@ describe("DepositDetailPage", () => {
   });
 
   it("requires a different administrator to confirm before the wallet is credited", async () => {
-    staff(["ADMIN"]);
+    staff();
     depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
       approvalPaymentReference: "TXN-8842",
       approvalReason: "PAYMENT_REFERENCE_CONFIRMED",
@@ -229,7 +228,7 @@ describe("DepositDetailPage", () => {
   });
 
   it("does not allow the approval maker to confirm their own request", async () => {
-    staff(["ADMIN"], 8);
+    staff(8);
     depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
       approvalMakerUserId: 8,
       approvalPaymentReference: "TXN-8842",
@@ -243,7 +242,7 @@ describe("DepositDetailPage", () => {
   });
 
   it("blocks final confirmation when independent statement verification is missing", async () => {
-    staff(["ADMIN"]);
+    staff();
     depositMock.mockResolvedValue(claim("COMPLETION_PENDING", {
       approvalMakerUserId: 8,
       approvalPaymentReference: "TXN-8842",

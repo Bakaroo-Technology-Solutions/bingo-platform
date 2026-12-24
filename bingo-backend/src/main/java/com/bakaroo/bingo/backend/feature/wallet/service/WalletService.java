@@ -134,6 +134,7 @@ public class WalletService {
 
     @Transactional(readOnly = true)
     public Page<WalletTransactionResponse> getAdminPlayerTransactions(Long playerId, Pageable pageable) {
+        requirePlayerTarget(playerId);
         return walletTransactionRepository.findByOwnerId(playerId, pageable).map(this::toTransactionResponse);
     }
 
@@ -148,6 +149,7 @@ public class WalletService {
     public Page<DepositClaimResponse> getAdminPlayerDeposits(Long playerId, Pageable pageable,
             BingoUserPrincipal principal) {
         User viewer = requireFinanceViewer(principal);
+        requirePlayerTarget(playerId);
         return depositClaimRepository.findByPlayerId(playerId, pageable)
                 .map(claim -> toDepositResponse(claim, canVerifyReference(viewer, claim)));
     }
@@ -381,6 +383,12 @@ public class WalletService {
         return user;
     }
 
+    private User requirePlayerTarget(Long playerId) {
+        return userRepository.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
+    }
+
     private Wallet ensureWallet(User owner) {
         return walletRepository.findByOwnerId(owner.getId()).orElseGet(() -> {
             // MySQL's unique-key upsert recovers concurrent first-wallet creation
@@ -471,9 +479,17 @@ public class WalletService {
         Integer count = jdbc.queryForObject("""
                 select count(*) from deposit_verification_attempts v
                 join deposit_bank_statement_entries s on s.id=v.statement_entry_id
-                join users verifier on verifier.id=v.reviewer_user_id and verifier.status='ACTIVE'
-                join user_roles role on role.user_id=verifier.id and role.role in ('SUPPORT','ADMIN')
-                where v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
+                join users verifier on verifier.id=v.reviewer_user_id
+                    and verifier.status='ACTIVE' and verifier.identity_type='STAFF'
+                where exists (
+                    select 1 from user_staff_roles assignment
+                    join staff_roles assigned_role on assigned_role.role_key=assignment.role_key
+                        and assigned_role.active=1
+                    join staff_role_permissions role_permission on role_permission.role_key=assigned_role.role_key
+                        and role_permission.permission_key='FINANCE_DEPOSIT_VERIFY'
+                    where assignment.user_id=verifier.id
+                )
+                  and v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
                   and v.outcome='MATCHED' and v.reviewer_user_id=? and s.settlement_state='SETTLED'
                   and s.receiving_bank_account_id=? and s.transaction_reference=?
                   and s.amount=? and s.currency=?

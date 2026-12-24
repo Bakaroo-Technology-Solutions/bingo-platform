@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -78,10 +80,9 @@ class GameDrawPolicyServiceTest {
                 new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600));
         User actor = mock(User.class);
         when(actor.getId()).thenReturn(7L);
-        when(actor.getRoles()).thenReturn(Set.of(UserRole.ADMIN));
+        when(actor.getRoles()).thenReturn(Set.of());
         when(actor.isActive()).thenReturn(true);
         when(actor.isStaffIdentity()).thenReturn(true);
-        when(actor.hasRole(UserRole.ADMIN)).thenReturn(true);
         when(actor.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_POLICY_MANAGE"));
         when(hashes.hash(anyString(), anyString(), any())).thenReturn("request-fingerprint");
         GameDrawPolicyVersionResponse originalResponse = new GameDrawPolicyVersionResponse(

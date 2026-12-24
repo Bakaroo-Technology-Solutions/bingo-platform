@@ -183,6 +183,7 @@ const ReceivingAccountDetailsPage = lazy(() =>
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
+const NotificationBroadcastsPage = lazy(() => import("../features/notifications/NotificationBroadcastsPage").then(module => ({ default: module.NotificationBroadcastsPage })));
 
 export function AppRouter() {
   const { t } = useTranslation();
@@ -291,8 +292,8 @@ export function AppRouter() {
               <Route path="notifications/reminders" element={<NotificationsPage />} />
               <Route path="notifications/settings" element={<NotificationsPage />} />
             </Route>
-            <Route element={<ProtectedRoute requiredPermission="ADMIN_PLAYER_APP_MANAGE" />}>
-              <Route path="notifications/broadcasts" element={<NotificationsPage />} />
+            <Route element={<ProtectedRoute requiredPermissions={["NOTIFICATION_BROADCAST_MANAGE", "ADMIN_PLAYER_APP_MANAGE"]} />}>
+              <Route path="notifications/broadcasts" element={<NotificationBroadcastsPage />} />
             </Route>
             <Route element={<ProtectedRoute requiredPermission="GATEWAY_PAYMENT_VIEW" />}>
               <Route path="payment-gateways/*" element={<PaymentGatewayManagementPage />} />

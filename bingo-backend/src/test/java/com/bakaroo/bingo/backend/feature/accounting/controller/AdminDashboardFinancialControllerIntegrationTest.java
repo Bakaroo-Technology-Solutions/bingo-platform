@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.accounting.controller;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.TestUserTokens;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
@@ -45,7 +47,7 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     @Test
     void supportCannotReadFinancialTotals() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/finance")
-                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .header("Authorization", tokens.bearerForStaffRole("CUSTOMER_SUPPORT")))
                 .andExpect(status().isForbidden());
     }
 
@@ -64,14 +66,14 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     @Test
     void supportCannotReadSystemHealth() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
-                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .header("Authorization", tokens.bearerForStaffRole("CUSTOMER_SUPPORT")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void adminReceivesSanitizedSystemHealthIndicators() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
-                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
+                .header("Authorization", tokens.bearerForStaffRole("SYSTEM_ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.generatedAt").isString())
                 .andExpect(jsonPath("$.indicators").isArray())

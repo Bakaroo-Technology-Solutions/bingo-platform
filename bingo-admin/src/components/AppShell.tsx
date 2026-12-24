@@ -36,7 +36,7 @@ import {
 import {
   TestEnvironmentBanner,
 } from "./TestEnvironmentBanner";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Link as RouterLink,
   NavLink,
@@ -45,6 +45,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { clearSession, useSession } from "../api/session";
+import { logoutAdminSession } from "../api/admin";
 import { useTranslation } from "react-i18next";
 import { translateAdminRole } from "../i18n";
 import {
@@ -148,6 +149,20 @@ export function AppShell() {
     () => getAdminRouteMetadata(location.pathname),
     [location.pathname],
   );
+  const endSession = useCallback(() => {
+    const token = session?.accessToken;
+    clearSession();
+    if (token) {
+      void logoutAdminSession(token).catch((error: unknown) => {
+        console.warn(
+          "Admin session could not be invalidated on the server.",
+          error instanceof Error ? error.name : "Unknown error",
+        );
+      });
+    }
+    setAccountMenuAnchor(null);
+    navigate("/login", { replace: true });
+  }, [navigate, session?.accessToken]);
 
   useEffect(() => {
     if (pageTrail) {
@@ -245,9 +260,7 @@ export function AppShell() {
     }
 
     function handleIdleLogout() {
-      clearSession();
-      setAccountMenuAnchor(null);
-      navigate("/login", { replace: true });
+      endSession();
     }
 
     activityEvents.forEach((eventName) => {
@@ -260,13 +273,9 @@ export function AppShell() {
         window.removeEventListener(eventName, resetIdleTimer);
       });
     };
-  }, [navigate, session]);
+  }, [endSession, session]);
 
-  const handleLogout = () => {
-    clearSession();
-    navigate("/login", { replace: true });
-    setAccountMenuAnchor(null);
-  };
+  const handleLogout = endSession;
 
   return (
     <Box sx={{ display: "flex", minHeight: "100dvh", bgcolor: "background.default" }}>

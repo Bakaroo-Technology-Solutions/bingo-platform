@@ -18,7 +18,7 @@ vi.mock("../../api/admin", () => ({
   validateGameDrawPolicy: vi.fn(),
 }));
 vi.mock("../../api/session", () => ({
-  useSession: () => ({ user: { id: 7, roles: ["ADMIN"], effectivePermissions: ["GAME_POLICY_MANAGE"] } }),
+  useSession: () => ({ user: { id: 7, roles: [], effectivePermissions: ["GAME_POLICY_MANAGE"] } }),
   hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
     user.effectivePermissions?.includes(permission) === true,
 }));

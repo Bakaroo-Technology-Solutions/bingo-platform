@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -126,11 +130,13 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
         cleanupFixtures();
         Instant now = Instant.now();
         admin = User.create(phoneNormalizer.normalize(ADMIN_PHONE), "M03D Guard Admin",
-                passwordEncoder.encode("AdminPass123!"), AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+                passwordEncoder.encode("AdminPass123!"), AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(), now);
         admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
         admin = userRepository.save(admin);
         player = userRepository.save(User.create(phoneNormalizer.normalize(PLAYER_PHONE), "M03D Guard Player",
-                passwordEncoder.encode("123456"), AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now));
+                passwordEncoder.encode("123456"), AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), now));
         activePolicy = policyRepository.save(SignupRewardPolicy.create(true, new BigDecimal("25.00"), "ETB",
                 now.minusSeconds(60), now.plusSeconds(3600), admin, "Isolated positive policy guard fixture", now));
         initialPolicyCount = policyRepository.count();
@@ -587,7 +593,8 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
 
         User aboveThresholdPlayer = userRepository.save(User.create(
                 phoneNormalizer.normalize(REGISTER_PHONE), "M03D Above Threshold", passwordEncoder.encode("123456"),
-                AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), Instant.now()));
+                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.now()));
         Wallet aboveThresholdWallet = walletRepository.save(Wallet.create(aboveThresholdPlayer, "ETB"));
         recordCredit(aboveThresholdWallet, WalletTransactionType.DEPOSIT_CREDIT,
                 new BigDecimal("50.01"), campaign.getEffectiveFrom());

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bakaroo.bingo.backend.config.JwtProperties;
@@ -50,7 +54,7 @@ class JwtServiceConfigurationTest {
                             "251911000001",
                             "Test user",
                             "hash",
-                            AccountStatus.ACTIVE,
+                            AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                             Set.of(UserRole.PLAYER),
                             Instant.now());
                     String token = jwtService.generateToken(user);
@@ -73,8 +77,8 @@ class JwtServiceConfigurationTest {
         contextRunner.withPropertyValues("app.security.jwt.secret=01234567890123456789012345678901")
                 .run(context -> {
                     JwtService jwtService = context.getBean(JwtService.class);
-                    User user = User.create("251911000001", "Test user", "hash", AccountStatus.ACTIVE,
-                            Set.of(UserRole.ADMIN), Instant.now());
+                    User user = User.create("251911000001", "Test user", "hash", AccountStatus.ACTIVE,                    UserIdentityType.STAFF,
+                    Set.of(), Instant.now());
                     ReflectionTestUtils.setField(user, "id", 41L);
 
                     String token = jwtService.generateToken(user);
@@ -91,8 +95,8 @@ class JwtServiceConfigurationTest {
         contextRunner.withPropertyValues("app.security.jwt.secret=01234567890123456789012345678901")
                 .run(context -> {
                     JwtService jwtService = context.getBean(JwtService.class);
-                    User user = User.create("251911000002", "Test user", "hash", AccountStatus.ACTIVE,
-                            Set.of(UserRole.SUPPORT), Instant.now());
+                    User user = User.create("251911000002", "Test user", "hash", AccountStatus.ACTIVE,                    UserIdentityType.STAFF,
+                    Set.of(), Instant.now());
                     ReflectionTestUtils.setField(user, "id", 42L);
 
                     String token = jwtService.generateToken(user);

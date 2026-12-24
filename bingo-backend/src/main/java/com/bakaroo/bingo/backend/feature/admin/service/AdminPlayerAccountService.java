@@ -4,7 +4,6 @@ import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.admin.dto.PlayerStatusResponse;
 import com.bakaroo.bingo.backend.feature.admin.dto.PlayerStatusUpdateRequest;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -32,8 +31,8 @@ public class AdminPlayerAccountService {
 
     @Transactional
     public PlayerStatusResponse updatePlayerStatus(Long playerId, PlayerStatusUpdateRequest request) {
-        User player = userRepository.findById(playerId)
-                .filter(user -> user.getIdentityType() == UserIdentityType.PLAYER)
+        User player = userRepository.findByIdForUpdate(playerId)
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
         var previous = player.getStatus();
         if (previous == request.status()) return new PlayerStatusResponse(player.getId(), previous, player.getUpdatedAt());

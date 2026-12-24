@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -19,7 +21,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.Set;
 import java.util.List;
@@ -49,14 +53,18 @@ class AdminGameAuthorizationTest {
     }
 
     @Test
-    void supportCanReadGameDetailsNeededForClaimReview() throws Exception {
-        authenticate("ROLE_SUPPORT", "GAME_SESSION_VIEW", "GAME_TICKET_VIEW");
+    void staffWithViewPermissionsCanReadGameDetailsNeededForClaimReview() throws Exception {
+        authenticate("STAFF_IDENTITY", "GAME_SESSION_VIEW", "GAME_TICKET_VIEW");
         AdminGameController controller = context.getBean(AdminGameController.class);
         BingoGameService service = context.getBean(BingoGameService.class);
         GameSessionRepository sessions = context.getBean(GameSessionRepository.class);
         TicketRepository tickets = context.getBean(TicketRepository.class);
+        UserRepository users = context.getBean(UserRepository.class);
 
         when(sessions.existsById(17L)).thenReturn(true);
+        when(users.findById(88L)).thenReturn(Optional.of(User.create(
+                "+251911000088", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.now())));
         when(tickets.findByOwnerIdOrderByPurchasedAtDesc(88L, Pageable.unpaged())).thenReturn(Page.empty());
         when(tickets.searchBySessionId(17L, null, null, null, Pageable.unpaged())).thenReturn(Page.empty());
 
@@ -89,7 +97,7 @@ class AdminGameAuthorizationTest {
 
     @Test
     void adminPassesBothApiAndServiceAuthorizationChecks() {
-        authenticate("ROLE_ADMIN", "GAME_SESSION_VIEW", "GAME_TICKET_VIEW");
+        authenticate("STAFF_IDENTITY", "GAME_SESSION_VIEW", "GAME_TICKET_VIEW");
         AdminGameController controller = context.getBean(AdminGameController.class);
         GameSessionRepository sessions = context.getBean(GameSessionRepository.class);
         TicketRepository tickets = context.getBean(TicketRepository.class);
@@ -106,7 +114,7 @@ class AdminGameAuthorizationTest {
 
     @Test
     void supportCannotReadAdminOnlyGameDrawPolicySettings() throws NoSuchMethodException {
-        authenticate("ROLE_SUPPORT");
+        authenticate("STAFF_IDENTITY");
         AdminGameController controller = context.getBean(AdminGameController.class);
 
         assertThatThrownBy(controller::gameDrawPolicy)
@@ -118,7 +126,7 @@ class AdminGameAuthorizationTest {
 
     @Test
     void supportCannotReadOrChangePrizeCreditControl() throws NoSuchMethodException {
-        authenticate("ROLE_SUPPORT");
+        authenticate("STAFF_IDENTITY");
         AdminGameController controller = context.getBean(AdminGameController.class);
 
         assertThatThrownBy(controller::prizeCreditControl)
@@ -159,12 +167,12 @@ class AdminGameAuthorizationTest {
                 .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
         assertThatThrownBy(() -> controller.ticket(23L))
                 .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
-        assertThatThrownBy(() -> controller.assessHistoricalWinClaims(principal(UserRole.PLAYER), 0, 20))
+        assertThatThrownBy(() -> controller.assessHistoricalWinClaims(principal(UserIdentityType.PLAYER), 0, 20))
                 .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
         assertThatThrownBy(() -> controller.historicalWinClaimAssessment(1L))
                 .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
         assertThatThrownBy(() -> controller.processHistoricalWinClaimAssessment(
-                1L, principal(UserRole.PLAYER),
+                1L, principal(UserIdentityType.PLAYER),
                 new HistoricalClaimRecoveryProcessRequest("a".repeat(64))))
                 .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
         assertThatThrownBy(() -> service.getSession(17L))
@@ -186,21 +194,21 @@ class AdminGameAuthorizationTest {
         BingoGameService service = context.getBean(BingoGameService.class);
         assertThatThrownBy(() -> service.createRoomForAdmin(null, null))
                 .isInstanceOf(AccessDeniedException.class);
-        for (UserRole role : List.of(UserRole.PLAYER, UserRole.SUPPORT)) {
-            var user = principal(role);
+        for (UserIdentityType identityType : List.of(UserIdentityType.PLAYER, UserIdentityType.STAFF)) {
+            var user = principal(identityType);
             assertThatThrownBy(() -> service.createRoomForAdmin(user, null))
-                    .as("%s cannot create game rooms", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot create game rooms", identityType).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.updateRoomForAdmin(user, 1L, null))
-                    .as("%s cannot edit game rooms", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot edit game rooms", identityType).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.createSessionForAdmin(user, 1L, null, "test-key"))
-                    .as("%s cannot create game sessions", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot create game sessions", identityType).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.updateSessionForAdmin(user, 1L, null, "test-key"))
-                    .as("%s cannot edit game sessions", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot edit game sessions", identityType).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.updateSessionStateForAdmin(user, 1L,
                     new GameSessionStateUpdateRequest(GameSessionState.OPEN, 1L), "test-key"))
-                    .as("%s cannot change game session state", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot change game session state", identityType).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> service.triggerAutomaticDraw(1L, user, "test-key"))
-                    .as("%s cannot trigger Admin game draws", role).isInstanceOf(AccessDeniedException.class);
+                    .as("%s without permissions cannot trigger game draws", identityType).isInstanceOf(AccessDeniedException.class);
         }
     }
 
@@ -208,7 +216,7 @@ class AdminGameAuthorizationTest {
     void adminIdentityPassesAdminMutationServiceBoundary() {
         BingoGameService service = context.getBean(BingoGameService.class);
         // Null request reaches the existing request validation after role authorization.
-        assertThatThrownBy(() -> service.createRoomForAdmin(principal(UserRole.ADMIN, "GAME_ROOM_MANAGE"), null))
+        assertThatThrownBy(() -> service.createRoomForAdmin(principal(UserIdentityType.STAFF, "GAME_ROOM_MANAGE"), null))
                 .isNotInstanceOf(AccessDeniedException.class);
     }
 
@@ -218,20 +226,22 @@ class AdminGameAuthorizationTest {
         assertThatThrownBy(() -> controller.createRoom(null, null))
                 .isInstanceOf(org.springframework.security.core.AuthenticationException.class);
 
-        for (UserRole role : List.of(UserRole.PLAYER, UserRole.SUPPORT)) {
-            authenticate("ROLE_" + role.name());
-            assertThatThrownBy(() -> controller.createRoom(principal(role), null))
-                    .as("%s cannot use Admin room mutations", role)
+        for (UserIdentityType identityType : List.of(UserIdentityType.PLAYER, UserIdentityType.STAFF)) {
+            authenticate(identityType == UserIdentityType.PLAYER ? "ROLE_PLAYER" : "STAFF_IDENTITY");
+            assertThatThrownBy(() -> controller.createRoom(principal(identityType), null))
+                    .as("%s without permissions cannot use staff room mutations", identityType)
                     .isInstanceOf(org.springframework.security.authorization.AuthorizationDeniedException.class);
         }
 
-        authenticate("ROLE_ADMIN", "GAME_ROOM_MANAGE");
-        assertThatThrownBy(() -> controller.createRoom(principal(UserRole.ADMIN, "GAME_ROOM_MANAGE"), null))
+        authenticate("STAFF_IDENTITY", "GAME_ROOM_MANAGE");
+        assertThatThrownBy(() -> controller.createRoom(principal(UserIdentityType.STAFF, "GAME_ROOM_MANAGE"), null))
                 .isNotInstanceOf(AccessDeniedException.class);
     }
 
-    private static BingoUserPrincipal principal(UserRole role, String... permissionKeys) {
-        User user = User.create("+251911000000", "Test", "hash", AccountStatus.ACTIVE, Set.of(role), Instant.now());
+    private static BingoUserPrincipal principal(UserIdentityType identityType, String... permissionKeys) {
+        Set<UserRole> roles = identityType == UserIdentityType.PLAYER ? Set.of(UserRole.PLAYER) : Set.of();
+        User user = User.create("+251911000000", "Test", "hash", AccountStatus.ACTIVE,
+                identityType, roles, Instant.now());
         Set<StaffPermission> permissions = new HashSet<>();
         for (String permissionKey : permissionKeys) {
             permissions.add(StaffPermission.valueOf(permissionKey));
@@ -265,10 +275,16 @@ class AdminGameAuthorizationTest {
         }
 
         @Bean
-        BingoGameService bingoGameService(GameSessionRepository sessions, TicketRepository tickets) {
+        UserRepository users() {
+            return mock(UserRepository.class);
+        }
+
+        @Bean
+        BingoGameService bingoGameService(
+                GameSessionRepository sessions, TicketRepository tickets, UserRepository users) {
             return new BingoGameService(
                     null, sessions, tickets,
-                    null, null, null, null, null, null,
+                    null, null, null, users, null, null,
                     null, null, null, null, null,
                     null, null, null,
                     null, null, null,

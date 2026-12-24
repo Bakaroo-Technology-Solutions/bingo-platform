@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,6 +37,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -121,8 +124,8 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
                 phoneNormalizer.normalize(playerPhone),
                 "WebSocket QA Player " + suffix,
                 passwordEncoder.encode(PLAYER_PIN),
-                AccountStatus.ACTIVE,
-                java.util.Set.of(UserRole.PLAYER),
+                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER),
                 Instant.now()));
 
         var room = bingoGameService.createRoom(new BingoRoomRequest(

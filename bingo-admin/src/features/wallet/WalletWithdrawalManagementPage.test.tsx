@@ -59,7 +59,7 @@ describe("WalletWithdrawalManagementPage", () => {
   });
 
   it("switches between withdrawal requests and policy for admins", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
+    useSessionMock.mockReturnValue({ user: { roles: [], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
     renderPage("/wallet/withdrawals");
 
     expect(screen.getByRole("tab", { name: "nav.withdrawals" })).toHaveAttribute(
@@ -78,7 +78,7 @@ describe("WalletWithdrawalManagementPage", () => {
   });
 
   it("opens the policy tab through its existing URL", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
+    useSessionMock.mockReturnValue({ user: { roles: [], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
     renderPage("/wallet/withdrawal-policy");
 
     expect(screen.getByRole("tab", { name: "nav.withdrawalPolicy" })).toHaveAttribute(
@@ -89,7 +89,7 @@ describe("WalletWithdrawalManagementPage", () => {
   });
 
   it("keeps withdrawal requests available to support without exposing policy", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["SUPPORT"] } });
+    useSessionMock.mockReturnValue({ user: { roles: [] } });
     renderPage("/wallet/withdrawals");
 
     expect(

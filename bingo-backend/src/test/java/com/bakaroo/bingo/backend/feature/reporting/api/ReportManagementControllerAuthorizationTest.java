@@ -24,9 +24,9 @@ class ReportManagementControllerAuthorizationTest {
 
     @Test void managementRoutesRequireSchedulePermission(){
         ReportManagementController controller=context.getBean(ReportManagementController.class);
-        var support=auth("ROLE_SUPPORT");
-        SecurityContextHolder.getContext().setAuthentication(support);
-        assertThrows(AccessDeniedException.class,()->controller.schedules(support));
+        var staffWithoutPermission=auth("STAFF_IDENTITY");
+        SecurityContextHolder.getContext().setAuthentication(staffWithoutPermission);
+        assertThrows(AccessDeniedException.class,()->controller.schedules(staffWithoutPermission));
     }
 
     private static UsernamePasswordAuthenticationToken auth(String role){

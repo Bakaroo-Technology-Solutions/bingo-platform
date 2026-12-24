@@ -50,7 +50,7 @@ function depositResponse(status = "PENDING") {
   };
 }
 
-function writeSessionWithRoles(roles: string[]) {
+function writeSessionWithRoles(roles: "PLAYER"[] = []) {
   writeSession({
     accessToken: "test-token",
     tokenType: "Bearer",
@@ -91,7 +91,7 @@ describe("DepositsPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     clearSession();
-    writeSessionWithRoles(["ADMIN"]);
+    writeSessionWithRoles();
     depositsMock.mockReset().mockResolvedValue(depositResponse());
   });
 
@@ -115,8 +115,8 @@ describe("DepositsPage", () => {
     expect(depositsMock).toHaveBeenCalledWith(0, 20, undefined, undefined);
   });
 
-  it("masks payment references regardless of legacy staff role", async () => {
-    writeSessionWithRoles(["SUPPORT"]);
+  it("masks payment references for staff without legacy role assignments", async () => {
+    writeSessionWithRoles();
     render(<DepositsPage />, { wrapper: createWrapper });
 
     const row = await screen.findByTestId("deposit-row-32");

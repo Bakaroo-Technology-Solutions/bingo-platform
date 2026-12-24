@@ -1,11 +1,14 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -78,8 +81,8 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        admin = createUser(Set.of(UserRole.ADMIN));
-        support = createUser(Set.of(UserRole.SUPPORT));
+        admin = createStaffUser(StaffRoleTemplate.PAYMENT_GATEWAY_OPERATOR);
+        support = createStaffUser(StaffRoleTemplate.CUSTOMER_SUPPORT);
         player = createUser(Set.of(UserRole.PLAYER));
     }
 
@@ -417,14 +420,22 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
     private User createUser(Set<UserRole> roles) {
         String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), "Bank Account Test User",
-                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, roles, Instant.now());
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, UserIdentityType.PLAYER, roles,
+                Instant.now());
         if (roles.contains(UserRole.PLAYER)) {
             user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
-        } else if (roles.contains(UserRole.ADMIN)) {
-            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("PAYMENT_GATEWAY_OPERATOR"))));
-        } else if (roles.contains(UserRole.SUPPORT)) {
-            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
         }
+        user = userRepository.save(user);
+        testUsers.add(user);
+        return user;
+    }
+
+    private User createStaffUser(StaffRoleTemplate role) {
+        String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
+        User user = User.create(phoneNormalizer.normalize(phone), "Bank Account Test Staff",
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(),
+                Instant.now());
+        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(role.name()))));
         user = userRepository.save(user);
         testUsers.add(user);
         return user;

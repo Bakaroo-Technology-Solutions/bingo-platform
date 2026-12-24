@@ -111,7 +111,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/backfill/report")
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_PREVIEW')")
     public FinancialLedgerBackfillReport backfillReport(@AuthenticationPrincipal BingoUserPrincipal principal) {
         var result = backfillService.dryRun();
         recordReportExecution(principal, "financial-ledger-backfill-preview", Map.of(
@@ -123,14 +123,14 @@ public class AdminFinancialLedgerController {
     }
 
     @PostMapping("/backfill/plans")
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_PREPARE')")
     public FinancialLedgerBackfillPlanResponse createBackfillPlan(
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return backfillService.createPlan(principal.getUser());
     }
 
     @PostMapping("/backfill/plans/{planId}/approve")
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPROVE')")
     public FinancialLedgerBackfillPlanResponse approveBackfillPlan(@PathVariable String planId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody FinancialLedgerBackfillApprovalRequest request) {
@@ -138,7 +138,7 @@ public class AdminFinancialLedgerController {
     }
 
     @PostMapping("/backfill/apply")
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_EXECUTE')")
     public FinancialLedgerBackfillPlanResponse applyBackfill(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody FinancialLedgerBackfillApplyRequest request) {

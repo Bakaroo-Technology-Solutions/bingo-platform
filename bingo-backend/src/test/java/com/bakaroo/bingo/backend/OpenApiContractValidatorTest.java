@@ -58,4 +58,23 @@ class OpenApiContractValidatorTest {
         var problems = OpenApiContractValidator.problems(mapper.readTree(Path.of("openapi.json").toFile()));
         assertTrue(problems.isEmpty(), () -> String.join("\n", problems));
     }
+
+    @Test
+    void documentsOnlyPlayerLegacyRolesAndExplicitStaffAssignments() throws Exception {
+        var schemas = mapper.readTree(Path.of("openapi.json").toFile()).path("components").path("schemas");
+        for (String schemaName : java.util.List.of(
+                "UserProfileResponse", "UserSummaryResponse", "AdminPlayerSummaryResponse",
+                "AdminPlayerDetailResponse")) {
+            assertEquals(java.util.List.of("PLAYER"),
+                    mapper.convertValue(schemas.path(schemaName).path("properties").path("roles")
+                            .path("items").path("enum"), mapper.getTypeFactory()
+                                    .constructCollectionType(java.util.List.class, String.class)));
+        }
+        assertFalse(schemas.path("AdminUserCreateRequest").path("properties").has("roles"));
+        assertFalse(schemas.path("AdminUserUpdateRequest").path("properties").has("roles"));
+        assertFalse(schemas.path("SupportAssigneeResponse").path("properties").has("roles"));
+        assertTrue(schemas.path("SupportAssigneeResponse").path("properties").has("staffRoles"));
+        assertTrue(schemas.path("UserProfileResponse").path("properties").has("identityType"));
+        assertTrue(schemas.path("UserSummaryResponse").path("properties").has("effectivePermissions"));
+    }
 }

@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
@@ -27,8 +29,8 @@ class AuthServiceSuspensionTest {
         var service = new AuthService(users, passwords, authentication,
                 new EthiopianPhoneNormalizer(), jwt, mock(WalletService.class),
                 mock(SignupRewardService.class), mock(SignupRewardDeviceRegistrationService.class), throttle);
-        var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED,
-                Set.of(UserRole.PLAYER), Instant.now());
+        var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         when(users.findByNormalizedPhoneAndIdentityType("251911000004", UserIdentityType.PLAYER))
                 .thenReturn(Optional.of(player));
         when(passwords.matches("123456", "hash")).thenReturn(true);

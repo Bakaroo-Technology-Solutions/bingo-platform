@@ -213,6 +213,9 @@ public class AdminUserService {
                 .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        if (!user.isStaffIdentity()) {
+            throw new NotFoundException("USER_NOT_FOUND", "User account not found");
+        }
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
         if (!normalizedEmail.equals(user.getEmail())) {

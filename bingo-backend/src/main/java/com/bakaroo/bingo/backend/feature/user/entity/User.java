@@ -160,16 +160,20 @@ public class User {
 
     public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
             Set<UserRole> roles, Instant now) {
-        UserIdentityType identityType = roles.contains(UserRole.PLAYER)
-                ? (roles.stream().anyMatch(role -> role != UserRole.PLAYER)
-                        ? UserIdentityType.MIGRATION_HOLD
-                        : UserIdentityType.PLAYER)
-                : UserIdentityType.STAFF;
-        return create(normalizedPhone, displayName, passwordHash, status, identityType, roles, now);
+        if (!Set.of(UserRole.PLAYER).equals(roles)) {
+            throw new IllegalArgumentException("Staff identities require an explicit identity type and RBAC assignments.");
+        }
+        return create(normalizedPhone, displayName, passwordHash, status, UserIdentityType.PLAYER, roles, now);
     }
 
     public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
             UserIdentityType identityType, Set<UserRole> roles, Instant now) {
+        if (identityType == null || roles == null) {
+            throw new IllegalArgumentException("User identity type and player roles are required.");
+        }
+        if (identityType == UserIdentityType.STAFF && !roles.isEmpty()) {
+            throw new IllegalArgumentException("Staff identities use staff-role assignments, not player roles.");
+        }
         User user = new User();
         user.normalizedPhone = normalizedPhone;
         user.displayName = displayName;
@@ -429,6 +433,9 @@ public class User {
     }
 
     public void setIdentityType(UserIdentityType identityType) {
+        if (identityType == UserIdentityType.STAFF && !roles.isEmpty()) {
+            throw new IllegalArgumentException("A player identity with player roles cannot become a staff identity.");
+        }
         this.identityType = identityType;
     }
 
@@ -441,6 +448,9 @@ public class User {
     }
 
     public void setRoles(Set<UserRole> roles) {
+        if (roles == null || (isStaffIdentity() && !roles.isEmpty())) {
+            throw new IllegalArgumentException("Staff identities use staff-role assignments, not player roles.");
+        }
         this.roles = roles;
     }
 
@@ -505,10 +515,6 @@ public class User {
 
     public void setUpdatedByDisplayName(String updatedByDisplayName) {
         this.updatedByDisplayName = updatedByDisplayName;
-    }
-
-    public boolean hasRole(UserRole role) {
-        return roles.contains(role);
     }
 
     public boolean isActive() {

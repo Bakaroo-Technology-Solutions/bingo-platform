@@ -16,9 +16,15 @@ combine these directories or renumber an applied migration. New migrations
 from V143 onward belong in `common` so all environments share one sequence
 again.
 
-Applied migrations remain immutable. In particular, changes to staff-role
-permission grants after V156 belong in a new migration such as V157; do not
-edit V156 after it has been applied in any environment.
+Applied migrations remain immutable. Changes to staff-role permission grants
+belong in a new migration; do not edit an applied migration.
+
+V161 restricts `user_roles` to the PLAYER identity role. Staff authorization
+uses only active `user_staff_roles` assignments and the permissions mapped to
+those roles. The V153 migration snapshot and V156 review table remain the
+historical record of removed ADMIN, SUPPORT, and LEDGER_APPLY assignments.
+V161 fails rather than deleting unexpected non-PLAYER rows; reconcile them
+against those preserved records before retrying the migration.
 
 V156 migrates only the explicitly designated legacy ADMIN identity and
 unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
@@ -28,6 +34,47 @@ replacement privileges automatically. On a fresh database, the designated
 account is provisioned only through the existing `ADMIN_BOOTSTRAP_EMAILS`
 activation flow. The migration increments affected security token versions.
 
+V158 adds an explicit `OPEN`/`RESOLVED` review lifecycle, records whether the
+database was empty before staff bootstrap, and creates the recovery audit
+table. Before V156, the Flyway callback reports sanitized counts and, in
+production and QA, blocks an existing database if neither an active authorized
+SYSTEM_ADMIN nor the active unambiguous designated legacy ADMIN can retain
+access. It also stops on incomplete prerequisite tables or partial V156 DDL.
+After V158 it reconciles the V153 snapshot against role assignments and review
+rows, checks the protected role mappings against the application catalog, and
+verifies an existing installation has an active authorized administrator.
+Production and QA repeat this validation after their explicit bootstrap
+runner; a fresh production installation must have an allowlisted activation
+account before startup completes.
+
+V160 captures the users, assigned roles, identity types, statuses, and legacy
+financial permissions affected by the permission split in
+`staff_financial_permission_migration_impact` before removing those grants.
+The table stores account IDs for controlled impact review but no names,
+emails, phone numbers, or financial data. The migration removes the shared
+ledger-backfill permission and separates preparation, approval, and execution
+into distinct permissions and protected roles. It also moves transaction and
+prize-credit policy controls out of `FINANCE_APPROVER`. It does not assign the
+replacement roles to any user; explicit, audited role assignment is required.
+
+Produce a sanitized count report after V160 with:
+
+```sql
+select permission_key, role_key, identity_type, account_status, role_active,
+       count(*) as affected_role_assignments,
+       count(distinct user_id) as affected_users
+from staff_financial_permission_migration_impact
+where migration_version = '160'
+group by permission_key, role_key, identity_type, account_status, role_active
+order by permission_key, role_key, identity_type, account_status;
+```
+
+The migration is safe to retry after partial MySQL DDL because the impact
+snapshot and inserted catalog/mapping rows are idempotent. Verify the table
+and snapshot before Flyway repair; do not grant replacement permissions based
+only on this count report. The preparer, approver, and executor must remain
+distinct identities even when a user holds multiple roles.
+
 After deployment, review unresolved assignments with:
 
 ```sql
@@ -35,11 +82,14 @@ select u.id, u.display_name, u.email, u.status, u.identity_type,
        review.legacy_roles, review.review_reason, review.recorded_at
 from legacy_staff_role_migration_review review
 join users u on u.id = review.user_id
+where review.resolution_status = 'OPEN'
 order by u.id;
 ```
 
-Before enabling Admin UAT, verify that at least one active staff identity is
-assigned the active `SYSTEM_ADMIN` role with role-management permission:
+The V158 callback emits a sanitized report with migrated, unresolved, inactive,
+conflicting, unclassified, and invalid-review-row counts. Before enabling Admin
+UAT, independently verify that at least one active staff identity is assigned
+the active `SYSTEM_ADMIN` role with role-management permission:
 
 ```sql
 select count(distinct u.id) as active_system_admins
@@ -56,7 +106,9 @@ where u.identity_type = 'STAFF'
 
 Stop rollout if the count is zero. Do not activate suspended, disabled, or
 pending accounts automatically; resolve them through the approved account
-recovery process.
+recovery process. See
+[the RBAC migration recovery runbook](../../../../../../docs/security/staff-rbac-migration-recovery.md)
+for MySQL partial-failure handling and audited administrator recovery.
 
 Do not run migrations against production as an ad-hoc repair. Use the reviewed
 release deployment process, verified backup, and the normal Flyway rollout.

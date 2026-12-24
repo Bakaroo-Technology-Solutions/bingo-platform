@@ -14,6 +14,7 @@ import { AdminUsersPage } from "./AdminUsersPage";
 import { AdminUserReviewPage } from "./AdminUserReviewPage";
 import i18n from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { clearSession, writeSession } from "../../api/session";
 
 const adminUsersMock = vi.fn();
 const adminUserDetailMock = vi.fn();
@@ -68,13 +69,62 @@ function createWrapper(initialEntry = "/admin-users") {
 }
 
 describe("AdminUsersPage", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    clearSession();
+  });
 
   beforeEach(async () => {
     vi.clearAllMocks();
     staffRolesMock.mockResolvedValue([]);
     staffPermissionsMock.mockResolvedValue([]);
     await i18n.changeLanguage("en");
+    writeSession({
+      accessToken: "admin-users-test-token",
+      tokenType: "Bearer",
+      user: {
+        id: 1000,
+        displayName: "System Admin",
+        email: "admin@example.invalid",
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: [
+          "ADMIN_USER_VIEW",
+          "ADMIN_USER_CREATE",
+          "ADMIN_USER_STATUS_MANAGE",
+          "ADMIN_ROLE_ASSIGN",
+        ],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+  });
+
+  it("does not fetch or expose staff account data without view permission", async () => {
+    writeSession({
+      accessToken: "staff-viewer-token",
+      tokenType: "Bearer",
+      user: {
+        id: 2,
+        displayName: "Staff Viewer",
+        email: null,
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: [],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    render(<AdminUsersPage />, { wrapper: createWrapper() });
+
+    await waitFor(() => expect(adminUsersMock).not.toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Create admin user" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Alice Admin")).not.toBeInTheDocument();
   });
 
   it("renders admin users and creates a new one", async () => {
@@ -85,7 +135,11 @@ describe("AdminUsersPage", () => {
           displayName: "Alice Admin",
           email: "alice@bingo.local",
           phoneNumber: "251911000001",
-          roles: ["ADMIN"],
+          roles: [],
+          identityType: "STAFF" as const,
+          staffRoles: ["SYSTEM_ADMIN"],
+          effectivePermissions: [],
+          securityTokenVersion: 0,
           status: "ACTIVE",
           createdAt: "2026-01-01T00:00:00.000Z",
           updatedAt: "2026-01-02T00:00:00.000Z",
@@ -201,7 +255,7 @@ describe("AdminUsersPage", () => {
       displayName: "Alice Admin",
       email: "alice@bingo.local",
       phoneNumber: "251911000001",
-      roles: ["ADMIN", "SUPPORT"],
+      roles: [],
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -344,7 +398,7 @@ describe("AdminUsersPage", () => {
       displayName: "Suspended Admin",
       email: "suspended@bingo.local",
       phoneNumber: null,
-      roles: ["ADMIN"],
+      roles: [],
       status: "SUSPENDED",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -386,7 +440,7 @@ describe("AdminUsersPage", () => {
       displayName: "Direct Admin",
       email: "direct@bingo.local",
       phoneNumber: null,
-      roles: ["ADMIN"],
+      roles: [],
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -420,7 +474,7 @@ describe("AdminUsersPage", () => {
       displayName: "Pending Admin",
       email: "pending@bingo.local",
       phoneNumber: null,
-      roles: ["ADMIN"],
+      roles: [],
       status: "PENDING",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -479,7 +533,7 @@ describe("AdminUsersPage", () => {
       displayName: "Active Admin",
       email: "active@bingo.local",
       phoneNumber: null,
-      roles: ["ADMIN"],
+      roles: [],
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -568,6 +622,7 @@ describe("AdminUsersPage", () => {
       first: true,
       last: true,
     });
+
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
@@ -579,6 +634,149 @@ describe("AdminUsersPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("allows immediate role revocation but blocks grants outside delegation scope", async () => {
+    const target = {
+      id: 25,
+      displayName: "Finance Staff",
+      email: "finance@example.invalid",
+      phoneNumber: "251911000025",
+      identityType: "STAFF" as const,
+      staffRoles: ["FINANCE_APPROVER"],
+      effectivePermissions: ["FINANCE_DEPOSIT_CONFIRM"],
+      securityTokenVersion: 4,
+      status: "ACTIVE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    adminUserDetailMock.mockResolvedValue(target);
+    staffRolesMock.mockResolvedValue([
+      {
+        roleKey: "SYSTEM_ADMIN",
+        displayName: "System Administrator",
+        description: "Full staff administration",
+        systemProtected: true,
+        active: true,
+        version: 1,
+        permissions: ["ADMIN_ROLE_MANAGE", "ADMIN_ROLE_ASSIGN", "ADMIN_ROLE_VIEW"],
+      },
+      {
+        roleKey: "FINANCE_APPROVER",
+        displayName: "Finance Approver",
+        description: "Approve finance operations",
+        systemProtected: false,
+        active: true,
+        version: 1,
+        permissions: ["FINANCE_DEPOSIT_CONFIRM"],
+      },
+    ]);
+    staffPermissionsMock.mockResolvedValue([
+      { key: "ADMIN_ROLE_MANAGE", domain: "Administration", description: "Manage roles", sensitive: true, delegable: false },
+      { key: "ADMIN_ROLE_ASSIGN", domain: "Administration", description: "Assign roles", sensitive: true, delegable: true },
+      { key: "ADMIN_ROLE_VIEW", domain: "Administration", description: "View roles", sensitive: false, delegable: false },
+      { key: "FINANCE_DEPOSIT_CONFIRM", domain: "Finance", description: "Confirm deposits", sensitive: true, delegable: false },
+    ]);
+    assignAdminUserStaffRolesMock.mockResolvedValue({
+      userId: 25,
+      staffRoles: [],
+      effectivePermissions: [],
+      securityTokenVersion: 5,
+      accessRequestId: null,
+      accessRequestStatus: null,
+    });
+
+    writeSession({
+      accessToken: "test-token",
+      tokenType: "Bearer",
+      user: {
+        id: 10,
+        displayName: "Role Manager",
+        email: "manager@example.invalid",
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["ADMIN_ROLE_ASSIGN"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<AdminUsersPage />, { wrapper: createWrapper("/admin-users/25") });
+    await user.click(await screen.findByRole("button", { name: "Manage roles" }));
+    const systemAdminCheckbox = await screen.findByRole("checkbox", { name: /System Administrator/ });
+    const financeCheckbox = screen.getByRole("checkbox", { name: /Finance Approver/ });
+    expect(systemAdminCheckbox).toBeDisabled();
+    expect(financeCheckbox).toBeChecked();
+    expect(financeCheckbox).toBeEnabled();
+
+    await user.click(financeCheckbox);
+    await user.type(screen.getByRole("textbox", { name: "Reason for role assignment" }), "Emergency revocation");
+    await user.click(screen.getByRole("button", { name: "Save staff roles" }));
+
+    await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(25, {
+      roleKeys: [],
+      expectedSecurityTokenVersion: 4,
+      reason: "Emergency revocation",
+    }));
+  });
+
+  it("allows a delegated manager to provision roles while a staff account is pending", async () => {
+    const target = {
+      id: 26,
+      displayName: "Pending Support",
+      email: "pending-support@example.invalid",
+      phoneNumber: null,
+      identityType: "STAFF" as const,
+      staffRoles: [],
+      effectivePermissions: [],
+      securityTokenVersion: 1,
+      status: "PENDING",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    adminUserDetailMock.mockResolvedValue(target);
+    staffRolesMock.mockResolvedValue([{
+      roleKey: "CUSTOMER_SUPPORT",
+      displayName: "Customer Support",
+      description: "Handle support tickets",
+      systemProtected: false,
+      active: true,
+      version: 1,
+      permissions: ["SUPPORT_TICKET_VIEW"],
+    }]);
+    staffPermissionsMock.mockResolvedValue([{
+      key: "SUPPORT_TICKET_VIEW",
+      domain: "Support",
+      description: "View support tickets",
+      sensitive: false,
+      delegable: true,
+    }]);
+    assignAdminUserStaffRolesMock.mockResolvedValue({
+      userId: 26,
+      staffRoles: ["CUSTOMER_SUPPORT"],
+      effectivePermissions: ["SUPPORT_TICKET_VIEW"],
+      securityTokenVersion: 2,
+      accessRequestId: null,
+      accessRequestStatus: null,
+    });
+
+    const user = userEvent.setup();
+    render(<AdminUsersPage />, { wrapper: createWrapper("/admin-users/26") });
+    expect(await screen.findByText("Assign an initial staff role before this user activates their account."))
+      .toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Manage roles" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Customer Support/ }));
+    await user.type(screen.getByRole("textbox", { name: "Reason for role assignment" }), "Initial staff provisioning");
+    await user.click(screen.getByRole("button", { name: "Save staff roles" }));
+
+    await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(26, {
+      roleKeys: ["CUSTOMER_SUPPORT"],
+      expectedSecurityTokenVersion: 1,
+      reason: "Initial staff provisioning",
+    }));
+  });
+
   it("switches operational labels and display-only statuses without changing API values", async () => {
     adminUsersMock.mockResolvedValue({
       content: [
@@ -587,7 +785,7 @@ describe("AdminUsersPage", () => {
           displayName: "Alice Admin",
           email: "alice@bingo.local",
           phoneNumber: "251911000001",
-          roles: ["ADMIN"],
+          roles: [],
           status: "ACTIVE",
           createdAt: "2026-01-01T00:00:00.000Z",
           updatedAt: "2026-01-01T00:00:00.000Z",

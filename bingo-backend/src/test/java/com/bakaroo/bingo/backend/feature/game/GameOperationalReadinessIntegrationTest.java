@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.*;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
@@ -77,8 +79,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach void setup() {
         jdbc.update("delete from bingo_automatic_claim_sweep_failures");
-        admin = user(UserRole.ADMIN);
-        settler = user(UserRole.ADMIN);
+        admin = user(StaffRoleTemplate.SYSTEM_ADMIN);
+        settler = user(StaffRoleTemplate.SYSTEM_ADMIN);
         one = user(UserRole.PLAYER);
         two = user(UserRole.PLAYER);
         jdbc.update("update prize_settlement_control set enabled = true, updated_by_user_id = ?, update_reason = 'Integration test fixture' where id = 1",
@@ -91,17 +93,25 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     private User user(UserRole role) {
+        return createUser(UserIdentityType.PLAYER, Set.of(), role);
+    }
+
+    private User user(StaffRoleTemplate role) {
+        Set<String> roleKeys = role == StaffRoleTemplate.SYSTEM_ADMIN
+                ? Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_APPROVER")
+                : Set.of(role.name());
+        return createUser(UserIdentityType.STAFF, roleKeys, null);
+    }
+
+    private User createUser(UserIdentityType identityType, Set<String> roleKeys, UserRole playerRole) {
         String phone = "2519" + String.format("%08d", new java.security.SecureRandom().nextInt(100000000));
         User u = User.create(phone, "Readiness " + UUID.randomUUID(), "unused", AccountStatus.ACTIVE,
-                Set.of(role), Instant.now());
-        if (role == UserRole.ADMIN) {
-            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
-                    Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_APPROVER"))));
-        } else if (role == UserRole.SUPPORT) {
-            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+                identityType, playerRole == null ? Set.of() : Set.of(playerRole), Instant.now());
+        if (identityType == UserIdentityType.STAFF) {
+            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
         }
         User savedUser = users.save(u);
-        if (role == UserRole.PLAYER) {
+        if (identityType == UserIdentityType.PLAYER) {
             Wallet w = Wallet.create(savedUser, "ETB");
             w.setAvailableBalance(new BigDecimal("1000.00"));
             wallets.save(w);
@@ -1056,11 +1066,11 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         calls(5);
         WinClaimResponse submitted = claim(ticket, one);
         closeCurrentClaimWindow();
-        User support = user(UserRole.SUPPORT);
+        User support = user(StaffRoleTemplate.CUSTOMER_SUPPORT);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
                         new WinClaimReviewRequest("Support cannot approve claims"), true));
-        User financeApprover = user(UserRole.ADMIN);
+        User financeApprover = user(StaffRoleTemplate.SYSTEM_ADMIN);
         var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(financeApprover),
                 new WinClaimReviewRequest("Verified by finance"), true);
         PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
@@ -1131,7 +1141,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 new BingoUserPrincipal(settler), request, "legacy-recovery-retry-" + UUID.randomUUID());
         games.recoverHistoricalPrizeCredit(legacyEntitlement.getId(),
                 new BingoUserPrincipal(admin), request, "legacy-recovery-reviewer-" + UUID.randomUUID());
-        User thirdAdmin = user(UserRole.ADMIN);
+        User thirdAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         games.recoverHistoricalPrizeCredit(legacyEntitlement.getId(),
                 new BingoUserPrincipal(thirdAdmin), request, "legacy-recovery-third-" + UUID.randomUUID());
 
@@ -1284,7 +1294,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         recordLegacyWalletCredit(entitlement);
         postLegacyWalletCreditJournal(entitlement, settler, entitlement.getPrizeAmount(),
                 entitlement.getCurrency(), entitlement.getOperationId());
-        User recoveryAdmin = user(UserRole.ADMIN);
+        User recoveryAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         BigDecimal creditedBalance = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
 
         recover(entitlement, recoveryAdmin);
@@ -1310,7 +1320,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         recordLegacyWalletCredit(entitlement);
         postLegacyWalletCreditJournal(entitlement, settler, entitlement.getPrizeAmount(),
                 entitlement.getCurrency(), entitlement.getOperationId());
-        User conflictingSettlementActor = user(UserRole.ADMIN);
+        User conflictingSettlementActor = user(StaffRoleTemplate.SYSTEM_ADMIN);
         jdbc.update("update bingo_prize_entitlements set settled_by_user_id = ? where id = ?",
                 conflictingSettlementActor.getId(), entitlement.getId());
 
@@ -1384,7 +1394,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     void concurrentRecoveryByDifferentAdminsCreatesOneWalletCreditAndUsesTheRecordedActor() throws Exception {
         PrizeEntitlement entitlement = createLegacyPendingEntitlement(admin);
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        User thirdAdmin = user(UserRole.ADMIN);
+        User thirdAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {

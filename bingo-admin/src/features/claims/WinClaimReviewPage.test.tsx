@@ -23,7 +23,7 @@ import i18n from "../../i18n";
 import { WinClaimReviewPage } from "./WinClaimReviewPage";
 
 const sessionState = vi.hoisted(() => ({
-  roles: ["ADMIN"] as string[],
+  roles: [] as string[],
   permissions: ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"] as string[],
 }));
 
@@ -169,7 +169,7 @@ describe("WinClaimReviewPage", () => {
   afterEach(cleanup);
 
   beforeEach(async () => {
-    sessionState.roles = ["ADMIN"];
+    sessionState.roles = [];
     sessionState.permissions = ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"];
     await i18n.changeLanguage("en");
     adminPrizeEntitlementMock.mockReset();
@@ -209,7 +209,7 @@ describe("WinClaimReviewPage", () => {
   });
 
   it("allows a permissioned finance approver to approve claims without granting rejection", async () => {
-    sessionState.roles = ["SUPPORT"];
+    sessionState.roles = [];
     sessionState.permissions = ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE"];
     renderReviewPage();
 

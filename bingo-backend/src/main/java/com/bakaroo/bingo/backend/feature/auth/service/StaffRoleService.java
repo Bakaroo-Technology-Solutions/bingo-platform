@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffPermissionResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
@@ -18,11 +19,13 @@ import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -33,17 +36,22 @@ public class StaffRoleService {
     private static final String SYSTEM_ADMIN = "SYSTEM_ADMIN";
     private static final String ROLE_MANAGE = "ADMIN_ROLE_MANAGE";
     private static final String ROLE_ASSIGN = "ADMIN_ROLE_ASSIGN";
-    private static final String SENSITIVE_ASSIGN = "ADMIN_ROLE_ASSIGN_SENSITIVE";
+    private static final Set<String> ROLE_CONTROL_PERMISSIONS = Set.of(
+            ROLE_MANAGE, ROLE_ASSIGN, "ADMIN_ROLE_ASSIGN_SENSITIVE");
 
     private final StaffRoleRepository staffRoleRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
+    private final StaffRoleAccessRequestService accessRequestService;
+    private final JdbcTemplate jdbc;
 
     public StaffRoleService(StaffRoleRepository staffRoleRepository, UserRepository userRepository,
-            AuditLogService auditLogService) {
+            AuditLogService auditLogService, StaffRoleAccessRequestService accessRequestService, JdbcTemplate jdbc) {
         this.staffRoleRepository = staffRoleRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
+        this.accessRequestService = accessRequestService;
+        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
@@ -59,10 +67,13 @@ public class StaffRoleService {
     }
 
     @Transactional(readOnly = true)
-    public List<StaffPermissionResponse> listPermissions() {
+    public List<StaffPermissionResponse> listPermissions(BingoUserPrincipal principal) {
+        Set<String> delegationScope = staffRoleRepository.findDelegatedPermissionKeysForUser(
+                principal.getUser().getId());
         return Arrays.stream(StaffPermission.values())
                 .map(permission -> new StaffPermissionResponse(
-                        permission.name(), permission.domain(), permission.description(), permission.sensitive()))
+                        permission.name(), permission.domain(), permission.description(), permission.sensitive(),
+                        delegationScope.contains(permission.name())))
                 .sorted(Comparator.comparing(StaffPermissionResponse::domain)
                         .thenComparing(StaffPermissionResponse::key))
                 .toList();
@@ -71,15 +82,19 @@ public class StaffRoleService {
     @Transactional
     public StaffRoleResponse createRole(BingoUserPrincipal actor, StaffRoleCreateRequest request,
             String correlationId) {
-        requireRoleManagement(actor);
+        lockSystemAdminRole();
+        User actorUser = requireRoleManagement(actor);
         Set<StaffPermission> permissions = Set.copyOf(request.permissions());
-        requireSensitivePermissionAssignment(actor, permissions);
+        requireDelegated(actorUser, permissionKeys(permissions));
+        rejectCustomRoleControlPermissions(permissions);
+        rejectSensitiveCustomRolePermissions(permissions);
         String roleKey = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
         Instant now = Instant.now();
         StaffRole role = new StaffRole(roleKey, request.displayName().trim(), request.description().trim(),
                 false, permissions, now);
         StaffRole saved = staffRoleRepository.saveAndFlush(role);
-        auditLogService.record(actor.getUser(), "STAFF_ROLE_CREATED", "STAFF_ROLE", null, request.reason(),
+        replaceDelegationScope(roleKey, permissions);
+        auditLogService.record(actorUser, "STAFF_ROLE_CREATED", "STAFF_ROLE", null, request.reason(),
                 correlationId, Map.of(
                         "schemaVersion", 1,
                         "roleKey", roleKey,
@@ -91,9 +106,10 @@ public class StaffRoleService {
     @Transactional
     public StaffRoleResponse updateRole(String roleKey, BingoUserPrincipal actor, StaffRoleUpdateRequest request,
             String correlationId) {
-        requireRoleManagement(actor);
+        lockSystemAdminRole();
         StaffRole role = staffRoleRepository.findByRoleKeyForUpdate(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
+        User actorUser = requireRoleManagement(actor);
         if (role.isSystemProtected()) {
             throw new ConflictException("SYSTEM_STAFF_ROLE_PROTECTED",
                     "Protected system roles can only be changed through a reviewed database migration");
@@ -105,29 +121,59 @@ public class StaffRoleService {
         Set<StaffPermission> nextPermissions = Set.copyOf(request.permissions());
         Set<StaffPermission> previousPermissions = role.getPermissions();
         boolean permissionSetChanged = !previousPermissions.equals(nextPermissions);
-        if (permissionSetChanged && staffRoleRepository.countActiveAssignees(roleKey) > 0) {
-            requireSensitiveAssignmentAuthority(actor);
+        Set<StaffPermission> additions = new LinkedHashSet<>(nextPermissions);
+        additions.removeAll(previousPermissions);
+        requireDelegated(actorUser, permissionKeys(additions));
+        rejectCustomRoleControlPermissions(additions);
+        Set<StaffPermission> sensitiveAdditions = additions.stream()
+                .filter(StaffPermission::sensitive)
+                .collect(Collectors.toSet());
+        if (!sensitiveAdditions.isEmpty()) {
+            throw new ConflictException("SENSITIVE_CUSTOM_ROLE_FORBIDDEN",
+                    "Sensitive permissions must be granted through an independently approved staff-role assignment");
         }
-        requireSensitivePermissionAssignment(actor, nextPermissions);
+        if (permissionSetChanged && !additions.isEmpty() && staffRoleRepository.countAnyAssignees(roleKey) > 0) {
+            throw new ConflictException("ASSIGNED_ROLE_PERMISSION_EXPANSION_FORBIDDEN",
+                    "Remove all assignments before expanding a custom role's permissions");
+        }
         role.update(request.displayName().trim(), request.description().trim(), nextPermissions, Instant.now());
         StaffRole saved = staffRoleRepository.saveAndFlush(role);
-        auditLogService.record(actor.getUser(), "STAFF_ROLE_UPDATED", "STAFF_ROLE", null, request.reason(),
-                correlationId, Map.of(
-                        "schemaVersion", 1,
-                        "roleKey", roleKey,
-                        "previousPermissions", permissionKeys(previousPermissions),
-                        "newPermissions", permissionKeys(nextPermissions),
-                        "version", saved.getVersion(),
-                        "correlationId", correlationId == null ? "" : correlationId));
+        if (permissionSetChanged) {
+            replaceDelegationScope(roleKey, nextPermissions);
+            int revokedTokens = jdbc.update("""
+                    update users
+                    set security_token_version=security_token_version+1
+                    where id in (select user_id from user_staff_roles where role_key=?)
+                    """, roleKey);
+            auditLogService.record(actorUser, "STAFF_ROLE_UPDATED", "STAFF_ROLE", null, request.reason(),
+                    correlationId, Map.of(
+                            "schemaVersion", 1,
+                            "roleKey", roleKey,
+                            "previousPermissions", permissionKeys(previousPermissions),
+                            "newPermissions", permissionKeys(nextPermissions),
+                            "version", saved.getVersion(),
+                            "affectedUserTokenVersionsIncremented", revokedTokens,
+                            "correlationId", correlationId == null ? "" : correlationId));
+        } else {
+            auditLogService.record(actorUser, "STAFF_ROLE_UPDATED", "STAFF_ROLE", null, request.reason(),
+                    correlationId, Map.of(
+                            "schemaVersion", 1,
+                            "roleKey", roleKey,
+                            "previousPermissions", permissionKeys(previousPermissions),
+                            "newPermissions", permissionKeys(nextPermissions),
+                            "version", saved.getVersion(),
+                            "correlationId", correlationId == null ? "" : correlationId));
+        }
         return toResponse(saved);
     }
 
     @Transactional
     public StaffRoleResponse deactivateRole(String roleKey, BingoUserPrincipal actor, String reason,
             String correlationId) {
-        requireRoleManagement(actor);
+        lockSystemAdminRole();
         StaffRole role = staffRoleRepository.findByRoleKeyForUpdate(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
+        User actorUser = requireRoleManagement(actor);
         if (role.isSystemProtected()) {
             throw new ConflictException("SYSTEM_STAFF_ROLE_PROTECTED", "Protected system roles cannot be deactivated");
         }
@@ -137,7 +183,7 @@ public class StaffRoleService {
         }
         role.deactivate(Instant.now());
         StaffRole saved = staffRoleRepository.saveAndFlush(role);
-        auditLogService.record(actor.getUser(), "STAFF_ROLE_DEACTIVATED", "STAFF_ROLE", null, reason,
+        auditLogService.record(actorUser, "STAFF_ROLE_DEACTIVATED", "STAFF_ROLE", null, reason,
                 correlationId, Map.of(
                         "schemaVersion", 1,
                         "roleKey", roleKey,
@@ -149,16 +195,31 @@ public class StaffRoleService {
     @Transactional
     public StaffRoleAssignmentResponse assignRoles(Long userId, BingoUserPrincipal actor,
             StaffRoleAssignmentRequest request, String correlationId) {
-        requireActiveStaff(actor);
         StaffRole systemAdminRole = staffRoleRepository.findByRoleKeyForUpdate(SYSTEM_ADMIN)
                 .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
-        User target = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-        if (!target.isActive() || target.getStatus() != AccountStatus.ACTIVE || !target.isStaffIdentity()) {
-            throw new ConflictException("ACTIVE_STAFF_ACCOUNT_REQUIRED",
-                    "Roles can only be assigned to an active staff account");
+        List<StaffRole> matchingRoles = request.roleKeys().isEmpty()
+                ? List.of()
+                : staffRoleRepository.findAllByRoleKeyForUpdate(request.roleKeys());
+        User actorUser;
+        User target;
+        if (actor.getUser().getId() < userId) {
+            actorUser = userRepository.findByIdForUpdate(actor.getUser().getId())
+                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
+            target = userRepository.findByIdForUpdate(userId)
+                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
+        } else {
+            target = userRepository.findByIdForUpdate(userId)
+                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
+            actorUser = userRepository.findByIdForUpdate(actor.getUser().getId())
+                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
         }
-        if (actor.getUser().getId().equals(target.getId())) {
+        requireActiveStaff(actorUser);
+        if ((target.getStatus() != AccountStatus.ACTIVE && target.getStatus() != AccountStatus.PENDING)
+                || !target.isStaffIdentity()) {
+            throw new ConflictException("PROVISIONABLE_STAFF_ACCOUNT_REQUIRED",
+                    "Roles can only be assigned to a pending or active staff account");
+        }
+        if (actorUser.getId().equals(target.getId())) {
             throw new ConflictException("SELF_ROLE_ASSIGNMENT_FORBIDDEN",
                     "You cannot change your own staff roles");
         }
@@ -167,11 +228,10 @@ public class StaffRoleService {
                     "The account authorization changed while it was being edited. Refresh and try again.");
         }
         Set<String> previousRoleKeys = target.getStaffRoleKeys();
-        if (!actor.hasPermission(ROLE_ASSIGN)) {
+        if (!actorUser.getEffectiveStaffPermissions().contains(ROLE_ASSIGN)) {
             throw new AccessDeniedException("Staff role assignment permission is required");
         }
 
-        List<StaffRole> matchingRoles = staffRoleRepository.findAllById(request.roleKeys());
         if (matchingRoles.size() != request.roleKeys().size()) {
             throw new NotFoundException("STAFF_ROLE_NOT_FOUND", "One or more requested staff roles do not exist");
         }
@@ -181,9 +241,30 @@ public class StaffRoleService {
         Set<StaffPermission> requestedPermissions = matchingRoles.stream()
                 .flatMap(role -> role.getPermissions().stream())
                 .collect(Collectors.toUnmodifiableSet());
-        if (hasSensitivePermissions(requestedPermissions)) {
-            requireSensitiveAssignmentAuthority(actor);
+        Set<StaffPermission> previousPermissions = target.getStaffRoles().stream()
+                .filter(StaffRole::isActive)
+                .flatMap(role -> role.getPermissions().stream())
+                .collect(Collectors.toSet());
+        Set<StaffPermission> newPermissions = new LinkedHashSet<>(requestedPermissions);
+        newPermissions.removeAll(previousPermissions);
+        Set<String> delegationScope = staffRoleRepository.findDelegatedPermissionKeysForUser(actorUser.getId());
+        if (!delegationScope.containsAll(permissionKeys(newPermissions))) {
+            throw new AccessDeniedException("The requested permissions exceed the actor's explicit delegation scope");
         }
+
+        Set<StaffPermission> sensitiveAdditions = newPermissions.stream()
+                .filter(StaffPermission::sensitive)
+                .collect(Collectors.toSet());
+        boolean systemAdminAdded = !previousRoleKeys.contains(SYSTEM_ADMIN)
+                && request.roleKeys().contains(SYSTEM_ADMIN);
+        Set<String> sensitiveRoleAdditions = matchingRoles.stream()
+                .filter(role -> !previousRoleKeys.contains(role.getRoleKey())
+                        && role.getPermissions().stream().anyMatch(StaffPermission::sensitive))
+                .map(StaffRole::getRoleKey)
+                .collect(Collectors.toSet());
+        boolean approvalRequired = systemAdminAdded
+                || !sensitiveAdditions.isEmpty()
+                || !sensitiveRoleAdditions.isEmpty();
 
         if (previousRoleKeys.contains(SYSTEM_ADMIN) && !request.roleKeys().contains(SYSTEM_ADMIN)) {
             if (systemAdminRole.isActive()
@@ -192,23 +273,64 @@ public class StaffRoleService {
                         "The last active system administrator cannot be removed");
             }
         }
-        target.replaceStaffRoles(new LinkedHashSet<>(matchingRoles));
-        User saved = userRepository.saveAndFlush(target);
-        auditLogService.record(actor.getUser(), "STAFF_ROLES_ASSIGNED", "USER", saved.getId(), request.reason(),
-                correlationId, Map.of(
-                        "schemaVersion", 1,
-                        "previousRoleKeys", previousRoleKeys.stream().sorted().toList(),
-                        "newRoleKeys", saved.getStaffRoleKeys().stream().sorted().toList(),
-                        "effectivePermissions", saved.getEffectiveStaffPermissions().stream().sorted().toList(),
-                        "securityTokenVersion", saved.getSecurityTokenVersion(),
-                        "correlationId", correlationId == null ? "" : correlationId));
-        return new StaffRoleAssignmentResponse(saved.getId(), saved.getStaffRoleKeys(),
-                saved.getEffectiveStaffPermissions(), saved.getSecurityTokenVersion());
+
+        List<StaffRole> immediateRoles = matchingRoles.stream()
+                .filter(role -> previousRoleKeys.contains(role.getRoleKey())
+                        || (!SYSTEM_ADMIN.equals(role.getRoleKey())
+                                && !sensitiveRoleAdditions.contains(role.getRoleKey())))
+                .toList();
+        Set<String> immediateRoleKeys = immediateRoles.stream()
+                .map(StaffRole::getRoleKey)
+                .collect(Collectors.toSet());
+        boolean immediateChange = !previousRoleKeys.equals(immediateRoleKeys);
+        target.replaceStaffRoles(new LinkedHashSet<>(immediateRoles));
+        User saved = immediateChange ? userRepository.saveAndFlush(target) : target;
+        if (immediateChange) {
+            accessRequestService.stalePendingRequests(saved, actorUser, saved.getStaffRoleKeys(),
+                    saved.getEffectiveStaffPermissions(), "Target roles changed before approval", correlationId);
+            auditLogService.record(actorUser, "STAFF_ROLES_ASSIGNED", "USER", saved.getId(), request.reason(),
+                    correlationId, Map.of(
+                            "schemaVersion", 1,
+                            "outcome", approvalRequired
+                                    ? "SAFE_ROLE_CHANGES_APPLIED_PENDING_SENSITIVE_APPROVAL"
+                                    : "APPLIED",
+                            "previousRoleKeys", previousRoleKeys.stream().sorted().toList(),
+                            "newRoleKeys", saved.getStaffRoleKeys().stream().sorted().toList(),
+                            "effectivePermissions", saved.getEffectiveStaffPermissions().stream().sorted().toList(),
+                            "securityTokenVersion", saved.getSecurityTokenVersion(),
+                            "correlationId", correlationId == null ? "" : correlationId));
+        }
+
+        if (!approvalRequired) {
+            return assignmentResponse(saved, null, null);
+        }
+
+        Map<String, Long> roleVersions = new HashMap<>();
+        matchingRoles.forEach(role -> roleVersions.put(role.getRoleKey(), role.getVersion()));
+        StaffRoleAccessRequestResponse accessRequest = accessRequestService.submitAssignment(
+                actorUser,
+                saved,
+                previousRoleKeys,
+                saved.getStaffRoleKeys(),
+                request.roleKeys(),
+                permissionKeys(previousPermissions),
+                permissionKeys(saved.getEffectiveStaffPermissions().stream()
+                        .map(StaffPermission::valueOf).collect(Collectors.toSet())),
+                permissionKeys(requestedPermissions),
+                roleVersions,
+                request.reason().trim(),
+                correlationId);
+        return assignmentResponse(saved, accessRequest.id(), accessRequest.status());
     }
 
     private StaffRole findRole(String roleKey) {
         return staffRoleRepository.findById(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
+    }
+
+    private StaffRole lockSystemAdminRole() {
+        return staffRoleRepository.findByRoleKeyForUpdate(SYSTEM_ADMIN)
+                .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
     }
 
     private static StaffRoleResponse toResponse(StaffRole role) {
@@ -221,33 +343,61 @@ public class StaffRoleService {
         return permissions.stream().map(StaffPermission::name).sorted().toList();
     }
 
-    private static boolean hasSensitivePermissions(Set<StaffPermission> permissions) {
-        return permissions.stream().anyMatch(StaffPermission::sensitive);
+    private static StaffRoleAssignmentResponse assignmentResponse(
+            User user, Long accessRequestId, String accessRequestStatus) {
+        return new StaffRoleAssignmentResponse(user.getId(), user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(), user.getSecurityTokenVersion(),
+                accessRequestId, accessRequestStatus);
     }
 
-    private static void requireRoleManagement(BingoUserPrincipal actor) {
+    private User requireRoleManagement(BingoUserPrincipal principal) {
+        User actor = userRepository.findByIdForUpdate(principal.getUser().getId())
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
         requireActiveStaff(actor);
-        if (!actor.hasPermission(ROLE_MANAGE)) {
+        if (!actor.getEffectiveStaffPermissions().contains(ROLE_MANAGE)) {
             throw new AccessDeniedException("Staff role management permission is required");
         }
+        return actor;
     }
 
-    private static void requireSensitivePermissionAssignment(BingoUserPrincipal actor,
-            Set<StaffPermission> permissions) {
-        if (hasSensitivePermissions(permissions)) {
-            requireSensitiveAssignmentAuthority(actor);
+    private void requireDelegated(User actor, List<String> permissionKeys) {
+        Set<String> delegationScope = staffRoleRepository.findDelegatedPermissionKeysForUser(actor.getId());
+        if (!delegationScope.containsAll(permissionKeys)) {
+            throw new AccessDeniedException("The requested permissions exceed the actor's explicit delegation scope");
         }
     }
 
-    private static void requireSensitiveAssignmentAuthority(BingoUserPrincipal actor) {
-        if (!actor.hasPermission(SENSITIVE_ASSIGN)) {
-            throw new AccessDeniedException("Sensitive staff permission assignment requires independent authorization");
+    private static void rejectCustomRoleControlPermissions(Set<StaffPermission> permissions) {
+        if (permissions.stream().map(StaffPermission::name).anyMatch(ROLE_CONTROL_PERMISSIONS::contains)) {
+            throw new ConflictException("CUSTOM_ROLE_MANAGEMENT_PERMISSION_FORBIDDEN",
+                    "Role management and assignment permissions can only be granted by protected system roles");
         }
     }
 
-    private static void requireActiveStaff(BingoUserPrincipal actor) {
-        User user = actor.getUser();
-        if (!user.isActive() || !user.isStaffIdentity()) {
+    private static void rejectSensitiveCustomRolePermissions(Set<StaffPermission> permissions) {
+        if (permissions.stream().anyMatch(StaffPermission::sensitive)) {
+            throw new ConflictException("SENSITIVE_CUSTOM_ROLE_FORBIDDEN",
+                    "Sensitive permissions must be granted through an independently approved staff-role assignment");
+        }
+    }
+
+    private void replaceDelegationScope(String roleKey, Set<StaffPermission> permissions) {
+        jdbc.update("delete from staff_role_delegation_permissions where role_key=?", roleKey);
+        List<Object[]> rows = permissions.stream()
+                .filter(permission -> !ROLE_CONTROL_PERMISSIONS.contains(permission.name()))
+                .sorted(Comparator.comparing(Enum::name))
+                .map(permission -> new Object[] { roleKey, permission.name(), Instant.now() })
+                .toList();
+        if (!rows.isEmpty()) {
+            jdbc.batchUpdate("""
+                    insert into staff_role_delegation_permissions (role_key, permission_key, created_at)
+                    values (?, ?, ?)
+                    """, rows);
+        }
+    }
+
+    private static void requireActiveStaff(User user) {
+        if (!user.isActive() || user.getStatus() != AccountStatus.ACTIVE || !user.isStaffIdentity()) {
             throw new AccessDeniedException("Active staff account required");
         }
     }

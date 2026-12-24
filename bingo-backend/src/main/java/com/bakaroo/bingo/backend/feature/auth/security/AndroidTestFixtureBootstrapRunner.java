@@ -184,9 +184,10 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
 
     private FixtureIdentity ensurePlayer() {
         String phone = normalize(playerPhone);
-        User existing = users.findByNormalizedPhoneAndRole(phone, UserRole.PLAYER).orElse(null);
+        User existing = users.findByNormalizedPhone(phone).orElse(null);
         if (existing != null) {
-            require(existing.getRoles().equals(Set.of(UserRole.PLAYER))
+            require(existing.isPlayerIdentity()
+                            && existing.getRoles().equals(Set.of(UserRole.PLAYER))
                             && existing.getStatus() == AccountStatus.ACTIVE
                             && passwordEncoder.matches(playerPin, existing.getPasswordHash()),
                     "Existing Player identity conflicts with the configured fixture; no account was changed.");
@@ -194,7 +195,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         }
 
         authService.register(new RegisterRequest("QA Android Test Player", playerPhone, playerPin));
-        User created = users.findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+        User created = users.findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.PLAYER)
                 .orElseThrow(() -> new IllegalStateException("Player registration did not persist its account."));
         return new FixtureIdentity("player", created.getId(), "ACTIVE", "created");
     }
@@ -220,7 +221,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         }
 
         User created = User.create(phone, "QA Android Test Admin", passwordEncoder.encode(adminPassword),
-                AccountStatus.ACTIVE, Set.of(), Instant.now());
+                AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(), Instant.now());
         staffIdentityBootstrap.assignSystemAdmin(created);
         created.setEmail(adminEmail);
         created = users.save(created);

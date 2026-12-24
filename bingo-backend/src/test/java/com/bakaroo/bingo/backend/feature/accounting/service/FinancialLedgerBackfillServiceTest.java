@@ -16,12 +16,14 @@ import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerBackfillService.LegacyWalletTransaction;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlement;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,6 +62,31 @@ class FinancialLedgerBackfillServiceTest {
                 () -> service(false).applyApprovedPlan("00000000-0000-0000-0000-000000000000", null));
 
         assertEquals("LEDGER_BACKFILL_DISABLED", failure.getCode());
+        verifyNoInteractions(jdbc, ledger, entitlements, claims, winners);
+    }
+
+    @Test
+    void preparingAPlanRequiresBothPreviewAndPreparePermissions() {
+        User previewOnly = userWithPermissions(StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW);
+
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> service(false).createPlan(previewOnly));
+
+        assertEquals("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED", failure.getCode());
+        verifyNoInteractions(jdbc, ledger, entitlements, claims, winners);
+    }
+
+    @Test
+    void approvalCannotUseExecutionPermissionAndExecutionCannotUseApprovalPermission() {
+        User executorOnly = userWithPermissions(StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
+        ConflictException approvalFailure = assertThrows(ConflictException.class,
+                () -> service(true).approvePlan("plan", executorOnly, "evidence"));
+        assertEquals("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED", approvalFailure.getCode());
+
+        User approverOnly = userWithPermissions(StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE);
+        ConflictException executionFailure = assertThrows(ConflictException.class,
+                () -> service(true).applyApprovedPlan("plan", approverOnly));
+        assertEquals("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED", executionFailure.getCode());
         verifyNoInteractions(jdbc, ledger, entitlements, claims, winners);
     }
 
@@ -188,5 +215,14 @@ class FinancialLedgerBackfillServiceTest {
     private FinancialLedgerBackfillService service(boolean enabled) {
         return new FinancialLedgerBackfillService(jdbc, ledger, entitlements, claims, winners,
                 mock(AuditLogService.class), new ObjectMapper(), enabled);
+    }
+
+    private User userWithPermissions(StaffPermission... permissions) {
+        Set<StaffPermission> effectivePermissions = Set.of(permissions);
+        User user = mock(User.class);
+        when(user.isActive()).thenReturn(true);
+        when(user.hasStaffPermission(any(StaffPermission.class)))
+                .thenAnswer(invocation -> effectivePermissions.contains(invocation.getArgument(0)));
+        return user;
     }
 }

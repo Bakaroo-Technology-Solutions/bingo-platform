@@ -40,7 +40,7 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { translateAdminStatus } from "../../i18n";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 
@@ -99,6 +99,10 @@ export function AdminUsersPage() {
   const isEditPage = location.pathname.endsWith("/edit");
   const isEditorPage = isCreatePage || isEditPage;
   const session = useSession();
+  const canViewStaffUsers = hasPermission(session?.user, "ADMIN_USER_VIEW");
+  const canCreateStaffUsers = hasPermission(session?.user, "ADMIN_USER_CREATE");
+  const canManageStaffUsers = hasPermission(session?.user, "ADMIN_USER_STATUS_MANAGE");
+  const canAssignStaffRoles = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN");
   const queryClient = useQueryClient();
   const [page, setPage] = useListSessionState("admin-users:page", 0);
   const [pageSize, setPageSize] = useListSessionState("admin-users:size", 20);
@@ -128,6 +132,7 @@ export function AdminUsersPage() {
   const usersQuery = useQuery({
     queryKey: ["admin-users", page, pageSize, search, statusFilter],
     queryFn: () => adminUsers(page, pageSize, search, statusFilter),
+    enabled: canViewStaffUsers && !isCreatePage,
     refetchInterval: (query) =>
       query.state.data?.content.some((user) => {
         if (user.id !== routeUserId) return false;
@@ -253,9 +258,11 @@ export function AdminUsersPage() {
         status: "PENDING",
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (createdUser) => {
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      navigate(`/admin-users${location.search}`);
+      navigate(canViewStaffUsers && canAssignStaffRoles
+        ? `/admin-users/${createdUser.id}${location.search}`
+        : `/admin-users${location.search}`);
     },
     onError: (error) => {
       const apiError = parseApiError(error);
@@ -364,9 +371,9 @@ export function AdminUsersPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <Button variant="contained" onClick={openCreate}>
+              {canCreateStaffUsers ? <Button variant="contained" onClick={openCreate}>
                 {t("Create admin user")}
-              </Button>
+              </Button> : null}
               <ListRefreshButton
                 refreshing={usersQuery.isFetching}
                 onRefresh={() => usersQuery.refetch()}
@@ -523,6 +530,7 @@ export function AdminUsersPage() {
                           displayName: event.target.value,
                         }))
                       }
+                      disabled={Boolean(selectedUser) && !canManageStaffUsers}
                       fullWidth
                       required
                     />
@@ -592,6 +600,7 @@ export function AdminUsersPage() {
                         }
                         fullWidth
                         disabled={
+                          !canManageStaffUsers ||
                           isEditingOwnAccount ||
                           selectedUser.status === "PENDING" ||
                           selectedUser.status === "DISABLED"
@@ -669,7 +678,7 @@ export function AdminUsersPage() {
                         {t("Account activity")}
                       </Typography>
                       <Stack spacing={2}>
-                        {selectedUser.status === "PENDING" ? (
+                        {canManageStaffUsers && selectedUser.status === "PENDING" ? (
                           <>
                             <Alert
                               severity={
@@ -853,7 +862,7 @@ export function AdminUsersPage() {
                             {formatEthiopianDateTime(selectedUser.updatedAt)}
                           </Typography>
                         </Box>
-                        {selectedUser.status === "ACTIVE" ? (
+                        {canManageStaffUsers && selectedUser.status === "ACTIVE" ? (
                           <Button
                             size="small"
                             color="warning"
@@ -894,20 +903,17 @@ export function AdminUsersPage() {
                   >
                     {t("Cancel")}
                   </Button>
-                  <Button
+                  {selectedUser && !canManageStaffUsers ? null : <Button
                     variant="contained"
                     onClick={submitForm}
-                    disabled={
-                      saveMutation.isPending ||
-                      (selectedUser !== null && !hasEditChanges)
-                    }
+                    disabled={saveMutation.isPending || (selectedUser !== null && !hasEditChanges)}
                   >
                     {saveMutation.isPending
                       ? t("Saving...")
                       : selectedUser
                         ? t("Save changes")
                         : t("Create admin user")}
-                  </Button>
+                  </Button>}
                 </Stack>
               </Card>
             ) : null}

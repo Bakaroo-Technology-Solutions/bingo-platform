@@ -53,7 +53,7 @@ class WithdrawalServiceTest {
         User player = mock(User.class);
         Long playerId = 42L;
         when(player.getId()).thenReturn(playerId);
-        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
+        when(player.isPlayerIdentity()).thenReturn(true);
         when(player.isPlayerIdentity()).thenReturn(true);
         var request = new WithdrawalRequestDto(new BigDecimal("40.00"), "ETB", "TELEBIRR",
                 "Player", "251911000102", null, null);

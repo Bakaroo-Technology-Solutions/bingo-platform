@@ -7,6 +7,7 @@ import { adminNavigationItems } from "./adminNavigation";
 
 const useSessionMock = vi.fn();
 const clearSessionMock = vi.fn();
+const logoutAdminSessionMock = vi.fn();
 const navigateMock = vi.fn();
 const allNavigationPermissions = [
   ...new Set(adminNavigationItems.flatMap((item) => item.requiredPermissions ?? [])),
@@ -24,6 +25,10 @@ vi.mock("../api/http", () => ({
   apiBaseUrl: "https://api.test.bingo.bakaroo.com",
   isTestApiBaseUrl: (baseUrl: string) =>
     new URL(baseUrl).hostname.toLowerCase() === "api.test.bingo.bakaroo.com",
+}));
+
+vi.mock("../api/admin", () => ({
+  logoutAdminSession: (...args: unknown[]) => logoutAdminSessionMock(...args),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -45,6 +50,7 @@ describe("AppShell", () => {
     vi.useFakeTimers();
     window.localStorage.removeItem("bingo-admin-nav-collapsed");
     clearSessionMock.mockReset();
+    logoutAdminSessionMock.mockReset().mockResolvedValue(undefined);
     navigateMock.mockReset();
     useSessionMock.mockReturnValue({
       accessToken: "token",
@@ -55,7 +61,7 @@ describe("AppShell", () => {
         displayName: "Admin Tester",
         phoneNumber: "251911000001",
         identityType: "STAFF",
-        roles: ["ADMIN"],
+        roles: [],
         staffRoles: ["SYSTEM_ADMIN"],
         effectivePermissions: allNavigationPermissions,
         status: "ACTIVE",
@@ -85,7 +91,7 @@ describe("AppShell", () => {
       ...session,
       user: {
         ...session.user,
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: [...supportPermissions, "REPORT_VIEW"],
       },
     });
@@ -235,7 +241,10 @@ describe("AppShell", () => {
       "href",
       "/wallet/transfers",
     );
-    expect(screen.queryByRole("link", { name: "Transfer policy" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Transfer policy" })[0]).toHaveAttribute(
+      "href",
+      "/wallet/transfer-policy",
+    );
     expect(screen.getAllByRole("link", { name: "Audit logs" })[0]).toHaveAttribute("href", "/audit-logs");
     expect(screen.getAllByRole("link", { name: "Report Catalog" })).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "Saved Reports" })[0]).toHaveAttribute("href", "/reports/saved");
@@ -424,7 +433,7 @@ describe("AppShell", () => {
         id: 2,
         displayName: "Support Tester",
         phoneNumber: "251911000002",
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: supportPermissions,
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -496,7 +505,7 @@ describe("AppShell", () => {
     expect(document.title).toBe("Player details | Sunset Bingo Admin");
   });
 
-  it("keeps the combined transfer navigation active on the policy tab route", () => {
+  it("highlights the dedicated transfer-policy navigation entry on its route", () => {
     const queryClient = new QueryClient();
 
     render(
@@ -514,18 +523,10 @@ describe("AppShell", () => {
     const navigation = within(
       screen.getByRole("navigation", { name: "Primary navigation" }),
     );
-    const transferNavigationLink = navigation.getByRole("link", {
-      name: "Wallet transfers",
-    });
+    const transferNavigationLink = navigation.getByRole("link", { name: "Transfer policy" });
 
-    expect(transferNavigationLink).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(transferNavigationLink).toHaveAttribute(
-      "href",
-      "/wallet/transfers",
-    );
+    expect(transferNavigationLink).toHaveAttribute("aria-current", "page");
+    expect(transferNavigationLink).toHaveAttribute("href", "/wallet/transfer-policy");
   });
 
   it("shows session ticket lookup to support staff", () => {
@@ -537,7 +538,7 @@ describe("AppShell", () => {
         id: 2,
         displayName: "Support Tester",
         phoneNumber: "251911000002",
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: supportPermissions,
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -594,6 +595,7 @@ describe("AppShell", () => {
     fireEvent.click(accountButton);
     fireEvent.click(screen.getByRole("menuitem", { name: "Logout" }));
     expect(clearSessionMock).toHaveBeenCalledTimes(1);
+    expect(logoutAdminSessionMock).toHaveBeenCalledWith("token");
     expect(navigateMock).toHaveBeenLastCalledWith("/login", { replace: true });
   });
 
@@ -628,7 +630,7 @@ describe("AppShell", () => {
         id: 2,
         displayName: "Support Tester",
         phoneNumber: "251911000002",
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: supportPermissions,
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",

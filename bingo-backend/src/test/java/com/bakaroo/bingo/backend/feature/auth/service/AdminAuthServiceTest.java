@@ -65,7 +65,8 @@ class AdminAuthServiceTest {
         support = User.create("251911000002", "Support One", "hash", AccountStatus.ACTIVE,
                 UserIdentityType.STAFF, Set.of(), now);
         support.replaceStaffRoles(Set.of(staffRole("CUSTOMER_SUPPORT", now)));
-        player = User.create("251911000003", "Player One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
+        player = User.create("251911000003", "Player One", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(admin, "id", 11L);
         ReflectionTestUtils.setField(support, "id", 12L);
         ReflectionTestUtils.setField(player, "id", 13L);
@@ -222,6 +223,23 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void activationIsBlockedUntilAnInitialStaffRoleIsProvisioned() {
+        String rawToken = "roleless-activation-token";
+        String tokenHash = activationTokenGenerator.hashToken(rawToken);
+        User unprovisionedStaff = User.create(
+                null, "New Staff", "hash", AccountStatus.PENDING, UserIdentityType.STAFF, Set.of(), Instant.now());
+        unprovisionedStaff.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
+        when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(unprovisionedStaff));
+        when(userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(unprovisionedStaff));
+
+        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
+        assertThrows(BadCredentialsException.class,
+                () -> service.activateAccount(new AdminAccountActivationRequest(rawToken, "NewPassword123!")));
+        assertThat(unprovisionedStaff.getStatus()).isEqualTo(AccountStatus.PENDING);
+        assertThat(unprovisionedStaff.getSecurityTokenVersion()).isZero();
+    }
+
+    @Test
     void passwordResetTokenValidationAcceptsOnlyAnActiveUnexpiredStaffResetLink() {
         String rawToken = "reset-token";
         String tokenHash = activationTokenGenerator.hashToken(rawToken);
@@ -231,7 +249,8 @@ class AdminAuthServiceTest {
         assertDoesNotThrow(() -> service.validatePasswordResetToken(rawToken));
 
         User playerReset = User.create(
-                "251911000003", "Player One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), Instant.now());
+                "251911000003", "Player One", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.now());
         playerReset.requirePasswordReset(tokenHash, Instant.now().plusSeconds(3600));
         when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(playerReset));
         assertThrows(BadCredentialsException.class, () -> service.validatePasswordResetToken(rawToken));

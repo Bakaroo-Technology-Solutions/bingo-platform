@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game.websocket;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -59,7 +63,8 @@ class GameWebSocketJwtChannelInterceptorTest {
         gameAccess = org.mockito.Mockito.mock(com.bakaroo.bingo.backend.feature.community.service.GameAccessService.class);
         interceptor = new GameWebSocketJwtChannelInterceptor(jwtService, userDetailsService, gameAccess);
 
-        admin = User.create("251911000001", "Admin One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN),
+        admin = User.create("251911000001", "Admin One", "hash", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(),
                 Instant.parse("2026-01-01T00:00:00Z"));
         admin.setEmail("admin@example.com");
         org.springframework.test.util.ReflectionTestUtils.setField(admin, "id", 1L);
@@ -126,8 +131,8 @@ class GameWebSocketJwtChannelInterceptorTest {
 
     @Test
     void authenticatedPlayerCanSubscribeToOnlyTheirPrivateNotificationQueue() {
-        User player = User.create("251911000002", "Player One", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000002", "Player One", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         org.springframework.test.util.ReflectionTestUtils.setField(player, "id", 2L);
         String playerSessionId = jwtService.newPlayerSessionId();
         setPlayerSession(player, playerSessionId, Instant.now().plusSeconds(3600));
@@ -159,8 +164,8 @@ class GameWebSocketJwtChannelInterceptorTest {
 
     @Test
     void rejectsSubscriptionsAfterPlayerSessionReplacementOrTokenRevocation() {
-        User player = User.create("251911000003", "Player Two", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000003", "Player Two", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         org.springframework.test.util.ReflectionTestUtils.setField(player, "id", 3L);
         String playerSessionId = jwtService.newPlayerSessionId();
         setPlayerSession(player, playerSessionId, Instant.now().plusSeconds(3600));

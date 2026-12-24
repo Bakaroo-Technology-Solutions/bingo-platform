@@ -23,7 +23,7 @@ vi.mock("../../api/admin", () => ({
 vi.mock("../../api/session", () => ({
   useSession: () => ({
     user: {
-      roles: ["ADMIN"],
+      roles: [],
       effectivePermissions: [
         "GAME_SESSION_VIEW",
         "GAME_SESSION_CREATE",

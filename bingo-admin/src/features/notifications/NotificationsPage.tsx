@@ -49,7 +49,6 @@ export function NotificationsPage() {
   const canManageTemplates = hasPermission(authSession?.user, "NOTIFICATION_TEMPLATE_MANAGE");
   const canManageRules = hasPermission(authSession?.user, "NOTIFICATION_RULE_MANAGE");
   const canRetry = hasPermission(authSession?.user, "NOTIFICATION_RETRY");
-  const canManagePlayerApp = hasPermission(authSession?.user, "ADMIN_PLAYER_APP_MANAGE");
   const path = location.pathname.replace(/\/$/, "") || "/notifications";
   const pagePath = pages.some(([p]) => p === path) ? path : "/notifications";
   const [params, setParams] = useSearchParams(); const [searchDraft, setSearchDraft] = useState(params.get("playerId") ?? "");
@@ -124,7 +123,6 @@ export function NotificationsPage() {
       </Stack>
     )}
     {pagePath==="/notifications/reminders" && canManageRules && <ReminderSettings />}
-    {pagePath==="/notifications/broadcasts" && canManagePlayerApp && <Card variant="outlined"><CardContent><Stack spacing={2}><Typography variant="h6">{t("Player App announcements")}</Typography><Typography color="text.secondary">{t("Broadcasts use the existing Player App announcement records so current banners and read history remain intact.")}</Typography><Button component={RouterLink} to="/player-app" variant="contained">{t("Open announcement management")}</Button></Stack></CardContent></Card>}
     {pagePath==="/notifications/failed" && <Stack spacing={2}>
       <Grid container spacing={1.5}>
         <Grid item xs={12} sm={6}><TextField fullWidth size="small" label={t("Search ID, player, event or channel")} value={params.get("search")??""} onChange={e=>changeParam("search",e.target.value)}/></Grid>

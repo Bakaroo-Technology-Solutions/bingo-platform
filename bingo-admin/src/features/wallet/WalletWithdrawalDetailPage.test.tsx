@@ -86,7 +86,7 @@ describe("WalletWithdrawalDetailPage", () => {
         id: 9,
         displayName: "Finance User",
         phoneNumber: null,
-        roles: ["ADMIN"],
+        roles: [],
         effectivePermissions: [
           "FINANCE_WITHDRAWAL_PREPARE",
           "FINANCE_WITHDRAWAL_CONFIRM",
@@ -205,7 +205,7 @@ describe("WalletWithdrawalDetailPage", () => {
         id: 8,
         displayName: "Support User",
         phoneNumber: null,
-        roles: ["SUPPORT"],
+        roles: [],
         effectivePermissions: ["FINANCE_WITHDRAWAL_CONFIRM", "FINANCE_WITHDRAWAL_REJECT"],
         status: "ACTIVE",
         createdAt: "2026-10-20T00:00:00Z",

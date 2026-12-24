@@ -49,25 +49,25 @@ public class ReportingController {
     }
 
     @GetMapping("/categories")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAnyAuthority('REPORT_VIEW', 'REPORT_SCHEDULE_MANAGE')")
     public List<ReportCategory> categories(Authentication authentication) {
         return registry.categoriesVisibleTo(authentication);
     }
 
     @GetMapping("/reports")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAnyAuthority('REPORT_VIEW', 'REPORT_SCHEDULE_MANAGE')")
     public List<ReportDefinition> catalog(Authentication authentication) {
         return registry.visibleTo(authentication);
     }
 
     @GetMapping("/reports/{reportId}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAnyAuthority('REPORT_VIEW', 'REPORT_SCHEDULE_MANAGE')")
     public ReportDefinition metadata(@PathVariable String reportId, Authentication authentication) {
         return registry.getVisible(reportId, authentication);
     }
 
     @GetMapping("/reports/{reportId}/filters")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAnyAuthority('REPORT_VIEW', 'REPORT_SCHEDULE_MANAGE')")
     public List<ReportFilterDefinition> filters(@PathVariable String reportId, Authentication authentication) {
         return registry.getVisible(reportId, authentication).filters();
     }

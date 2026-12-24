@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
@@ -90,8 +94,8 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                 OPERATOR_PHONE,
                 "QA Activation Operator",
                 passwordEncoder.encode("Operator-Only-Password-42!"),
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
                 Instant.now());
         operator.setEmail(OPERATOR_EMAIL);
         operator.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));

@@ -181,6 +181,7 @@ public class AdminReadService {
 
         public AdminPlayerDetailResponse playerDetail(Long playerId) {
                 User user = userRepository.findById(playerId)
+                                .filter(User::isPlayerIdentity)
                                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND",
                                                 "Player account not found"));
                 var wallet = walletRepository.findByOwnerId(user.getId()).orElse(null);

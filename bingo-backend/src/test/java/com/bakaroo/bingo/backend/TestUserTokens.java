@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
@@ -33,20 +34,29 @@ public final class TestUserTokens {
     }
 
     public String bearerFor(UserRole role) {
-        String staffRoleKey = role == UserRole.ADMIN ? "SYSTEM_ADMIN"
-                : role == UserRole.SUPPORT ? "CUSTOMER_SUPPORT" : null;
-        return bearerFor(role, staffRoleKey == null ? Set.of() : Set.of(staffRoleKey));
+        if (role != UserRole.PLAYER) {
+            throw new IllegalArgumentException("Only player identity roles belong in user_roles.");
+        }
+        return bearerForPlayer();
+    }
+
+    public String bearerForPlayer() {
+        return bearerFor(UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Set.of());
     }
 
     public String bearerForStaffRole(String roleKey) {
-        return bearerFor(UserRole.ADMIN, Set.of(roleKey));
+        return bearerFor(UserIdentityType.STAFF, Set.of(), Set.of(roleKey));
     }
 
-    private String bearerFor(UserRole role, Set<String> roleKeys) {
+    public String bearerForStaffRoles(Set<String> roleKeys) {
+        return bearerFor(UserIdentityType.STAFF, Set.of(), roleKeys);
+    }
+
+    private String bearerFor(UserIdentityType identityType, Set<UserRole> roles, Set<String> roleKeys) {
         String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), "Token Test User",
-                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, Set.of(role), Instant.now());
-        if (role == UserRole.PLAYER) {
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, identityType, roles, Instant.now());
+        if (identityType == UserIdentityType.PLAYER) {
             user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
         } else if (!roleKeys.isEmpty()) {
             user.replaceStaffRoles(Set.copyOf(staffRoles.findAllById(roleKeys)));

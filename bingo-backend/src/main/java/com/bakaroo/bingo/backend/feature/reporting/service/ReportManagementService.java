@@ -29,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
@@ -253,6 +254,12 @@ public class ReportManagementService {
                     "where id=? and status='RUNNING'", completed, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                     System.nanoTime()-start), result.totalRows(), run.configuration().from(), run.configuration().to(), run.reportId()+"-"+runId+"."+generated.extension(),run.format().toUpperCase(),file,
                     completed.plusSeconds((long)artifactRetentionDays*24*60*60), runId);
+        } catch (AccessDeniedException revoked) {
+            Instant failedAt = Instant.now();
+            jdbc.update("update scheduled_report_executions set status='FAILED',completed_at=?,duration_millis=?," +
+                            "failure_code='REPORT_ACCESS_REVOKED',failure_detail=? where id=? and status='RUNNING'",
+                    failedAt, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
+                    "Report owner is no longer authorized to execute this schedule.", runId);
         } catch (Exception failure) {
             String detail = "Report execution failed (" + failure.getClass().getSimpleName() + ")";
             Instant failedAt=Instant.now();
@@ -342,17 +349,18 @@ public class ReportManagementService {
                 config.sortDirection(), config.groupBy());
     }
 
-    private Authentication currentOwnerAuthentication(long owner) {
-        List<String> permissions = jdbc.query("""
+    Authentication currentOwnerAuthentication(long owner) {
+        List<String> permissions = jdbc.queryForList("""
                 select distinct permission.permission_key
                 from users userAccount
                 join user_staff_roles assignedRole on assignedRole.user_id = userAccount.id
                 join staff_roles staffRole on staffRole.role_key = assignedRole.role_key and staffRole.active = true
                 join staff_role_permissions permission on permission.role_key = staffRole.role_key
-                where userAccount.id = ? and userAccount.status = 'ACTIVE' and userAccount.identity_type = 'STAFF'
-                """, (rs, n) -> rs.getString(1), owner);
-        if (permissions.isEmpty()) {
-            throw new IllegalStateException("Scheduled report owner no longer has an active staff role.");
+                where userAccount.id = ? and userAccount.status = 'ACTIVE'
+                    and userAccount.identity_type = 'STAFF' and userAccount.must_change_password = false
+                """, String.class, owner);
+        if (!permissions.contains("REPORT_SCHEDULE_MANAGE")) {
+            throw new AccessDeniedException("Scheduled report owner no longer has schedule-management permission.");
         }
         var authorities = new java.util.ArrayList<SimpleGrantedAuthority>();
         authorities.add(new SimpleGrantedAuthority("STAFF_IDENTITY"));

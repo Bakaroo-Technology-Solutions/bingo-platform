@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -143,8 +147,8 @@ class AdminAccountNotificationServiceTest {
                 "251911111111",
                 "Admin User",
                 "encoded-password",
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
                 Instant.now());
         user.setEmail("admin@example.invalid");
         return user;

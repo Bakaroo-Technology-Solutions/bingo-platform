@@ -527,6 +527,7 @@ public class BingoGameService {
     @Transactional(readOnly = true)
     @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public Page<TicketResponse> getAdminPlayerTickets(Long playerId, Pageable pageable) {
+        requirePlayerTarget(playerId);
         return ticketRepository.findByOwnerIdOrderByPurchasedAtDesc(playerId, pageable)
                 .map(this::toTicketResponse);
     }
@@ -567,6 +568,7 @@ public class BingoGameService {
     @Transactional(readOnly = true)
     @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public Page<WinClaimResponse> getAdminPlayerWinClaims(Long playerId, Pageable pageable) {
+        requirePlayerTarget(playerId);
         return winClaimRepository.findByClaimantIdOrderByCreatedAtDesc(playerId, pageable)
                 .map(this::toWinClaimResponse);
     }
@@ -2273,6 +2275,12 @@ public class BingoGameService {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "This endpoint is available to player accounts only");
         }
         return user;
+    }
+
+    private User requirePlayerTarget(Long playerId) {
+        return userRepository.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 
     private User requireClaimPermission(BingoUserPrincipal principal, String permission) {

@@ -101,6 +101,8 @@ public class SecurityConfig {
                                                 .permitAll()
                                                 .requestMatchers(HttpMethod.HEAD, "/download-apk")
                                                 .permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
+                                                .hasAnyAuthority("ROLE_PLAYER", "STAFF_IDENTITY")
                                                 .requestMatchers("/api/v1/me", "/api/v1/me/preferences", "/api/v1/auth/me")
                                                 .hasAnyAuthority("ROLE_PLAYER", "STAFF_IDENTITY")
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",

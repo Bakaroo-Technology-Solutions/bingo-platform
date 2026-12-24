@@ -18,11 +18,14 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   createStaffRole,
+  decideStaffRoleAccessRequest,
   deactivateStaffRole,
   staffPermissions,
+  staffRoleAccessRequests,
   staffRoles,
   updateStaffRole,
   type StaffPermissionResponse,
+  type StaffRoleAccessRequestResponse,
   type StaffRoleResponse,
 } from "../../api/admin";
 import { hasPermission, useSession } from "../../api/session";
@@ -53,7 +56,6 @@ export function StaffRolesPage() {
   const [roleSearch, setRoleSearch] = useState("");
   const [selectedRoleKey, setSelectedRoleKey] = useState<string | null>(null);
   const canManageRoles = hasPermission(session?.user, "ADMIN_ROLE_MANAGE");
-  const canAssignSensitive = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE");
   const rolesQuery = useQuery({ queryKey: roleQueryKey, queryFn: staffRoles });
   const permissionsQuery = useQuery({ queryKey: ["staffPermissions"], queryFn: staffPermissions });
   const roles = rolesQuery.data ?? noStaffRoles;
@@ -113,10 +115,6 @@ export function StaffRolesPage() {
     },
   });
 
-  const editingSensitiveRole = editingRole?.permissions.some((key) =>
-    permissionsQuery.data?.some((permission) => permission.key === key && permission.sensitive),
-  ) ?? false;
-  const blockedBySensitiveAuthority = editingSensitiveRole && !canAssignSensitive;
   const loadError = rolesQuery.error ?? permissionsQuery.error;
   const mutationError = saveMutation.error ?? deactivateMutation.error;
 
@@ -172,11 +170,7 @@ export function StaffRolesPage() {
           ) : undefined}
         />
         {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
-        {editorOpen && blockedBySensitiveAuthority && (
-          <Alert severity="warning">
-            {t("This role contains sensitive permissions. You need sensitive-role assignment authority to modify it.")}
-          </Alert>
-        )}
+        <StaffRoleAccessRequestsPanel />
         <Box
           sx={{
             display: "grid",
@@ -340,7 +334,8 @@ export function StaffRolesPage() {
                       <Stack>
                         {permissions.map((permission) => {
                           const checked = form.permissions.includes(permission.key);
-                          const disabled = permission.sensitive && !canAssignSensitive;
+                          const disabled = !form.permissions.includes(permission.key)
+                            && (!permission.delegable || permission.sensitive);
                           return (
                             <FormControlLabel
                               key={permission.key}
@@ -388,8 +383,7 @@ export function StaffRolesPage() {
                         !form.description.trim() ||
                         !form.reason.trim() ||
                         form.permissions.length === 0 ||
-                        saveMutation.isPending ||
-                        blockedBySensitiveAuthority
+                        saveMutation.isPending
                       }
                     >
                       {saveMutation.isPending ? t("Saving...") : t("Save role")}
@@ -567,5 +561,149 @@ export function StaffRolesPage() {
         }}
       />
     </Box>
+  );
+}
+
+function StaffRoleAccessRequestsPanel() {
+  const { t } = useTranslation();
+  const session = useSession();
+  const queryClient = useQueryClient();
+  const [decisionReasons, setDecisionReasons] = useState<Record<number, string>>({});
+  const canReview = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN")
+    && hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE");
+  const query = useQuery({
+    queryKey: ["staffRoleAccessRequests"],
+    queryFn: staffRoleAccessRequests,
+    enabled: canReview,
+  });
+  const decisionMutation = useMutation({
+    mutationFn: ({ request, decision }: {
+      request: StaffRoleAccessRequestResponse;
+      decision: "approve" | "reject";
+    }) => decideStaffRoleAccessRequest(request.id, decision, {
+      expectedRequestVersion: request.requestVersion,
+      reason: decisionReasons[request.id]?.trim() ?? "",
+    }),
+    onSuccess: async (_result, variables) => {
+      setDecisionReasons((current) => ({ ...current, [variables.request.id]: "" }));
+      await queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-user"] });
+    },
+  });
+  const requests = query.data ?? [];
+  if (!canReview) return null;
+
+  return (
+    <Card component="section" aria-labelledby="staff-role-access-requests-heading" variant="outlined">
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+            <Box>
+              <Typography id="staff-role-access-requests-heading" variant="h6" component="h2">
+                {t("Sensitive access requests")}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t("Review sensitive role grants independently.")}
+              </Typography>
+            </Box>
+            <Chip size="small" label={t("{{count}} requests", { count: requests.length })} />
+          </Stack>
+          {query.error ? (
+            <Alert severity="error">
+              {t(getUserFacingErrorMessage(query.error) ?? "Unable to load access requests.")}
+            </Alert>
+          ) : null}
+          {decisionMutation.error ? (
+            <Alert severity="error">
+              {t(getUserFacingErrorMessage(decisionMutation.error) ?? "Unable to save the access decision.")}
+            </Alert>
+          ) : null}
+          {query.isPending ? (
+            <Stack direction="row" spacing={1} alignItems="center" role="status">
+              <CircularProgress size={18} />
+              <Typography>{t("Loading access requests...")}</Typography>
+            </Stack>
+          ) : null}
+          {!query.isPending && requests.length === 0 ? (
+            <Alert severity="info">{t("No sensitive access requests have been submitted.")}</Alert>
+          ) : null}
+          {requests.map((request) => {
+            const currentUserId = session?.user.id;
+            const independent = currentUserId !== request.requesterUserId
+              && currentUserId !== request.targetUserId;
+            const pending = request.status === "PENDING";
+            return (
+              <Box
+                key={request.id}
+                component="article"
+                sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.5 }}
+              >
+                <Stack spacing={1}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                    <Typography fontWeight={700}>
+                      {request.targetDisplayName} · {request.targetEmail}
+                    </Typography>
+                    <Chip size="small" color={pending ? "warning" : "default"} label={t(request.status)} />
+                  </Stack>
+                  <Typography variant="body2">
+                    {t("Requested by")}: {request.requesterDisplayName}
+                    {request.approverDisplayName ? ` · ${t("Reviewed by")}: ${request.approverDisplayName}` : ""}
+                  </Typography>
+                  <Typography variant="body2">
+                    {t("Roles")}: {request.expectedRoleKeys.join(", ") || t("None")}
+                    {" → "}
+                    {request.proposedRoleKeys.join(", ") || t("None")}
+                  </Typography>
+                  <Typography variant="body2">{t("Reason")}: {request.reason}</Typography>
+                  {!pending ? (
+                    <Typography variant="caption" color="text.secondary">
+                      {request.decisionReason
+                        ? `${t("Decision reason")}: ${request.decisionReason}`
+                        : request.outcome}
+                    </Typography>
+                  ) : null}
+                  {pending ? (
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                      <TextField
+                        size="small"
+                        label={t("Decision reason")}
+                        value={decisionReasons[request.id] ?? ""}
+                        onChange={(event) => setDecisionReasons((current) => ({
+                          ...current,
+                          [request.id]: event.target.value,
+                        }))}
+                        inputProps={{ maxLength: 500 }}
+                        fullWidth
+                      />
+                      <Button
+                        variant="contained"
+                        disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                        onClick={() => decisionMutation.mutate({ request, decision: "approve" })}
+                      >
+                        {t("Approve")}
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                        onClick={() => decisionMutation.mutate({ request, decision: "reject" })}
+                      >
+                        {t("Reject")}
+                      </Button>
+                    </Stack>
+                  ) : null}
+                  {!independent && pending ? (
+                    <Typography variant="caption" color="text.secondary">
+                      {t("The requester and target cannot review this request.")}
+                    </Typography>
+                  ) : null}
+                </Stack>
+              </Box>
+            );
+          })}
+        </Stack>
+      </CardContent>
+    </Card>
   );
 }

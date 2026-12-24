@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -232,8 +236,8 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
                 phoneNormalizer.normalize(phone),
                 "QA " + runId,
                 passwordEncoder.encode("246810"),
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
                 createdAt);
         admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
                 Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"))));

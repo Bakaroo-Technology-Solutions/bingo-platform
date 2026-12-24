@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.AdminPasswordGenerator;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,7 +56,7 @@ public class DeploymentAdminBootstrapService {
         String activationToken = activationTokenGenerator.generateToken();
         Instant now = Instant.now();
         User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(password),
-                AccountStatus.PENDING, Set.of(), now);
+                AccountStatus.PENDING, UserIdentityType.STAFF, Set.of(), now);
         staffIdentityBootstrap.assignSystemAdmin(admin);
         admin.setEmail(email);
         admin.requireAccountActivation(activationTokenGenerator.hashToken(activationToken),

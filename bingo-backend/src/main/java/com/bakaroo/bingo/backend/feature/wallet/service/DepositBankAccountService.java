@@ -72,6 +72,7 @@ public class DepositBankAccountService {
     @Transactional
     public DepositBankAccountResponse create(BingoUserPrincipal principal, DepositBankAccountRequest request) {
         requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         if (!"ETB".equals(request.currency())) {
             throw new BadRequestException("UNSUPPORTED_CURRENCY", "Deposit receiving accounts must use ETB");
         }
@@ -99,6 +100,7 @@ public class DepositBankAccountService {
     public TelebirrDepositAccountResponse createTelebirrRecipient(
             BingoUserPrincipal principal, TelebirrDepositAccountRequest request) {
         requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         String phoneNumber = normalizeTelebirrPhone(request.phoneNumber());
         var provider = providerCatalog.get("TELEBIRR");
         validateProviderCurrency(provider, "ETB");
@@ -160,6 +162,9 @@ public class DepositBankAccountService {
     public ReceivingAccountManagementResponse createManaged(
             BingoUserPrincipal principal, ReceivingAccountCreateRequest request) {
         User actor = requirePermission(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        if (request.active() || request.playerDepositsEnabled() || request.gatewayAssignmentEnabled()) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         String providerCode = request.paymentProviderCode().trim().toUpperCase(java.util.Locale.ROOT);
         var provider = providerCatalog.get(providerCode);
         String currency = request.currency().trim().toUpperCase(java.util.Locale.ROOT);
@@ -220,6 +225,12 @@ public class DepositBankAccountService {
                 this::map, id).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException(
                         "DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found"));
+        boolean enablesOperationalFlag = request.active() && !current.active()
+                || request.playerDepositsEnabled() && !current.playerDepositsEnabled()
+                || request.gatewayAssignmentEnabled() && !current.gatewayAssignmentEnabled();
+        if (enablesOperationalFlag && permission != StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         if (request.expectedConfigurationVersion() != current.configurationVersion()) {
             throw new ConflictException("RECEIVING_ACCOUNT_CONFIGURATION_CHANGED",
                     "Receiving account settings changed; refresh before saving");
@@ -305,6 +316,9 @@ public class DepositBankAccountService {
     public DepositBankAccountResponse updatePlayerDepositEligibility(BingoUserPrincipal principal, Long id,
             boolean enabled) {
         requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        if (enabled) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         DepositBankAccountResponse account = findForUpdate(id);
         if (enabled && !account.active()) {
             throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE",

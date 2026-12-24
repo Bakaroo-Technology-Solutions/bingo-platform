@@ -66,9 +66,13 @@ public class AdminPlayerAppController {
     }
 
     @GetMapping("/messages")
-    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
-    public List<PlayerAnnouncementResponse> messages() {
-        return service.listAnnouncements(true, null);
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
+    public List<PlayerAnnouncementResponse> messages(@AuthenticationPrincipal BingoUserPrincipal principal) {
+        List<PlayerAnnouncementResponse> announcements = service.listAnnouncements(true, null);
+        if (principal.hasPermission("ADMIN_PLAYER_APP_MANAGE")) {
+            return announcements;
+        }
+        return announcements.stream().filter(message -> !message.showInCarousel()).toList();
     }
 
     @GetMapping("/banners")
@@ -86,23 +90,43 @@ public class AdminPlayerAppController {
     }
 
     @PostMapping("/messages")
-    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
     public PlayerAnnouncementResponse createMessage(@Valid @RequestBody PlayerAnnouncementRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
+        requireBroadcastOnlyMessage(request, principal);
         return service.createAnnouncement(request, principal);
     }
 
     @PutMapping("/messages/{id}")
-    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
     public PlayerAnnouncementResponse updateMessage(@PathVariable Long id,
             @Valid @RequestBody PlayerAnnouncementRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
+        requireBroadcastOnlyMessage(request, principal);
+        requireBroadcastOnlyTarget(id, principal);
         return service.updateAnnouncement(id, request, principal);
     }
 
     @DeleteMapping("/messages/{id}")
-    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
-    public void deleteMessage(@PathVariable Long id) {
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
+    public void deleteMessage(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal) {
+        requireBroadcastOnlyTarget(id, principal);
         service.deleteAnnouncement(id);
+    }
+
+    private static void requireBroadcastOnlyMessage(PlayerAnnouncementRequest request, BingoUserPrincipal principal) {
+        if (!principal.hasPermission("ADMIN_PLAYER_APP_MANAGE") && request.showInCarousel()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Notification broadcast permission cannot manage carousel content");
+        }
+    }
+
+    private void requireBroadcastOnlyTarget(Long id, BingoUserPrincipal principal) {
+        if (!principal.hasPermission("ADMIN_PLAYER_APP_MANAGE")
+                && service.listAnnouncements(true, null).stream()
+                        .noneMatch(message -> message.id().equals(id) && !message.showInCarousel())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "Player message not found");
+        }
     }
 }

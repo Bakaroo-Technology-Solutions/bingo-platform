@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,8 +58,8 @@ class SignupRewardServiceTest {
                 .thenReturn(List.of(policy));
         when(grants.existsByPolicyIdAndTriggerReferenceKey(91L, "PLAYER-4")).thenReturn(false, false);
         when(eligibilities.existsByPolicyIdAndPlayerId(91L, 4L)).thenReturn(false);
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(player, "id", 4L);
         SignupRewardEligibility pending = SignupRewardEligibility.create(player, policy,
                 new BigDecimal("25.00"), "ETB", now);
@@ -120,8 +122,8 @@ class SignupRewardServiceTest {
         SignupRewardGrantRepository grants = mock(SignupRewardGrantRepository.class);
         WalletRepository wallets = mock(WalletRepository.class);
         WalletTransactionRepository transactions = mock(WalletTransactionRepository.class);
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         SignupRewardService service = new SignupRewardService(policies, grants,
                 mock(SignupRewardEligibilityRepository.class), wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
@@ -149,10 +151,10 @@ class SignupRewardServiceTest {
         ReflectionTestUtils.setField(campaign, "id", 25L);
         when(policies.findAllByTriggerTypeOrderByCreatedAtDescIdDesc(SignupRewardPolicy.TriggerType.REFERRAL))
                 .thenReturn(List.of(campaign));
-        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(referrer, "id", 1L);
         ReflectionTestUtils.setField(referred, "id", 2L);
         referred.setReferralDetails("BREFFERED", referrer);
@@ -201,10 +203,10 @@ class SignupRewardServiceTest {
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
                 mock(IdempotencyService.class), mock(RequestHashService.class));
         Instant now = Instant.now();
-        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
 
         service.grantReferralReward(referrer, referred);
 
@@ -219,12 +221,12 @@ class SignupRewardServiceTest {
         WalletTransactionRepository transactions = mock(WalletTransactionRepository.class);
         UserRepository users = mock(UserRepository.class);
         Instant now = Instant.now();
-        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        User otherReferrer = User.create("251911000003", "Other referrer", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        User otherReferrer = User.create("251911000003", "Other referrer", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        User referred = User.create("251911000002", "Referred", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(referrer, "id", 1L);
         ReflectionTestUtils.setField(otherReferrer, "id", 3L);
         ReflectionTestUtils.setField(referred, "id", 2L);
@@ -262,8 +264,8 @@ class SignupRewardServiceTest {
                 mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
                 mock(IdempotencyService.class), mock(RequestHashService.class));
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
 
         service.grantWalletCreditReward(player);
 
@@ -287,8 +289,8 @@ class SignupRewardServiceTest {
         ReflectionTestUtils.setField(campaign, "id", 26L);
         when(policies.findAllByTriggerTypeOrderByCreatedAtDescIdDesc(SignupRewardPolicy.TriggerType.WALLET_CREDIT))
                 .thenReturn(List.of(campaign));
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(player, "id", 3L);
         when(transactions.sumEtbDepositCreditsPostedInCampaignWindow(3L, campaign.getEffectiveFrom(),
                 campaign.getEffectiveUntil())).thenReturn(new BigDecimal("100.00"));
@@ -347,8 +349,8 @@ class SignupRewardServiceTest {
         ReflectionTestUtils.setField(olderActivePolicy, "id", 91L);
         when(policies.findAllByTriggerTypeOrderByCreatedAtDescIdDesc(SignupRewardPolicy.TriggerType.SIGNUP))
                 .thenReturn(List.of(expiredPolicy, disabledPolicy, futurePolicy, olderActivePolicy));
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(player, "id", 4L);
         Wallet wallet = Wallet.create(player, "ETB");
         when(wallets.findByOwnerIdForUpdate(4L)).thenReturn(Optional.of(wallet));
@@ -381,8 +383,8 @@ class SignupRewardServiceTest {
         ReflectionTestUtils.setField(older, "id", 91L);
         when(policies.findAllByTriggerTypeOrderByCreatedAtDescIdDesc(SignupRewardPolicy.TriggerType.SIGNUP))
                 .thenReturn(List.of(newest, older));
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(player, "id", 4L);
         when(grants.existsByPolicyIdAndTriggerReferenceKey(92L, "PLAYER-4")).thenReturn(true);
         SignupRewardService service = new SignupRewardService(policies, grants,

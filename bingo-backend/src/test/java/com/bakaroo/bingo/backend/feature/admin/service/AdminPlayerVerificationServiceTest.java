@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.admin.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,6 +19,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -55,10 +58,10 @@ class AdminPlayerVerificationServiceTest {
         service = new AdminPlayerVerificationService(userRepository, reviewRepository);
         ReflectionTestUtils.setField(service, "notifications", notificationWriter);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        player = User.create("251911000025", "Test Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        admin = User.create("251911000001", "Admin User", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN), now);
+        player = User.create("251911000025", "Test Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        admin = User.create("251911000001", "Admin User", "hash", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), now);
         admin.replaceStaffRoles(Set.of(new StaffRole("SYSTEM_ADMIN", "System administrator", "Verification review",
                 true, Set.of(StaffPermission.PLAYER_VERIFY), now)));
         ReflectionTestUtils.setField(player, "id", 25L);
@@ -118,12 +121,12 @@ class AdminPlayerVerificationServiceTest {
         Instant to = Instant.parse("2026-01-08T00:00:00Z");
         var pageable = PageRequest.of(
                 1, 25, Sort.by(Sort.Order.desc("reviewedAt"), Sort.Order.desc("id")));
-        when(reviewRepository.searchReport(from, to, null, null, null, pageable))
+        when(reviewRepository.searchReport(from, to, null, null, UserIdentityType.PLAYER, null, pageable))
                 .thenReturn(Page.empty(pageable));
 
         assertThat(service.report(from, to, null, null, pageable)).isEmpty();
 
-        verify(reviewRepository).searchReport(from, to, null, null, null, pageable);
+        verify(reviewRepository).searchReport(from, to, null, null, UserIdentityType.PLAYER, null, pageable);
     }
 
     @Test
@@ -141,9 +144,26 @@ class AdminPlayerVerificationServiceTest {
     }
 
     @Test
+    void rejectsMigrationHoldEvenWhenLegacyPlayerRoleRemains() {
+        User held = User.create("251911000027", "Held Account", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.MIGRATION_HOLD, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        ReflectionTestUtils.setField(held, "id", 27L);
+        when(userRepository.findByIdForUpdate(27L)).thenReturn(Optional.of(held));
+
+        assertThatThrownBy(() -> service.recordPlayerVerification(
+                27L,
+                1L,
+                new PlayerVerificationUpdateRequest(
+                        PlayerVerificationStatus.IN_REVIEW,
+                        PlayerVerificationReason.REVIEW_STARTED)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("Player account not found");
+    }
+
+    @Test
     void allowsActiveSupportReviewers() {
-        User support = User.create("251911000002", "Support User", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+        User support = User.create("251911000002", "Support User", "hash", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
         support.replaceStaffRoles(Set.of(new StaffRole("CUSTOMER_SUPPORT", "Customer support", "Verification review",
                 true, Set.of(StaffPermission.PLAYER_VERIFY), Instant.parse("2026-01-01T00:00:00Z"))));
         ReflectionTestUtils.setField(support, "id", 2L);

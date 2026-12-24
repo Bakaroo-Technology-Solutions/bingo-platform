@@ -66,12 +66,16 @@ public class FinancialLedgerBackfillService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_PREVIEW')")
     public FinancialLedgerBackfillReport dryRun() {
         return run(true);
     }
 
     @Transactional
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_PREPARE')")
     public FinancialLedgerBackfillPlanResponse createPlan(User previewer) {
+        requireAuthorizedFinanceUser(previewer, StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE);
+        requireAuthorizedFinanceUser(previewer, StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW);
         Instant cutoff = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         FinancialLedgerBackfillReport report = run(true, cutoff);
         String id = java.util.UUID.randomUUID().toString();
@@ -92,9 +96,9 @@ public class FinancialLedgerBackfillService {
     }
 
     @Transactional
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPROVE')")
     public FinancialLedgerBackfillPlanResponse approvePlan(String planId, User approver, String evidenceReference) {
-        requireAuthorizedFinanceUser(approver);
+        requireAuthorizedFinanceUser(approver, StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE);
         BackfillPlan plan = readPlanForUpdate(planId);
         if (plan.status().equals("APPROVED") || plan.status().equals("APPLIED")) {
             if (evidenceReference == null
@@ -124,13 +128,13 @@ public class FinancialLedgerBackfillService {
     }
 
     @Transactional
-    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_EXECUTE')")
     public FinancialLedgerBackfillPlanResponse applyApprovedPlan(String planId, User executor) {
         if (!backfillEnabled) {
             throw new ConflictException("LEDGER_BACKFILL_DISABLED",
                     "Ledger backfill requires the explicit accounting backfill feature gate");
         }
-        requireAuthorizedFinanceUser(executor);
+        requireAuthorizedFinanceUser(executor, StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
         jdbc.queryForObject("select id from financial_ledger_backfill_mutex where id=1 for update", Integer.class);
         BackfillPlan plan = readPlanForUpdate(planId);
         if ("APPLIED".equals(plan.status())) return toResponse(plan);
@@ -142,6 +146,10 @@ public class FinancialLedgerBackfillService {
         if (plan.approverId().equals(executor.getId())) {
             throw new ConflictException("LEDGER_BACKFILL_SEPARATION_OF_DUTIES_REQUIRED",
                     "The finance approver and backfill executor must be different users");
+        }
+        if (plan.previewerId().equals(executor.getId())) {
+            throw new ConflictException("LEDGER_BACKFILL_SEPARATION_OF_DUTIES_REQUIRED",
+                    "The backfill preparer and executor must be different users");
         }
         Instant cutoff = plan.sourceCutoff();
         if (!plan.fingerprint().equals(evidenceFingerprint(cutoff))) {
@@ -187,11 +195,11 @@ public class FinancialLedgerBackfillService {
                 plan.evidenceReference(), executor.getId(), completedAt, "APPLIED", journalIds);
     }
 
-    private void requireAuthorizedFinanceUser(User user) {
+    private void requireAuthorizedFinanceUser(User user, StaffPermission permission) {
         if (user == null || !user.isActive()
-                || !user.hasStaffPermission(StaffPermission.FINANCE_LEDGER_BACKFILL_APPLY)) {
+                || !user.hasStaffPermission(permission)) {
             throw new ConflictException("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED",
-                    "An active administrator with the ledger backfill finance permission is required");
+                    "An active staff account with the required ledger backfill permission is required");
         }
     }
 

@@ -856,8 +856,14 @@ public class DepositFinancialService {
                              and e.event_kind='REVERSAL' and e.ingestion_status='ACCEPTED') then 'PAYMENT_REVERSED'
                          when j.approval_maker_user_id is null then 'MISSING_APPROVAL_MAKER'
                          when v.reviewer_user_id is null or v.reviewer_user_id<>j.verifier_user_id then 'VERIFIER_ATTRIBUTION_MISMATCH'
-                         when not exists (select 1 from users u join user_roles ur on ur.user_id=u.id
-                           where u.id=j.verifier_user_id and u.status='ACTIVE' and ur.role in ('SUPPORT','ADMIN'))
+                         when not exists (select 1 from users u
+                           where u.id=j.verifier_user_id and u.status='ACTIVE' and u.identity_type='STAFF'
+                             and exists (select 1 from user_staff_roles assignment
+                               join staff_roles assigned_role on assigned_role.role_key=assignment.role_key
+                                 and assigned_role.active=1
+                               join staff_role_permissions role_permission on role_permission.role_key=assigned_role.role_key
+                                 and role_permission.permission_key='FINANCE_DEPOSIT_VERIFY'
+                               where assignment.user_id=u.id))
                               then 'VERIFIER_NO_LONGER_AUTHORIZED'
                          when not (j.approval_maker_user_id <=> c.approval_maker_user_id) then 'APPROVAL_MAKER_MISMATCH'
                          when s.recorded_by_user_id=j.verifier_user_id or s.recorded_by_user_id=j.approver_user_id
@@ -878,8 +884,14 @@ public class DepositFinancialService {
                     or s.settlement_state<>'SETTLED'
                     or j.approval_maker_user_id is null
                     or v.reviewer_user_id is null or v.reviewer_user_id<>j.verifier_user_id
-                    or not exists (select 1 from users u join user_roles ur on ur.user_id=u.id
-                      where u.id=j.verifier_user_id and u.status='ACTIVE' and ur.role in ('SUPPORT','ADMIN'))
+                    or not exists (select 1 from users u
+                      where u.id=j.verifier_user_id and u.status='ACTIVE' and u.identity_type='STAFF'
+                        and exists (select 1 from user_staff_roles assignment
+                          join staff_roles assigned_role on assigned_role.role_key=assignment.role_key
+                            and assigned_role.active=1
+                          join staff_role_permissions role_permission on role_permission.role_key=assigned_role.role_key
+                            and role_permission.permission_key='FINANCE_DEPOSIT_VERIFY'
+                          where assignment.user_id=u.id))
                     or not (j.approval_maker_user_id <=> c.approval_maker_user_id)
                     or exists (select 1 from payment_gateway_events e
                       where e.payment_provider='TELEBIRR'

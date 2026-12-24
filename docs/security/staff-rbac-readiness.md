@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-**Not ready for production rollout.** The database-backed role catalog, explicit staff/player identity, permission propagation, and permission enforcement across the reviewed Admin surfaces are implemented. `V153` quarantines ambiguous identities and removes legacy staff assignments from `user_roles`; it does not map existing staff to least-privilege roles. The migrations have not been rehearsed against an isolated MySQL 8 instance, and account mapping, recovery, and complete endpoint coverage remain release gates. Do not enable production permission-only enforcement until those gates are closed.
+**Not ready for production rollout.** The database-backed role catalog, explicit staff/player identity, permission propagation, and permission enforcement across the reviewed Admin surfaces are implemented. `V156` maps only the exact, eligible designated legacy administrator and unambiguous SUPPORT-only staff from the `V153` snapshot; other ADMIN, conflicting, and ledger identities remain held for explicit review. `V158` adds migration reconciliation, fail-closed production/QA checks, and recovery auditing. The opt-in migration rehearsal has passed on an isolated local MySQL 8.0.36 instance, but the live designated account has not been verified and complete endpoint coverage remains a release gate. Do not enable production permission-only enforcement until those gates are closed.
 
 ## Permission model
 
@@ -14,12 +14,22 @@ System role templates are seeded by `V152__introduce_staff_permission_roles.sql`
 | `GAME_OPERATOR` | Session and room operations, game policies, ticket lookup, claim review |
 | `FINANCE_OFFICER` | Deposit evidence/verification and approval preparation, withdrawal preparation, transfer and ledger viewing |
 | `FINANCE_APPROVER` | Deposit and withdrawal confirmation/rejection, claim review/approval/rejection |
+| `FINANCE_POLICY_MANAGER` | Financial policy and prize-credit controls without transaction approval |
+| `FINANCE_LEDGER_PREPARER` | Ledger viewing, read-only backfill preview, and plan preparation |
+| `FINANCE_LEDGER_APPROVER` | Ledger viewing and independent backfill-plan approval |
+| `FINANCE_LEDGER_EXECUTOR` | Ledger viewing and approved-plan execution |
 | `PAYMENT_GATEWAY_OPERATOR` | Gateway providers, receiving accounts, devices, payments, exceptions and reconciliation |
 | `CUSTOMER_SUPPORT` | Player/session/ticket viewing, ticket responses/resolution, reward-grant viewing and scoped reports |
 | `COMMUNICATIONS_MANAGER` | Notification activity, templates, rules, broadcasts, retries and report viewing |
 | `AUDITOR` | Read-only finance, gateway payment, report and audit access |
 
 Custom roles use the same permission catalog. Sensitive permission grants require `ADMIN_ROLE_ASSIGN_SENSITIVE`; protected system roles cannot be edited or deactivated.
+
+## Authoritative identity and permission model
+
+`users.identity_type` is authoritative for account boundaries. Player permissions continue to use the `PLAYER` entry in `user_roles`; that table is constrained to `PLAYER` by V161. Staff identities have no legacy `user_roles` assignments: their access is the union of permissions from active `user_staff_roles` and active role-permission mappings. `PAYMENT_GATEWAY` identities authenticate through the separate gateway security flow and do not inherit player or staff authorities.
+
+`ADMIN`, `SUPPORT`, and `LEDGER_APPLY` are retired staff-role labels. Their immutable migration snapshots and unresolved-review records are retained for audit and recovery. Their remaining references in migration compatibility callbacks only classify historical source rows; they are not runtime authorization fallbacks. No new account or staff authorization may depend on these labels.
 
 ## Implemented endpoint-to-permission inventory
 
@@ -43,7 +53,7 @@ This table covers endpoints changed or added in this implementation, not every e
 | `POST /api/v1/admin/win-claims/{id}/approve`, `/{id}/reject` | `GAME_CLAIM_APPROVE`, `GAME_CLAIM_REJECT`, respectively |
 | `POST /api/v1/admin/deposits/{id}/receiving-account-remediation` | `GATEWAY_RECEIVING_ACCOUNT_ACTIVATE` |
 
-The role endpoints' controller annotations retain an Admin-role compatibility path. Mutating operations also perform explicit permission checks in `StaffRoleService`; the remaining legacy role paths elsewhere in the application have not all been converted.
+Staff endpoints require the staff identity authority plus operation-specific effective permissions. No `ROLE_ADMIN` or `ROLE_SUPPORT` fallback is supported. Mutating role operations also validate delegation scope, sensitive-grant approval, target identity, request version, and audit evidence in `StaffRoleService`.
 
 ## Additional permission-enforced domains
 
@@ -56,7 +66,7 @@ The implementation also adds method-level permission checks for the following en
 | Support and community moderation | `SUPPORT_TICKET_VIEW`, `SUPPORT_TICKET_RESPOND`, `SUPPORT_TICKET_RESOLVE`, and `PLAYER_COMMUNITY_MODERATE` |
 | Payment gateways and receiving accounts | Provider, device, enrollment, payment, exception, reconciliation and receiving-account view/manage/activate/revoke permissions |
 | Notifications and scheduled processes | `NOTIFICATION_VIEW`, `NOTIFICATION_TEMPLATE_MANAGE`, `NOTIFICATION_RULE_MANAGE`, `NOTIFICATION_RETRY`, and `ADMIN_SCHEDULER_MANAGE` |
-| Reporting, financial ledger and backfill | `REPORT_VIEW`, `REPORT_EXPORT`, `REPORT_SCHEDULE_MANAGE`, `FINANCE_LEDGER_VIEW`, and `FINANCE_LEDGER_BACKFILL_APPLY` |
+| Reporting, financial ledger and backfill | `REPORT_VIEW`, `REPORT_EXPORT`, `REPORT_SCHEDULE_MANAGE`, `FINANCE_LEDGER_VIEW`, and separate `FINANCE_LEDGER_BACKFILL_PREVIEW`, `FINANCE_LEDGER_BACKFILL_PREPARE`, `FINANCE_LEDGER_BACKFILL_APPROVE`, and `FINANCE_LEDGER_BACKFILL_EXECUTE` permissions |
 | Player app and APK administration | `ADMIN_PLAYER_APP_MANAGE` and `ADMIN_APK_MANAGE` |
 | Wallet adjustments and promotional rewards | Separate wallet-adjustment view/request/approve/reject permissions; `REWARD_CAMPAIGN_MANAGE` and `REWARD_GRANT_VIEW` |
 
@@ -64,30 +74,33 @@ Admin navigation, route protection, page actions and certain data queries are al
 
 ## Data migration and account mapping
 
-`V152__introduce_staff_permission_roles.sql` creates the role/permission catalog, role assignments and seeded templates. `V153__separate_staff_and_player_identities.sql` separates staff and player identities, snapshots legacy staff assignments, quarantines ambiguous identities, and removes legacy staff roles. `V154` and `V155` add the health permission and operational report visibility mappings. The identity migration intentionally does **not** map existing staff to new roles. Consequently, legacy staff do not automatically acquire effective permissions.
+`V152__introduce_staff_permission_roles.sql` creates the role/permission catalog, role assignments and seeded templates. `V153__separate_staff_and_player_identities.sql` separates staff and player identities, snapshots legacy staff assignments, quarantines ambiguous identities, and removes legacy staff roles. `V154` and `V155` add health and operational report mappings. `V156` maps eligible designated legacy administrator and SUPPORT-only accounts without changing their IDs, credentials, or account status, and increments their security-token versions. Other legacy administrator identities, role conflicts, identity conflicts, and `LEDGER_APPLY` accounts are recorded for review, not promoted. `V157` extends the permission mappings; `V158` records fresh/existing initialization, adds an auditable review lifecycle, and validates mapping and snapshot reconciliation. `V160` snapshots users affected by removal of shared financial permissions, moves policy controls off `FINANCE_APPROVER`, and creates separately permissioned, initially unassigned ledger backfill roles. `V161` fails closed if any non-PLAYER legacy `user_roles` rows remain, then constrains that table to the player role without deleting migration evidence.
 
 Before rollout:
 
-1. Inventory and reconcile the `V153` staff snapshot and quarantine rows. Have the accountable business owner map each staff account to one or more least-privilege templates; document exceptions as custom-role definitions.
+1. Reconcile the sanitized V158 report and the review table with an authorized business owner. Resolve only individually reviewed identities using an authorized audited operation; unresolved rows remain on hold.
 2. Independently authorize and verify the configured deployment bootstrap email allowlist. New allowlisted accounts receive `SYSTEM_ADMIN`; existing identities are never modified by this bootstrap. Do not use the development, QA, or Android-test bootstrap profiles in production.
-3. Apply `V152`–`V155` to an isolated MySQL 8 database; verify migration ordering, row counts, foreign keys, permission/template parity, quarantined-account recovery, role assignment, token-version invalidation, and audit records. Retain a rehearsed restore/rollback procedure.
+3. Before release, retain the successful opt-in `StaffRbacMigrationIntegrationTest` evidence and sanitized reconciliation report. It rehearsed fresh initialization, upgrades, role mappings, identity and financial/audit preservation, Flyway partial-DDL guards/recovery, token invalidation, designated-admin login, and dashboard access on an isolated local MySQL 8.0.36 instance.
 4. Reconcile the proposed assignments with Finance, Game Operations, Support and audit owners. Verify maker/checker identities are distinct and that `SYSTEM_ADMIN` does not receive finance approvals.
 5. Apply assignments as explicit, audited actions in a controlled rollout. Re-fetch profiles and verify old tokens are rejected before enabling permission-only enforcement.
-6. Monitor denied requests and audit events, with a documented emergency access/recovery procedure that does not silently grant broad permissions.
+6. Monitor denied requests and audit events. If recovery is needed, follow the two-person identity verification and audited exact-account recovery process in the [RBAC migration recovery runbook](./staff-rbac-migration-recovery.md); it does not create accounts, activate users, or promote arbitrary identities.
 
 ## Validation evidence
 
 - Backend compile — **passed**.
 - Focused backend RBAC/reporting/websocket tests — **40 passed**, including deployment staff bootstrap, migration/template parity, report permission filtering, report controller authorization, player-account identity checks, and websocket identity/session checks.
+- `StaffRoleTemplateMigrationTest` after the V158 preflight changes — **3 passed**.
+- `StaffRbacMigrationIntegrationTest` — **1 passed** on a newly initialized isolated local MySQL 8.0.36 instance. It exercised fresh bootstrap, strict preflight for missing/suspended administrators, designated ADMIN and multiple SUPPORT mappings, conflicting and previously assigned identities, V156/V158 partial-DDL guard and retry, user/credential/status/audit/wallet preservation, token invalidation, login, and dashboard access.
 - Admin support/dashboard tests — **30 passed**; Admin production build — **passed** with the existing Vite large-chunk warning.
-- Backend integration tests requiring an explicitly configured isolated MySQL 8 database were not run; none of `V152`–`V155` was applied or rollback-rehearsed in this session.
+- The integration fixture's sanitized existing-upgrade reconciliation was `migrated=3`, `unresolved=4`, `inactive=2`, `conflicting=2`, `unclassified=0`, and `invalidReviewRows=0`. This is synthetic test data, not a count of deployed accounts.
+- The real account `kirshipay+admin@gmail.com` and any existing support accounts have not been queried or verified. No production or QA database was accessed.
 - The [staff role management screenshot](../../bingo-admin/docs/rbac-screenshots/staff-roles.png) is a UI artifact only, generated with synthetic, in-memory API fixtures.
 
-The migration has **not** been run against MySQL 8 in this session. Backend integration tests requiring the explicitly configured isolated MySQL 8 database were not run.
+The migration has been rehearsed against an isolated disposable MySQL 8.0.36 instance, not against production or QA. The live installation's user data has not been queried.
 
 ## Remaining gaps and risks
 
 - The permission catalog and templates are not evidence that every endpoint is protected. Finish the endpoint-to-permission inventory and add negative API/service tests for every privileged route, including aliases and scheduled/background execution.
-- Migration execution, V153 snapshot/quarantine reconciliation, rollback rehearsal, production-account mapping, initial bootstrap allowlist approval, and operational recovery have not been verified.
+- Live V153 snapshot reconciliation, production-account mapping, initial bootstrap allowlist approval, and operational recovery have not been verified. The MySQL rehearsal validates migration behavior with synthetic data; it does not establish the live designated account's status or effective roles.
 - The Admin role-management screen supports custom-role create, edit and deactivate; assignment remains on the staff-account review page. Deactivation is blocked while a role has any assignments.
 - The role-management screenshot is a UI artifact only; it does not demonstrate backend connectivity or a completed production rollout.

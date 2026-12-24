@@ -117,6 +117,7 @@ export function AdminUserReviewPage() {
     },
   });
   const canManageStaffRoles = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN");
+  const canManageStaffAccount = hasPermission(session?.user, "ADMIN_USER_STATUS_MANAGE");
   const staffRolesQuery = useQuery({
     queryKey: ["staff-roles"],
     queryFn: staffRoles,
@@ -278,6 +279,19 @@ export function AdminUserReviewPage() {
     form.displayName !== user.displayName ||
     form.phoneNumber !== toLocalPhoneNumber(user.phoneNumber) ||
     form.status !== user.status;
+  const currentPermissions = new Set(user.effectivePermissions ?? []);
+  const delegablePermissions = new Set(
+    (staffPermissionsQuery.data ?? [])
+      .filter((permission) => permission.delegable)
+      .map((permission) => permission.key),
+  );
+  const canGrantRole = (roleKey: string) => {
+    const role = staffRolesQuery.data?.find((item) => item.roleKey === roleKey);
+    if (!role) return false;
+    return role.permissions
+      .filter((permission) => !currentPermissions.has(permission))
+      .every((permission) => delegablePermissions.has(permission));
+  };
 
   const saveChanges = () => {
     if (!form.displayName.trim()) {
@@ -318,7 +332,7 @@ export function AdminUserReviewPage() {
                 status={user.status}
                 label={translateAdminStatus(user.status, t)}
               />
-              {isPending ? (
+              {isPending && canManageStaffAccount ? (
                 <Button
                   size="small"
                   variant="outlined"
@@ -335,7 +349,7 @@ export function AdminUserReviewPage() {
                     : t("Resend activation email")}
                 </Button>
               ) : null}
-              {isActive ? (
+              {isActive && canManageStaffAccount ? (
                 <Button
                   size="small"
                   variant="outlined"
@@ -378,7 +392,7 @@ export function AdminUserReviewPage() {
                   <Typography component="h2" variant="h6">
                     {t("Account details")}
                   </Typography>
-                  {detailsEditing ? (
+                  {detailsEditing && canManageStaffAccount ? (
                     <Button
                       type="button"
                       onClick={() => {
@@ -393,9 +407,9 @@ export function AdminUserReviewPage() {
                       {t("Cancel")}
                     </Button>
                   ) : (
-                    <Button variant="outlined" onClick={() => setDetailsEditing(true)}>
+                    canManageStaffAccount ? <Button variant="outlined" onClick={() => setDetailsEditing(true)}>
                       {t("Edit details")}
-                    </Button>
+                    </Button> : null
                   )}
                 </Stack>
                 {detailsEditing ? (
@@ -462,6 +476,7 @@ export function AdminUserReviewPage() {
                         }
                       }}
                       disabled={
+                        !canManageStaffAccount ||
                         isEditingOwnAccount ||
                         availableStatusTransitions.length === 0 ||
                         updateMutation.isPending
@@ -565,6 +580,9 @@ export function AdminUserReviewPage() {
         <Card component="section" aria-label={t("Staff roles and permissions")}>
           <CardContent>
             <Stack spacing={1.25}>
+              {isPending && !(user.effectivePermissions ?? []).length ? <Alert severity="info">
+                {t("Assign an initial staff role before this user activates their account.")}
+              </Alert> : null}
               <Box>
                 <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
                 <Typography color="text.secondary" variant="body2">
@@ -583,7 +601,7 @@ export function AdminUserReviewPage() {
                     <Typography component="h3" variant="subtitle1" fontWeight={600}>
                       {t("Assigned staff roles")}
                     </Typography>
-                    {canManageStaffRoles && isActive && !isEditingOwnAccount && user.identityType === "STAFF" ? (
+                    {canManageStaffRoles && (isActive || isPending) && !isEditingOwnAccount && user.identityType === "STAFF" ? (
                       <Button
                         size="small"
                         variant={staffRolesEditing ? "text" : "outlined"}
@@ -640,7 +658,10 @@ export function AdminUserReviewPage() {
                                 control={
                                   <Checkbox
                                     checked={selectedStaffRoles.includes(role.roleKey)}
-                                    disabled={staffRoleAssignmentMutation.isPending}
+                                    disabled={
+                                      staffRoleAssignmentMutation.isPending ||
+                                      (!selectedStaffRoles.includes(role.roleKey) && !canGrantRole(role.roleKey))
+                                    }
                                     onChange={(event) =>
                                       setSelectedStaffRoles((current) =>
                                         event.target.checked
@@ -654,6 +675,11 @@ export function AdminUserReviewPage() {
                                   <Stack>
                                     <Typography variant="body2" fontWeight={600}>{role.displayName}</Typography>
                                     <Typography variant="caption" color="text.secondary">{role.description}</Typography>
+                                    {!selectedStaffRoles.includes(role.roleKey) && !canGrantRole(role.roleKey) ? (
+                                      <Typography variant="caption" color="text.secondary">
+                                        {t("Outside your delegation scope")}
+                                      </Typography>
+                                    ) : null}
                                   </Stack>
                                 }
                               />
@@ -694,7 +720,9 @@ export function AdminUserReviewPage() {
                   ) : null}
                   {staffRoleAssignmentMutation.isSuccess ? (
                     <Alert severity="success" role="status">
-                      {t("Staff roles updated. The account's existing tokens were revoked.")}
+                      {staffRoleAssignmentMutation.data.accessRequestStatus === "PENDING"
+                        ? t("Safe role changes are applied. Sensitive permissions remain unavailable until independent approval.")
+                        : t("Staff roles updated. The account's existing tokens were revoked.")}
                     </Alert>
                   ) : null}
                 </Stack>

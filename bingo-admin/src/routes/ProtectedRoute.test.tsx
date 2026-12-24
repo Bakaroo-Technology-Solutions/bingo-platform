@@ -1,18 +1,28 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
-import { clearSession, readSession, writeSession } from "../api/session";
+import { queryClient } from "../api/queryClient";
+import { clearSession, readSession, requestPermissionRefresh, writeSession } from "../api/session";
 import { ProtectedRoute } from "./ProtectedRoute";
 
 const refreshProfileMock = vi.fn();
-vi.mock("../api/admin", () => ({ refreshAdminUserProfile: (...args: unknown[]) => refreshProfileMock(...args) }));
+const logoutAdminSessionMock = vi.fn();
+vi.mock("../api/admin", () => ({
+  refreshAdminUserProfile: (...args: unknown[]) => refreshProfileMock(...args),
+  logoutAdminSession: (...args: unknown[]) => logoutAdminSessionMock(...args),
+}));
 
 describe("ProtectedRoute", () => {
   afterEach(() => {
-    clearSession();
+    cleanup();
+    clearSession({ broadcast: false });
   });
 
-  beforeEach(() => refreshProfileMock.mockReset());
+  beforeEach(() => {
+    refreshProfileMock.mockReset();
+    logoutAdminSessionMock.mockReset().mockResolvedValue(undefined);
+  });
 
   it("redirects anonymous users to login", () => {
     render(
@@ -66,7 +76,7 @@ describe("ProtectedRoute", () => {
         id: 5,
         displayName: "Support User",
         phoneNumber: "251911000005",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: ["FINANCE_DEPOSIT_VIEW"],
         status: "ACTIVE",
@@ -96,7 +106,7 @@ describe("ProtectedRoute", () => {
         id: 8,
         displayName: "Support User",
         phoneNumber: "251911000008",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: ["REWARD_GRANT_VIEW"],
         status: "ACTIVE",
@@ -126,7 +136,7 @@ describe("ProtectedRoute", () => {
         id: 6,
         displayName: "Support User",
         phoneNumber: "251911000006",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
@@ -149,6 +159,41 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("rooms page")).not.toBeInTheDocument();
   });
 
+  it("offers a sign-out path from a direct-route access denial", async () => {
+    writeSession({
+      accessToken: "limited-staff-token",
+      tokenType: "Bearer",
+      user: {
+        id: 21,
+        displayName: "Limited Staff",
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["SUPPORT_TICKET_VIEW"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/rooms"]}>
+        <Routes>
+          <Route path="/login" element={<div>login page</div>} />
+          <Route element={<ProtectedRoute requiredPermission="GAME_ROOM_MANAGE" />}>
+            <Route path="/rooms" element={<div>rooms page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByText("login page")).toBeInTheDocument();
+    expect(logoutAdminSessionMock).toHaveBeenCalledWith("limited-staff-token");
+  });
+
   it("denies audit logs without the audit permission", () => {
     writeSession({
       accessToken: "support-token",
@@ -157,7 +202,7 @@ describe("ProtectedRoute", () => {
         id: 7,
         displayName: "Support User",
         phoneNumber: "251911000007",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
@@ -188,7 +233,7 @@ describe("ProtectedRoute", () => {
         id: 8,
         displayName: "Support User",
         phoneNumber: "251911000008",
-        roles: ["SUPPORT"],
+        roles: [],
         identityType: "STAFF",
         effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
@@ -219,7 +264,7 @@ describe("ProtectedRoute", () => {
         id: 3,
         displayName: "Temporary Admin",
         phoneNumber: "251911000003",
-        roles: ["ADMIN"],
+        roles: [],
         identityType: "STAFF",
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -260,7 +305,7 @@ describe("ProtectedRoute", () => {
         id: 4,
         displayName: "Former Admin",
         phoneNumber: "251911000004",
-        roles: ["ADMIN"],
+        roles: [],
         identityType: "STAFF",
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -282,5 +327,47 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("admin dashboard")).not.toBeInTheDocument();
     expect(readSession()?.user.roles).toEqual(["PLAYER"]);
     expect(refreshProfileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes revoked permissions and removes cached sensitive data", async () => {
+    const currentProfile = {
+      id: 12,
+      displayName: "Finance Staff",
+      phoneNumber: "251911000012",
+      roles: [],
+      identityType: "STAFF" as const,
+      effectivePermissions: ["FINANCE_LEDGER_VIEW"],
+      status: "ACTIVE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    refreshProfileMock
+      .mockResolvedValue({ ...currentProfile, effectivePermissions: [] })
+      .mockResolvedValueOnce(currentProfile);
+    writeSession({
+      accessToken: "finance-token",
+      tokenType: "Bearer",
+      user: currentProfile,
+    });
+    queryClient.setQueryData(["sensitive-ledger"], { entries: ["private"] });
+
+    render(
+      <MemoryRouter initialEntries={["/ledger"]}>
+        <Routes>
+          <Route element={<ProtectedRoute refreshSession />}>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_LEDGER_VIEW" />}>
+              <Route path="/ledger" element={<div>ledger content</div>} />
+            </Route>
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("ledger content")).toBeInTheDocument();
+    requestPermissionRefresh();
+
+    expect(await screen.findByText("Access denied")).toBeInTheDocument();
+    await waitFor(() => expect(refreshProfileMock).toHaveBeenCalledTimes(2));
+    expect(queryClient.getQueryData(["sensitive-ledger"])).toBeUndefined();
   });
 });

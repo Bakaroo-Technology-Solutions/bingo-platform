@@ -1,8 +1,12 @@
 package com.bakaroo.bingo.backend.feature.accounting.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.Wallet;
@@ -31,6 +35,7 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired FinancialLedgerQueryService query;
     @Autowired UserRepository users;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired WithdrawalRequestRepository withdrawals;
     @Autowired WalletRepository wallets;
 
@@ -59,8 +64,8 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
         String key = UUID.randomUUID().toString();
         var pendingBefore = query.dashboardOverviewAt(start.plusSeconds(3600)).pendingWithdrawals();
         User player = createUser("Dashboard finance player", UserRole.PLAYER, start);
-        User maker = createUser("Dashboard finance maker", UserRole.ADMIN, start);
-        User checker = createUser("Dashboard finance checker", UserRole.ADMIN, start);
+        User maker = createStaffUser("Dashboard finance maker", StaffRoleTemplate.FINANCE_OFFICER, start);
+        User checker = createStaffUser("Dashboard finance checker", StaffRoleTemplate.FINANCE_APPROVER, start);
         WithdrawalRequest pendingRequest = withdrawals.saveAndFlush(withdrawal(player, "30.00", start));
         WithdrawalRequest completionPendingRequest = withdrawal(player, "40.00", start);
         completionPendingRequest.requestCompletion(maker, "DASH-" + key + "-pending",
@@ -143,6 +148,15 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
         String phone = String.format(Locale.ROOT, "2519%08d", suffix);
         return users.saveAndFlush(User.create(phone, name + " " + UUID.randomUUID().toString().substring(0, 8),
                 "integration-test-hash", AccountStatus.ACTIVE, Set.of(role), now));
+    }
+
+    private User createStaffUser(String name, StaffRoleTemplate role, Instant now) {
+        long suffix = Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 100_000_000L);
+        String phone = String.format(Locale.ROOT, "2519%08d", suffix);
+        User user = User.create(phone, name + " " + UUID.randomUUID().toString().substring(0, 8),
+                "integration-test-hash", AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(), now);
+        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(role.name()))));
+        return users.saveAndFlush(user);
     }
 
     private WithdrawalRequest withdrawal(User player, String amount, Instant now) {

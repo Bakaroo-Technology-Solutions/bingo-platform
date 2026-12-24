@@ -3,11 +3,14 @@ package com.bakaroo.bingo.backend.feature.auth.controller;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffPermissionResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessDecisionRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.StaffRoleService;
+import com.bakaroo.bingo.backend.feature.auth.service.StaffRoleAccessRequestService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,19 +30,22 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/admin/roles")
 public class StaffRoleController {
     private final StaffRoleService staffRoleService;
+    private final StaffRoleAccessRequestService accessRequestService;
 
-    public StaffRoleController(StaffRoleService staffRoleService) {
+    public StaffRoleController(StaffRoleService staffRoleService,
+            StaffRoleAccessRequestService accessRequestService) {
         this.staffRoleService = staffRoleService;
+        this.accessRequestService = accessRequestService;
     }
 
     @GetMapping("/permissions")
-    @PreAuthorize("hasAuthority('ADMIN_ROLE_VIEW')")
-    public List<StaffPermissionResponse> permissions() {
-        return staffRoleService.listPermissions();
+    @PreAuthorize("hasAnyAuthority('ADMIN_ROLE_VIEW', 'ADMIN_ROLE_ASSIGN')")
+    public List<StaffPermissionResponse> permissions(@AuthenticationPrincipal BingoUserPrincipal actor) {
+        return staffRoleService.listPermissions(actor);
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('ADMIN_ROLE_VIEW')")
+    @PreAuthorize("hasAnyAuthority('ADMIN_ROLE_VIEW', 'ADMIN_ROLE_ASSIGN')")
     public List<StaffRoleResponse> roles() {
         return staffRoleService.listRoles();
     }
@@ -83,5 +89,32 @@ public class StaffRoleController {
             @Valid @RequestBody StaffRoleAssignmentRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
         return staffRoleService.assignRoles(userId, actor, request, correlationId);
+    }
+
+    @GetMapping("/access-requests")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
+    public List<StaffRoleAccessRequestResponse> accessRequests(
+            @AuthenticationPrincipal BingoUserPrincipal actor) {
+        return accessRequestService.list(actor);
+    }
+
+    @PostMapping("/access-requests/{requestId}/approve")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
+    public StaffRoleAccessRequestResponse approveAccessRequest(@PathVariable Long requestId,
+            @AuthenticationPrincipal BingoUserPrincipal actor,
+            @Valid @RequestBody StaffRoleAccessDecisionRequest request,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
+        return accessRequestService.approve(requestId, actor, request.expectedRequestVersion(),
+                request.reason(), correlationId);
+    }
+
+    @PostMapping("/access-requests/{requestId}/reject")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
+    public StaffRoleAccessRequestResponse rejectAccessRequest(@PathVariable Long requestId,
+            @AuthenticationPrincipal BingoUserPrincipal actor,
+            @Valid @RequestBody StaffRoleAccessDecisionRequest request,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
+        return accessRequestService.reject(requestId, actor, request.expectedRequestVersion(),
+                request.reason(), correlationId);
     }
 }

@@ -34,7 +34,7 @@ public class DepositBankAccountController {
     public List<DepositBankAccountResponse> all() { return service.allAccounts(); }
 
     @PostMapping("/admin/deposit-bank-accounts")
-    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE') and hasAuthority('GATEWAY_RECEIVING_ACCOUNT_ACTIVATE')")
     public DepositBankAccountResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositBankAccountRequest request) {
         return service.create(principal, request);
@@ -47,7 +47,7 @@ public class DepositBankAccountController {
     }
 
     @PostMapping("/admin/deposit-bank-accounts/telebirr")
-    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE') and hasAuthority('GATEWAY_RECEIVING_ACCOUNT_ACTIVATE')")
     public TelebirrDepositAccountResponse createTelebirrRecipient(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody TelebirrDepositAccountRequest request) {

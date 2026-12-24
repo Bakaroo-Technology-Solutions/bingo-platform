@@ -12,7 +12,7 @@ import com.bakaroo.bingo.backend.feature.admin.repository.PlayerVerificationRevi
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
@@ -53,7 +53,7 @@ public class AdminPlayerVerificationService {
                 ? null
                 : search.trim().toLowerCase(Locale.ROOT);
         return userRepository.findPlayerVerificationQueue(
-                        UserRole.PLAYER,
+                        UserIdentityType.PLAYER,
                         status,
                         normalizedSearch,
                         pageable)
@@ -82,7 +82,7 @@ public class AdminPlayerVerificationService {
             }
         }
         return reviewRepository
-                .searchReport(from, to, normalizedQuery, numericQuery, status,
+                .searchReport(from, to, normalizedQuery, numericQuery, UserIdentityType.PLAYER, status,
                         StableReportPageable.withDefault(pageable, "reviewedAt"))
                 .map(PlayerVerificationReviewResponse::from);
     }

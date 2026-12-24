@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
@@ -11,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayRequestAuthenticationService;
@@ -108,10 +111,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        admin = saveUser(UserRole.ADMIN, "gateway-admin");
+        admin = saveStaffUser("PAYMENT_GATEWAY_OPERATOR", "gateway-admin");
         player = saveUser(UserRole.PLAYER, "gateway-player");
-        financeOfficer = saveStaffUser(UserRole.SUPPORT, "FINANCE_OFFICER", "deposit-maker");
-        financeApprover = saveStaffUser(UserRole.ADMIN, "FINANCE_APPROVER", "deposit-checker");
+        financeOfficer = saveStaffUser("FINANCE_OFFICER", "deposit-maker");
+        financeApprover = saveStaffUser("FINANCE_APPROVER", "deposit-checker");
         additionalUsers.add(financeOfficer);
         additionalUsers.add(financeApprover);
         adminToken = "Bearer " + jwtService.generateToken(admin);
@@ -1707,20 +1710,17 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         String phone = String.format(java.util.Locale.ROOT, "09%08d",
                 new java.security.SecureRandom().nextInt(100_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), label,
-                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now());
-        if (role == UserRole.ADMIN) {
-            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("PAYMENT_GATEWAY_OPERATOR"))));
-        } else if (role == UserRole.SUPPORT) {
-            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
-        }
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(role), Instant.now());
         return users.save(user);
     }
 
-    private User saveStaffUser(UserRole identityRole, String roleKey, String label) {
+    private User saveStaffUser(String roleKey, String label) {
         String phone = String.format(java.util.Locale.ROOT, "09%08d",
                 new java.security.SecureRandom().nextInt(100_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), label,
-                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(identityRole), Instant.now());
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(),
+                Instant.now());
         user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(roleKey))));
         return users.save(user);
     }

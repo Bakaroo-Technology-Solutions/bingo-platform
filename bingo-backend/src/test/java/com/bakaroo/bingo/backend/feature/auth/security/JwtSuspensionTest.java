@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -19,8 +21,8 @@ class JwtSuspensionTest {
     void validTokenReceivesSuspensionButInvalidTokenDoesNotDiscloseStatus() throws Exception {
         var jwt = mock(JwtService.class);
         var users = mock(BingoUserDetailsService.class);
-        var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED,
-                Set.of(UserRole.PLAYER), Instant.now());
+        var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         ReflectionTestUtils.setField(player, "id", 4L);
         when(jwt.extractUserId("token")).thenReturn(4L);
         when(users.loadById(4L)).thenReturn(new BingoUserPrincipal(player));

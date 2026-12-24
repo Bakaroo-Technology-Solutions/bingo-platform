@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.AuthService;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.sql.Connection;
 import java.time.Instant;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** One-shot local QA bootstrap. Disabled by default and refuses any non-empty/non-QA database. */
 @Component
 @Profile("qa")
+@Order(10)
 public class QaAccountBootstrapRunner implements ApplicationRunner {
     private final DataSource dataSource;
     private final UserRepository users;
@@ -85,7 +88,7 @@ public class QaAccountBootstrapRunner implements ApplicationRunner {
 
         Instant now = Instant.now();
         User admin = users.save(User.create(adminNormalized, "QA Admin", passwordEncoder.encode(adminPassword),
-                AccountStatus.ACTIVE, Set.of(), now));
+                AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(), now));
         staffIdentityBootstrap.assignSystemAdmin(admin);
         admin.setEmail("qa-admin@example.test");
         users.save(admin);

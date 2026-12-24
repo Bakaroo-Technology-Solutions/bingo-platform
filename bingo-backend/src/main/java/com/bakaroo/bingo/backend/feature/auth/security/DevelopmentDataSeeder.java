@@ -121,6 +121,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
                             adminName,
                             passwordEncoder.encode(adminPassword),
                             AccountStatus.ACTIVE,
+                            UserIdentityType.STAFF,
                             Set.of(),
                             now);
                     admin.setEmail(adminEmail);
@@ -130,21 +131,30 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
     }
 
     private User upsertPlayer(String phone, String name, String pin, Instant now) {
-        User player = userRepository.findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+        User player = userRepository.findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.PLAYER)
                 .map(existing -> {
+                    if (!existing.isPlayerIdentity()) {
+                        throw new IllegalStateException("Configured development player phone belongs to another identity type");
+                    }
                     existing.setDisplayName(name);
                     existing.setPasswordHash(passwordEncoder.encode(pin));
                     existing.setStatus(AccountStatus.ACTIVE);
                     existing.setRoles(new LinkedHashSet<>(Set.of(UserRole.PLAYER)));
                     return userRepository.save(existing);
                 })
-                .orElseGet(() -> userRepository.save(User.create(
+                .orElseGet(() -> {
+                    if (userRepository.findByNormalizedPhone(phone).isPresent()) {
+                        throw new IllegalStateException("Configured development player phone belongs to another identity type");
+                    }
+                    return userRepository.save(User.create(
                         phone,
                         name,
                         passwordEncoder.encode(pin),
                         AccountStatus.ACTIVE,
+                        UserIdentityType.PLAYER,
                         Set.of(UserRole.PLAYER),
-                        now)));
+                        now));
+                });
         return player;
     }
 

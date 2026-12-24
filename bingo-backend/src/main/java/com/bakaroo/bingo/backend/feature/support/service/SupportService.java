@@ -121,6 +121,9 @@ public class SupportService {
 
     @Transactional(readOnly = true)
     public Page<SupportTicketSummaryResponse> getAdminPlayerTickets(Long playerId, Pageable pageable) {
+        userRepository.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
         return supportTicketRepository.findByRequesterIdOrderByCreatedAtDesc(playerId, pageable)
                 .map(this::toSummaryResponse);
     }

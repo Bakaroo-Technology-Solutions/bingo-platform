@@ -64,7 +64,7 @@ export const adminNavigationGroups: readonly AdminNavigationGroup[] = [
 export const adminNavigationItems: readonly AdminNavigationItem[] = [
   { id: "dashboard", groupId: "overview", order: 0, label: "nav.dashboard", to: "/dashboard", icon: "dashboard", requiredPermissions: ["DASHBOARD_VIEW"], searchKeywords: ["home", "overview"] },
 
-  { id: "sessions", groupId: "gameOperations", order: 0, label: "nav.sessions", to: "/sessions", icon: "sessions", requiredPermissions: ["GAME_SESSION_VIEW"], searchKeywords: ["games", "draws"] },
+  { id: "sessions", groupId: "gameOperations", order: 0, label: "nav.sessions", to: "/sessions", icon: "sessions", requiredPermissions: ["GAME_SESSION_VIEW", "GAME_SESSION_CREATE"], searchKeywords: ["games", "draws"] },
   { id: "rooms", groupId: "gameOperations", order: 1, label: "nav.rooms", to: "/rooms", icon: "rooms", requiredPermissions: ["GAME_ROOM_MANAGE"], searchKeywords: ["bingo rooms"] },
   { id: "sessionTickets", groupId: "gameOperations", order: 2, label: "nav.sessionTickets", to: "/session-tickets", icon: "sessions", requiredPermissions: ["GAME_TICKET_VIEW"], searchKeywords: ["tickets", "ticket lookup", "purchased tickets"] },
   { id: "claims", groupId: "gameOperations", order: 3, label: "nav.claims", to: "/claims", icon: "claims", requiredPermissions: ["GAME_CLAIM_REVIEW"], searchKeywords: ["claim", "win claims", "prize claims"] },
@@ -81,14 +81,16 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
   { id: "deposits", groupId: "finance", order: 0, label: "nav.deposits", to: "/deposits", icon: "deposits", requiredPermissions: ["FINANCE_DEPOSIT_VIEW"], searchKeywords: ["deposit", "payment review"] },
   { id: "withdrawals", groupId: "finance", order: 1, label: "nav.withdrawals", to: "/wallet/withdrawals", icon: "wallet", requiredPermissions: ["FINANCE_WITHDRAWAL_VIEW"], searchKeywords: ["withdrawal", "withdrawal requests", "withdrawal policy"] },
   { id: "walletTransfers", groupId: "finance", order: 2, label: "nav.walletTransfers", to: "/wallet/transfers", icon: "transfers", requiredPermissions: ["FINANCE_TRANSFER_VIEW"], searchKeywords: ["transfer", "wallet transfers", "transfer history", "transfer policy"] },
-  { id: "financialLedger", groupId: "finance", order: 3, label: "nav.financeLedger", to: "/finance/ledger", icon: "audit", requiredPermissions: ["FINANCE_LEDGER_VIEW"], searchKeywords: ["ledger", "financial ledger"] },
-  { id: "depositPolicy", groupId: "finance", order: 4, label: "nav.depositPolicy", to: "/wallet/deposit-policy", icon: "wallet", requiredPermissions: ["FINANCE_DEPOSIT_POLICY_MANAGE"], searchKeywords: ["deposit policy", "deposit automation"] },
-  { id: "prizeCreditControl", groupId: "finance", order: 5, label: "nav.prizeCreditControl", to: "/finance/prize-credit-control", icon: "wallet", requiredPermissions: ["FINANCE_PRIZE_CREDIT_CONTROL"], searchKeywords: ["prize credit", "claim approvals"] },
+  { id: "walletTransferPolicy", groupId: "finance", order: 3, label: "nav.transferPolicy", to: "/wallet/transfer-policy", icon: "settings", requiredPermissions: ["FINANCE_TRANSFER_POLICY_MANAGE"], searchKeywords: ["transfer policy", "wallet transfer limits"] },
+  { id: "financialLedger", groupId: "finance", order: 4, label: "nav.financeLedger", to: "/finance/ledger", icon: "audit", requiredPermissions: ["FINANCE_LEDGER_VIEW"], searchKeywords: ["ledger", "financial ledger"] },
+  { id: "depositPolicy", groupId: "finance", order: 5, label: "nav.depositPolicy", to: "/wallet/deposit-policy", icon: "wallet", requiredPermissions: ["FINANCE_DEPOSIT_POLICY_MANAGE"], searchKeywords: ["deposit policy", "deposit automation"] },
+  { id: "withdrawalPolicy", groupId: "finance", order: 6, label: "nav.withdrawalPolicy", to: "/wallet/withdrawal-policy", icon: "wallet", requiredPermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"], searchKeywords: ["withdrawal policy", "withdrawal limits"] },
+  { id: "prizeCreditControl", groupId: "finance", order: 7, label: "nav.prizeCreditControl", to: "/finance/prize-credit-control", icon: "wallet", requiredPermissions: ["FINANCE_PRIZE_CREDIT_CONTROL"], searchKeywords: ["prize credit", "claim approvals"] },
 
   { id: "gatewayOverview", groupId: "paymentGateways", order: 0, label: "nav.gatewayOverview", to: "/payment-gateways/overview", icon: "analytics", requiredPermissions: ["GATEWAY_PAYMENT_VIEW"], searchKeywords: ["payment gateways", "gateway overview"] },
   { id: "gatewayProviders", groupId: "paymentGateways", order: 1, label: "nav.paymentProviders", to: "/payment-gateways/providers", icon: "providers", requiredPermissions: ["GATEWAY_PROVIDER_VIEW"], searchKeywords: ["providers", "payment provider management", "Telebirr", "M-PESA", "CBE Birr"] },
-  { id: "gatewayAccounts", groupId: "paymentGateways", order: 2, label: "nav.receivingAccounts", to: "/payment-gateways/receiving-accounts", icon: "accounts", requiredPermissions: ["GATEWAY_RECEIVING_ACCOUNT_VIEW"], searchKeywords: ["receiving accounts", "bank accounts", "deposit accounts", "Telebirr"] },
-  { id: "gatewayDevices", groupId: "paymentGateways", order: 3, label: "nav.gatewayDevices", to: "/payment-gateways/devices", icon: "devices", requiredPermissions: ["GATEWAY_DEVICE_VIEW"], searchKeywords: ["devices", "gateway devices", "register device"] },
+  { id: "gatewayAccounts", groupId: "paymentGateways", order: 2, label: "nav.receivingAccounts", to: "/payment-gateways/receiving-accounts", icon: "accounts", requiredPermissions: ["GATEWAY_RECEIVING_ACCOUNT_VIEW", "GATEWAY_RECEIVING_ACCOUNT_MANAGE"], searchKeywords: ["receiving accounts", "bank accounts", "deposit accounts", "Telebirr"] },
+  { id: "gatewayDevices", groupId: "paymentGateways", order: 3, label: "nav.gatewayDevices", to: "/payment-gateways/devices", icon: "devices", requiredPermissions: ["GATEWAY_DEVICE_VIEW", "GATEWAY_DEVICE_ENROLL"], searchKeywords: ["devices", "gateway devices", "register device"] },
   { id: "gatewayPayments", groupId: "paymentGateways", order: 4, label: "nav.receivedPayments", to: "/payment-gateways/payments", icon: "payments", requiredPermissions: ["GATEWAY_PAYMENT_VIEW"], searchKeywords: ["received payments", "payment events", "transactions"] },
   { id: "gatewayUnmatched", groupId: "paymentGateways", order: 5, label: "nav.unmatchedPayments", to: "/payment-gateways/unmatched", icon: "unmatched", requiredPermissions: ["GATEWAY_PAYMENT_VIEW"], searchKeywords: ["unmatched payments", "unmatched transactions"] },
   { id: "gatewayExceptions", groupId: "paymentGateways", order: 6, label: "nav.verificationExceptions", to: "/payment-gateways/exceptions", icon: "verification", requiredPermissions: ["GATEWAY_EXCEPTION_REVIEW"], searchKeywords: ["verification exceptions", "payment exceptions"] },
@@ -98,7 +100,7 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
   { id: "notificationOverview", groupId: "notifications", order: 0, label: "nav.notificationOverview", to: "/notifications", icon: "analytics", requiredPermissions: ["NOTIFICATION_VIEW"], searchKeywords: ["notification overview"] },
   { id: "notificationHistory", groupId: "notifications", order: 1, label: "nav.notificationHistory", to: "/notifications/history", icon: "audit", requiredPermissions: ["NOTIFICATION_VIEW"], searchKeywords: ["notification history"] },
   { id: "notificationFailed", groupId: "notifications", order: 2, label: "nav.failedDeliveries", to: "/notifications/failed", icon: "unmatched", requiredPermissions: ["NOTIFICATION_VIEW"], searchKeywords: ["failed deliveries", "failed notifications"] },
-  { id: "notificationBroadcasts", groupId: "notifications", order: 3, label: "nav.broadcasts", to: "/notifications/broadcasts", icon: "support", requiredPermissions: ["ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["broadcasts", "announcements"] },
+  { id: "notificationBroadcasts", groupId: "notifications", order: 3, label: "nav.broadcasts", to: "/notifications/broadcasts", icon: "support", requiredPermissions: ["NOTIFICATION_BROADCAST_MANAGE", "ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["broadcasts", "announcements"] },
   { id: "notificationTemplates", groupId: "notifications", order: 4, label: "nav.templates", to: "/notifications/templates", icon: "audit", requiredPermissions: ["NOTIFICATION_TEMPLATE_MANAGE"], searchKeywords: ["templates"] },
   { id: "notificationRules", groupId: "notifications", order: 5, label: "nav.notificationRules", to: "/notifications/rules", icon: "settings", requiredPermissions: ["NOTIFICATION_RULE_MANAGE"], searchKeywords: ["notification rules"] },
   { id: "notificationReminders", groupId: "notifications", order: 6, label: "nav.gameReminders", to: "/notifications/reminders", icon: "sessions", requiredPermissions: ["NOTIFICATION_RULE_MANAGE"], searchKeywords: ["game reminders"] },
@@ -109,11 +111,12 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
   { id: "scheduledReports", groupId: "reports", order: 2, label: "nav.scheduledReports", to: "/reports/scheduled", icon: "sessions", requiredPermissions: ["REPORT_SCHEDULE_MANAGE"], searchKeywords: ["scheduled reports", "report schedules"] },
   { id: "reportHistory", groupId: "reports", order: 3, label: "nav.executionHistory", to: "/reports/history", icon: "audit", requiredPermissions: ["REPORT_VIEW"], searchKeywords: ["execution history", "report history", "schedule history"] },
 
-  { id: "adminUsers", groupId: "administration", order: 0, label: "nav.adminUsers", to: "/admin-users", icon: "adminUsers", requiredPermissions: ["ADMIN_USER_VIEW"], searchKeywords: ["admin users", "administrators"] },
+  { id: "adminUsers", groupId: "administration", order: 0, label: "nav.adminUsers", to: "/admin-users", icon: "adminUsers", requiredPermissions: ["ADMIN_USER_VIEW", "ADMIN_USER_CREATE"], searchKeywords: ["admin users", "administrators"] },
   { id: "staffRoles", groupId: "administration", order: 1, label: "nav.staffRoles", to: "/staff-roles", icon: "staffRoles", requiredPermissions: ["ADMIN_ROLE_VIEW"], searchKeywords: ["staff roles", "permissions", "role management"] },
-  { id: "playerApp", groupId: "administration", order: 2, label: "nav.playerApp", to: "/player-app", icon: "adminUsers", requiredPermissions: ["ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["player app", "app information", "carousel slides", "messages and announcements", "android apk"] },
-  { id: "scheduledProcesses", groupId: "administration", order: 3, label: "nav.scheduledProcesses", to: "/scheduled-processes", icon: "sessions", requiredPermissions: ["ADMIN_SCHEDULER_MANAGE"], searchKeywords: ["scheduled processes", "jobs"] },
-  { id: "auditLogs", groupId: "administration", order: 4, label: "nav.audit", to: "/audit-logs", icon: "audit", requiredPermissions: ["ADMIN_AUDIT_VIEW"], searchKeywords: ["audit logs", "audit trail"] },
+  { id: "playerApp", groupId: "administration", order: 2, label: "nav.playerApp", to: "/player-app", icon: "adminUsers", requiredPermissions: ["ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["player app", "app information", "carousel slides", "messages and announcements"] },
+  { id: "playerApk", groupId: "administration", order: 3, label: "nav.playerApk", to: "/player-app/apk", icon: "adminUsers", requiredPermissions: ["ADMIN_APK_MANAGE"], searchKeywords: ["android apk", "player app release"] },
+  { id: "scheduledProcesses", groupId: "administration", order: 4, label: "nav.scheduledProcesses", to: "/scheduled-processes", icon: "sessions", requiredPermissions: ["ADMIN_SCHEDULER_MANAGE"], searchKeywords: ["scheduled processes", "jobs"] },
+  { id: "auditLogs", groupId: "administration", order: 5, label: "nav.audit", to: "/audit-logs", icon: "audit", requiredPermissions: ["ADMIN_AUDIT_VIEW"], searchKeywords: ["audit logs", "audit trail"] },
 ];
 
 export interface VisibleNavigationGroup extends AdminNavigationGroup {
@@ -124,6 +127,14 @@ export function getNavigationTarget(
   item: AdminNavigationItem,
   permissions: readonly string[] = [],
 ): string {
+  if (item.id === "adminUsers" && !permissions.includes("ADMIN_USER_VIEW")) return "/admin-users/new";
+  if (item.id === "sessions" && !permissions.includes("GAME_SESSION_VIEW")) return "/sessions/new";
+  if (item.id === "gatewayAccounts" && !permissions.includes("GATEWAY_RECEIVING_ACCOUNT_VIEW")) {
+    return "/payment-gateways/receiving-accounts/new";
+  }
+  if (item.id === "gatewayDevices" && !permissions.includes("GATEWAY_DEVICE_VIEW")) {
+    return "/payment-gateways/devices/new";
+  }
   if (
     item.id === "promotionalRewards" &&
     !permissions.includes("REWARD_CAMPAIGN_MANAGE")
@@ -175,9 +186,9 @@ const contextualRoutes: AdminRouteMetadata[] = [
   { match: /^\/wallet\/promotional-reward\/new$/, title: "Add promotional campaign", navigationId: "promotionalRewards", parentNavigationId: "promotionalRewards" },
   { match: /^\/wallet\/promotional-reward\/grants$/, title: "nav.signupRewardGrants", navigationId: "promotionalRewards", parentNavigationId: "promotionalRewards" },
   { match: /^\/wallet\/promotional-reward-grants$/, title: "nav.signupRewardGrants", navigationId: "promotionalRewards", parentNavigationId: "promotionalRewards" },
-  { match: /^\/wallet\/transfer-policy\/new$/, title: "Add transfer policy", navigationId: "walletTransfers", parentNavigationId: "walletTransfers" },
-  { match: /^\/wallet\/transfer-policy$/, title: "nav.transferPolicy", navigationId: "walletTransfers", parentNavigationId: "walletTransfers" },
-  { match: /^\/wallet\/withdrawal-policy$/, title: "nav.withdrawalPolicy", navigationId: "withdrawals", parentNavigationId: "withdrawals" },
+  { match: /^\/wallet\/withdrawal-policy$/, title: "nav.withdrawalPolicy", navigationId: "withdrawalPolicy" },
+  { match: /^\/wallet\/transfer-policy\/new$/, title: "Add transfer policy", navigationId: "walletTransferPolicy", parentNavigationId: "walletTransferPolicy" },
+  { match: /^\/wallet\/transfer-policy$/, title: "nav.transferPolicy", navigationId: "walletTransferPolicy" },
   { match: /^\/wallet\/transfers\/[^/]+$/, title: "Transfer detail", navigationId: "walletTransfers", parentNavigationId: "walletTransfers" },
   { match: /^\/wallet\/withdrawals\/[^/]+$/, title: "Withdrawal details", navigationId: "withdrawals", parentNavigationId: "withdrawals" },
 

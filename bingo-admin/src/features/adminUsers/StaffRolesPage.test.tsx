@@ -4,9 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createStaffRole,
+  decideStaffRoleAccessRequest,
   staffPermissions,
+  staffRoleAccessRequests,
   staffRoles,
   type StaffPermissionResponse,
+  type StaffRoleAccessRequestResponse,
   type StaffRoleResponse,
 } from "../../api/admin";
 import i18n from "../../i18n";
@@ -14,14 +17,24 @@ import { StaffRolesPage } from "./StaffRolesPage";
 
 vi.mock("../../api/admin", () => ({
   createStaffRole: vi.fn(),
+  decideStaffRoleAccessRequest: vi.fn(),
   deactivateStaffRole: vi.fn(),
   staffPermissions: vi.fn(),
+  staffRoleAccessRequests: vi.fn(),
   staffRoles: vi.fn(),
   updateStaffRole: vi.fn(),
 }));
 
 vi.mock("../../api/session", () => ({
-  useSession: () => ({ user: { effectivePermissions: ["ADMIN_ROLE_VIEW", "ADMIN_ROLE_MANAGE"] } }),
+  useSession: () => ({ user: {
+    id: 99,
+    effectivePermissions: [
+      "ADMIN_ROLE_VIEW",
+      "ADMIN_ROLE_MANAGE",
+      "ADMIN_ROLE_ASSIGN",
+      "ADMIN_ROLE_ASSIGN_SENSITIVE",
+    ],
+  } }),
   hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
     user?.effectivePermissions?.includes(permission) === true,
 }));
@@ -29,6 +42,8 @@ vi.mock("../../api/session", () => ({
 const staffRolesMock = vi.mocked(staffRoles);
 const staffPermissionsMock = vi.mocked(staffPermissions);
 const createStaffRoleMock = vi.mocked(createStaffRole);
+const accessRequestsMock = vi.mocked(staffRoleAccessRequests);
+const decideAccessRequestMock = vi.mocked(decideStaffRoleAccessRequest);
 
 const roles: StaffRoleResponse[] = [{
   roleKey: "SYSTEM_ADMIN",
@@ -49,9 +64,35 @@ const roles: StaffRoleResponse[] = [{
 }];
 
 const permissions: StaffPermissionResponse[] = [
-  { key: "GAME_SESSION_VIEW", domain: "Game Operations", description: "View sessions", sensitive: false },
-  { key: "FINANCE_DEPOSIT_APPROVE", domain: "Finance", description: "Approve deposits", sensitive: true },
+  { key: "GAME_SESSION_VIEW", domain: "Game Operations", description: "View sessions", sensitive: false, delegable: true },
+  { key: "GAME_SESSION_MANAGE", domain: "Game Operations", description: "Manage sessions", sensitive: false, delegable: false },
+  { key: "FINANCE_DEPOSIT_APPROVE", domain: "Finance", description: "Approve deposits", sensitive: true, delegable: true },
 ];
+
+const accessRequest: StaffRoleAccessRequestResponse = {
+  id: 41,
+  requestVersion: 0,
+  targetUserId: 12,
+  targetDisplayName: "Target Staff",
+  targetEmail: "target@example.test",
+  previousRoleKeys: [],
+  expectedRoleKeys: [],
+  proposedRoleKeys: ["FINANCE_APPROVER"],
+  previousPermissions: [],
+  proposedPermissions: ["FINANCE_DEPOSIT_APPROVE"],
+  requesterUserId: 10,
+  requesterDisplayName: "Request Maker",
+  approverUserId: null,
+  approverDisplayName: null,
+  reason: "Finance coverage",
+  status: "PENDING",
+  submittedAt: "2026-01-01T10:00:00Z",
+  decidedAt: null,
+  decisionReason: null,
+  finalRoleKeys: null,
+  finalPermissions: null,
+  outcome: null,
+};
 
 describe("StaffRolesPage", () => {
   afterEach(cleanup);
@@ -61,6 +102,7 @@ describe("StaffRolesPage", () => {
     vi.clearAllMocks();
     staffRolesMock.mockResolvedValue(roles);
     staffPermissionsMock.mockResolvedValue(permissions);
+    accessRequestsMock.mockResolvedValue([]);
     createStaffRoleMock.mockResolvedValue({
       roleKey: "CUSTOM_NEW",
       displayName: "Game Viewer",
@@ -70,6 +112,7 @@ describe("StaffRolesPage", () => {
       version: 0,
       permissions: ["GAME_SESSION_VIEW"],
     });
+    decideAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "APPROVED" });
   });
 
   it("creates a custom role with selected permissions and an audit reason", async () => {
@@ -87,6 +130,7 @@ describe("StaffRolesPage", () => {
     await user.type(screen.getByRole("textbox", { name: "Role name" }), "Game Viewer");
     await user.type(screen.getByRole("textbox", { name: "Description" }), "Can view game sessions");
     await user.click(await screen.findByRole("checkbox", { name: /GAME_SESSION_VIEW/ }));
+    expect(screen.getByRole("checkbox", { name: /GAME_SESSION_MANAGE/ })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /FINANCE_DEPOSIT_APPROVE · Sensitive/ })).toBeDisabled();
     await user.type(screen.getByRole("textbox", { name: "Reason for change" }), "Separating game operations");
     await user.click(screen.getByRole("button", { name: "Save role" }));
@@ -118,5 +162,27 @@ describe("StaffRolesPage", () => {
     expect(screen.getByText("View sessions")).toBeInTheDocument();
     expect(screen.getByText("Approve deposits")).toBeInTheDocument();
     expect(screen.getByText("FINANCE_DEPOSIT_APPROVE")).toBeInTheDocument();
+  });
+
+  it("requires a reason and submits an independent approval decision", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    const approveButton = screen.getByRole("button", { name: "Approve" });
+    expect(approveButton).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Verified access request");
+    await user.click(approveButton);
+
+    await waitFor(() => expect(decideAccessRequestMock).toHaveBeenCalledWith(41, "approve", {
+      expectedRequestVersion: 0,
+      reason: "Verified access request",
+    }));
   });
 });
