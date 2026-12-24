@@ -133,6 +133,17 @@ def main():
     apk_steps = "\n".join(step.get("run", "") for step in apk_job.get("steps", []))
     require("build-production-apk.sh" in apk_steps,
             "Android APK publication must use the production APK build script")
+    apk_artifact_step = next((step for step in apk_job["steps"]
+                              if step.get("name") == "Save APK build artifact for download"), None)
+    require(apk_artifact_step is not None
+            and apk_artifact_step.get("uses") == "actions/upload-artifact@v4"
+            and apk_artifact_step.get("with", {}).get("retention-days") == "30"
+            and apk_artifact_step.get("with", {}).get("if-no-files-found") == "error",
+            "Android APK build must be downloadable as a 30-day GitHub artifact")
+    step_names = [step.get("name") for step in apk_job["steps"]]
+    require(step_names.index("Save APK build artifact for download")
+            < step_names.index("Publish APK to the production download directory"),
+            "Android APK artifact must be saved before server publication")
     apk_publisher = (ROOT / "deployment/mobile/publish-production-apk.sh").read_text(encoding="utf-8")
     require("publish-production-apk.sh" in apk_steps
             and "/api/v1/admin/player-app/apk" in apk_publisher

@@ -417,7 +417,10 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
   pinned signing certificate, and uploads it through the same authenticated
   Admin API endpoint used by the Admin UI. The backend validates and publishes
   the versioned APK, backs up the previous release, and updates the stable
-  download link. Keeping both jobs in this active workflow ensures the APK job runs
+  download link. Before publication, the workflow saves the APK files as a
+  30-day GitHub Actions artifact named with the workflow run and attempt. If
+  server publication fails, download that artifact from the run's **Artifacts**
+  section. Keeping both jobs in this active workflow ensures the APK job runs
   after each successful release upload.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.

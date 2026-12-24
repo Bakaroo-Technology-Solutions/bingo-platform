@@ -301,6 +301,14 @@ jobs:
       - name: Build and verify production APK
         run: bash deployment/mobile/build-production-apk.sh
 
+      - name: Save APK build artifact for download
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-player-android-${{ github.run_number }}-${{ github.run_attempt }}
+          path: deployment/mobile/artifacts/bingo-player-android*.apk*
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Publish APK to the production download directory
         shell: bash
         run: |
