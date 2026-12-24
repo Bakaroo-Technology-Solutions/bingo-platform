@@ -133,9 +133,23 @@ def main():
     apk_steps = "\n".join(step.get("run", "") for step in apk_job.get("steps", []))
     require("build-production-apk.sh" in apk_steps,
             "Android APK publication must use the production APK build script")
-    require("publish-production-apk.sh" in apk_steps and "/opt/bingo-apk" in
-            (ROOT / "deployment/mobile/publish-production-apk.sh").read_text(encoding="utf-8"),
-            "Android APK publication must target the admin-managed production APK storage")
+    apk_artifact_step = next((step for step in apk_job["steps"]
+                              if step.get("name") == "Save APK build artifact for download"), None)
+    require(apk_artifact_step is not None
+            and apk_artifact_step.get("uses") == "actions/upload-artifact@v4"
+            and apk_artifact_step.get("with", {}).get("retention-days") == "30"
+            and apk_artifact_step.get("with", {}).get("if-no-files-found") == "error",
+            "Android APK build must be downloadable as a 30-day GitHub artifact")
+    step_names = [step.get("name") for step in apk_job["steps"]]
+    require(step_names.index("Save APK build artifact for download")
+            < step_names.index("Publish APK to the production download directory"),
+            "Android APK artifact must be saved before server publication")
+    apk_publisher = (ROOT / "deployment/mobile/publish-production-apk.sh").read_text(encoding="utf-8")
+    require("publish-production-apk.sh" in apk_steps
+            and "/api/v1/admin/player-app/apk" in apk_publisher
+            and "APK_PUBLISH_ADMIN_EMAIL" in apk_job["env"]
+            and "APK_PUBLISH_ADMIN_PASSWORD" in apk_job["env"],
+            "Android APK publication must use the authenticated Admin APK upload endpoint")
     require("github.run_id" in apk_job["env"].get("SOURCE_WORKFLOW_RUN_ID", "")
             and "release_provenance.py verify" in apk_steps
             and "BINGO_BUILD_NUMBER" in apk_steps,
