@@ -262,6 +262,7 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                           children: [
                             if (winningPatternText.isNotEmpty)
                               Expanded(
+                                flex: 2,
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 4,
@@ -290,26 +291,34 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                               )
                             else
                               const Spacer(),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Semantics(
-                                label: '${l.drawCountLabel}: $drawCount/75',
-                                child: Text(
-                                  '$drawCount/75',
-                                  key: const ValueKey(
-                                    'current-call-draw-count',
-                                  ),
-                                  maxLines: 1,
-                                  style: Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(
-                                        color:
-                                            Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? BingoGamePalette.blueLight
-                                            : BingoGamePalette.blue,
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
+                            Flexible(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Semantics(
+                                    label:
+                                        '${l.drawCountLabel}: $drawCount/75',
+                                    child: Text(
+                                      '$drawCount/75',
+                                      key: const ValueKey(
+                                        'current-call-draw-count',
                                       ),
+                                      maxLines: 1,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.copyWith(
+                                            color:
+                                                Theme.of(context).brightness ==
+                                                    Brightness.dark
+                                                ? BingoGamePalette.blueLight
+                                                : BingoGamePalette.blue,
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
