@@ -9,8 +9,8 @@ case "${1:-}" in
     cat <<'EOF'
 Usage: build-production-apk.sh [--build-only]
 
-Builds and verifies a signed production APK. Set BINGO_BUILD_NUMBER to use a
-CI-reserved version code; otherwise the local counter advances after verification.
+Builds and verifies a signed production APK locally. This script does not upload
+or publish the APK; the build-number counter advances only after verification.
 EOF
     exit 0
     ;;
@@ -59,19 +59,7 @@ if [[ -f "$PREVIOUS_REPORT" ]]; then
   fi
 fi
 
-if [[ -n "${BINGO_BUILD_NUMBER:-}" ]]; then
-  [[ "$BINGO_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
-    echo 'ERROR: BINGO_BUILD_NUMBER must be a positive integer.' >&2
-    exit 1
-  }
-  BUILD_NUMBER="$BINGO_BUILD_NUMBER"
-  if (( BUILD_NUMBER <= CURRENT_BUILD_NUMBER )); then
-    echo 'ERROR: BINGO_BUILD_NUMBER must be greater than the current production build number.' >&2
-    exit 1
-  fi
-else
-  BUILD_NUMBER=$((CURRENT_BUILD_NUMBER + 1))
-fi
+BUILD_NUMBER=$((CURRENT_BUILD_NUMBER + 1))
 if (( BUILD_NUMBER > 2100000000 )); then
   echo 'ERROR: Android production build number exceeds the supported maximum.' >&2
   exit 1
@@ -105,4 +93,5 @@ cp "$APK_PATH" "$VERSIONED_APK_PATH"
 printf '%s\n' "$BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
 printf 'Build number: %s\nApp version: %s+%s\nVersioned production APK (upload this file): %s\nChecksum: %s\n' "$BUILD_NUMBER" "$APP_VERSION" "$BUILD_NUMBER" "$VERSIONED_APK_PATH" "$VERSIONED_CHECKSUM_PATH"
 printf 'Stable artifact: %s\nStable checksum: %s\n' "$APK_PATH" "$CHECKSUM_PATH"
-printf 'Build complete.\n'
+printf 'Build complete. No upload or publication was performed.\n'
+printf 'To publish it later, upload the APK from Admin > Player app > Android APK.\n'

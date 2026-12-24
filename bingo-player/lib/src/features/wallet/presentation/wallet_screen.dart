@@ -216,6 +216,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
+    final walletTabTextScale = MediaQuery.textScalerOf(context).scale(1);
     final balanceAsync = ref.watch(walletBalanceProvider);
     final walletBalance = balanceAsync.asData?.value;
     final transactionsAsync = ref.watch(
@@ -247,11 +248,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: const Color(0xFF10264A),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         toolbarHeight: 0,
         automaticallyImplyLeading: false,
         title: const SizedBox.shrink(),
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(48 + bannerHeight),
+          preferredSize: Size.fromHeight(49 + bannerHeight),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -264,17 +268,30 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                       .read(playerPreferencesProvider)
                       .setHideBalances(!hideBalances),
                 ),
-              TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                controller: _tabController,
-                onTap: (index) => setState(() => _selectedTabIndex = index),
-                tabs: [
-                  Tab(text: localizations.walletTransactionsTab),
-                  Tab(text: localizations.walletDepositsTab),
-                  Tab(text: localizations.walletTransfersTab),
-                  const Tab(text: 'Withdrawals'),
-                ],
+              DecoratedBox(
+                decoration: const BoxDecoration(color: Colors.white),
+                child: TabBar(
+                  isScrollable: walletTabTextScale > 1.15,
+                  tabAlignment: walletTabTextScale > 1.15
+                      ? TabAlignment.start
+                      : TabAlignment.fill,
+                  controller: _tabController,
+                  labelColor: const Color(0xFFB84500),
+                  unselectedLabelColor: const Color(0xFF526176),
+                  indicatorColor: const Color(0xFFB84500),
+                  indicatorWeight: 3,
+                  dividerColor: const Color(0xFFD9DEE7),
+                  labelPadding: EdgeInsets.symmetric(
+                    horizontal: walletTabTextScale > 1.15 ? 12 : 4,
+                  ),
+                  onTap: (index) => setState(() => _selectedTabIndex = index),
+                  tabs: [
+                    Tab(text: localizations.walletTransactionsTab),
+                    Tab(text: localizations.walletDepositsTab),
+                    Tab(text: localizations.walletTransfersTab),
+                    Tab(text: localizations.walletWithdrawalsTab),
+                  ],
+                ),
               ),
             ],
           ),
@@ -604,7 +621,8 @@ class _DepositSubmissionScreenState
               !_parsedValuesEdited
           ? _parsedTransactionTimestamp
           : null,
-      submissionMethod: _entryMethod == _DepositEntryMethod.pasteSms &&
+      submissionMethod:
+          _entryMethod == _DepositEntryMethod.pasteSms &&
               _smsParseState == _DepositSmsParseState.complete &&
               !_parsedValuesEdited
           ? 'SMS_PASTE'
@@ -1430,10 +1448,8 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
     setState(() => _page = 0);
     widget.onCompleted();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Withdrawal request submitted. Funds are reserved while it is reviewed.',
-        ),
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.withdrawalSubmitted),
       ),
     );
   }
@@ -1474,17 +1490,22 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
       unawaited(_openRestoredPendingWithdrawal(userId));
     }
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
       children: [
-        SectionCard(
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('wallet-open-withdrawal-form-button'),
-              onPressed: _openSubmission,
-              icon: const Icon(Icons.north_east_rounded),
-              label: const Text('Submit withdrawal request'),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: FilledButton.icon(
+            key: const ValueKey('wallet-open-withdrawal-form-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB84500),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
             ),
+            onPressed: _openSubmission,
+            icon: const Icon(Icons.north_east_rounded),
+            label: Text(AppLocalizations.of(context)!.requestWithdrawal),
           ),
         ),
         if (_pendingRestoreError != null) ...[
@@ -1503,15 +1524,42 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
           ),
           data: (result) => Column(
             children: [
-              SectionCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppLocalizations.of(context)!.withdrawalHistoryTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppLocalizations.of(context)!.withdrawalHistoryTitle,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: const Color(0xFF10264A),
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(height: 8),
+                  ),
+                  const SizedBox(height: 12),
+                  if (result.content.isEmpty)
+                    SizedBox(
+                      height: 150,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.receipt_long_outlined,
+                              size: 34,
+                              color: Color(0xFF718096),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              AppLocalizations.of(
+                                context,
+                              )!.noWithdrawalRequests,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(color: const Color(0xFF526176)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
                     for (final r in result.content)
                       ListTile(
                         visualDensity: const VisualDensity(vertical: -2),
@@ -1539,25 +1587,29 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                           '${r.accountName}${r.transferReference == null ? '' : ' · Ref ${r.transferReference}'}${r.reviewNote == null ? '' : ' · ${r.reviewNote}'}\n${EthiopianDateTime.deviceDateTime(r.createdAt, languageCode: Localizations.localeOf(context).languageCode)}',
                         ),
                       ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Text('Page ${_page + 1}'),
-                  IconButton(
-                    onPressed: result.content.length == 10
-                        ? () => setState(() => _page++)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
                 ],
               ),
+              if (result.totalPages > 1)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: _page > 0
+                          ? () => setState(() => _page--)
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    Text(
+                      '${AppLocalizations.of(context)!.walletPageLabel} ${_page + 1}',
+                    ),
+                    IconButton(
+                      onPressed: _page + 1 < result.totalPages
+                          ? () => setState(() => _page++)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -2862,7 +2914,6 @@ class _DepositsPane extends StatelessWidget {
           return AppStatusView(
             title: localizations.emptyState,
             message: localizations.depositHistoryEmpty,
-            onAction: onRefresh,
           );
         }
         return Column(
@@ -2978,7 +3029,8 @@ class _WalletBalanceBanner extends StatelessWidget {
   static double heightFor({
     required double textScale,
     required bool hasReferralCode,
-  }) => max(96.0, 68 * textScale + 12) + (hasReferralCode ? 32 * textScale : 0);
+  }) =>
+      max(122.0, 112 * textScale + 10) + (hasReferralCode ? 26 * textScale : 0);
 
   @override
   Widget build(BuildContext context) {
@@ -2988,89 +3040,122 @@ class _WalletBalanceBanner extends StatelessWidget {
         textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
         hasReferralCode: referralCode.isNotEmpty,
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${l.totalBalance}: ${hideBalances ? '••••' : formatCurrencyAmount(balance.totalBalance, balance.currency, l.localeName)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(color: Color(0xFF10264A)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 5, 20, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l.totalBalance,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 16),
+                    ),
+                  ),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        hideBalances
+                            ? '••••'
+                            : formatCurrencyAmount(
+                                balance.totalBalance,
+                                balance.currency,
+                                l.localeName,
+                              ),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: const EdgeInsets.only(left: 6),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: hideBalances ? l.showBalances : l.hideBalances,
+                    onPressed: onToggleVisibility,
+                    icon: Icon(
+                      hideBalances ? Icons.visibility_off : Icons.visibility,
                       color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
+                      size: 18,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              const Divider(color: Color(0xFF40516D), height: 1),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _BalanceFigure(
+                      label: l.availableBalanceLabel,
+                      value: balance.availableBalance,
+                      currency: balance.currency,
+                      hideBalance: hideBalances,
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 34,
+                    color: const Color(0xFF40516D),
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _BalanceFigure(
+                            label: l.promotionalBalanceLabel,
+                            value: balance.promotionalBalance,
+                            currency: balance.currency,
+                            hideBalance: hideBalances,
+                          ),
+                        ),
+                        Tooltip(
+                          message: l.promotionalBalanceRestrictionHelp,
+                          child: const Icon(
+                            Icons.info_outline,
+                            size: 16,
+                            color: Color(0xFF9ACBFF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (referralCode.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SelectableText(
+                    '${l.yourReferralCode}: $referralCode',
+                    key: const ValueKey('player-referral-code'),
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: Color(0xFFDAE8FF),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: hideBalances ? l.showBalances : l.hideBalances,
-                  onPressed: onToggleVisibility,
-                  icon: Icon(
-                    hideBalances ? Icons.visibility_off : Icons.visibility,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                ),
               ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: _BalanceFigure(
-                    label: l.availableBalanceLabel,
-                    value: balance.availableBalance,
-                    currency: balance.currency,
-                    hideBalance: hideBalances,
-                  ),
-                ),
-                Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _BalanceFigure(
-                          label: l.promotionalBalanceLabel,
-                          value: balance.promotionalBalance,
-                          currency: balance.currency,
-                          hideBalance: hideBalances,
-                        ),
-                      ),
-                      Tooltip(
-                        message: l.promotionalBalanceRestrictionHelp,
-                        child: const Icon(
-                          Icons.info_outline,
-                          size: 16,
-                          color: Color(0xFF9ACBFF),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (referralCode.isNotEmpty) ...[
-              const SizedBox(height: 5),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: SelectableText(
-                  '${l.yourReferralCode}: $referralCode',
-                  key: const ValueKey('player-referral-code'),
-                  maxLines: 1,
-                  style: const TextStyle(
-                    color: Color(0xFFDAE8FF),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -3099,7 +3184,7 @@ class _BalanceFigure extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 10),
+        style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 12),
       ),
       Text(
         hideBalance
@@ -3113,7 +3198,7 @@ class _BalanceFigure extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 13,
+          fontSize: 15,
           fontWeight: FontWeight.w700,
         ),
       ),

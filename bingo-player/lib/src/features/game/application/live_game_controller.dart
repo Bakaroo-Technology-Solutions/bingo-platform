@@ -434,10 +434,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           first: currentPage?.first ?? true,
           last: currentPage?.last ?? true,
         ),
-        errorMessage: claim.serverValidationPassed
-            ? null
-            : claim.serverValidationMessage ??
-                  'This ticket was disqualified because it did not match a winning pattern.',
+        // Failed validation is a normal claim response. The screen maps its
+        // stable validation code to the player's selected language.
+        errorMessage: null,
       );
       unawaited(_refreshAfterWinClaim(ticket.id));
       return claim;
