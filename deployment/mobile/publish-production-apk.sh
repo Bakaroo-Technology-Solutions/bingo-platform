@@ -45,7 +45,8 @@ print(version, build, digest, size)
 PY
 )
 
-REMOTE_APK="/tmp/bingo-player-android-${RUN_ID}-${RUN_ATTEMPT}.apk"
+TRANSFER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+REMOTE_APK="/tmp/bingo-player-android-${RUN_ID}-${RUN_ATTEMPT}-${TRANSFER_TOKEN}.apk"
 source "$ROOT/deployment/lib/pinned-ssh-host.sh"
 configure_pinned_ssh_host "$SERVER" "$KNOWN_HOSTS"
 scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$APK_PATH" "$SERVER:$REMOTE_APK"
@@ -70,7 +71,7 @@ temporary_backup=''
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid APK build number.' >&2; exit 1; }
 [[ "$expected_sha256" =~ ^[a-f0-9]{64}$ ]] || { echo 'Invalid APK checksum.' >&2; exit 1; }
 [[ "$run_suffix" =~ ^[0-9]+-[0-9]+$ ]] || { echo 'Invalid publish run identifier.' >&2; exit 1; }
-[[ "$incoming" =~ ^/tmp/bingo-player-android-[0-9]+-[0-9]+\.apk$ && -f "$incoming" && ! -L "$incoming" ]] || {
+[[ "$incoming" =~ ^/tmp/bingo-player-android-[0-9]+-[0-9]+-[a-f0-9]{32}\.apk$ && -f "$incoming" && ! -L "$incoming" ]] || {
   echo 'The staged APK is missing or has an invalid path.' >&2
   exit 1
 }
