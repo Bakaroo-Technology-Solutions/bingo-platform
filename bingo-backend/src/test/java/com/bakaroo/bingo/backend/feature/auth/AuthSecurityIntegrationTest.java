@@ -567,7 +567,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .delete("/api/v1/admin/users/{userId}/finance-roles", supportUser.getId())
                                 .param("role", "SUPPORT")
                                 .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isNotFound());
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.user.roles", hasSize(1)))

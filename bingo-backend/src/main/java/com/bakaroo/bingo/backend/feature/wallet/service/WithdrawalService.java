@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -353,8 +354,9 @@ public class WithdrawalService {
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
         String hash = hashes.hash("POST", path, Map.of());
         String operationId = "WITHDRAWAL-" + id + "-COMPLETION";
-        return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
-                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+        try {
+            return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
+                    HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
                     if (request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
                         throw alreadyReviewed();
@@ -382,7 +384,11 @@ public class WithdrawalService {
                             "withdrawal:" + id + ":completed", NotificationPriority.HIGH,
                             Map.of("amount", completed.getAmount(), "currency", completed.getCurrency()));
                     return WithdrawalResponse.from(completed);
-                });
+                    });
+        } catch (CannotAcquireLockException concurrentCompletion) {
+            throw new ConflictException("WITHDRAWAL_COMPLETION_CONCURRENT_UPDATE",
+                    "Another completion review is in progress; reload the withdrawal before retrying");
+        }
     }
 
     @Transactional
