@@ -45,6 +45,7 @@ public class BingoCardGenerator {
             throw new IllegalArgumentException("Bingo card must have 5 rows");
         }
 
+        boolean[][] seenByColumn = new boolean[5][15];
         for (int row = 0; row < 5; row++) {
             List<Integer> rowValues = card.grid().get(row);
             if (rowValues == null || rowValues.size() != 5) {
@@ -62,6 +63,11 @@ public class BingoCardGenerator {
                 if (value < range[0] || value > range[1]) {
                     throw new IllegalArgumentException("Bingo card number out of range for column " + column);
                 }
+                int offset = value - range[0];
+                if (seenByColumn[column][offset]) {
+                    throw new IllegalArgumentException("Bingo card column contains a duplicate number");
+                }
+                seenByColumn[column][offset] = true;
             }
         }
     }

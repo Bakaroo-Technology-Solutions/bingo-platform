@@ -845,7 +845,8 @@ public class DepositFinancialService {
     @Transactional(readOnly = true)
     public List<DepositVerificationDiscrepancyResponse> verificationDiscrepancies() {
         return jdbc.query("""
-                select c.id deposit_claim_id, j.id journal_id, c.normalized_telebirr_reference,
+                select c.id deposit_claim_id, j.id journal_id,
+                       c.normalized_payment_reference as normalized_telebirr_reference,
                        c.submitted_cash_amount, c.currency,
                        case
                          when j.id is null then 'APPROVED_WITHOUT_JOURNAL'
@@ -853,7 +854,7 @@ public class DepositFinancialService {
                          when v.id is null or v.outcome<>'MATCHED' then 'MISSING_SUCCESSFUL_VERIFICATION'
                          when s.id is null then 'MISSING_STATEMENT_EVIDENCE'
                          when s.receiving_bank_account_id<>c.receiving_bank_account_id then 'RECEIVING_ACCOUNT_MISMATCH'
-                         when s.transaction_reference<>c.normalized_telebirr_reference then 'REFERENCE_MISMATCH'
+                         when s.transaction_reference<>c.normalized_payment_reference then 'REFERENCE_MISMATCH'
                          when s.amount<>c.submitted_cash_amount or s.currency<>c.currency then 'AMOUNT_OR_CURRENCY_MISMATCH'
                          when s.settlement_state<>'SETTLED' then 'PAYMENT_NOT_SETTLED'
                          when exists (select 1 from payment_gateway_events e
@@ -880,7 +881,7 @@ public class DepositFinancialService {
                     j.id is null or j.evidence_policy_version=0 or j.player_reference_match=true
                     or v.id is null or v.outcome<>'MATCHED' or s.id is null
                     or s.receiving_bank_account_id<>c.receiving_bank_account_id
-                    or s.transaction_reference<>c.normalized_telebirr_reference
+                    or s.transaction_reference<>c.normalized_payment_reference
                     or s.amount<>c.submitted_cash_amount or s.currency<>c.currency
                     or s.settlement_state<>'SETTLED'
                     or j.approval_maker_user_id is null
@@ -1022,7 +1023,7 @@ public class DepositFinancialService {
                 select v.id, v.deposit_claim_id, v.statement_entry_id, v.reviewer_user_id, v.outcome,
                        v.evidence_source, v.created_at, s.receiving_bank_account_id, s.recorded_by_user_id, s.transaction_reference,
                        s.amount, s.currency, s.transaction_date, s.synthetic,
-                       c.normalized_telebirr_reference
+                       c.normalized_payment_reference as normalized_telebirr_reference
                 from deposit_verification_attempts v
                 left join deposit_bank_statement_entries s on s.id=v.statement_entry_id
                 join deposit_claims c on c.id=v.deposit_claim_id
@@ -1160,7 +1161,8 @@ public class DepositFinancialService {
                 claim.getApprovalReason() == null ? null : claim.getApprovalReason().name(),
                 claim.getApprovalMaker() == null ? null : claim.getApprovalMaker().getId(),
                 claim.getApprovalSubmittedAt(), null, claim.getSubmissionMethod().name(),
-                claim.getRecipientAccountSuffix(), claim.getPlayerTransactionAt());
+                claim.getRecipientAccountSuffix(), claim.getPlayerTransactionAt(),
+                claim.getPaymentProvider(), maskReference(claim.getNormalizedPaymentReference()));
     }
 
     private boolean hasSufficientVerificationEvidence(DepositClaim claim) {

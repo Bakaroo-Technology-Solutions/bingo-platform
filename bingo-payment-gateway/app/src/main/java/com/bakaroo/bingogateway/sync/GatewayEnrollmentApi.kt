@@ -1,12 +1,12 @@
 package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.security.CryptoVault
+import com.bakaroo.bingogateway.GatewayEnvironment
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.net.URI
 import java.util.concurrent.TimeUnit
 
 class GatewayEnrollmentApi(
@@ -21,18 +21,11 @@ class GatewayEnrollmentApi(
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun enroll(
-        backendUrl: String,
         invitationToken: String,
         displayName: String,
         applicationVersion: String,
         signingKey: CryptoVault.SigningKey,
     ): EnrollmentResult {
-        val uri = URI(backendUrl.trim())
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
-            && uri.userInfo == null && uri.query == null && uri.fragment == null) {
-            "Backend enrollment requires a valid HTTPS URL"
-        }
-        val url = uri.toString().trimEnd('/') + "/api/v1/payment-gateway/enrollments"
         val body = JSONObject()
             .put("enrollmentToken", invitationToken)
             .put("displayName", displayName)
@@ -41,12 +34,12 @@ class GatewayEnrollmentApi(
             .toString()
             .toRequestBody(jsonType)
         val request = Request.Builder()
-            .url(url)
+            .url("${GatewayEnvironment.backendBaseUrl}/api/v1/payment-gateway/enrollments")
             .header("Accept", "application/json")
             .post(body)
             .build()
         return http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw GatewayHttpException(response.code, "ENROLLMENT_HTTP_${response.code}")
+            if (!response.isSuccessful) throw gatewayHttpException(response)
             val responseBody = response.body
             val bytes = readBoundedResponseBody(
                 responseBody,

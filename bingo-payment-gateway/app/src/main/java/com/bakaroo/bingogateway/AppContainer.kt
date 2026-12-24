@@ -9,16 +9,16 @@ import com.bakaroo.bingogateway.data.GatewayDatabase
 import com.bakaroo.bingogateway.security.CryptoVault
 import org.json.JSONObject
 import org.json.JSONArray
-import java.net.URI
 import java.util.Base64
 import java.time.ZoneId
 
 data class GatewayConfig(
-    val backendUrl: String,
     val deviceId: String,
     val credentialKeyId: String,
     val signingKeyAlias: String,
     val allowedSenderIds: Set<String>,
+    val environmentId: String = BuildConfig.ENVIRONMENT_ID,
+    val environmentConflict: Boolean = false,
     val credentialRevoked: Boolean = false,
     val paymentProvider: String? = null,
     val receivingBankAccountId: Long? = null,
@@ -32,7 +32,8 @@ data class GatewayConfig(
     val providerConfigurationVersion: Int = 0,
     val supportedParserVersions: Set<String> = emptySet(),
 ) {
-    val configured get() = backendUrl.startsWith("https://", ignoreCase = true)
+    val configured get() = environmentId == BuildConfig.ENVIRONMENT_ID
+        && !environmentConflict
         && deviceId.isNotBlank() && credentialKeyId.matches(Regex("[0-9a-f]{64}"))
         && signingKeyAlias.isNotBlank()
         && !credentialRevoked
@@ -67,6 +68,13 @@ data class GatewayConfig(
 
 }
 
+data class PendingGatewayEnrollment(
+    val invitationToken: String,
+    val displayName: String,
+    val applicationVersion: String,
+    val signingKeyId: String,
+)
+
 class AppContainer(context: Context) {
     val crypto = CryptoVault()
     val database: GatewayDatabase = Room.databaseBuilder(context, GatewayDatabase::class.java, "gateway-events.db")
@@ -75,46 +83,61 @@ class AppContainer(context: Context) {
     private val configKey = "encrypted_config_v1"
     private val pendingRotationKey = "encrypted_pending_rotation_v1"
     private val pendingEnrollmentKey = "encrypted_pending_enrollment_v1"
+    private val pendingEnrollmentRequestKey = "encrypted_pending_enrollment_request_v1"
+
+    fun hasStoredConfig(): Boolean = preferences.contains(configKey)
 
     fun config(): GatewayConfig? = runCatching {
         val stored = preferences.getString(configKey, null) ?: return null
         JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(stored)), Charsets.UTF_8)).let {
+            val storedEnvironmentId = it.optString("environmentId").takeIf(String::isNotBlank)
+            val legacyBackendUrl = it.optString("url").takeIf(String::isNotBlank)
+            val environmentConflict = !GatewayEnvironment.persistedConfigurationMatches(
+                storedEnvironmentId,
+                legacyBackendUrl,
+            )
             val keyAlias = it.optString("signingKeyAlias")
-            if (keyAlias.isBlank() && it.optString("credential").isNotBlank()) {
-                preferences.edit { remove(configKey) }
-                recordDiagnostic("LEGACY_BEARER_CREDENTIAL_CLEARED")
-                return@let null
-            }
-            if (keyAlias.isBlank() && !it.optBoolean("credentialRevoked", false)) return@let null
+            val credentialRevoked = it.optBoolean("credentialRevoked", false)
+            val hasUnsupportedLegacyCredential =
+                keyAlias.isBlank() && it.optString("credential").isNotBlank()
+            if (keyAlias.isBlank() && !credentialRevoked
+                && !environmentConflict && !hasUnsupportedLegacyCredential) return@let null
             val storedSenders = it.optJSONArray("allowedSenderIds") ?: JSONArray()
             val senders = (0 until storedSenders.length())
                 .mapNotNull { index -> normalizeSender(storedSenders.optString(index)) }
                 .toSet()
             val loadedConfig = GatewayConfig(
-                it.getString("url"),
-                it.getString("deviceId"),
-                it.optString("credentialKeyId"),
-                keyAlias,
-                senders,
-                it.optBoolean("credentialRevoked", false),
-                it.optString("paymentProvider").takeIf(String::isNotBlank),
-                it.optLong("receivingBankAccountId").takeIf { accountId -> accountId > 0 },
-                if (it.isNull("authorizedSubscriptionId")) null
+                deviceId = it.getString("deviceId"),
+                credentialKeyId = it.optString("credentialKeyId"),
+                signingKeyAlias = keyAlias,
+                allowedSenderIds = senders,
+                environmentId = storedEnvironmentId
+                    ?: if (environmentConflict) "legacy" else BuildConfig.ENVIRONMENT_ID,
+                environmentConflict = environmentConflict,
+                credentialRevoked = credentialRevoked,
+                paymentProvider = it.optString("paymentProvider").takeIf(String::isNotBlank),
+                receivingBankAccountId = it.optLong("receivingBankAccountId")
+                    .takeIf { accountId -> accountId > 0 },
+                authorizedSubscriptionId = if (it.isNull("authorizedSubscriptionId")) null
                 else it.optLong("authorizedSubscriptionId", -1L)
                     .takeIf { subscriptionId -> subscriptionId >= 0 },
-                it.optBoolean("singleSimAuthorized", false),
-                it.optInt("assignmentVersion", 0),
-                it.optBoolean("providerEnabled", false),
-                it.optString("providerCurrency").takeIf(String::isNotBlank),
-                it.optString("providerTimezone").takeIf(String::isNotBlank),
-                it.optString("supportedParserVersion").takeIf(String::isNotBlank),
-                it.optInt("providerConfigurationVersion", 0),
-                it.optJSONArray("supportedParserVersions")?.let { versions ->
+                singleSimAuthorized = it.optBoolean("singleSimAuthorized", false),
+                assignmentVersion = it.optInt("assignmentVersion", 0),
+                providerEnabled = it.optBoolean("providerEnabled", false),
+                providerCurrency = it.optString("providerCurrency").takeIf(String::isNotBlank),
+                providerTimezone = it.optString("providerTimezone").takeIf(String::isNotBlank),
+                supportedParserVersion = it.optString("supportedParserVersion").takeIf(String::isNotBlank),
+                providerConfigurationVersion = it.optInt("providerConfigurationVersion", 0),
+                supportedParserVersions = it.optJSONArray("supportedParserVersions")?.let { versions ->
                     (0 until versions.length()).map { index -> versions.optString(index) }.toSet()
                 } ?: emptySet(),
             )
-            if (!isBackendUrlAllowed(loadedConfig.backendUrl)) {
+            if (environmentConflict) {
                 recordDiagnostic("BACKEND_ENVIRONMENT_MISMATCH")
+                return@let loadedConfig
+            }
+            if (hasUnsupportedLegacyCredential) {
+                recordDiagnostic("LEGACY_BEARER_CREDENTIAL_UNSUPPORTED")
                 return@let null
             }
             if (loadedConfig.signingKeyAlias.isNotBlank()
@@ -122,19 +145,28 @@ class AppContainer(context: Context) {
                 recordDiagnostic("SIGNING_KEY_UNAVAILABLE")
                 loadedConfig.copy(signingKeyAlias = "")
             } else {
+                if (storedEnvironmentId == null || legacyBackendUrl != null) {
+                    persistConfig(loadedConfig)
+                    recordDiagnostic("BACKEND_PROFILE_MIGRATED")
+                }
                 loadedConfig
             }
         }
     }.onFailure { recordDiagnostic("CONFIG_DECRYPTION_FAILED") }.getOrNull()
 
     fun saveConfig(config: GatewayConfig) {
-        val uri = URI(config.backendUrl.trim())
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
-            && uri.userInfo == null && uri.query == null && uri.fragment == null) {
-            "Backend URL must be a valid HTTPS URL"
-        }
-        require(isBackendUrlAllowed(uri.toString().trimEnd('/'))) {
-            "Backend URL does not match the ${BuildConfig.ENVIRONMENT_NAME} build environment"
+        persistConfig(validateConfig(config))
+        recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    fun saveEnrolledConfig(config: GatewayConfig) {
+        persistConfig(validateConfig(config), clearPendingEnrollment = true)
+        recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    private fun validateConfig(config: GatewayConfig): GatewayConfig {
+        require(config.environmentId == BuildConfig.ENVIRONMENT_ID && !config.environmentConflict) {
+            "Gateway credentials must belong to the current build environment"
         }
         require(config.deviceId.matches(Regex("[A-Za-z0-9._-]{3,80}"))) { "Invalid device identifier" }
         require(config.credentialKeyId.matches(Regex("[0-9a-f]{64}"))) { "A registered device key is required" }
@@ -152,12 +184,7 @@ class AppContainer(context: Context) {
         }
         val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
         require(senders.size == config.allowedSenderIds.size) { "Invalid provider sender identifier" }
-        persistConfig(config.copy(
-            backendUrl = uri.toString().trimEnd('/'),
-            allowedSenderIds = senders,
-            credentialRevoked = false,
-        ))
-        recordDiagnostic("CONFIGURATION_SAVED")
+        return config.copy(allowedSenderIds = senders, credentialRevoked = false)
     }
 
     fun applyServerAssignment(
@@ -302,6 +329,7 @@ class AppContainer(context: Context) {
         config()?.signingKeyAlias?.takeIf(String::isNotBlank)?.let(crypto::deleteSigningKey)
         clearPendingRotation()
         clearPendingEnrollmentKey()
+        clearPendingEnrollmentRequest()
         preferences.edit { remove(configKey) }
         recordDiagnostic("LOCAL_CREDENTIALS_CLEARED")
     }
@@ -325,14 +353,70 @@ class AppContainer(context: Context) {
 
     fun clearPendingEnrollmentKey(deleteKey: Boolean = true) {
         if (deleteKey) pendingEnrollmentKey()?.let { crypto.deleteSigningKey(it.alias) }
-        preferences.edit { remove(pendingEnrollmentKey) }
+        check(preferences.edit().remove(pendingEnrollmentKey).commit()) {
+            "PENDING_SIGNING_KEY_CLEAR_FAILED"
+        }
+    }
+
+    @Synchronized
+    fun savePendingEnrollmentRequest(request: PendingGatewayEnrollment) {
+        require(request.invitationToken.matches(Regex("[A-Za-z0-9_-]{40,80}"))
+            && request.displayName.isNotBlank() && request.displayName.length <= 120
+            && request.applicationVersion.matches(Regex("[A-Za-z0-9._+-]{1,40}"))
+            && request.signingKeyId.matches(Regex("[0-9a-f]{64}"))) {
+            "Invalid pending gateway enrollment request"
+        }
+        val existing = pendingEnrollmentRequest()
+        require(!hasPendingEnrollmentRequest() || existing == request) {
+            "An interrupted enrollment must be recovered or resolved by an Admin before starting another"
+        }
+        val encrypted = Base64.getEncoder().encodeToString(crypto.encrypt(
+            JSONObject()
+                .put("invitationToken", request.invitationToken)
+                .put("displayName", request.displayName)
+                .put("applicationVersion", request.applicationVersion)
+                .put("signingKeyId", request.signingKeyId)
+                .toString()
+                .toByteArray(Charsets.UTF_8),
+        ))
+        check(preferences.edit().putString(pendingEnrollmentRequestKey, encrypted).commit()) {
+            "PENDING_ENROLLMENT_REQUEST_PERSIST_FAILED"
+        }
+    }
+
+    @Synchronized
+    fun pendingEnrollmentRequest(): PendingGatewayEnrollment? = runCatching {
+        val encoded = preferences.getString(pendingEnrollmentRequestKey, null) ?: return null
+        val json = JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(encoded)), Charsets.UTF_8))
+        PendingGatewayEnrollment(
+            invitationToken = json.getString("invitationToken"),
+            displayName = json.getString("displayName"),
+            applicationVersion = json.getString("applicationVersion"),
+            signingKeyId = json.getString("signingKeyId"),
+        ).takeIf {
+            it.invitationToken.matches(Regex("[A-Za-z0-9_-]{40,80}"))
+                && it.displayName.isNotBlank() && it.displayName.length <= 120
+                && it.applicationVersion.matches(Regex("[A-Za-z0-9._+-]{1,40}"))
+                && it.signingKeyId.matches(Regex("[0-9a-f]{64}"))
+        } ?: error("Pending enrollment record is invalid")
+    }.onFailure { recordDiagnostic("PENDING_ENROLLMENT_UNAVAILABLE") }.getOrNull()
+
+    fun hasPendingEnrollmentRequest(): Boolean = preferences.contains(pendingEnrollmentRequestKey)
+
+    @Synchronized
+    fun clearPendingEnrollmentRequest() {
+        check(preferences.edit().remove(pendingEnrollmentRequestKey).commit()) {
+            "PENDING_ENROLLMENT_REQUEST_CLEAR_FAILED"
+        }
     }
 
     private fun saveSigningKey(storageKey: String, key: CryptoVault.SigningKey) {
         val json = JSONObject().put("keyId", key.keyId).put("alias", key.alias)
             .put("publicKey", key.publicKeyBase64).toString().toByteArray(Charsets.UTF_8)
-        preferences.edit {
-            putString(storageKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+        check(preferences.edit()
+            .putString(storageKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+            .commit()) {
+            "PENDING_SIGNING_KEY_PERSIST_FAILED"
         }
     }
 
@@ -381,10 +465,10 @@ class AppContainer(context: Context) {
     fun lastSuccessfulHeartbeat(): Long? =
         preferences.getLong("last_successful_heartbeat_utc", -1L).takeIf { it >= 0L }
 
-    private fun persistConfig(config: GatewayConfig) {
+    private fun persistConfig(config: GatewayConfig, clearPendingEnrollment: Boolean = false) {
         val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
         val json = JSONObject()
-            .put("url", config.backendUrl.trimEnd('/'))
+            .put("environmentId", config.environmentId)
             .put("deviceId", config.deviceId)
             .put("credentialKeyId", config.credentialKeyId)
             .put("signingKeyAlias", config.signingKeyAlias)
@@ -403,7 +487,13 @@ class AppContainer(context: Context) {
             .put("supportedParserVersions", JSONArray().apply { config.supportedParserVersions.sorted().forEach { put(it) } })
             .toString()
             .toByteArray(Charsets.UTF_8)
-        preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }
+        val editor = preferences.edit()
+            .putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+        if (clearPendingEnrollment) {
+            editor.remove(pendingEnrollmentRequestKey)
+            editor.remove(pendingEnrollmentKey)
+        }
+        check(editor.commit()) { "GATEWAY_CONFIGURATION_PERSIST_FAILED" }
     }
 
     companion object {
@@ -416,19 +506,6 @@ class AppContainer(context: Context) {
         }
 
         const val TELEBIRR_PARSER_VERSION = "telebirr-incoming-template-v3"
-
-        fun isBackendUrlAllowed(candidate: String): Boolean {
-            val normalized = runCatching {
-                val uri = URI(candidate.trim())
-                require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
-                require(uri.userInfo == null && uri.query == null && uri.fragment == null)
-                uri.toString().trimEnd('/')
-            }.getOrNull() ?: return false
-            return !BuildConfig.BACKEND_URL_LOCKED || normalized.equals(
-                BuildConfig.DEFAULT_BACKEND_URL,
-                ignoreCase = true,
-            )
-        }
 
         fun normalizeSender(sender: String?): String? =
             sender?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,32}")) }

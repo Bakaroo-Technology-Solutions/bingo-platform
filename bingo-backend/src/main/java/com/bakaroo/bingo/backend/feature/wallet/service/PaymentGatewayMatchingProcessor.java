@@ -135,9 +135,10 @@ public class PaymentGatewayMatchingProcessor {
                 from payment_gateway_matching_outbox o
                 join payment_gateway_events e on e.id=o.payment_event_id
                 join deposit_claims d
-                  on d.normalized_telebirr_reference=e.normalized_transaction_reference
+                  on d.payment_provider=e.payment_provider
+                 and d.normalized_payment_reference=e.normalized_transaction_reference
                 where d.id=? and e.matching_status='UNMATCHED' and o.status='COMPLETED'
-                  and e.payment_provider='TELEBIRR' and e.event_kind='PAYMENT'
+                  and e.event_kind='PAYMENT'
                 order by o.id
                 """, (result, row) -> result.getLong(1), claimId);
         return requeueCompleted(ids);
@@ -153,10 +154,12 @@ public class PaymentGatewayMatchingProcessor {
                   and e.event_kind='PAYMENT'
                   and (exists (
                         select 1 from deposit_claims d
-                        where d.normalized_telebirr_reference=e.normalized_transaction_reference
+                        where d.payment_provider=e.payment_provider
+                          and d.normalized_payment_reference=e.normalized_transaction_reference
                       ) or exists (
                         select 1 from deposit_payment_claim_conflicts c
-                        where c.normalized_transaction_reference=e.normalized_transaction_reference
+                        where c.payment_provider=e.payment_provider
+                          and c.normalized_transaction_reference=e.normalized_transaction_reference
                           and c.status='OPEN'
                       ))
                 order by o.id
@@ -225,7 +228,7 @@ public class PaymentGatewayMatchingProcessor {
             return;
         }
 
-        List<DepositCandidate> candidates = findCandidates(event.normalizedReference());
+        List<DepositCandidate> candidates = findCandidates(event.provider(), event.normalizedReference());
         if (candidates.isEmpty()) {
             return;
         }
@@ -235,7 +238,7 @@ public class PaymentGatewayMatchingProcessor {
         }
         DepositCandidate candidate = candidates.get(0);
 
-        Long conflictClaimId = findOpenClaimConflict(event.normalizedReference());
+        Long conflictClaimId = findOpenClaimConflict(event.provider(), event.normalizedReference());
         if (conflictClaimId != null) {
             recordException(event.id(), conflictClaimId, "COMPETING_CLAIM");
             return;
@@ -368,7 +371,7 @@ public class PaymentGatewayMatchingProcessor {
         recordException(reversal.id(), claimId, "PAYMENT_REVERSED");
     }
 
-    private List<DepositCandidate> findCandidates(String normalizedReference) {
+    private List<DepositCandidate> findCandidates(String paymentProvider, String normalizedReference) {
         return jdbc.query("""
                 select d.id, d.receiving_bank_account_id, d.submitted_cash_amount, d.currency, d.status,
                        d.recipient_account_suffix, d.player_transaction_at, a.masked_account_number,
@@ -379,7 +382,7 @@ public class PaymentGatewayMatchingProcessor {
                 from deposit_claims d
                 join users u on u.id=d.player_id
                 left join deposit_receiving_bank_accounts a on a.id=d.receiving_bank_account_id
-                where d.normalized_telebirr_reference=?
+                where d.payment_provider=? and d.normalized_payment_reference=?
                 order by d.id
                 for update
                 """, (result, row) -> new DepositCandidate(result.getLong("id"),
@@ -391,17 +394,18 @@ public class PaymentGatewayMatchingProcessor {
                         result.getString("payer_phone_fingerprint_key_id"),
                         instant(result.getTimestamp("payer_phone_fingerprint_expires_at")),
                         result.getString("normalized_phone"), result.getBoolean("receiving_account_active"),
-                        result.getBoolean("receiving_account_deposits_enabled")), normalizedReference);
+                        result.getBoolean("receiving_account_deposits_enabled")),
+                paymentProvider, normalizedReference);
     }
 
-    private Long findOpenClaimConflict(String normalizedReference) {
+    private Long findOpenClaimConflict(String paymentProvider, String normalizedReference) {
         return jdbc.query("""
                 select existing_deposit_claim_id
                 from deposit_payment_claim_conflicts
-                where normalized_transaction_reference=? and status='OPEN'
+                where payment_provider=? and normalized_transaction_reference=? and status='OPEN'
                 order by id
                 limit 1
-                """, result -> result.next() ? result.getLong(1) : null, normalizedReference);
+                """, result -> result.next() ? result.getLong(1) : null, paymentProvider, normalizedReference);
     }
 
     private boolean hasKnownReversal(PaymentEvent event) {

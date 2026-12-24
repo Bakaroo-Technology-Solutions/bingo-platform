@@ -11,8 +11,20 @@ import kotlinx.coroutines.withContext
 class GatewaySyncWorker(appContext: android.content.Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val container = applicationContext.gateway
+        val persistedConfig = container.config()
+        if (persistedConfig?.environmentConflict == true
+            || (persistedConfig == null && container.hasStoredConfig())) {
+            container.recordDiagnostic(
+                if (persistedConfig?.environmentConflict == true) {
+                    "BACKEND_ENVIRONMENT_MISMATCH"
+                } else {
+                    "GATEWAY_CONFIGURATION_UNVERIFIED"
+                },
+            )
+            return Result.success()
+        }
         val dao = container.database.events()
-        val config = container.config()?.takeIf { it.configured }
+        val config = persistedConfig?.takeIf { it.configured }
         if (config == null) {
             dao.blockAllEligible("GATEWAY_CONFIGURATION_UNAVAILABLE")
             container.recordDiagnostic("GATEWAY_CONFIGURATION_UNAVAILABLE")

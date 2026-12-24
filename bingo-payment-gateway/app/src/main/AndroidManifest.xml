@@ -9,10 +9,10 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@drawable/ic_sunset_gateway"
-        android:roundIcon="@drawable/ic_sunset_gateway"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:usesCleartextTraffic="false"
-        android:label="Sunset Bingo Payment Gateway"
+        android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider
             android:name="androidx.startup.InitializationProvider"

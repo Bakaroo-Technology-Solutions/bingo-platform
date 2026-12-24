@@ -239,6 +239,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     });
     final referralCode = session?.user.referralCode ?? '';
     final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final bannerHeight = walletBalance == null
         ? 0.0
         : _WalletBalanceBanner.heightFor(
@@ -269,18 +272,24 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                       .setHideBalances(!hideBalances),
                 ),
               DecoratedBox(
-                decoration: const BoxDecoration(color: Colors.white),
+                decoration: BoxDecoration(color: colorScheme.surface),
                 child: TabBar(
                   isScrollable: walletTabTextScale > 1.15,
                   tabAlignment: walletTabTextScale > 1.15
                       ? TabAlignment.start
                       : TabAlignment.fill,
                   controller: _tabController,
-                  labelColor: const Color(0xFFB84500),
-                  unselectedLabelColor: const Color(0xFF526176),
-                  indicatorColor: const Color(0xFFB84500),
+                  labelColor: isDark
+                      ? const Color(0xFFFFB46A)
+                      : const Color(0xFFB84500),
+                  unselectedLabelColor: isDark
+                      ? colorScheme.onSurfaceVariant
+                      : const Color(0xFF526176),
+                  indicatorColor: isDark
+                      ? const Color(0xFFFFB46A)
+                      : const Color(0xFFB84500),
                   indicatorWeight: 3,
-                  dividerColor: const Color(0xFFD9DEE7),
+                  dividerColor: colorScheme.outlineVariant,
                   labelPadding: EdgeInsets.symmetric(
                     horizontal: walletTabTextScale > 1.15 ? 12 : 4,
                   ),
@@ -673,8 +682,23 @@ class _DepositSubmissionScreenState
         await ref
             .read(pendingWalletMutationStorageProvider)
             .clearDeposit(userId);
-      } catch (_) {
-        // A replay with the same key safely recovers a committed deposit.
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'bingo_player',
+            context: ErrorDescription(
+              'clearing a confirmed deposit retry record',
+            ),
+          ),
+        );
+        if (!mounted) return;
+        setState(() {
+          _depositError = AppLocalizations.of(context)!.walletPendingClearError;
+          _depositOutcomeUnknown = true;
+        });
+        return;
       }
       if (!mounted) return;
       setState(() {
@@ -810,7 +834,7 @@ class _DepositSubmissionScreenState
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final telebirrAccounts = (receivingAccountsAsync.asData?.value ?? [])
-        .where((account) => account.bankName.toLowerCase() == 'telebirr')
+        .where((account) => account.paymentProviderCode.toUpperCase() == 'TELEBIRR')
         .toList(growable: false);
     final selectedReceivingAccountId = _effectiveReceivingAccountId(
       telebirrAccounts,

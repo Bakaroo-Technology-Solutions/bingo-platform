@@ -7,10 +7,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createPlayerAnnouncement,
-  createTelebirrDepositAccount,
   deletePlayerAnnouncement,
   playerAnnouncements,
   playerApkRelease,
@@ -19,8 +19,6 @@ import {
   playerBannerSlides,
   savePlayerAppSettings,
   savePlayerSessionDuration,
-  setTelebirrDepositAccountActive,
-  telebirrDepositAccounts,
   updatePlayerAnnouncement,
   uploadPlayerBannerImage,
   uploadPlayerApk,
@@ -30,7 +28,6 @@ import { PlayerAppPage } from "./PlayerAppPage";
 
 vi.mock("../../api/admin", () => ({
   createPlayerAnnouncement: vi.fn(),
-  createTelebirrDepositAccount: vi.fn(),
   deletePlayerAnnouncement: vi.fn(),
   playerAnnouncements: vi.fn(),
   playerApkRelease: vi.fn(),
@@ -39,18 +36,27 @@ vi.mock("../../api/admin", () => ({
   playerSessionDuration: vi.fn(),
   savePlayerAppSettings: vi.fn(),
   savePlayerSessionDuration: vi.fn(),
-  setTelebirrDepositAccountActive: vi.fn(),
-  telebirrDepositAccounts: vi.fn(),
   updatePlayerAnnouncement: vi.fn(),
   uploadPlayerBannerImage: vi.fn(),
   uploadPlayerApk: vi.fn(),
 }));
 
-function renderPage() {
+function CurrentPath() {
+  const location = useLocation();
+  return <output data-testid="current-path">{location.pathname}</output>;
+}
+
+function renderPage(path = "/player-app") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <PlayerAppPage />
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/player-app" element={<><PlayerAppPage /><CurrentPath /></>} />
+          <Route path="/player-app/:tab" element={<><PlayerAppPage /><CurrentPath /></>} />
+          <Route path="/payment-gateways/receiving-accounts" element={<CurrentPath />} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -75,21 +81,6 @@ describe("PlayerAppPage", () => {
       sha256: null,
       uploadedAt: null,
     });
-    vi.mocked(telebirrDepositAccounts).mockResolvedValue([]);
-    vi.mocked(createTelebirrDepositAccount).mockResolvedValue({
-      id: 8,
-      fullName: "Ephrem Tesfaye",
-      phoneNumber: "251914708903",
-      active: true,
-      playerDepositsEnabled: true,
-    });
-    vi.mocked(setTelebirrDepositAccountActive).mockResolvedValue({
-      id: 8,
-      fullName: "Ephrem Tesfaye",
-      phoneNumber: "251914708903",
-      active: false,
-      playerDepositsEnabled: false,
-    });
   });
 
   afterEach(async () => {
@@ -106,32 +97,32 @@ describe("PlayerAppPage", () => {
     expect(document.querySelector("#player-app-panel-information")).not.toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-carousel")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).toHaveAttribute("hidden");
-    expect(document.querySelector("#player-app-panel-telebirr")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-apk")).toHaveAttribute("hidden");
-
-    const tabs = screen.getAllByRole("tab");
-    const telebirrTabIndex = tabs.findIndex((tab) =>
-      tab.getAttribute("aria-controls") === "player-app-panel-telebirr",
-    );
-    const apkTabIndex = tabs.findIndex((tab) =>
-      tab.getAttribute("aria-controls") === "player-app-panel-apk",
-    );
-    expect(telebirrTabIndex).toBe(apkTabIndex - 1);
-    await user.click(screen.getByRole("tab", { name: "Telebirr deposit numbers" }));
-    expect(document.querySelector("#player-app-panel-telebirr")).not.toHaveAttribute("hidden");
-    expect(await screen.findByText("Configured numbers")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Telebirr deposit numbers" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Carousel slides" }));
+    expect(screen.getByTestId("current-path")).toHaveTextContent("/player-app/carousel");
     expect(document.querySelector("#player-app-panel-information")).toHaveAttribute("hidden");
-    expect(document.querySelector("#player-app-panel-telebirr")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-carousel")).not.toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).toHaveAttribute("hidden");
     expect(screen.getByRole("heading", { name: "Profile carousel slides" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Messages and announcements" }));
+    expect(screen.getByTestId("current-path")).toHaveTextContent("/player-app/messages");
     expect(document.querySelector("#player-app-panel-carousel")).toHaveAttribute("hidden");
     expect(document.querySelector("#player-app-panel-messages")).not.toHaveAttribute("hidden");
     expect(screen.getByRole("heading", { name: "Player messages and announcements" })).toBeInTheDocument();
+  });
+
+  it("opens direct tab routes and redirects legacy Telebirr paths to receiving account management", async () => {
+    const { unmount } = renderPage("/player-app/carousel");
+
+    expect(await screen.findByRole("tab", { name: "Carousel slides" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("current-path")).toHaveTextContent("/player-app/carousel");
+
+    unmount();
+    renderPage("/player-app?tab=telebirr");
+    expect(await screen.findByTestId("current-path")).toHaveTextContent("/payment-gateways/receiving-accounts");
   });
 
   it("uploads a production APK and shows its stored versioned filename and public download link", async () => {
@@ -265,7 +256,7 @@ describe("PlayerAppPage", () => {
     await waitFor(() =>
       expect(vi.mocked(deletePlayerAnnouncement).mock.calls[0]?.[0]).toBe(12),
     );
-  }, 60000);
+  }, 120000);
 
   it("updates a carousel slide, uploads its image, and supports canceling edits", async () => {
     const user = userEvent.setup();

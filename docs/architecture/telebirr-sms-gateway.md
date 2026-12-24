@@ -1,6 +1,6 @@
 # Telebirr SMS gateway architecture
 
-**Status:** Partial local implementation. The working tree contains forward-only gateway schema work through V136, backend device enrollment/authentication/event-ingestion APIs, exact candidate matching with durable recovery for either arrival order, an Android gateway client, and an Admin management console. Admins can view metrics, devices, events, provider settings, open exceptions, and the existing deposit review queue; provider-setting changes are audited. Independently trusted payment verification is not implemented. No SMS-driven verification, approval, or wallet credit exists. Migration apply status is unknown. SMS remains untrusted evidence.
+**Status:** Partial local implementation. The working tree contains forward-only gateway schema work through V149, backend device enrollment/authentication/event-ingestion APIs, exact candidate matching with durable recovery for either arrival order, an Android gateway client, and an Admin management console. Admins can view metrics, devices, events, provider settings, the provider catalog, open exceptions, and the existing deposit review queue; provider-setting changes are audited. Independently trusted payment verification is not implemented. No SMS-driven verification, approval, or wallet credit exists. Migration apply status is unknown. SMS remains untrusted evidence.
 
 ## Gateway heartbeat and health policy
 
@@ -34,6 +34,22 @@ The working tree contains V116-V122 migrations and entities for devices, events,
 The Admin-only `/payment-gateways/*` section contains overview, devices, received/unmatched payments, verification exceptions, reconciliation, and settings views. Metrics come from backend records, including durable equivalent-duplicate and conflicting-delivery totals. Only a masked payer projection is retained for staff display; transaction references are masked, and event matching, event verification, and deposit posting are shown as separate states. Reconciliation links into the existing deposit approval process rather than creating another settlement path.
 
 Enrollment invitations bind the provider, receiving account, and requested device display name. The enrollment token is only returned to the Admin once, and the enrolled device must use the assigned name. Credential rotation remains device-initiated; no Admin remote rotation endpoint exists. Admins can enable/disable Telebirr SMS processing and update the audited exact sender allowlist from provider settings; V128 seeds sender `127`, currency `ETB`, timezone `Africa/Addis_Ababa`, and parser v1. V129 upgrades the supported parser to v2 and adds masked-phone evidence. Signed device heartbeats synchronize settings to enrolled devices. The sender ID is only a local filter and is not proof of settlement. Automatic matching, heartbeat timeout, retry policy, reconciliation schedule, and exception thresholds remain backend/deployment-managed or unavailable in the Admin UI. `AUTOMATIC_VERIFIED` remains unavailable until independently trusted verification and explicit policy authorization are integrated.
+
+### Provider catalog and receiving-account binding
+
+The Admin payment-gateway API exposes a backend-owned provider catalog at
+`GET /api/v1/admin/payment-gateway/providers`. The catalog currently lists
+Telebirr only; gateway enrollment, event ingestion, and Player deposits remain
+provider-specific capabilities and are not implied for unimplemented providers.
+The Admin settings page shows those capabilities and current eligibility, while
+gateway registration filters receiving accounts by the persisted provider code.
+Migration V149 adds that code to receiving accounts and binds existing Telebirr
+accounts forward-only. Unknown account names are not treated as implemented
+providers, and an enrollment is rejected unless the selected account is bound
+to the requested implemented provider. Adding another catalog entry requires
+its parser/ingestion and deposit-processing paths to be implemented and tested
+first; catalog visibility alone must not authorize evidence verification or
+wallet credit.
 
 ### Provider and parser compatibility
 

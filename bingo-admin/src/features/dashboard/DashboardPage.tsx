@@ -26,8 +26,9 @@ import {
   dashboardAnalytics,
   dashboardFinancialTrends,
   dashboardMetrics,
+  paymentGatewayOverview,
 } from "../../api/admin";
-import type { DashboardGameSessionResponse } from "../../api/admin";
+import type { DashboardGameSessionResponse, PaymentGatewayOverviewResponse } from "../../api/admin";
 import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
@@ -55,6 +56,16 @@ const systemHealthLabels: Record<string, string> = {
   AUTOMATIC_CLAIM_FAILURES: "Automatic claim processing failures",
   NOTIFICATION_BACKLOG: "Notification backlog",
   FAILED_NOTIFICATIONS: "Failed notifications",
+  PAYMENT_GATEWAY_CONFIGURATION: "Payment gateway configuration",
+  PAYMENT_GATEWAY_CONNECTIVITY: "Payment gateway connectivity",
+  PAYMENT_GATEWAY_SMS_PERMISSION: "Gateway SMS receive permission",
+  PAYMENT_GATEWAY_EVENT_DELIVERY: "Gateway payment event delivery",
+  PAYMENT_GATEWAY_MATCHING_PROCESSOR: "Gateway payment matching processor",
+  PAYMENT_GATEWAY_PARSER: "Gateway SMS parsing",
+  PAYMENT_GATEWAY_PROCESSING_BACKLOG: "Gateway processing backlog",
+  PAYMENT_GATEWAY_PROCESSING_FAILURES: "Gateway processing failures",
+  PAYMENT_GATEWAY_VERIFICATION: "Payment verification service",
+  PAYMENT_GATEWAY_RECONCILIATION: "Payment gateway reconciliation",
 };
 
 const systemHealthCategoryLabels: Record<string, string> = {
@@ -62,6 +73,8 @@ const systemHealthCategoryLabels: Record<string, string> = {
   WARNING: "Warning",
   CRITICAL: "Critical",
   UNKNOWN: "Unknown",
+  DISABLED: "Disabled or paused",
+  NOT_CONFIGURED: "Not configured",
 };
 
 const systemHealthStateLabels: Record<string, string> = {
@@ -84,6 +97,21 @@ const systemHealthStateLabels: Record<string, string> = {
   NONE: "None",
   OUTSTANDING_FAILURES: "Outstanding session failures",
   PERSISTENT_FAILURES: "Persistent session failures",
+  NOT_CONFIGURED: "Not configured",
+  NO_ACTIVE_DEVICES: "No active devices",
+  PERMISSION_UNAVAILABLE: "Permission unavailable",
+  NOT_OBSERVED: "Not observed",
+  DELIVERY_STALLED: "Delivery stalled",
+  DELIVERING: "Recent delivery observed",
+  SUCCEEDED: "Succeeded",
+  SKIPPED: "Skipped",
+  DEGRADED: "Degraded",
+  NO_RECENT_PARSER_ACTIVITY: "No recent parser activity",
+  NO_FAILURES: "No recent parsing failures",
+  FAILURES: "Parsing failures",
+  OVERDUE: "Overdue work",
+  NO_SERVICE_TELEMETRY: "No service telemetry",
+  OPERATIONAL: "Operational",
 };
 
 const attentionItems = [
@@ -327,6 +355,103 @@ function SessionPreview({ item, upcoming, locale, unavailable, now, t }: {
   );
 }
 
+function PaymentGatewaySummary({ data, pending, error, failure, retry, locale, unavailable, t }: {
+  data: PaymentGatewayOverviewResponse | undefined;
+  pending: boolean;
+  error: boolean;
+  failure: unknown;
+  retry: () => void;
+  locale: string;
+  unavailable: string;
+  t: TFunction;
+}) {
+  const generatedAt = data ? new Date(data.generatedAt).getTime() : Number.NaN;
+  const stale = data && (!Number.isFinite(generatedAt) || Date.now() - generatedAt > staleAfterMs);
+  const statusColor = stale ? "default" : data?.overallStatus === "CRITICAL" ? "error"
+    : data?.overallStatus === "WARNING" ? "warning"
+      : data?.overallStatus === "HEALTHY" ? "success" : "default";
+  const metrics = data ? [
+    { label: "Online devices / active devices", value: `${formatCount(data.onlineDevices, locale, unavailable)} / ${formatCount(data.activeDevices, locale, unavailable)}`, to: "/payment-gateways/devices?healthStatus=ONLINE" },
+    { label: "Offline devices", value: formatCount(data.offlineDevices, locale, unavailable), to: "/payment-gateways/devices?healthStatus=OFFLINE" },
+    { label: "Stale devices", value: formatCount(data.staleDevices, locale, unavailable), to: "/payment-gateways/devices?healthStatus=STALE" },
+    { label: "Payments received today", value: formatCount(data.paymentsReceivedToday, locale, unavailable), to: "/payment-gateways/payments" },
+    { label: "Automatically approved and posted deposits today", value: formatCount(data.automaticallyApprovedAndPostedDepositsToday, locale, unavailable), to: "/payment-gateways/payments" },
+    { label: "Pending verification", value: formatCount(data.pendingVerification, locale, unavailable), to: "/payment-gateways/payments?verificationStatus=UNVERIFIED" },
+    { label: "Unmatched payments", value: formatCount(data.unmatchedPayments, locale, unavailable), to: "/payment-gateways/unmatched" },
+    { label: "Equivalent duplicate deliveries", value: formatCount(data.duplicatePaymentDeliveries, locale, unavailable), to: "/payment-gateways/payments?duplicateOnly=true" },
+    { label: "Conflicting payment deliveries", value: formatCount(data.conflictingPaymentDeliveries, locale, unavailable), to: "/payment-gateways/payments?conflictingOnly=true" },
+    { label: "Open verification exceptions", value: formatCount(data.verificationExceptions, locale, unavailable), to: "/payment-gateways/exceptions" },
+    { label: "Processing backlog", value: formatCount(data.processingBacklog, locale, unavailable), to: "/payment-gateways/payments?processingState=PENDING" },
+  ] : [];
+  return (
+    <Box className="admin-workspace-panel" component="section" aria-labelledby="payment-gateway-summary-title">
+      <Stack spacing={1}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+          <Typography id="payment-gateway-summary-title" variant="h6" fontWeight={700}>
+            {t("Payment gateways")}
+          </Typography>
+          <Link component={RouterLink} to="/payment-gateways/overview" underline="hover" variant="body2" sx={{ flexShrink: 0 }}>
+            {t("View payment gateways")}
+          </Link>
+        </Stack>
+        {pending && !data ? (
+          <Stack direction="row" spacing={1} alignItems="center" role="status" aria-live="polite">
+            <CircularProgress size={18} />
+            <Typography variant="body2">{t("Loading payment gateway summary")}</Typography>
+          </Stack>
+        ) : null}
+        {error && !data ? (
+          <QueryError title="Unable to load payment gateway summary" error={failure} retry={retry} t={t} />
+        ) : null}
+        {data ? (
+          <>
+            {error ? <Alert severity="warning">{t("Showing the last available gateway data. Could not refresh.")}</Alert>
+              : stale ? <Alert severity="warning">{t("Payment gateway data may be out of date.")}</Alert> : null}
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+              <Chip size="small" variant="outlined" color={statusColor}
+                aria-label={t("Gateway status: {{status}}", { status: t(stale && data.overallStatus === "HEALTHY" ? "UNKNOWN" : systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus) })}
+                label={t(stale && data.overallStatus === "HEALTHY" ? "UNKNOWN" : systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus)} />
+              <Typography variant="body2" color="text.secondary">
+                {t(stale && data.overallStatus === "HEALTHY" ? "STALE" : systemHealthStateLabels[data.overallState] ?? data.overallState)}
+              </Typography>
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {t("Gateway data last successful refresh: {{time}}", { time: formatTimestamp(data.generatedAt, unavailable) })}
+              {" · "}{t("Business timezone: {{timezone}}", { timezone: data.businessTimezone || unavailable })}
+            </Typography>
+            {data.registeredDevices === 0 ? (
+              <Typography variant="body2" color="text.secondary">{t("No gateway devices are registered.")}</Typography>
+            ) : null}
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }, gap: 0.75, minWidth: 0 }}>
+              {metrics.map((metric) => (
+                <Box key={metric.label} component={RouterLink} to={metric.to}
+                  aria-label={`${t(metric.label)}: ${metric.value}`}
+                  sx={{ display: "flex", justifyContent: "space-between", gap: 1, p: 0.75, minWidth: 0,
+                    color: "text.primary", textDecoration: "none", borderRadius: 1,
+                    "&:hover": { bgcolor: "action.hover" },
+                    "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -2 } }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{t(metric.label)}</Typography>
+                  <Typography variant="body2" fontWeight={650} sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{metric.value}</Typography>
+                </Box>
+              ))}
+            </Box>
+            <Stack spacing={0.25}>
+              <Typography variant="caption" color="text.secondary">
+                {t("Last device heartbeat: {{time}}", { time: formatTimestamp(data.lastDeviceHeartbeatAt, unavailable) })}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {t("Last accepted payment event received: {{time}}", {
+                  time: formatTimestamp(data.lastAcceptedPaymentEventReceivedAt, unavailable),
+                })}
+              </Typography>
+            </Stack>
+          </>
+        ) : null}
+      </Stack>
+    </Box>
+  );
+}
+
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const session = useSession();
@@ -363,6 +488,14 @@ export function DashboardPage() {
   const systemHealthQuery = useQuery({
     queryKey: ["dashboard", "system-health"],
     queryFn: dashboardSystemHealth,
+    enabled: isAdmin,
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: isAdmin ? 60_000 : false,
+  });
+  const paymentGatewayQuery = useQuery({
+    queryKey: ["payment-gateway-overview"],
+    queryFn: paymentGatewayOverview,
     enabled: isAdmin,
     retry: false,
     staleTime: 30_000,
@@ -424,6 +557,7 @@ export function DashboardPage() {
     operationsQuery.isFetching ||
     analyticsQuery.isFetching ||
     (isAdmin && (financialQuery.isFetching || financialTrendsQuery.isFetching || systemHealthQuery.isFetching));
+  const dashboardRefreshing = refreshing || (isAdmin && paymentGatewayQuery.isFetching);
   const gameOperations = operationsQuery.data;
   const operationsGeneratedAt = gameOperations ? new Date(gameOperations.generatedAt).getTime() : Number.NaN;
   const operationsStale = gameOperations && (!Number.isFinite(operationsGeneratedAt) || Date.now() - operationsGeneratedAt > staleAfterMs);
@@ -436,6 +570,35 @@ export function DashboardPage() {
   const visibleAttentionItems = isAdmin
     ? attentionItems
     : attentionItems.filter((item) => !item.adminOnly);
+  const paymentGateway = paymentGatewayQuery.data;
+  const gatewayGeneratedAt = paymentGateway ? Date.parse(paymentGateway.generatedAt) : Number.NaN;
+  const gatewayOverviewStale = paymentGateway && (
+    !Number.isFinite(gatewayGeneratedAt) || Date.now() - gatewayGeneratedAt > staleAfterMs
+  );
+  const gatewayDataUncertain = Boolean(paymentGatewayQuery.isError || gatewayOverviewStale);
+  const gatewayConfiguredAndEnabled = paymentGateway?.overallStatus !== "DISABLED"
+    && paymentGateway?.overallStatus !== "NOT_CONFIGURED";
+  const reconciliationNeedsReview = paymentGateway?.healthIndicators.some((indicator) =>
+    indicator.id === "PAYMENT_GATEWAY_RECONCILIATION"
+      && (indicator.category === "WARNING" || indicator.category === "CRITICAL")) ?? false;
+  const gatewayAttentionItems = paymentGateway ? [
+    { label: "No active gateway devices", count: gatewayConfiguredAndEnabled && paymentGateway.activeDevices === 0 ? 1 : 0, to: "/payment-gateways/devices/new" },
+    { label: "Offline active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.offlineDevices : 0, to: "/payment-gateways/devices?healthStatus=OFFLINE" },
+    { label: "Stale active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.staleDevices : 0, to: "/payment-gateways/devices?healthStatus=STALE" },
+    { label: "Gateway SMS permissions unavailable", count: gatewayConfiguredAndEnabled ? paymentGateway.smsPermissionUnavailableDevices : 0, to: "/payment-gateways/devices?smsPermission=UNAVAILABLE" },
+    { label: "Gateway event delivery stalled", count: gatewayConfiguredAndEnabled ? paymentGateway.deliveryStalledDevices : 0, to: "/payment-gateways/devices?delivery=STALLED" },
+    { label: "Open payment verification exceptions", count: paymentGateway.verificationExceptions, to: "/payment-gateways/exceptions" },
+    { label: "Overdue gateway processing backlog", count: paymentGateway.overdueProcessingBacklog, to: "/payment-gateways/payments?processingState=OVERDUE" },
+    { label: "Failed gateway payment processing", count: paymentGateway.failedProcessingEvents, to: "/payment-gateways/payments?processingState=FAILED" },
+    { label: "Gateway reconciliation requires review", count: reconciliationNeedsReview ? 1 : 0, to: "/payment-gateways/reconciliation?view=daily-report" },
+    { label: "Open gateway operational alerts", count: paymentGateway.openOperationalAlerts.reduce((total, alert) => total + alert.count, 0), to: "/payment-gateways/exceptions?view=alerts" },
+  ].filter((item) => item.count > 0) : [];
+  const systemHealthIndicators = [
+    ...(systemHealthQuery.data?.indicators ?? []),
+    ...(paymentGateway?.healthIndicators.map((indicator) => gatewayDataUncertain && indicator.category === "HEALTHY"
+      ? { ...indicator, category: "UNKNOWN", state: "STALE" }
+      : indicator) ?? []),
+  ];
 
   return (
     <Stack
@@ -466,7 +629,7 @@ export function DashboardPage() {
           </Box>
           <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" sx={{ flexShrink: 0 }}>
             <ListRefreshButton
-              refreshing={refreshing}
+              refreshing={dashboardRefreshing}
               label="Refresh dashboard"
               onRefresh={() =>
                 Promise.all([
@@ -476,6 +639,7 @@ export function DashboardPage() {
                   ...(isAdmin ? [financialQuery.refetch()] : []),
                   ...(isAdmin ? [financialTrendsQuery.refetch()] : []),
                   ...(isAdmin ? [systemHealthQuery.refetch()] : []),
+                  ...(isAdmin ? [paymentGatewayQuery.refetch()] : []),
                 ])
               }
             />
@@ -655,11 +819,19 @@ export function DashboardPage() {
               <QueryError title="Unable to load system health" error={systemHealthQuery.error}
                 retry={() => systemHealthQuery.refetch()} t={t} />
             ) : null}
-            {systemHealthQuery.data ? (
+            {isAdmin && paymentGatewayQuery.isError && !paymentGateway ? (
+              <Alert severity="warning" role="status">{t("Gateway health indicators are unavailable.")}</Alert>
+            ) : null}
+            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+              <Alert severity="warning" role="status">
+                {t("Gateway health observations and counts below may be stale or unrefreshed; healthy states are shown as unknown where their source snapshot is stale.")}
+              </Alert>
+            ) : null}
+            {systemHealthIndicators.length > 0 ? (
               <>
-                {systemHealthQuery.isError ? (
+                {systemHealthQuery.isError && systemHealthQuery.data ? (
                   <Alert severity="warning">{t("Showing the last available data. Could not refresh.")}</Alert>
-                ) : Date.now() - new Date(systemHealthQuery.data.generatedAt).getTime() > staleAfterMs ? (
+                ) : systemHealthQuery.data && Date.now() - new Date(systemHealthQuery.data.generatedAt).getTime() > staleAfterMs ? (
                   <Alert severity="warning">{t("System health data may be out of date.")}</Alert>
                 ) : null}
                 <Box className="admin-workspace-panel" sx={{
@@ -668,7 +840,7 @@ export function DashboardPage() {
                   gap: 1.25,
                   minWidth: 0,
                 }}>
-                  {systemHealthQuery.data.indicators.map((indicator) => {
+                  {systemHealthIndicators.map((indicator) => {
                     const categoryColor = indicator.category === "CRITICAL" ? "error"
                       : indicator.category === "WARNING" ? "warning"
                         : indicator.category === "HEALTHY" ? "success" : "default";
@@ -731,6 +903,11 @@ export function DashboardPage() {
         >
           <Box className="admin-workspace-panel" component="section" aria-labelledby="needs-attention-title">
             <Typography id="needs-attention-title" variant="h6" fontWeight={700} sx={{ mb: 1 }}>{t("Needs attention")}</Typography>
+            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+              <Alert severity="warning" sx={{ mb: 1 }}>
+                {t("Gateway attention counts below are from an uncertain snapshot and may not reflect current device or processing state.")}
+              </Alert>
+            ) : null}
             <Stack divider={<Box sx={{ borderBottom: "1px solid", borderColor: "divider" }} />}>
               {visibleAttentionItems.map((item) => {
                 const count = item.value(metrics);
@@ -748,10 +925,23 @@ export function DashboardPage() {
                   </Box>
                 );
               })}
+              {gatewayAttentionItems.map((item) => (
+                <Box key={item.label} component={RouterLink} to={item.to}
+                  sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1.5, minWidth: 0, py: 1.25, px: 0.5, borderRadius: 1, color: "text.primary", textDecoration: "none", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": { outline: "3px solid", outlineColor: "primary.main", outlineOffset: -2 } }}>
+                  <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 0 }}>
+                    <Box aria-hidden="true" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "error.main", flexShrink: 0 }} />
+                    <Typography variant="body2" fontWeight={650} sx={{ overflowWrap: "anywhere" }}>{t(item.label)}</Typography>
+                  </Stack>
+                  <Typography variant="subtitle1" color="error.main" sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                    {formatCount(item.count, locale, unavailable)}
+                  </Typography>
+                </Box>
+              ))}
             </Stack>
           </Box>
-          <Box className="admin-workspace-panel" component="section" aria-labelledby="live-sessions-title">
-            <Stack spacing={1}>
+          <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+            <Box className="admin-workspace-panel" component="section" aria-labelledby="live-sessions-title">
+              <Stack spacing={1}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                 <Typography id="live-sessions-title" variant="h6" fontWeight={700}>{t("Live sessions")}</Typography>
                 <Link component={RouterLink} to="/sessions" underline="hover" variant="body2" sx={{ flexShrink: 0 }}>{t("View sessions")}</Link>
@@ -774,8 +964,21 @@ export function DashboardPage() {
               ) : gameOperations ? gameOperations.liveSessions.map((item) => (
                 <SessionPreview key={item.id} item={item} upcoming={false} locale={locale} unavailable={unavailable} now={now} t={t} />
               )) : null}
-            </Stack>
-          </Box>
+              </Stack>
+            </Box>
+            {isAdmin ? (
+              <PaymentGatewaySummary
+                data={paymentGateway}
+                pending={paymentGatewayQuery.isPending}
+                error={paymentGatewayQuery.isError}
+                failure={paymentGatewayQuery.error}
+                retry={() => void paymentGatewayQuery.refetch()}
+                locale={locale}
+                unavailable={unavailable}
+                t={t}
+              />
+            ) : null}
+          </Stack>
         </Box>
       </Box>
 

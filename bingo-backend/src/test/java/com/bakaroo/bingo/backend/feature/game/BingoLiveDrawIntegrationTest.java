@@ -425,6 +425,10 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN,
                                                                 session.version()))))
                                 .andExpect(status().isOk());
+                bingoGameService.purchaseTicket(
+                                session.id(),
+                                new BingoUserPrincipal(playerUser),
+                                UUID.randomUUID().toString());
                 mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(updatePath)
                                 .header("Authorization", "Bearer " + adminToken)
                                 .header("Idempotency-Key", "admin-state-started")
@@ -652,6 +656,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
                 bingoGameService.updateSessionState(session.id(),
                                 new GameSessionStateUpdateRequest(GameSessionState.OPEN));
+                bingoGameService.purchaseTicket(session.id(),
+                                new BingoUserPrincipal(playerUser),
+                                UUID.randomUUID().toString());
                 bingoGameService.updateSessionState(session.id(),
                                 new GameSessionStateUpdateRequest(GameSessionState.STARTED));
                 return gameSessionRepository.findById(session.id()).orElseThrow();

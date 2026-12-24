@@ -8,6 +8,9 @@ import java.util.List;
 public record PaymentGatewayDailyReconciliationResponse(
         Long reportId,
         LocalDate businessDate,
+        String businessTimezone,
+        Instant periodStartUtc,
+        Instant periodEndUtc,
         String status,
         long providerEvidenceCount,
         long gatewayEventCount,

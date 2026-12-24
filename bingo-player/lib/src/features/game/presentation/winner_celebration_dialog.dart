@@ -205,41 +205,60 @@ class WinnerCelebrationDialog extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    child: claimSubmitted
-                        ? Container(
-                            key: const ValueKey('winner-claim-submitted'),
-                            constraints: const BoxConstraints(minHeight: 56),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.emoji_events_outlined,
-                                  color: colors.onSurfaceVariant,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: claimSubmitted
+                            ? Container(
+                                key: const ValueKey('winner-claim-submitted'),
+                                constraints: const BoxConstraints(
+                                  minHeight: 56,
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    l.claimSubmitted,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.emoji_events_outlined,
                                       color: colors.onSurfaceVariant,
-                                      fontWeight: FontWeight.w600,
                                     ),
-                                  ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        l.claimSubmitted,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: colors.onSurfaceVariant,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          )
-                        : KeyedSubtree(
-                            key: const ValueKey('winner-claim-action'),
-                            child: claimAction ?? const SizedBox(height: 56),
+                              )
+                            : KeyedSubtree(
+                                key: const ValueKey('winner-claim-action'),
+                                child:
+                                    claimAction ?? const SizedBox(height: 56),
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        key: const ValueKey('winner-celebration-ok'),
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(
+                            MaterialLocalizations.of(context).okButtonLabel,
                           ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

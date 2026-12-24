@@ -32,30 +32,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
-  createPaymentGatewayInvitation,
   depositAutomationControl,
   depositReceivingAccounts,
   deposits,
-  paymentGatewayDeviceAudit,
   paymentGatewayDevices,
   paymentGatewayEvents,
   paymentGatewayExceptions,
   paymentGatewayOperationalAlerts,
   paymentGatewayOverview,
+  paymentGatewayDailyReconciliation,
+  paymentGatewayProviders,
   paymentGatewayProviderSettings,
   paymentGatewayHealthSettings,
   scheduledProcesses,
   resolvePaymentGatewayException,
   retryPaymentGatewayMatching,
+  runPaymentGatewayDailyReconciliation,
   updateDepositAutomationControl,
-  updatePaymentGatewayDevice,
-  updatePaymentGatewayAssignment,
   updatePaymentGatewayProviderSettings,
   updatePaymentGatewayHealthSettings,
 } from "../../api/admin";
 import type {
   DepositClaimResponse,
-  PaymentGatewayDeviceResponse,
   PaymentGatewayExceptionResponse,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
@@ -128,7 +126,13 @@ function useGatewaySearch() {
     next.set("page", "0");
     setParams(next, { replace: true });
   };
-  return { params, update, updatePageSize, updateSort };
+  const clear = (keys: string[]) => {
+    const next = new URLSearchParams(params);
+    keys.forEach((key) => next.delete(key));
+    next.set("page", "0");
+    setParams(next, { replace: true });
+  };
+  return { params, update, updatePageSize, updateSort, clear };
 }
 
 function OverviewPanel() {
@@ -139,24 +143,33 @@ function OverviewPanel() {
     refetchInterval: 30_000,
   });
   const data = overview.data;
+  const generatedAt = data ? Date.parse(data.generatedAt) : Number.NaN;
+  const stale = data && (!Number.isFinite(generatedAt) || Date.now() - generatedAt > 5 * 60_000);
   const metrics = data
     ? [
         ["Registered devices", data.registeredDevices, "devices"],
-        ["Online devices", data.onlineDevices, "devices"],
-        ["Offline devices", data.offlineDevices, "devices"],
-        ["Stale devices", data.staleDevices, "devices"],
+        ["Online devices", data.onlineDevices, "devices?healthStatus=ONLINE"],
+        ["Offline devices", data.offlineDevices, "devices?healthStatus=OFFLINE"],
+        ["Stale devices", data.staleDevices, "devices?healthStatus=STALE"],
         ["Suspended devices", data.suspendedDevices, "devices"],
         ["Revoked devices", data.revokedDevices, "devices"],
         ["Payments received today", data.paymentsReceivedToday, "payments"],
-        ["Matched payments", data.matchedPayments, "payments"],
-        ["Verified payments", data.verifiedPayments, "payments"],
-        ["Automatically approved deposits", data.automaticallyApprovedDeposits, "payments"],
-        ["Pending verification", data.pendingVerification, "payments"],
+        ["Payments matched today", data.paymentsMatchedToday, "payments"],
+        ["Payments verified today", data.paymentsVerifiedToday, "payments"],
+        ["Automatically approved and posted deposits today", data.automaticallyApprovedAndPostedDepositsToday, "payments"],
+        ["Matched payments (all time)", data.matchedPayments, "payments"],
+        ["Verified payments (all time)", data.verifiedPayments, "payments"],
+        ["Automatically approved deposits (all time)", data.automaticallyApprovedDeposits, "payments"],
+        ["Pending verification", data.pendingVerification, "payments?verificationStatus=UNVERIFIED"],
         ["Unmatched payments", data.unmatchedPayments, "unmatched"],
-        ["Equivalent duplicate deliveries", data.duplicatePaymentDeliveries, "payments"],
-        ["Conflicting payment deliveries", data.conflictingPaymentDeliveries, "exceptions"],
+        ["Equivalent duplicate deliveries (all time)", data.duplicatePaymentDeliveries, "payments?duplicateOnly=true"],
+        ["Conflicting payment deliveries (all time)", data.conflictingPaymentDeliveries, "payments?conflictingOnly=true"],
         ["Verification exceptions", data.verificationExceptions, "exceptions"],
-        ["Processing backlog", data.processingBacklog, "payments"],
+        ["Processing backlog", data.processingBacklog, "payments?processingState=PENDING"],
+        ["Scheduled processing retries", data.scheduledProcessingRetries, "payments?processingState=SCHEDULED"],
+        ["Due processing backlog", data.dueProcessingBacklog, "payments?processingState=DUE"],
+        ["Overdue processing backlog", data.overdueProcessingBacklog, "payments?processingState=OVERDUE"],
+        ["Failed payment processing", data.failedProcessingEvents, "payments?processingState=FAILED"],
       ]
     : [];
   return (
@@ -169,6 +182,8 @@ function OverviewPanel() {
       <QueryNotice pending={overview.isPending} error={overview.error} retry={() => void overview.refetch()} />
       {data ? (
         <>
+          {overview.isError ? <Alert severity="warning">{t("Showing the last available gateway metrics; this overview could not be refreshed.")}</Alert>
+            : stale ? <Alert severity="warning">{t("Gateway overview data is stale. Treat all metrics below as unverified until refreshed.")}</Alert> : null}
           <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(190px, 1fr))" gap={1.5}>
             {metrics.map(([label, value, target]) => (
               <Card key={String(label)} variant="outlined" component={RouterLink}
@@ -186,10 +201,16 @@ function OverviewPanel() {
             {t("SMS parsing and matching are operational evidence only. Verification and deposit posting are separate steps.")}
           </Alert>
           <Typography variant="body2" color="text.secondary">
-            {t("Last successful gateway synchronization")}:{" "}
-            {data.lastSuccessfulSynchronizationAt
-              ? formatDeviceDateTime(data.lastSuccessfulSynchronizationAt)
-              : t("No successful synchronization recorded")}
+            {t("Last accepted payment event received")}:{" "}
+            {data.lastAcceptedPaymentEventReceivedAt
+              ? formatDeviceDateTime(data.lastAcceptedPaymentEventReceivedAt)
+              : t("No accepted payment event recorded")}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {t("Last device heartbeat")}:{" "}
+            {data.lastDeviceHeartbeatAt
+              ? formatDeviceDateTime(data.lastDeviceHeartbeatAt)
+              : t("No device heartbeat recorded")}
           </Typography>
         </>
       ) : null}
@@ -199,18 +220,10 @@ function OverviewPanel() {
 
 function DevicePanel() {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [selectedAccount, setSelectedAccount] = useState("");
-  const [deviceName, setDeviceName] = useState("");
-  const [subscriptionIdText, setSubscriptionIdText] = useState("");
-  const [singleSimAuthorized, setSingleSimAuthorized] = useState(true);
-  const [invitation, setInvitation] = useState<Awaited<ReturnType<typeof createPaymentGatewayInvitation>> | null>(null);
-  const [actionDevice, setActionDevice] = useState<PaymentGatewayDeviceResponse | null>(null);
-  const [assignmentDevice, setAssignmentDevice] = useState<PaymentGatewayDeviceResponse | null>(null);
-  const [assignmentReason, setAssignmentReason] = useState("");
-  const [deviceAction, setDeviceAction] = useState<"suspend" | "activate" | "revoke" | null>(null);
-  const [auditDevice, setAuditDevice] = useState<string | null>(null);
+  const { params, update, clear } = useGatewaySearch();
+  const healthStatus = params.get("healthStatus") ?? "";
+  const smsPermission = params.get("smsPermission") ?? "";
+  const deliveryStatus = params.get("delivery") ?? "";
   const accounts = useQuery({
     queryKey: ["deposit-receiving-accounts"],
     queryFn: depositReceivingAccounts,
@@ -219,69 +232,60 @@ function DevicePanel() {
     queryKey: ["payment-gateway-devices"],
     queryFn: paymentGatewayDevices,
   });
-  const audit = useQuery({
-    queryKey: ["payment-gateway-device-audit", auditDevice],
-    queryFn: () => paymentGatewayDeviceAudit(auditDevice ?? ""),
-    enabled: auditDevice !== null,
-  });
-  const createInvitation = useMutation({
-    mutationFn: () => createPaymentGatewayInvitation(
-      deviceName.trim(),
-      Number(selectedAccount),
-      subscriptionIdText.trim() ? Number(subscriptionIdText) : null,
-      singleSimAuthorized,
-    ),
-    onSuccess: (response) => setInvitation(response),
-  });
-  const updateAssignment = useMutation({
-    mutationFn: () => updatePaymentGatewayAssignment(
-      assignmentDevice!.deviceIdentifier,
-      Number(selectedAccount),
-      subscriptionIdText.trim() ? Number(subscriptionIdText) : null,
-      singleSimAuthorized,
-      assignmentReason.trim(),
-    ),
-    onSuccess: async () => {
-      setAssignmentDevice(null);
-      setAssignmentReason("");
-      await client.invalidateQueries({ queryKey: ["payment-gateway-devices"] });
-    },
-  });
-  const updateDevice = useMutation({
-    mutationFn: () => updatePaymentGatewayDevice(actionDevice!.deviceIdentifier, deviceAction!),
-    onSuccess: async () => {
-      setActionDevice(null);
-      setDeviceAction(null);
-      await client.invalidateQueries({ queryKey: ["payment-gateway-devices"] });
-    },
-  });
-  const openAction = (device: PaymentGatewayDeviceResponse, action: "suspend" | "activate" | "revoke") => {
-    setActionDevice(device);
-    setDeviceAction(action);
-  };
-  const closeInvitation = () => {
-    setInviteOpen(false);
-    setInvitation(null);
-    setSelectedAccount("");
-    setDeviceName("");
-    setSubscriptionIdText("");
-    setSingleSimAuthorized(true);
-    createInvitation.reset();
-  };
-  const subscriptionId = subscriptionIdText.trim() ? Number(subscriptionIdText) : null;
-  const validSimAssignment = subscriptionId === null
-    ? singleSimAuthorized
-    : Number.isSafeInteger(subscriptionId) && subscriptionId >= 0 && !singleSimAuthorized;
+  const accountById = new Map((accounts.data ?? []).map((account) => [account.id, account]));
+  const filteredDevices = useMemo(() => (devices.data ?? []).filter((device) => (
+    (!healthStatus || device.healthStatus === healthStatus)
+    && (!smsPermission
+      || (smsPermission === "UNAVAILABLE" && device.smsPermissionAvailable === false)
+      || (smsPermission === "UNKNOWN" && device.smsPermissionAvailable == null)
+      || (smsPermission === "AVAILABLE" && device.smsPermissionAvailable === true))
+    && (!deliveryStatus
+      || (deliveryStatus === "STALLED" && device.paymentUploadStalled)
+      || (deliveryStatus === "UNKNOWN" && !device.lastSuccessfulEventDeliveryAt)
+      || (deliveryStatus === "OBSERVED" && Boolean(device.lastSuccessfulEventDeliveryAt)))
+  )), [devices.data, healthStatus, smsPermission, deliveryStatus]);
 
   return (
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Typography color="text.secondary">{t("Gateway device registration and authorization status.")}</Typography>
-        <Button variant="contained" onClick={() => setInviteOpen(true)}>{t("Generate enrollment invitation")}</Button>
+        <Button component={RouterLink} to="/payment-gateways/devices/new" variant="contained">
+          {t("Register gateway device")}
+        </Button>
+      </Stack>
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+        <FormControl sx={{ minWidth: 180 }}>
+          <InputLabel>{t("Connectivity")}</InputLabel>
+          <Select value={healthStatus} label={t("Connectivity")} onChange={(event) => update("healthStatus", event.target.value)}>
+            <MenuItem value="">{t("All connectivity states")}</MenuItem>
+            {["ONLINE", "OFFLINE", "STALE", "UNKNOWN"].map((state) => (
+              <MenuItem value={state} key={state}>{t(state)}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <FormControl sx={{ minWidth: 190 }}>
+          <InputLabel>{t("SMS permission")}</InputLabel>
+          <Select value={smsPermission} label={t("SMS permission")} onChange={(event) => update("smsPermission", event.target.value)}>
+            <MenuItem value="">{t("All SMS permission states")}</MenuItem>
+            <MenuItem value="UNAVAILABLE">{t("Unavailable")}</MenuItem>
+            <MenuItem value="UNKNOWN">{t("Unknown")}</MenuItem>
+            <MenuItem value="AVAILABLE">{t("Available")}</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl sx={{ minWidth: 190 }}>
+          <InputLabel>{t("Delivery health")}</InputLabel>
+          <Select value={deliveryStatus} label={t("Delivery health")} onChange={(event) => update("delivery", event.target.value)}>
+            <MenuItem value="">{t("All delivery states")}</MenuItem>
+            <MenuItem value="STALLED">{t("Stalled")}</MenuItem>
+            <MenuItem value="UNKNOWN">{t("Unknown")}</MenuItem>
+            <MenuItem value="OBSERVED">{t("Delivery observed")}</MenuItem>
+          </Select>
+        </FormControl>
+        {healthStatus || smsPermission || deliveryStatus ? (
+          <Button onClick={() => clear(["healthStatus", "smsPermission", "delivery"])}>{t("Clear filters")}</Button>
+        ) : null}
       </Stack>
       <QueryNotice pending={devices.isPending} error={devices.error} retry={() => void devices.refetch()} />
-      {createInvitation.error ? <Alert severity="error">{getUserFacingErrorMessage(createInvitation.error) ?? t("Unable to create enrollment invitation.")}</Alert> : null}
-      {updateDevice.error ? <Alert severity="error">{getUserFacingErrorMessage(updateDevice.error) ?? t("Unable to update device status.")}</Alert> : null}
       {devices.data ? (
         <Box sx={{ overflowX: "auto" }}>
           <Table size="small" aria-label={t("Gateway devices")}>
@@ -294,18 +298,29 @@ function DevicePanel() {
               <TableCell>{t("Actions")}</TableCell>
             </TableRow></TableHead>
             <TableBody>
-              {devices.data.map((device) => (
+              {filteredDevices.map((device) => (
                 <TableRow key={device.deviceIdentifier} hover>
                   <TableCell>
-                    <Typography fontWeight={600}>{device.displayName}</Typography>
+                    <Button component={RouterLink} to={`/payment-gateways/devices/${encodeURIComponent(device.deviceIdentifier)}`}
+                      sx={{ p: 0, minWidth: 0, fontWeight: 600, textTransform: "none", justifyContent: "flex-start" }}>
+                      {device.displayName}
+                    </Button>
                     <Typography variant="caption" color="text.secondary">{device.deviceIdentifier}</Typography>
                   </TableCell>
-                  <TableCell>{device.paymentProvider}<Typography display="block" variant="caption">
-                    #{device.receivingBankAccountId} · {t("Assignment")} {device.assignmentVersion}
-                    {device.receivingSubscriptionId == null
-                      ? device.singleSimAuthorized ? ` · ${t("Authorized single-SIM")}` : ""
-                      : ` · ${t("SIM")} ${device.receivingSubscriptionId}`}
-                  </Typography></TableCell>
+                  <TableCell>
+                    {device.paymentProvider}
+                    <Typography display="block" variant="caption">
+                      {device.receivingBankAccountId == null
+                        ? t("No receiving account")
+                        : accountById.get(device.receivingBankAccountId)?.maskedAccountNumber
+                          ?? `#${device.receivingBankAccountId} · ${t("Account details unavailable")}`}
+                    </Typography>
+                    {device.receivingBankAccountId != null && accountById.get(device.receivingBankAccountId)?.accountHolderName
+                      ? <Typography display="block" variant="caption" color="text.secondary">
+                          {accountById.get(device.receivingBankAccountId)?.accountHolderName}
+                        </Typography>
+                      : null}
+                  </TableCell>
                   <TableCell><Chip size="small" label={t(device.deviceStatus)} /></TableCell>
                   <TableCell><Chip size="small" label={t(device.credentialStatus)} /></TableCell>
                   <TableCell><Chip size="small" color={device.healthStatus === "ONLINE" ? "success" : device.healthStatus === "OFFLINE" || device.healthStatus === "REVOKED" ? "error" : "warning"} label={t(device.healthStatus)} /></TableCell>
@@ -317,167 +332,39 @@ function DevicePanel() {
                   </TableCell>
                   <TableCell>{device.pendingEventCount}</TableCell>
                   <TableCell>{device.lastSuccessfulEventDeliveryAt ? formatDeviceDateTime(device.lastSuccessfulEventDeliveryAt) : "—"}</TableCell>
-                  <TableCell>{device.smsPermissionAvailable === false ? <Chip size="small" color="warning" label={t("SMS permission unavailable")} /> : null}
-                    {device.paymentUploadStalled ? <Chip size="small" color="error" label={t("Payment upload stalled")} /> : null}</TableCell>
                   <TableCell>
-                    <Stack direction="row" flexWrap="wrap">
-                      <Button size="small" onClick={() => setAuditDevice(device.deviceIdentifier)}>{t("Audit history")}</Button>
-                      {device.deviceStatus !== "REVOKED" ? (
-                        <Button size="small" onClick={() => {
-                          setAssignmentDevice(device);
-                          setSelectedAccount(String(device.receivingBankAccountId ?? ""));
-                          setSubscriptionIdText(device.receivingSubscriptionId == null ? "" : String(device.receivingSubscriptionId));
-                          setSingleSimAuthorized(device.singleSimAuthorized);
-                          setAssignmentReason("");
-                          updateAssignment.reset();
-                        }}>{t("Change assignment")}</Button>
-                      ) : null}
-                      {device.deviceStatus === "ACTIVE"
-                        ? <Button size="small" color="warning" onClick={() => openAction(device, "suspend")}>{t("Suspend")}</Button>
-                        : device.deviceStatus === "DISABLED"
-                          ? <Button size="small" onClick={() => openAction(device, "activate")}>{t("Activate")}</Button>
-                          : null}
-                      {device.deviceStatus !== "REVOKED"
-                        ? <Button size="small" color="error" onClick={() => openAction(device, "revoke")}>{t("Revoke")}</Button>
-                        : null}
-                    </Stack>
+                    {device.smsPermissionAvailable === false
+                      ? <Chip size="small" color="warning" label={t("SMS permission unavailable")} />
+                      : device.smsPermissionAvailable == null
+                        ? <Chip size="small" label={t("SMS permission unknown")} />
+                        : <Chip size="small" color="success" label={t("SMS permission available")} />}
+                    {device.paymentUploadStalled
+                      ? <Chip size="small" color="error" label={t("Payment upload stalled")} />
+                      : !device.lastSuccessfulEventDeliveryAt
+                        ? <Chip size="small" label={t("Delivery health unknown")} />
+                        : device.pendingEventCount === 0
+                          ? <Chip size="small" color="success" label={t("No pending events")} />
+                          : <Chip size="small" label={t("Delivery observed; events pending")} />}
+                  </TableCell>
+                  <TableCell>
+                    <Button component={RouterLink} size="small"
+                      to={`/payment-gateways/devices/${encodeURIComponent(device.deviceIdentifier)}`}>
+                      {t("View details")}
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
-              {devices.data.length === 0 ? <TableRow><TableCell colSpan={10} align="center">{t("No gateway devices registered.")}</TableCell></TableRow> : null}
+              {filteredDevices.length === 0 ? <TableRow><TableCell colSpan={11} align="center">
+                {devices.data.length === 0 ? t("No gateway devices registered.") : t("No gateway devices match these filters.")}
+              </TableCell></TableRow> : null}
             </TableBody>
           </Table>
         </Box>
       ) : null}
+      {accounts.isError ? <Alert severity="warning">{t("Receiving account details could not be loaded.")}</Alert> : null}
       <Alert severity="info">
         {t("Credential rotation is initiated by the enrolled device. Admins cannot retrieve device secrets.")}
       </Alert>
-      <Dialog open={inviteOpen} onClose={closeInvitation} fullWidth maxWidth="sm">
-        <DialogTitle>{invitation ? t("One-time enrollment invitation") : t("Register a gateway device")}</DialogTitle>
-        <DialogContent>
-          {invitation ? (
-            <Stack spacing={1.5} sx={{ pt: 1 }}>
-              <Alert severity="warning">{t("Copy this enrollment token now. It is shown only once and expires at {{time}}.", { time: formatDeviceDateTime(invitation.expiresAt) })}</Alert>
-              <Typography>{t("Device name")}: {invitation.displayName}</Typography>
-              <TextField label={t("Enrollment token")} value={invitation.enrollmentToken} multiline minRows={2} fullWidth InputProps={{ readOnly: true }} />
-              <Button onClick={() => void navigator.clipboard?.writeText(invitation.enrollmentToken)}>{t("Copy token")}</Button>
-            </Stack>
-          ) : (
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              <Typography>{t("Provider")}: Telebirr</Typography>
-              <TextField label={t("Device name")} value={deviceName} onChange={(event) => setDeviceName(event.target.value)} required inputProps={{ maxLength: 120 }} />
-              <FormControl fullWidth>
-                <InputLabel>{t("Receiving account")}</InputLabel>
-                <Select value={selectedAccount} label={t("Receiving account")} onChange={(event) => setSelectedAccount(event.target.value)}>
-                  {(accounts.data ?? []).filter((account) => account.active && account.playerDepositsEnabled).map((account) => (
-                    <MenuItem key={account.id} value={String(account.id)}>
-                      {account.bankName} · {account.accountHolderName} · {account.maskedAccountNumber}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <TextField
-                label={t("Receiving SIM subscription ID")}
-                type="number"
-                value={subscriptionIdText}
-                onChange={(event) => {
-                  setSubscriptionIdText(event.target.value);
-                  if (event.target.value.trim()) setSingleSimAuthorized(false);
-                }}
-                inputProps={{ min: 0, step: 1 }}
-                helperText={t("Leave blank only when the authorized device has one SIM.")}
-              />
-              <FormControlLabel
-                control={<Checkbox checked={singleSimAuthorized} onChange={(event) => setSingleSimAuthorized(event.target.checked)} />}
-                label={t("Explicitly authorize single-SIM routing")}
-              />
-              {accounts.isError ? <Alert severity="error">{getUserFacingErrorMessage(accounts.error) ?? t("Unable to load receiving accounts.")}</Alert> : null}
-              {accounts.data?.length === 0 ? <Alert severity="info">{t("No receiving accounts are available for gateway assignment.")}</Alert> : null}
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={closeInvitation}>{invitation ? t("Close") : t("Cancel")}</Button>
-          {!invitation ? <Button variant="contained" disabled={!selectedAccount || !deviceName.trim() || !validSimAssignment || createInvitation.isPending} onClick={() => createInvitation.mutate()}>
-            {createInvitation.isPending ? t("Creating...") : t("Generate invitation")}
-          </Button> : null}
-        </DialogActions>
-      </Dialog>
-      <Dialog open={assignmentDevice !== null} onClose={() => setAssignmentDevice(null)} fullWidth maxWidth="sm">
-        <DialogTitle>{t("Change receiving assignment")}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            <Typography>{assignmentDevice?.displayName}</Typography>
-            <FormControl fullWidth>
-              <InputLabel>{t("Receiving account")}</InputLabel>
-              <Select value={selectedAccount} label={t("Receiving account")} onChange={(event) => setSelectedAccount(event.target.value)}>
-                {(accounts.data ?? []).filter((account) => account.active && account.playerDepositsEnabled).map((account) => (
-                  <MenuItem key={account.id} value={String(account.id)}>
-                    {account.bankName} · {account.accountHolderName} · {account.maskedAccountNumber}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              label={t("Receiving SIM subscription ID")}
-              type="number"
-              value={subscriptionIdText}
-              onChange={(event) => {
-                setSubscriptionIdText(event.target.value);
-                if (event.target.value.trim()) setSingleSimAuthorized(false);
-              }}
-              inputProps={{ min: 0, step: 1 }}
-              helperText={t("Leave blank only when the authorized device has one SIM.")}
-            />
-            <FormControlLabel
-              control={<Checkbox checked={singleSimAuthorized} onChange={(event) => setSingleSimAuthorized(event.target.checked)} />}
-              label={t("Explicitly authorize single-SIM routing")}
-            />
-            <TextField label={t("Reason for assignment change")} value={assignmentReason}
-              onChange={(event) => setAssignmentReason(event.target.value)} required multiline inputProps={{ maxLength: 500 }} />
-            {updateAssignment.error ? <Alert severity="error">
-              {getUserFacingErrorMessage(updateAssignment.error) ?? t("Unable to update receiving assignment.")}
-            </Alert> : null}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAssignmentDevice(null)}>{t("Cancel")}</Button>
-          <Button variant="contained" disabled={!selectedAccount || !validSimAssignment || !assignmentReason.trim() || updateAssignment.isPending}
-            onClick={() => updateAssignment.mutate()}>
-            {updateAssignment.isPending ? t("Saving...") : t("Save assignment")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog open={actionDevice !== null} onClose={() => { setActionDevice(null); setDeviceAction(null); }}>
-        <DialogTitle>{deviceAction ? t(`${deviceAction[0].toUpperCase()}${deviceAction.slice(1)} device?`) : ""}</DialogTitle>
-        <DialogContent>
-          <Typography>{t("This changes gateway authorization for {{device}}.", { device: actionDevice?.displayName ?? "" })}</Typography>
-          {deviceAction === "revoke" ? <Alert severity="warning" sx={{ mt: 2 }}>{t("Revocation permanently disables this credential. A new enrollment is required to reconnect.")}</Alert> : null}
-          {updateDevice.error ? <Alert severity="error" sx={{ mt: 2 }}>{getUserFacingErrorMessage(updateDevice.error) ?? t("Unable to update device status.")}</Alert> : null}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => { setActionDevice(null); setDeviceAction(null); }}>{t("Cancel")}</Button>
-          <Button color={deviceAction === "revoke" ? "error" : "primary"} onClick={() => updateDevice.mutate()} disabled={updateDevice.isPending}>
-            {updateDevice.isPending ? t("Saving...") : t("Confirm")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog open={auditDevice !== null} onClose={() => setAuditDevice(null)} fullWidth maxWidth="md">
-        <DialogTitle>{t("Device audit history")}</DialogTitle>
-        <DialogContent>
-          <QueryNotice pending={audit.isPending} error={audit.error} retry={() => void audit.refetch()} />
-          {audit.data ? <Table size="small"><TableHead><TableRow>
-            <TableCell>{t("Action")}</TableCell><TableCell>{t("Actor")}</TableCell><TableCell>{t("Time")}</TableCell>
-          </TableRow></TableHead><TableBody>
-            {audit.data.map((item) => <TableRow key={item.id}>
-              <TableCell>{t(item.action)}</TableCell><TableCell>{item.actorUserId == null ? t("System") : `Admin #${item.actorUserId}`}</TableCell>
-              <TableCell>{formatDeviceDateTime(item.occurredAt)}</TableCell>
-            </TableRow>)}
-            {audit.data.length === 0 ? <TableRow><TableCell colSpan={3}>{t("No device audit events recorded.")}</TableCell></TableRow> : null}
-          </TableBody></Table> : null}
-        </DialogContent>
-        <DialogActions><Button onClick={() => setAuditDevice(null)}>{t("Close")}</Button></DialogActions>
-      </Dialog>
     </Stack>
   );
 }
@@ -486,13 +373,26 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
   const client = useQueryClient();
+  const providers = useQuery({
+    queryKey: ["payment-gateway-providers"],
+    queryFn: paymentGatewayProviders,
+  });
   const { params, update, updatePageSize, updateSort } = useGatewaySearch();
   const page = Math.max(0, Number(params.get("page") ?? 0));
   const size = Math.min(100, Math.max(10, Number(params.get("size") ?? 20)));
   const query = params.get("query") ?? "";
+  const receivingAccountIdValue = params.get("receivingAccountId") ?? "";
+  const receivingAccountId = /^\d+$/.test(receivingAccountIdValue) ? Number(receivingAccountIdValue) : undefined;
+  const deviceIdentifier = params.get("deviceIdentifier") ?? "";
   const matchingStatus = unmatchedOnly ? "UNMATCHED" : params.get("matchingStatus") ?? "";
   const verificationStatus = params.get("verificationStatus") ?? "";
   const parsingStatus = params.get("parsingStatus") ?? "";
+  const processingStateValue = params.get("processingState") ?? "";
+  const processingStates = ["PENDING", "SCHEDULED", "DUE", "OVERDUE", "FAILED", "COMPLETED"] as const;
+  const processingState = processingStates.includes(processingStateValue as typeof processingStates[number])
+    ? processingStateValue as typeof processingStates[number] : "";
+  const duplicateOnly = params.get("duplicateOnly") === "true";
+  const conflictingOnly = params.get("conflictingOnly") === "true";
   const provider = params.get("provider") ?? "";
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
@@ -501,15 +401,20 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
   const calendarPreference = currentCalendarPreference();
   const events = useQuery({
     queryKey: [
-      "payment-gateway-events", query, provider, matchingStatus, verificationStatus,
-      parsingStatus, from, to, page, size, sort, direction,
+      "payment-gateway-events", query, provider, receivingAccountId, deviceIdentifier, matchingStatus, verificationStatus,
+      parsingStatus, processingState, duplicateOnly, conflictingOnly, from, to, page, size, sort, direction,
     ],
     queryFn: () => paymentGatewayEvents({
       query: query || undefined,
       provider: provider || undefined,
+      receivingAccountId,
+      deviceIdentifier: deviceIdentifier || undefined,
       matchingStatus: matchingStatus || undefined,
       verificationStatus: verificationStatus || undefined,
       parsingStatus: parsingStatus || undefined,
+      processingState: processingState || undefined,
+      duplicateOnly,
+      conflictingOnly,
       from: from || undefined,
       to: to || undefined,
       page,
@@ -531,13 +436,18 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
   const eventRows = events.data?.content ?? [];
   return (
     <Stack spacing={2}>
+      {receivingAccountId ? <Alert severity="info" action={
+        <Button color="inherit" onClick={() => update("receivingAccountId", "")}>{t("Clear")}</Button>
+      }>{t("Receiving account #{{id}}", { id: receivingAccountId })}</Alert> : null}
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
         <TextField label={t("Search reference, event or deposit")} value={query} onChange={(event) => update("query", event.target.value)} fullWidth />
         <FormControl sx={{ minWidth: 150 }}>
           <InputLabel>{t("Provider")}</InputLabel>
           <Select value={provider} label={t("Provider")} onChange={(event) => update("provider", event.target.value)}>
             <MenuItem value="">{t("All providers")}</MenuItem>
-            <MenuItem value="TELEBIRR">Telebirr</MenuItem>
+            {(providers.data ?? []).map((item) => (
+              <MenuItem key={item.providerCode} value={item.providerCode}>{item.displayName}</MenuItem>
+            ))}
           </Select>
         </FormControl>
         {!unmatchedOnly ? <FormControl sx={{ minWidth: 180 }}>
@@ -561,6 +471,21 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
             {["RECEIVED", "PARSED", "FAILED", "UNKNOWN"].map((item) => <MenuItem key={item} value={item}>{t(item)}</MenuItem>)}
           </Select>
         </FormControl>
+        <FormControl sx={{ minWidth: 190 }}>
+          <InputLabel>{t("Matching processing")}</InputLabel>
+          <Select value={processingState} label={t("Matching processing")} onChange={(event) => update("processingState", event.target.value)}>
+            <MenuItem value="">{t("All processing states")}</MenuItem>
+            {processingStates.map((state) => <MenuItem value={state} key={state}>{t(state)}</MenuItem>)}
+          </Select>
+        </FormControl>
+        <FormControlLabel
+          control={<Checkbox checked={duplicateOnly} onChange={(event) => update("duplicateOnly", event.target.checked ? "true" : "")} />}
+          label={t("Equivalent duplicate deliveries")}
+        />
+        <FormControlLabel
+          control={<Checkbox checked={conflictingOnly} onChange={(event) => update("conflictingOnly", event.target.checked ? "true" : "")} />}
+          label={t("Conflicting deliveries")}
+        />
         {calendarPreference === "ETHIOPIAN" ? (
           <>
             <EthiopianDatePicker
@@ -584,6 +509,11 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
         )}
         <Button onClick={() => void events.refetch()} disabled={events.isFetching}>{events.isFetching ? t("Refreshing") : t("Refresh")}</Button>
       </Stack>
+      {deviceIdentifier ? (
+        <Alert severity="info" action={<Button onClick={() => update("deviceIdentifier", "")}>{t("Clear device filter")}</Button>}>
+          {t("Showing payment events for device {{deviceIdentifier}}.", { deviceIdentifier })}
+        </Alert>
+      ) : null}
       <Typography variant="caption" color="text.secondary">
         {t(calendarPreference === "ETHIOPIAN"
           ? "Date filters use Ethiopian calendar days and convert to Gregorian UTC for search."
@@ -613,6 +543,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
               </TableCell>
               <TableCell>{t("Gateway device")}</TableCell><TableCell>{t("Matching")}</TableCell>
               <TableCell>{t("Verification")}</TableCell><TableCell>{t("Deposit / posting")}</TableCell>
+              <TableCell>{t("Processing / delivery evidence")}</TableCell>
               {unmatchedOnly ? <TableCell>{t("Actions")}</TableCell> : null}
             </TableRow></TableHead>
             <TableBody>
@@ -648,9 +579,20 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                     {item.depositStatus ? `${t("Posting")}: ${t(item.depositStatus)}` : `${t("Settlement")}: ${t(item.settlementStatus)}`}
                   </Typography>
                 </TableCell>
+                <TableCell>
+                  {item.matchingProcessingStatus
+                    ? <Chip size="small" label={t(item.matchingProcessingStatus)} />
+                    : <Typography variant="caption" color="text.secondary">{t("No matching work item")}</Typography>}
+                  {item.duplicateDeliveryCount > 0 ? (
+                    <Chip size="small" color="info" label={t("Equivalent duplicates: {{count}}", { count: item.duplicateDeliveryCount })} />
+                  ) : null}
+                  {item.conflictingDeliveryCount > 0 ? (
+                    <Chip size="small" color="warning" label={t("Conflicts: {{count}}", { count: item.conflictingDeliveryCount })} />
+                  ) : null}
+                </TableCell>
                 {unmatchedOnly ? <TableCell><Button size="small" onClick={() => retryMatching.mutate(item.id)} disabled={retryMatching.isPending}>{t("Retry matching")}</Button></TableCell> : null}
               </TableRow>)}
-              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly ? 12 : 11} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
+              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly ? 13 : 12} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
             </TableBody>
           </Table>
         </Box>
@@ -769,7 +711,56 @@ function ExceptionsPanel() {
   );
 }
 
-function ReconciliationPanel() {
+function OperationalAlertsPanel() {
+  const { t } = useTranslation();
+  const alerts = useQuery({
+    queryKey: ["payment-gateway-operational-alerts"],
+    queryFn: paymentGatewayOperationalAlerts,
+    refetchInterval: 30_000,
+  });
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Typography color="text.secondary">{t("Open operational alerts generated by gateway monitoring.")}</Typography>
+        <Button component={RouterLink} to="/payment-gateways/exceptions">{t("View verification exceptions")}</Button>
+      </Stack>
+      <QueryNotice pending={alerts.isPending} error={alerts.error} retry={() => void alerts.refetch()} />
+      {alerts.data ? (
+        <Box sx={{ overflowX: "auto" }}>
+          <Table size="small" aria-label={t("Gateway operational alerts")}>
+            <TableHead><TableRow>
+              <TableCell>{t("Alert")}</TableCell><TableCell>{t("Device")}</TableCell>
+              <TableCell>{t("Status")}</TableCell><TableCell>{t("Occurrences")}</TableCell>
+              <TableCell>{t("First observed")}</TableCell><TableCell>{t("Last observed")}</TableCell>
+            </TableRow></TableHead>
+            <TableBody>
+              {alerts.data.map((alert) => (
+                <TableRow key={alert.id}>
+                  <TableCell>{t(alert.alertType)}</TableCell>
+                  <TableCell>{alert.deviceIdentifier
+                    ? <Button component={RouterLink} size="small"
+                        to={`/payment-gateways/devices/${encodeURIComponent(alert.deviceIdentifier)}`}>
+                        {alert.deviceIdentifier}
+                      </Button>
+                    : t("Not device-specific")}</TableCell>
+                  <TableCell><Chip size="small" color={alert.status === "OPEN" ? "warning" : "default"} label={t(alert.status)} /></TableCell>
+                  <TableCell>{alert.occurrenceCount.toLocaleString()}</TableCell>
+                  <TableCell>{formatDeviceDateTime(alert.firstSeenAt)}</TableCell>
+                  <TableCell>{formatDeviceDateTime(alert.lastSeenAt)}</TableCell>
+                </TableRow>
+              ))}
+              {alerts.data.length === 0 ? (
+                <TableRow><TableCell colSpan={6} align="center">{t("No open gateway operational alerts.")}</TableCell></TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+        </Box>
+      ) : null}
+    </Stack>
+  );
+}
+
+function DepositReviewPanel() {
   const { t } = useTranslation();
   const { params, update, updatePageSize } = useGatewaySearch();
   const page = Math.max(0, Number(params.get("page") ?? 0));
@@ -827,6 +818,153 @@ function ReconciliationPanel() {
   );
 }
 
+function DailyGatewayReconciliationPanel() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { params, update } = useGatewaySearch();
+  const businessDate = params.get("date") ?? "";
+  const calendarPreference = currentCalendarPreference();
+  const report = useQuery({
+    queryKey: ["payment-gateway-daily-reconciliation", businessDate],
+    queryFn: () => paymentGatewayDailyReconciliation(businessDate || undefined, "Africa/Addis_Ababa"),
+  });
+  const run = useMutation({
+    mutationFn: () => runPaymentGatewayDailyReconciliation(businessDate || undefined),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["payment-gateway-daily-reconciliation", businessDate] });
+    },
+  });
+  const data = report.data;
+  const formatAmount = useAdminCurrencyFormatter();
+  const statusColor = data?.status === "RECONCILED" ? "success"
+    : data?.status === "DISCREPANCIES" ? "error" : "warning";
+  const datePicker = calendarPreference === "ETHIOPIAN" ? (
+    <EthiopianDatePicker
+      label={t("Business date")}
+      value={businessDate ? formatEthiopianDateInput(`${businessDate}T12:00:00Z`) : ""}
+      onChange={(value) => update("date", ethiopianDateInputToGregorianDate(value) ?? "")}
+      clearable
+    />
+  ) : (
+    <TextField
+      label={t("Business date")}
+      type="date"
+      value={businessDate}
+      onChange={(event) => update("date", event.target.value)}
+      slotProps={{ inputLabel: { shrink: true } }}
+    />
+  );
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info">
+        {t("This report uses Africa/Addis_Ababa business-day boundaries. Provider statement coverage retains its source intervals; insufficient coverage is not treated as reconciliation.")}
+      </Alert>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+        {datePicker}
+        <Button onClick={() => void report.refetch()} disabled={report.isFetching}>{t("Refresh report")}</Button>
+        <Button variant="contained" onClick={() => run.mutate()} disabled={run.isPending}>
+          {run.isPending ? t("Running...") : t("Run daily reconciliation")}
+        </Button>
+      </Stack>
+      <QueryNotice pending={report.isPending} error={report.error} retry={() => void report.refetch()} />
+      {run.error ? <Alert severity="error">{getUserFacingErrorMessage(run.error) ?? t("Unable to run daily reconciliation.")}</Alert> : null}
+      {data ? (
+        <>
+          <Alert severity={statusColor}>
+            {data.status === "RECONCILED"
+              ? t("The selected business date reconciled with the available required evidence.")
+              : data.status === "DISCREPANCIES"
+                ? t("Financial discrepancies were detected. This report does not authorize or change a deposit credit.")
+                : t("Provider statement coverage is insufficient for a complete reconciliation.")}
+          </Alert>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip color={statusColor} label={t(data.status)} />
+            <Typography variant="body2" color="text.secondary">
+              {t("Business date")}: {data.businessDate} · {data.businessTimezone}
+            </Typography>
+            {data.generatedAt ? (
+              <Typography variant="body2" color="text.secondary">
+                {t("Generated")}: {formatDeviceDateTime(data.generatedAt)}
+              </Typography>
+            ) : null}
+          </Stack>
+          <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap={1.5}>
+            {[
+              ["Provider evidence", data.providerEvidenceCount],
+              ["Gateway events", data.gatewayEventCount],
+              ["Matched deposits", data.matchedDepositCount],
+              ["Verified deposits", data.verifiedDepositCount],
+              ["Wallet credits", data.walletCreditCount],
+              ["Ledger entries", data.ledgerEntryCount],
+              ["Open exceptions", data.openExceptionCount],
+            ].map(([label, count]) => (
+              <Card key={String(label)} variant="outlined"><CardContent>
+                <Typography variant="body2" color="text.secondary">{t(String(label))}</Typography>
+                <Typography variant="h5" fontWeight={700}>{Number(count).toLocaleString()}</Typography>
+              </CardContent></Card>
+            ))}
+          </Box>
+          <Box sx={{ overflowX: "auto" }}>
+            <Table size="small" aria-label={t("Daily reconciliation amounts")}>
+              <TableHead><TableRow>
+                <TableCell>{t("Evidence stage")}</TableCell><TableCell align="right">{t("Amount")}</TableCell>
+              </TableRow></TableHead>
+              <TableBody>
+                {[
+                  [t("Provider evidence"), data.providerAmount],
+                  [t("Gateway events"), data.gatewayAmount],
+                  [t("Verified deposits"), data.verifiedAmount],
+                  [t("Wallet credits"), data.walletCreditAmount],
+                  [t("Financial ledger"), data.ledgerAmount],
+                ].map(([label, amount]) => (
+                  <TableRow key={String(label)}>
+                    <TableCell>{label}</TableCell>
+                    <TableCell align="right">{formatAmount(amount, "ETB")}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+          {data.findings.length > 0 ? (
+            <Box sx={{ overflowX: "auto" }}>
+              <Table size="small" aria-label={t("Reconciliation findings")}>
+                <TableHead><TableRow>
+                  <TableCell>{t("Finding")}</TableCell><TableCell align="right">{t("Records")}</TableCell>
+                  <TableCell align="right">{t("Amount")}</TableCell>
+                </TableRow></TableHead>
+                <TableBody>{data.findings.map((finding) => (
+                  <TableRow key={finding.code}>
+                    <TableCell>{t(finding.code)}</TableCell>
+                    <TableCell align="right">{finding.recordCount.toLocaleString()}</TableCell>
+                    <TableCell align="right">{formatAmount(finding.amount, "ETB")}</TableCell>
+                  </TableRow>
+                ))}</TableBody>
+              </Table>
+            </Box>
+          ) : <Alert severity="success">{t("No reconciliation findings were recorded for this report.")}</Alert>}
+        </>
+      ) : null}
+    </Stack>
+  );
+}
+
+function ReconciliationPanel() {
+  const { params, update } = useGatewaySearch();
+  const { t } = useTranslation();
+  const reportView = params.get("view") === "daily-report";
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Button variant={reportView ? "outlined" : "contained"}
+          onClick={() => update("view", "deposit-review")}>{t("Deposit review queue")}</Button>
+        <Button variant={reportView ? "contained" : "outlined"}
+          onClick={() => update("view", "daily-report")}>{t("Gateway daily reconciliation")}</Button>
+      </Stack>
+      {reportView ? <DailyGatewayReconciliationPanel /> : <DepositReviewPanel />}
+    </Stack>
+  );
+}
+
 function SettingsPanel() {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -847,6 +985,10 @@ function SettingsPanel() {
   const provider = useQuery({
     queryKey: ["payment-gateway-provider-settings"],
     queryFn: paymentGatewayProviderSettings,
+  });
+  const catalog = useQuery({
+    queryKey: ["payment-gateway-providers"],
+    queryFn: paymentGatewayProviders,
   });
   const health = useQuery({ queryKey: ["payment-gateway-health-settings"], queryFn: paymentGatewayHealthSettings });
   const schedules = useQuery({ queryKey: ["scheduled-processes"], queryFn: scheduledProcesses });
@@ -1017,6 +1159,25 @@ function SettingsPanel() {
       {control.data ? <>
         <Card variant="outlined"><CardContent>
           <Stack spacing={1.5}>
+            <Typography variant="h6">{t("Payment provider catalog")}</Typography>
+            {catalog.isPending ? <QueryNotice pending error={null} retry={() => void catalog.refetch()} /> : null}
+            {catalog.isError ? <QueryNotice pending={false} error={catalog.error} retry={() => void catalog.refetch()} /> : null}
+            {catalog.data?.map((entry) => (
+              <Box key={entry.providerCode} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}>
+                <Typography variant="subtitle1">{entry.displayName} · {entry.providerCode}</Typography>
+                <Typography variant="body2">{t("Currency")}: {entry.currency}</Typography>
+                <Typography variant="body2">{t("Gateway enrollment")}: {entry.gatewayEnrollmentSupported ? t("Implemented") : t("Unavailable")}</Typography>
+                <Typography variant="body2">{t("Event ingestion")}: {entry.eventIngestionSupported ? t("Implemented") : t("Unavailable")}</Typography>
+                <Typography variant="body2">{t("Player deposits")}: {entry.playerDepositSupported ? t("Implemented") : t("Unavailable")}</Typography>
+                <Typography variant="body2">{t("Provider configuration")}: {entry.settingsEnabled ? t("Enabled") : t("Disabled")}</Typography>
+                <Typography variant="body2">{t("Eligible receiving accounts")}: {entry.eligibleReceivingAccountCount}</Typography>
+                <Typography variant="body2">{t("Selectable for gateway enrollment")}: {entry.selectableForGatewayEnrollment ? t("Yes") : t("No")}</Typography>
+              </Box>
+            ))}
+          </Stack>
+        </CardContent></Card>
+        <Card variant="outlined"><CardContent>
+          <Stack spacing={1.5}>
             <Typography variant="h6">{t("Emergency automatic approval pause")}</Typography>
             <Alert severity={control.data.paused ? "warning" : "success"}>
               {control.data.paused ? t("Automatic approval is paused.") : t("Automatic approval is not paused.")}
@@ -1114,12 +1275,15 @@ function SettingsPanel() {
 export function PaymentGatewayManagementPage() {
   const { t } = useTranslation();
   const section = useGatewaySection();
-  const pageTitle = paymentGatewaySections.find((item) => item.value === section)?.label ?? "Overview";
+  const { search } = useLocation();
+  const alertView = section === "exceptions" && new URLSearchParams(search).get("view") === "alerts";
+  const pageTitle = alertView ? "Gateway Operational Alerts"
+    : paymentGatewaySections.find((item) => item.value === section)?.label ?? "Overview";
   const panel = section === "overview" ? <OverviewPanel />
     : section === "devices" ? <DevicePanel />
       : section === "payments" ? <PaymentEventsPanel />
         : section === "unmatched" ? <PaymentEventsPanel unmatchedOnly />
-          : section === "exceptions" ? <ExceptionsPanel />
+          : section === "exceptions" ? alertView ? <OperationalAlertsPanel /> : <ExceptionsPanel />
             : section === "reconciliation" ? <ReconciliationPanel />
               : <SettingsPanel />;
   return (

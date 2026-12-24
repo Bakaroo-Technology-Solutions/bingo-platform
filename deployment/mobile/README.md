@@ -29,9 +29,11 @@ launch profile (`10.0.2.2`) or `Bingo Player — iOS simulator` profile
 physical phones.
 
 Android installs target every authorized connected emulator and physical
-device. Physical iPhones must be discoverable by Flutter and require signing,
-device trust, and Developer Mode. Local Android and iOS simulator builds use
-**debug** mode; physical iOS uses **profile** mode with the local-development
+device. The local Android app uses the separate package ID
+`com.bakaroo.bingo_app.local`, so its debug signing key cannot block installation
+beside a production-signed app. Physical iPhones must be discoverable by Flutter
+and require signing, device trust, and Developer Mode. Local Android and iOS
+simulator builds use **debug** mode; physical iOS uses **profile** mode with the local-development
 flag so it can launch from the home screen. Hosted `test` and `prod` builds
 retain their release mode and configured URLs. The Admin frontend stays on
 loopback port 3000, and MySQL stays on host port 3307. To restrict the backend

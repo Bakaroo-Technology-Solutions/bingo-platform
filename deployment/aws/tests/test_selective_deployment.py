@@ -515,6 +515,13 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotIn('ADMIN_BOOTSTRAP_APPROVAL', backend_deployment)
         self.assertIn("settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
 
+    def test_local_launcher_reads_database_credentials_from_config(self):
+        launcher = (ROOT / 'deployment/deploy-local.sh').read_text()
+        self.assertIn('--spring.config.import=file:.env[.properties]', launcher)
+        self.assertIn('localhost:3307/bingotest', launcher)
+        self.assertNotIn('--spring.datasource.username=', launcher)
+        self.assertNotIn('--spring.datasource.password=', launcher)
+
 
 class PinnedSshHostKeyTest(unittest.TestCase):
     @classmethod

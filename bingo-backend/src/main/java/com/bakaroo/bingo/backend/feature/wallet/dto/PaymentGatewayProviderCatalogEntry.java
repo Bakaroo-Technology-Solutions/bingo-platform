@@ -1,0 +1,32 @@
+package com.bakaroo.bingo.backend.feature.wallet.dto;
+
+public record PaymentGatewayProviderCatalogEntry(
+        String providerCode,
+        String displayName,
+        String description,
+        String integrationStatus,
+        boolean administrativelyEnabled,
+        String currency,
+        java.util.List<String> supportedCurrencies,
+        java.util.List<String> supportedIntegrationMethods,
+        boolean gatewayEnrollmentSupported,
+        boolean eventIngestionSupported,
+        boolean playerDepositSupported,
+        boolean smsParsingSupported,
+        boolean paymentMatchingSupported,
+        boolean trustedVerificationSupported,
+        boolean automaticApprovalEligible,
+        boolean reconciliationSupported,
+        boolean depositsAvailable,
+        boolean withdrawalsAvailable,
+        String verificationAvailability,
+        String operationalHealth,
+        boolean settingsEnabled,
+        int eligibleReceivingAccountCount,
+        int registeredDeviceCount,
+        boolean selectableForGatewayEnrollment,
+        int configurationVersion,
+        Long updatedByUserId,
+        java.time.Instant createdAt,
+        java.time.Instant updatedAt) {
+}

@@ -16,7 +16,16 @@ data class PaymentEvent(
 
 @Dao
 interface PaymentEventDao {
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(event: PaymentEvent): Long
+    @Query("SELECT EXISTS(SELECT 1 FROM payment_events WHERE fingerprint = :fingerprint)")
+    suspend fun hasFingerprint(fingerprint: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfNewPrimaryKey(event: PaymentEvent): Long
+
+    @Transaction
+    suspend fun insert(event: PaymentEvent): Long =
+        if (hasFingerprint(event.fingerprint)) -1L else insertIfNewPrimaryKey(event)
+
     @Query("SELECT * FROM payment_events WHERE status IN ('QUEUED','RETRYING') ORDER BY receivedAtUtc LIMIT :limit") suspend fun queued(limit: Int): List<PaymentEvent>
     @Query("SELECT * FROM payment_events ORDER BY receivedAtUtc DESC LIMIT :limit") suspend fun recent(limit: Int): List<PaymentEvent>
     @Query("UPDATE payment_events SET status='DELIVERED', deliveredAtUtc=:at, lastErrorCode=NULL WHERE eventId=:id") suspend fun delivered(id: String, at: Long)

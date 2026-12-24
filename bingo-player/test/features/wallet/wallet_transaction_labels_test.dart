@@ -65,7 +65,14 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, claim('COMPLETION_PENDING')),
-          localizations.depositStatusVerificationInProgress,
+          localizations.depositStatusAwaitingFinalApproval,
+        );
+        expect(
+          depositClaimStatusDescription(
+            localizations,
+            claim('COMPLETION_PENDING'),
+          ),
+          localizations.depositStatusAwaitingFinalApprovalDescription,
         );
         expect(
           depositClaimStatusLabel(localizations, claim('APPROVED')),

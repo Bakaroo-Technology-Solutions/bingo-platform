@@ -31,7 +31,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
             select d from DepositClaim d
             where (:status is null or d.status = :status)
                 and (:search is null
-                    or lower(d.normalizedTelebirrReference) like concat('%', :search, '%')
+                    or lower(d.normalizedPaymentReference) like concat('%', :search, '%')
                     or lower(d.approvalPaymentReference) like concat('%', :search, '%')
                     or lower(d.operationId) like concat('%', :search, '%')
                     or lower(d.player.displayName) like concat('%', :search, '%')
@@ -47,7 +47,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
             where d.status not in (com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus.APPROVED,
                                    com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus.REJECTED)
                 and (:search is null
-                    or lower(d.normalizedTelebirrReference) like concat('%', :search, '%')
+                    or lower(d.normalizedPaymentReference) like concat('%', :search, '%')
                     or lower(d.approvalPaymentReference) like concat('%', :search, '%')
                     or lower(d.operationId) like concat('%', :search, '%')
                     or lower(d.player.displayName) like concat('%', :search, '%')
@@ -60,7 +60,8 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
 
     boolean existsByNormalizedTelebirrReference(String normalizedTelebirrReference);
 
-    Optional<DepositClaim> findByNormalizedTelebirrReference(String normalizedTelebirrReference);
+    Optional<DepositClaim> findByPaymentProviderAndNormalizedPaymentReference(
+            String paymentProvider, String normalizedPaymentReference);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from DepositClaim d where d.id = :id")
@@ -76,7 +77,7 @@ public interface DepositClaimRepository extends JpaRepository<DepositClaim, Long
             where d.submittedAt >= :from and d.submittedAt < :to
                 and (:status is null or d.status = :status)
                 and (:query is null
-                    or lower(d.normalizedTelebirrReference) like concat('%', :query, '%')
+                    or lower(d.normalizedPaymentReference) like concat('%', :query, '%')
                     or lower(d.approvalPaymentReference) like concat('%', :query, '%')
                     or lower(d.operationId) like concat('%', :query, '%')
                     or lower(d.player.displayName) like concat('%', :query, '%')

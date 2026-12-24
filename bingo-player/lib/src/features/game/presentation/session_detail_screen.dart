@@ -156,9 +156,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     if (claim.serverValidationPassed) return;
     final localizations = AppLocalizations.of(context)!;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(_claimValidationMessage(claim, localizations)),
-      ),
+      SnackBar(content: Text(_claimValidationMessage(claim, localizations))),
     );
   }
 
@@ -845,8 +843,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                           purchasesEnabled: purchasesEnabled,
                           compactExpanded: _pregameSummaryExpanded,
                           onToggleCompact: () => setState(() {
-                            _pregameSummaryExpanded =
-                                !_pregameSummaryExpanded;
+                            _pregameSummaryExpanded = !_pregameSummaryExpanded;
                           }),
                         ),
                       if (!isPreGame)
@@ -1490,7 +1487,7 @@ class _GameSettingsSheet extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 16),
-          Text(strings.ticketGridColumns),
+          Text(strings.ticketsPerRow),
           SegmentedButton<int>(
             key: const ValueKey('ticket-grid-columns-setting'),
             segments: const [
@@ -2081,81 +2078,80 @@ class _SessionSummaryCard extends ConsumerWidget {
               ],
             ),
             if (compactExpanded) ...[
-            const SizedBox(height: 18),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        localizations.maxPrizeLabel,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          localizations.maxPrizeLabel,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                maxPrizeAmount,
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  maxPrizeAmount,
+                                  style: theme.textTheme.headlineMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            session.currency,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w500,
+                            const SizedBox(width: 5),
+                            Text(
+                              session.currency,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 76,
+                    margin: const EdgeInsets.symmetric(horizontal: 16),
+                    color: theme.colorScheme.outlineVariant,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          localizations.winningPatternLabel,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 76,
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  color: theme.colorScheme.outlineVariant,
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        localizations.winningPatternLabel,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        patternText,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(height: 8),
+                        Text(
+                          patternText,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            SizedBox(width: double.infinity, child: purchaseAction),
+                ],
+              ),
+              const SizedBox(height: 20),
+              SizedBox(width: double.infinity, child: purchaseAction),
             ],
           ],
         ),
@@ -2357,30 +2353,11 @@ class _TicketsCard extends ConsumerWidget {
     final ticketPage = state.ticketPage;
     final tickets = ticketPage?.content ?? const [];
     final allTickets = state.allTickets.isNotEmpty ? state.allTickets : tickets;
-    final orderedOwnedTickets = List<TicketResponse>.of(allTickets)
-      ..sort((left, right) => left.id.compareTo(right.id));
-    final ticketOrdinalOffset = state.allTickets.isEmpty
-        ? state.ticketPageIndex * (ticketPage?.size ?? allTickets.length)
-        : 0;
-    final totalOwnedTicketCount =
-        ticketPage == null ||
-            ticketPage.totalElements < orderedOwnedTickets.length
-        ? orderedOwnedTickets.length
-        : ticketPage.totalElements;
-    final ticketOrdinals = {
-      for (var index = 0; index < orderedOwnedTickets.length; index++)
-        orderedOwnedTickets[index].id: ticketOrdinalOffset + index + 1,
-    };
     final showTicketGrid = showAllTickets || showLiveTicketGrid;
     final boardTickets = showAllTickets
         ? _displayTickets(allTickets, state, preferences)
         : _visibleTickets(allTickets, preferences, state);
     final selectedTicket = state.selectedTicket;
-    int ordinalFor(TicketResponse ticket) {
-      final ordinal = ticketOrdinals[ticket.id];
-      if (ordinal != null) return ordinal;
-      throw StateError('Ticket ${ticket.id} is missing from the owned list');
-    }
 
     final content = Column(
       key: const ValueKey('live-tickets'),
@@ -2407,7 +2384,10 @@ class _TicketsCard extends ConsumerWidget {
                   final textScale = MediaQuery.textScalerOf(
                     context,
                   ).scale(1).clamp(1.0, 2.0);
-                  final minimumCardWidth = 112 * textScale;
+                  // Let the player's selected layout fit at compact ticket
+                  // widths. The old 112px threshold forced most phones back
+                  // to two columns even when 3 or 4 was selected.
+                  final minimumCardWidth = 76 * textScale;
                   const spacing = 8.0;
                   final fittingColumns = constraints.maxWidth.isFinite
                       ? ((constraints.maxWidth + spacing) /
@@ -2438,8 +2418,6 @@ class _TicketsCard extends ConsumerWidget {
                       final ticket = boardTickets[index];
                       return _TicketGridCard(
                         ticket: ticket,
-                        ticketOrdinal: ordinalFor(ticket),
-                        totalOwnedTickets: totalOwnedTicketCount,
                         calledNumbers: state.calledNumbers,
                         state: state,
                         localizations: localizations,
@@ -2454,8 +2432,6 @@ class _TicketsCard extends ConsumerWidget {
             else
               _TicketGridCard(
                 ticket: selectedTicket!,
-                ticketOrdinal: ordinalFor(selectedTicket),
-                totalOwnedTickets: totalOwnedTicketCount,
                 calledNumbers: state.calledNumbers,
                 state: state,
                 localizations: localizations,
@@ -2709,8 +2685,6 @@ const _sortPatternGroups = <String, List<String>>{
 class _TicketGridCard extends ConsumerStatefulWidget {
   const _TicketGridCard({
     required this.ticket,
-    required this.ticketOrdinal,
-    required this.totalOwnedTickets,
     required this.calledNumbers,
     required this.state,
     required this.localizations,
@@ -2720,8 +2694,6 @@ class _TicketGridCard extends ConsumerStatefulWidget {
   });
 
   final TicketResponse ticket;
-  final int ticketOrdinal;
-  final int totalOwnedTickets;
   final List<int> calledNumbers;
   final LiveGameState state;
   final AppLocalizations localizations;
@@ -2944,52 +2916,38 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                   children: [
                     SizedBox(
                       height: 30,
-                      child: Column(
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: FittedBox(
-                                    alignment: Alignment.center,
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      _displayTicketCode(ticket),
-                                      key: ValueKey(
-                                        'ticket-identity-${ticket.id}',
-                                      ),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                if (showWinningTrophy)
-                                  Icon(
-                                    Icons.emoji_events,
-                                    size: 16,
-                                    color: colors.primary,
-                                  )
-                                else if (!isDisqualified && isSelected)
-                                  const Icon(
-                                    Icons.check_circle,
-                                    size: 18,
-                                    color: Color(0xFF36C86A),
-                                  ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${widget.ticketOrdinal}/${widget.totalOwnedTickets}',
-                                  key: ValueKey('ticket-position-${ticket.id}'),
+                          Positioned.fill(
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _displayTicketCode(ticket),
+                                  key: ValueKey('ticket-identity-${ticket.id}'),
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
-                              ],
+                              ),
                             ),
                           ),
+                          if (showWinningTrophy ||
+                              (!isDisqualified && isSelected))
+                            Positioned(
+                              right: 0,
+                              child: showWinningTrophy
+                                  ? Icon(
+                                      Icons.emoji_events,
+                                      size: 16,
+                                      color: colors.primary,
+                                    )
+                                  : const Icon(
+                                      Icons.check_circle,
+                                      size: 18,
+                                      color: Color(0xFF36C86A),
+                                    ),
+                            ),
                         ],
                       ),
                     ),
@@ -3047,28 +3005,41 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
             if (isDisqualified)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: Center(
-                    child: Transform.rotate(
-                      angle: -.12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: .96),
-                          border: Border.all(color: colors.error, width: 2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'DISQUALIFIED',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                color: colors.error,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.1,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Center(
+                      child: Transform.rotate(
+                        angle: -.12,
+                        child: SizedBox(
+                          width: constraints.maxWidth * .82,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
                               ),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(alpha: .96),
+                                border: Border.all(
+                                  color: colors.error,
+                                  width: 2,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                localizations.claimPatternDisqualified,
+                                maxLines: 1,
+                                softWrap: false,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(
+                                      color: colors.error,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.1,
+                                    ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

@@ -9,6 +9,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.JwtTestTokens;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
@@ -17,6 +18,9 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameSessionStateUpdateRequest;
 import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeSettlementPath;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
+import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameSessionStateChangedEvent;
@@ -59,9 +63,6 @@ import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 import org.springframework.web.client.RestTemplate;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.util.Date;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -92,6 +93,12 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
     BingoGameService bingoGameService;
+
+    @Autowired
+    GameSessionRepository gameSessionRepository;
+
+    @Autowired
+    TicketRepository ticketRepository;
 
     @Autowired
     GameLiveDrawService gameLiveDrawService;
@@ -154,6 +161,13 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
                 session.id(),
                 new GameSessionStateUpdateRequest(GameSessionState.OPEN));
         sessionId = session.id();
+        Ticket ticket = new Ticket();
+        ticket.setSession(gameSessionRepository.findById(sessionId).orElseThrow());
+        ticket.setOwner(player);
+        ticket.setPublicTicketCode("STOMP-" + UUID.randomUUID().toString().substring(0, 12));
+        ticket.setOperationId(UUID.randomUUID().toString());
+        ticket.setGridJson("[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]");
+        ticketRepository.saveAndFlush(ticket);
         org.mockito.Mockito.when(winners.winners(
                 org.mockito.ArgumentMatchers.nullable(Long.class),
                 org.mockito.ArgumentMatchers.nullable(BingoPatternType.class),
@@ -273,16 +287,15 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
     void expiredJwtStopsAnExistingSocketAndCannotReconnect() throws Exception {
         String issuedToken = loginToken();
         var player = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(playerPhone)).orElseThrow();
-        String shortLivedToken = Jwts.builder()
-                .subject(playerPhone)
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusMillis(1800)))
-                .claim("uid", player.getId())
-                .claim("tokenVersion", player.getSecurityTokenVersion())
-                .claim("roles", List.of(UserRole.PLAYER.name()))
-                .claim("sid", jwtService.extractPlayerSessionId(issuedToken))
-                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
-                .compact();
+        long issuedAt = Instant.now().getEpochSecond();
+        String shortLivedToken = JwtTestTokens.signed(jwtSecret, java.util.Map.of(
+                "sub", playerPhone,
+                "iat", issuedAt,
+                "exp", Instant.now().plusMillis(1800).getEpochSecond(),
+                "uid", player.getId(),
+                "tokenVersion", player.getSecurityTokenVersion(),
+                "roles", List.of(UserRole.PLAYER.name()),
+                "sid", jwtService.extractPlayerSessionId(issuedToken)));
         WebSocketStompClient client = createClient();
         StompSession session = connect(client, shortLivedToken);
         CountDownLatch drawReceived = new CountDownLatch(1);

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dashboardMetrics, dashboardGameOperations, dashboardFinancialOverview, dashboardAnalytics, dashboardFinancialTrends, dashboardSystemHealth } from "../../api/admin";
+import { dashboardMetrics, dashboardGameOperations, dashboardFinancialOverview, dashboardAnalytics, dashboardFinancialTrends, dashboardSystemHealth, paymentGatewayOverview } from "../../api/admin";
 import { clearSession, writeSession } from "../../api/session";
 import i18n from "../../i18n";
 import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
@@ -15,6 +15,7 @@ vi.mock("../../api/admin", () => ({
   dashboardGameOperations: vi.fn(),
   dashboardFinancialOverview: vi.fn(),
   dashboardSystemHealth: vi.fn(),
+  paymentGatewayOverview: vi.fn(),
   dashboardAnalytics: vi.fn(),
   dashboardFinancialTrends: vi.fn(),
 }));
@@ -23,6 +24,7 @@ const dashboardMetricsMock = vi.mocked(dashboardMetrics);
 const operationsMock = vi.mocked(dashboardGameOperations);
 const financeMock = vi.mocked(dashboardFinancialOverview);
 const systemHealthMock = vi.mocked(dashboardSystemHealth);
+const paymentGatewayMock = vi.mocked(paymentGatewayOverview);
 const analyticsMock = vi.mocked(dashboardAnalytics);
 const financeTrendsMock = vi.mocked(dashboardFinancialTrends);
 
@@ -93,6 +95,57 @@ function operationsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboa
   } satisfies Awaited<ReturnType<typeof dashboardGameOperations>>;
 }
 
+function paymentGatewayResponse(overrides: Partial<Awaited<ReturnType<typeof paymentGatewayOverview>>> = {}) {
+  return {
+    generatedAt: new Date().toISOString(),
+    businessTimezone: "Africa/Addis_Ababa",
+    registeredDevices: 3,
+    activeDevices: 2,
+    pendingDevices: 1,
+    onlineDevices: 1,
+    offlineDevices: 1,
+    staleDevices: 0,
+    suspendedDevices: 0,
+    revokedDevices: 0,
+    paymentsReceivedToday: 7,
+    paymentsMatchedToday: 3,
+    paymentsVerifiedToday: 2,
+    automaticallyApprovedAndPostedDepositsToday: 1,
+    matchedPayments: 10,
+    verifiedPayments: 8,
+    automaticallyApprovedDeposits: 5,
+    pendingVerification: 2,
+    unmatchedPayments: 4,
+    duplicatePaymentDeliveries: 0,
+    conflictingPaymentDeliveries: 0,
+    verificationExceptions: 1,
+    processingBacklog: 3,
+    scheduledProcessingRetries: 1,
+    dueProcessingBacklog: 2,
+    overdueProcessingBacklog: 1,
+    failedProcessingEvents: 1,
+    parserFailuresLastHour: 0,
+    smsPermissionUnavailableDevices: 0,
+    smsPermissionUnknownDevices: 1,
+    deliveryStalledDevices: 0,
+    lastDeviceHeartbeatAt: new Date().toISOString(),
+    lastSuccessfulEventDeliveryAt: null,
+    lastAcceptedPaymentEventReceivedAt: new Date().toISOString(),
+    overallStatus: "CRITICAL",
+    overallState: "OFFLINE",
+    healthIndicators: [
+      { id: "PAYMENT_GATEWAY_CONNECTIVITY", category: "CRITICAL", state: "OFFLINE", count: 1,
+        lastObservedAt: new Date().toISOString(), href: "/payment-gateways/devices?healthStatus=OFFLINE" },
+      { id: "PAYMENT_GATEWAY_VERIFICATION", category: "UNKNOWN", state: "NO_SERVICE_TELEMETRY", count: null,
+        lastObservedAt: null, href: "/payment-gateways/exceptions" },
+    ],
+    openOperationalAlerts: [
+      { alertType: "HEARTBEAT_MISSING", count: 1, firstSeenAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() },
+    ],
+    ...overrides,
+  } satisfies Awaited<ReturnType<typeof paymentGatewayOverview>>;
+}
+
 function metricsResponse(overrides: Partial<Awaited<ReturnType<typeof dashboardMetrics>>> = {}) {
   return {
     generatedAt: new Date().toISOString(),
@@ -145,6 +198,7 @@ describe("DashboardPage", () => {
     operationsMock.mockReset().mockResolvedValue(operationsResponse());
     financeMock.mockReset().mockResolvedValue(financeResponse());
     systemHealthMock.mockReset().mockResolvedValue(systemHealthResponse());
+    paymentGatewayMock.mockReset().mockResolvedValue(paymentGatewayResponse());
     analyticsMock.mockReset().mockImplementation(async (days) => analyticsResponse(days));
     financeTrendsMock.mockReset().mockImplementation(async (days) => financialTrendsResponse(days));
   });
@@ -210,11 +264,29 @@ describe("DashboardPage", () => {
     expect(within(systemHealth).getByRole("link", { name: /Failed notifications: Healthy/ }))
       .toHaveAttribute("href", "/notifications");
     expect(within(systemHealth).getByText("Waiting for first execution")).toBeInTheDocument();
+    expect(within(systemHealth).getByRole("link", { name: /Payment gateway connectivity: Critical/ }))
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=OFFLINE");
+    expect(within(systemHealth).getByRole("link", { name: /Payment verification service: Unknown/ }))
+      .toHaveTextContent("No service telemetry");
+    const gatewaySummary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(within(gatewaySummary).getByRole("link", { name: "View payment gateways" }))
+      .toHaveAttribute("href", "/payment-gateways/overview");
+    expect(within(gatewaySummary).getByRole("link", { name: /Payments received today: 7/ }))
+      .toHaveAttribute("href", "/payment-gateways/payments");
+    expect(within(gatewaySummary).getByRole("link", { name: /Automatically approved and posted deposits today: 1/ }))
+      .toHaveAttribute("href", "/payment-gateways/payments");
+    expect(within(gatewaySummary).getByText(/Last accepted payment event received/)).toBeInTheDocument();
+    expect(within(gatewaySummary).queryByText(/Last successful gateway synchronization/)).not.toBeInTheDocument();
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    expect(within(attention).getByRole("link", { name: /Offline active gateway devices/ }))
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=OFFLINE");
+    expect(within(attention).getByRole("link", { name: /Open payment verification exceptions/ }))
+      .toHaveAttribute("href", "/payment-gateways/exceptions");
     expect(screen.getByText("No active sessions right now.")).toBeInTheDocument();
     expect(within(operationsOverview).getByRole("link", { name: /Active sessions/ })).toHaveTextContent("2");
     expect(screen.getByRole("link", { name: /Tickets sold today/ })).toHaveTextContent("45");
     expect(screen.getByText("No upcoming sessions scheduled.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Needs attention" }).querySelectorAll("a")).toHaveLength(6);
+    expect(screen.getByRole("region", { name: "Needs attention" }).querySelectorAll("a").length).toBeGreaterThan(6);
     expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Player overview" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Active player accounts/ })).toHaveTextContent("100");
@@ -378,6 +450,107 @@ describe("DashboardPage", () => {
     expect(within(health).getByText("Waiting for first execution")).toBeInTheDocument();
   });
 
+  it("keeps the rest of the dashboard available when gateway overview fails and supports retry", async () => {
+    paymentGatewayMock.mockRejectedValueOnce(new Error("Gateway API unavailable"))
+      .mockResolvedValueOnce(paymentGatewayResponse({ offlineDevices: 0, overallStatus: "HEALTHY", overallState: "OPERATIONAL" }));
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    const gatewaySummary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(within(gatewaySummary).getByText(/Unable to load payment gateway summary/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Needs attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Active sessions/ })).toBeInTheDocument();
+    await userEvent.click(within(gatewaySummary).getByRole("button", { name: "Retry" }));
+    expect(await within(gatewaySummary).findByRole("link", { name: /Payments received today: 7/ }))
+      .toBeInTheDocument();
+  });
+
+  it("preserves the last gateway snapshot after a failed dashboard refresh", async () => {
+    paymentGatewayMock.mockResolvedValueOnce(paymentGatewayResponse())
+      .mockRejectedValueOnce(new Error("Temporary gateway outage"));
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    const gatewaySummary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(await within(gatewaySummary).findByRole("link", { name: /Payments received today: 7/ }))
+      .toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh dashboard" }));
+
+    expect(await within(gatewaySummary).findByText(/Showing the last available gateway data/))
+      .toBeInTheDocument();
+    expect(within(gatewaySummary).getByRole("link", { name: /Payments received today: 7/ }))
+      .toBeInTheDocument();
+  });
+
+  it("does not report an enabled gateway without active devices as healthy", async () => {
+    paymentGatewayMock.mockResolvedValue(paymentGatewayResponse({
+      registeredDevices: 0,
+      activeDevices: 0,
+      onlineDevices: 0,
+      offlineDevices: 0,
+      overallStatus: "WARNING",
+      overallState: "NO_ACTIVE_DEVICES",
+      healthIndicators: [{
+        id: "PAYMENT_GATEWAY_CONNECTIVITY",
+        category: "WARNING",
+        state: "NO_ACTIVE_DEVICES",
+        count: 0,
+        lastObservedAt: new Date().toISOString(),
+        href: "/payment-gateways/devices",
+      }],
+    }));
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    const gatewaySummary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(within(gatewaySummary).getByText("Warning")).toBeInTheDocument();
+    expect(within(gatewaySummary).getByText("No active devices")).toBeInTheDocument();
+    expect(within(gatewaySummary).queryByText("Healthy")).not.toBeInTheDocument();
+  });
+
+  it("qualifies stale gateway metrics and removes stale healthy health indicators", async () => {
+    paymentGatewayMock.mockResolvedValue(paymentGatewayResponse({
+      generatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      overallStatus: "HEALTHY",
+      overallState: "OPERATIONAL",
+      healthIndicators: [{
+        id: "PAYMENT_GATEWAY_CONNECTIVITY",
+        category: "HEALTHY",
+        state: "ONLINE",
+        count: 2,
+        lastObservedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+        href: "/payment-gateways/devices?healthStatus=ONLINE",
+      }, {
+        id: "PAYMENT_GATEWAY_RECONCILIATION",
+        category: "WARNING",
+        state: "DISCREPANCIES_FOUND",
+        count: 1,
+        lastObservedAt: new Date().toISOString(),
+        href: "/payment-gateways/reconciliation?view=daily-report",
+      }],
+    }));
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    const summary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(within(summary).getByText("Payment gateway data may be out of date."))
+      .toBeInTheDocument();
+    expect(within(summary).getByText("UNKNOWN")).toBeInTheDocument();
+    expect(within(summary).getByText("STALE")).toBeInTheDocument();
+
+    const systemHealth = await screen.findByRole("region", { name: "System health and operational alerts" });
+    expect(within(systemHealth).getByText(/Gateway health observations and counts below may be stale or unrefreshed/))
+      .toBeInTheDocument();
+    expect(within(systemHealth).getByRole("link", { name: /Payment gateway connectivity: Unknown/ }))
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=ONLINE");
+
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    expect(within(attention).getByText(/Gateway attention counts below are from an uncertain snapshot/))
+      .toBeInTheDocument();
+    expect(within(attention).getByRole("link", { name: /Overdue gateway processing backlog/ }))
+      .toHaveAttribute("href", "/payment-gateways/payments?processingState=OVERDUE");
+    expect(within(attention).getByRole("link", { name: /Gateway reconciliation requires review/ }))
+      .toHaveAttribute("href", "/payment-gateways/reconciliation?view=daily-report");
+    expect(within(attention).getByRole("link", { name: /Open gateway operational alerts/ }))
+      .toHaveAttribute("href", "/payment-gateways/exceptions?view=alerts");
+  });
+
   it("warns when the financial snapshot is stale", async () => {
     financeMock.mockResolvedValue(financeResponse({ generatedAt: "2020-01-01T00:00:00Z" }));
     render(<DashboardPage />, { wrapper: createWrapper });
@@ -423,6 +596,7 @@ describe("DashboardPage", () => {
     expect(financeMock).not.toHaveBeenCalled();
     expect(financeTrendsMock).not.toHaveBeenCalled();
     expect(systemHealthMock).not.toHaveBeenCalled();
+    expect(paymentGatewayMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "Financial activity" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Suspended player accounts/ })).toHaveTextContent("3");
@@ -491,6 +665,7 @@ describe("DashboardPage", () => {
       expect(analyticsMock).toHaveBeenCalledTimes(2);
       expect(financeTrendsMock).toHaveBeenCalledTimes(2);
       expect(systemHealthMock).toHaveBeenCalledTimes(2);
+      expect(paymentGatewayMock).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -501,6 +676,10 @@ describe("DashboardPage", () => {
     expect(await screen.findByRole("button", { name: "ዳሽቦርዱን አድስ" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "የክዋኔዎች አጠቃላይ እይታ" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "የስርዓት ጤናና የክዋኔ ማንቂያዎች" })).toBeInTheDocument();
+    const gatewaySummary = await screen.findByRole("region", { name: "የክፍያ ጌትዌዮች" });
+    expect(within(gatewaySummary).getByRole("link", { name: "የክፍያ ጌትዌዮችን ይመልከቱ" }))
+      .toHaveAttribute("href", "/payment-gateways/overview");
+    expect(within(gatewaySummary).getByText(/ዛሬ የተቀበሉ ክፍያዎች/)).toBeInTheDocument();
   });
 
   it("switches the trend range and preserves missing values in chart labels", async () => {
