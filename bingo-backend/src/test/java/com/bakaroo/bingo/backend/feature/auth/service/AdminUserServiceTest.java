@@ -12,6 +12,9 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
@@ -37,6 +40,8 @@ class AdminUserServiceTest {
 
         UserRepository userRepository;
 
+        StaffRoleRepository staffRoleRepository;
+
         PasswordEncoder passwordEncoder;
 
         AdminPasswordGenerator passwordGenerator;
@@ -52,6 +57,9 @@ class AdminUserServiceTest {
         @BeforeEach
         void setUp() {
                 userRepository = mock(UserRepository.class);
+                staffRoleRepository = mock(StaffRoleRepository.class);
+                when(staffRoleRepository.findByRoleKeyForUpdate("SYSTEM_ADMIN"))
+                                .thenReturn(Optional.of(systemAdminRole()));
                 passwordEncoder = mock(PasswordEncoder.class);
                 passwordGenerator = new AdminPasswordGenerator() {
                         @Override
@@ -61,7 +69,7 @@ class AdminUserServiceTest {
                 };
                 activationTokenGenerator = new AdminAccountActivationTokenGenerator();
                 notificationService = new RecordingAdminAccountNotificationService();
-                service = new AdminUserService(userRepository, passwordEncoder, phoneNormalizer, passwordGenerator,
+                service = new AdminUserService(userRepository, staffRoleRepository, passwordEncoder, phoneNormalizer, passwordGenerator,
                                 notificationService, activationTokenGenerator,
                                 "http://localhost:5174/activate-account");
         }
@@ -220,8 +228,27 @@ class AdminUserServiceTest {
                 assertThat(response.updatedByDisplayName()).isEqualTo("Operations Admin");
                 assertThat(existing.getPasswordHash()).isEqualTo("old-password");
                 assertThat(existing.getStatus()).isEqualTo(AccountStatus.SUSPENDED);
+                assertThat(existing.getSecurityTokenVersion()).isEqualTo(1);
                 assertThat(existing.getRoles()).isEmpty();
                 assertThat(existing.getUpdatedByDisplayName()).isEqualTo("Operations Admin");
+        }
+
+        @Test
+        void updateUserCannotSuspendTheLastActiveSystemAdministrator() {
+                User existing = User.create(null, "System Admin", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(existing, "id", 32L);
+                existing.setEmail("system-admin@example.com");
+                existing.replaceStaffRoles(Set.of(systemAdminRole()));
+                when(userRepository.findByIdForUpdate(32L)).thenReturn(Optional.of(existing));
+                when(staffRoleRepository.countOtherActiveAssignees("SYSTEM_ADMIN", 32L)).thenReturn(0L);
+
+                assertThrows(ConflictException.class, () -> service.updateUser(32L,
+                                new AdminUserUpdateRequest("System Admin", "system-admin@example.com", "",
+                                                AccountStatus.SUSPENDED), 17L, "Operations Admin"));
+
+                assertThat(existing.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
         }
 
         @Test
@@ -288,5 +315,12 @@ class AdminUserServiceTest {
                         this.lastUser = user;
                         this.lastResetLink = resetLink;
                 }
+
+        }
+
+        private static StaffRole systemAdminRole() {
+                return new StaffRole("SYSTEM_ADMIN", "System administrator", "Manage platform administration",
+                                true, Set.of(StaffPermission.ADMIN_ROLE_MANAGE, StaffPermission.ADMIN_ROLE_ASSIGN),
+                                Instant.parse("2026-01-01T00:00:00Z"));
         }
 }

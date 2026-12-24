@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.auth;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -61,6 +62,9 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
     UserRepository userRepository;
 
     @Autowired
+    StaffRoleRepository staffRoleRepository;
+
+    @Autowired
     PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -90,6 +94,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                 Set.of(UserRole.ADMIN),
                 Instant.now());
         operator.setEmail(OPERATOR_EMAIL);
+        operator.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
         operatorToken = jwtService.generateToken(userRepository.save(operator));
     }
 
@@ -100,8 +105,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                   "displayName": "QA Activation Admin",
                   "email": "%s",
                   "phoneNumber": "%s",
-                  "status": "ACTIVE",
-                  "roles": ["ADMIN"]
+                  "status": "ACTIVE"
                 }
                 """.formatted(NEW_ADMIN_EMAIL, NEW_ADMIN_PHONE);
 

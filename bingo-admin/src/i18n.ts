@@ -603,6 +603,14 @@ const displayValueLabels: Record<string, string> = {
 const displayRoleLabels: Record<string, string> = {
   ADMIN: "Administrator",
   SUPPORT: "Support staff",
+  SYSTEM_ADMIN: "System Administrator",
+  GAME_OPERATOR: "Game Operator",
+  FINANCE_OFFICER: "Finance Officer",
+  FINANCE_APPROVER: "Finance Approver",
+  PAYMENT_GATEWAY_OPERATOR: "Payment Gateway Operator",
+  CUSTOMER_SUPPORT: "Customer Support",
+  COMMUNICATIONS_MANAGER: "Communications Manager",
+  AUDITOR: "Auditor",
   PLAYER: "Player",
 };
 

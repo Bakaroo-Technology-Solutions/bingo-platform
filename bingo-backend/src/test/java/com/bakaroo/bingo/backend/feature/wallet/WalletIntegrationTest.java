@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -129,6 +130,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         UserRepository userRepository;
+        @Autowired
+        StaffRoleRepository staffRoleRepository;
 
         @Autowired
         WalletRepository walletRepository;
@@ -294,7 +297,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 Set.of(UserRole.ADMIN),
                                 now));
                 adminUser.setEmail("admin@example.com");
-                adminUser = userRepository.save(adminUser);
+                adminUser = assignStaffRoles(adminUser,
+                                Set.of("SYSTEM_ADMIN", "PAYMENT_GATEWAY_OPERATOR"));
 
                 playerUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000102"),
@@ -3037,8 +3041,21 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         private User financeUser(String phone, Set<UserRole> roles) {
-                return userRepository.save(User.create(phoneNormalizer.normalize(phone), "Finance QA User",
+                User user = userRepository.save(User.create(phoneNormalizer.normalize(phone), "Finance QA User",
                                 passwordEncoder.encode("123456"), AccountStatus.ACTIVE, roles, Instant.now()));
+                Set<String> staffRoleKeys = new java.util.HashSet<>();
+                if (roles.contains(UserRole.ADMIN)) {
+                        staffRoleKeys.add("FINANCE_APPROVER");
+                }
+                if (roles.contains(UserRole.SUPPORT)) {
+                        staffRoleKeys.add("FINANCE_OFFICER");
+                }
+                return assignStaffRoles(user, staffRoleKeys);
+        }
+
+        private User assignStaffRoles(User user, Set<String> roleKeys) {
+                user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
+                return userRepository.save(user);
         }
 
         private String approveInParallel(BingoUserPrincipal adminPrincipal,

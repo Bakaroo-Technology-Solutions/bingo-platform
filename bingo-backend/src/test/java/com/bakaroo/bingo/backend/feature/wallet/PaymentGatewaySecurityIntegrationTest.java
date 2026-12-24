@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.wallet;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
@@ -77,6 +78,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EthiopianPhoneNormalizer phoneNormalizer;
     @Autowired JwtService jwtService;
@@ -1699,8 +1701,14 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     private User saveUser(UserRole role, String label) {
         String phone = String.format(java.util.Locale.ROOT, "09%08d",
                 new java.security.SecureRandom().nextInt(100_000_000));
-        return users.save(User.create(phoneNormalizer.normalize(phone), label,
-                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now()));
+        User user = User.create(phoneNormalizer.normalize(phone), label,
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now());
+        if (role == UserRole.ADMIN) {
+            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("PAYMENT_GATEWAY_OPERATOR"))));
+        } else if (role == UserRole.SUPPORT) {
+            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+        }
+        return users.save(user);
     }
 
     private void assertProviderReportRejected(String reportReference, String idempotencyKey,

@@ -5,6 +5,8 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketMessageRequest;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketCreateRequest;
@@ -107,6 +109,7 @@ class SupportServiceTest {
         otherPlayer = User.create("251911000002", "Player Two", "pw", AccountStatus.ACTIVE,
                 Set.of(UserRole.PLAYER), now);
         admin = User.create("251911000003", "Admin", "pw", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+        admin.replaceStaffRoles(Set.of(supportStaffRole(now)));
         ReflectionTestUtils.setField(player, "id", 1L);
         ReflectionTestUtils.setField(otherPlayer, "id", 2L);
         ReflectionTestUtils.setField(admin, "id", 3L);
@@ -179,7 +182,7 @@ class SupportServiceTest {
     void sameKeyPlayerReplyReplaysWithoutCreatingAnotherMessage() {
         when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findAdminUsers(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(userRepository.findActiveStaffWithPermission(any(), any(), any())).thenReturn(List.of());
         when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
         final IdempotentResult<?>[] cached = { null };
@@ -206,12 +209,12 @@ class SupportServiceTest {
     void playerReplyPublishesStaffNotificationForAfterCommitDelivery() {
         User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE,
                 Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+        support.replaceStaffRoles(Set.of(supportStaffRole(Instant.parse("2026-01-01T00:00:00Z"))));
         support.setEmail("support@example.test");
         ReflectionTestUtils.setField(support, "id", 4L);
         when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findAdminUsers(any(), any(), any(), any()))
-                .thenReturn(new PageImpl<>(List.of(support)));
+        when(userRepository.findActiveStaffWithPermission(any(), any(), any())).thenReturn(List.of(support));
         when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
         when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
@@ -304,6 +307,7 @@ class SupportServiceTest {
     void supportStaffCanAssignReplyAndCloseTickets() {
         User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE, Set.of(UserRole.SUPPORT),
                 Instant.parse("2026-01-01T00:00:00Z"));
+        support.replaceStaffRoles(Set.of(supportStaffRole(Instant.parse("2026-01-01T00:00:00Z"))));
         ReflectionTestUtils.setField(support, "id", 4L);
 
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
@@ -341,6 +345,11 @@ class SupportServiceTest {
         verify(playerNotifications).send(any(), eq("SUPPORT_TICKET_REPLIED"), any(), eq(player.getId()), any(), any());
         verify(playerNotifications).send(any(), eq("SUPPORT_TICKET_CLOSED"), any(), eq(player.getId()), any(), any());
         verify(playerNotifications, org.mockito.Mockito.never()).send(any(), eq("SUPPORT_TICKET_INTERNAL_NOTE"), any(), any(), any(), any());
+    }
+
+    private static StaffRole supportStaffRole(Instant now) {
+        return new StaffRole("CUSTOMER_SUPPORT", "Customer support", "Support ticket access",
+                true, Set.of(StaffPermission.SUPPORT_TICKET_VIEW), now);
     }
 
     @Test

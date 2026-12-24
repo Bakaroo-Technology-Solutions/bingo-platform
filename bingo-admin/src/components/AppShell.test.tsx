@@ -54,7 +54,9 @@ describe("AppShell", () => {
         id: 1,
         displayName: "Admin Tester",
         phoneNumber: "251911000001",
+        identityType: "STAFF",
         roles: ["ADMIN"],
+        staffRoles: ["SYSTEM_ADMIN"],
         effectivePermissions: allNavigationPermissions,
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -87,6 +89,7 @@ describe("AppShell", () => {
         effectivePermissions: [...supportPermissions, "REPORT_VIEW"],
       },
     });
+
     render(<MemoryRouter initialEntries={["/dashboard?report=game-financial-performance&from=2026-12-01"]}><Routes><Route element={<AppShell />}><Route path="dashboard" element={<div>Dashboard content</div>} /></Route></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
     const dialog = screen.getByRole("dialog");
@@ -96,6 +99,31 @@ describe("AppShell", () => {
     expect(within(dialog).queryByRole("link", { name: "Scheduled Reports" })).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search pages" }), { target: { value: "Notifications" } });
     expect(within(dialog).queryByRole("link", { name: /Notification/ })).not.toBeInTheDocument();
+  });
+
+  it("explains missing staff permissions and provides a sign-out action", () => {
+    const session = useSessionMock();
+    useSessionMock.mockReturnValue({
+      ...session,
+      user: { ...session.user, effectivePermissions: [] },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/profile"]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="profile" element={<div>Profile content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your account is signed in, but no staff permissions are assigned.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Logout" }));
+    expect(clearSessionMock).toHaveBeenCalledTimes(1);
+    expect(navigateMock).toHaveBeenCalledWith("/login", { replace: true });
   });
 
   it("logs out after 15 minutes of inactivity", async () => {

@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.auth;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.game.repository.BingoRoomRepository;
@@ -69,6 +70,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         UserRepository userRepository;
+
+        @Autowired
+        StaffRoleRepository staffRoleRepository;
 
         @Autowired
         PasswordEncoder passwordEncoder;
@@ -170,6 +174,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 Set.of(UserRole.ADMIN),
                                 now);
                 admin.setEmail("qa-admin@example.test");
+                admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
                 userRepository.save(admin);
 
                 userRepository.save(User.create(
@@ -437,13 +442,14 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         @Test
         void supportCanAccessAllowedAdminAreasButNotAdminOnlyAreasOrRemovedFinanceRoleRoute() throws Exception {
                 String suffix = Long.toString(System.nanoTime() % 100_000_000L);
-                User supportUser = userRepository.save(User.create(
+                User supportUser = User.create(
                                 phoneNormalizer.normalize("09" + String.format("%08d", Long.parseLong(suffix))),
                                 "Support Verification Target",
                                 passwordEncoder.encode("NotUsedByApp123!"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                Instant.now()));
+                                Instant.now());
+                supportUser = saveWithStaffRole(supportUser, "CUSTOMER_SUPPORT");
                 String supportToken = jwtService.generateToken(supportUser);
                 String adminToken = issueTokenFor("0911000001");
 
@@ -552,7 +558,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT), Instant.now());
                 target.setEmail(email);
-                target = userRepository.save(target);
+                target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
                 String tokenIssuedAsSupport = jwtService.generateToken(target);
                 String adminToken = issueTokenFor("0911000001");
                 String updateUrl = "/api/v1/admin/users/" + target.getId();
@@ -593,13 +599,13 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         void concurrentAdminRoleEscalationsAreRejectedWithoutChangingSupportRoles() throws Exception {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-concurrent-role-" + UUID.randomUUID() + "@example.invalid";
-                User target = userRepository.save(User.create(
+                User target = User.create(
                                 phoneNormalizer.normalize(phone), "Concurrent Role Target",
                                 passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                Instant.now()));
+                                Instant.now());
                 target.setEmail(email);
-                target = userRepository.save(target);
+                target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
                 String adminToken = issueTokenFor("0911000001");
                 String url = "/api/v1/admin/users/" + target.getId();
                 String promoteToAdmin = "{\"displayName\":\"Concurrent Role Target\",\"email\":\"" + email
@@ -642,6 +648,11 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 "select count(*) from audit_log_entries where action='UPDATE_USER' and target_id=?",
                                 Integer.class, target.getId()));
         }
+
+                private User saveWithStaffRole(User user, String roleKey) {
+                        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(roleKey))));
+                        return userRepository.save(user);
+                }
 
                 @Test
         void adminCanChangePlayerStatusAndRestrictedAccountsCannotLoginOrReuseJwt() throws Exception {

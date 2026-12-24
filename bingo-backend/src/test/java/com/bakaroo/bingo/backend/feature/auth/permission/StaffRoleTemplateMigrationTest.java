@@ -22,7 +22,8 @@ class StaffRoleTemplateMigrationTest {
     void migrationPermissionCatalogAndRoleMappingsMatchJavaTemplates() throws IOException {
         String migration = readMigration("V152__introduce_staff_permission_roles.sql")
                 + readMigration("V154__add_dashboard_system_health_permission.sql")
-                + readMigration("V155__grant_report_view_to_operational_roles.sql");
+                + readMigration("V155__grant_report_view_to_operational_roles.sql")
+                + readMigration("V156__migrate_legacy_staff_roles.sql");
 
         Set<String> migrationPermissions = capture(migration, CATALOG_ROW, 1);
         Set<String> javaPermissions = Arrays.stream(StaffPermission.values())
@@ -38,6 +39,54 @@ class StaffRoleTemplateMigrationTest {
                 .collect(Collectors.toSet());
 
         assertThat(migrationMappings).isEqualTo(javaMappings);
+    }
+
+    @Test
+    void systemAdminAndCustomerSupportKeepFinancialActionsSeparated() {
+        assertThat(StaffRoleTemplate.SYSTEM_ADMIN.permissions())
+                .contains(
+                        StaffPermission.GAME_POLICY_MANAGE,
+                        StaffPermission.NOTIFICATION_RULE_MANAGE,
+                        StaffPermission.REWARD_CAMPAIGN_MANAGE)
+                .doesNotContain(
+                        StaffPermission.FINANCE_DEPOSIT_CONFIRM,
+                        StaffPermission.FINANCE_WITHDRAWAL_CONFIRM,
+                        StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE,
+                        StaffPermission.GAME_CLAIM_APPROVE);
+
+        assertThat(StaffRoleTemplate.CUSTOMER_SUPPORT.permissions())
+                .contains(
+                        StaffPermission.FINANCE_DEPOSIT_VIEW,
+                        StaffPermission.FINANCE_WITHDRAWAL_VIEW,
+                        StaffPermission.GAME_CLAIM_REVIEW)
+                .doesNotContain(
+                        StaffPermission.FINANCE_DEPOSIT_CONFIRM,
+                        StaffPermission.FINANCE_WITHDRAWAL_CONFIRM,
+                        StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPLY,
+                        StaffPermission.GAME_CLAIM_APPROVE);
+    }
+
+    @Test
+    void legacyRoleMigrationRequiresAnApprovedIdentityAndRecordsUnresolvedAssignments() throws IOException {
+        String migration = readMigration("V156__migrate_legacy_staff_roles.sql");
+
+        assertThat(migration)
+                .contains(
+                        "lower(trim(u.email)) = 'kirshipay+admin@gmail.com'",
+                        "u.identity_type = 'STAFF'",
+                        "having count(*) = 1 and max(legacy.role) = 'ADMIN'",
+                        "having count(*) = 1 and max(legacy.role) = 'SUPPORT'",
+                        "set u.security_token_version = u.security_token_version + 1",
+                        "where not exists (",
+                        "legacy_staff_role_migration_review",
+                        "CONFLICTING_LEGACY_ROLES",
+                        "ADMIN_REQUIRES_EXPLICIT_REVIEW",
+                        "LEDGER_APPLY_REQUIRES_PERMISSION_REVIEW")
+                .doesNotContain(
+                        "delete from users",
+                        "set u.status =",
+                        "set u.password_hash =");
     }
 
     private String readMigration(String name) throws IOException {

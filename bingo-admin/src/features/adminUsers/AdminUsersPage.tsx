@@ -411,14 +411,14 @@ export function AdminUsersPage() {
                       <TableCell>{user.phoneNumber}</TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={1} flexWrap="wrap">
-                          {user.staffRoles.map((role) => (
+                          {(user.staffRoles ?? []).map((role) => (
                             <Chip
                               key={role}
                               label={role}
                               size="small"
                             />
                           ))}
-                          {user.staffRoles.length === 0 ? (
+                          {(user.staffRoles ?? []).length === 0 ? (
                             <Typography color="text.secondary" variant="body2">
                               {t("No roles assigned")}
                             </Typography>

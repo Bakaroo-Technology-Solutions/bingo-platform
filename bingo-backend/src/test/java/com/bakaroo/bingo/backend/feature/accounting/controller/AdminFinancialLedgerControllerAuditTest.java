@@ -40,10 +40,10 @@ class AdminFinancialLedgerControllerAuditTest {
     }
 
     @Test
-    void ledgerControllerRequiresStaffRoleAndExplicitPermission() throws NoSuchMethodException {
+    void ledgerControllerDefaultsToDenyAllAndRequiresExplicitPermission() throws NoSuchMethodException {
         var annotation = AdminFinancialLedgerController.class
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
-        assertEquals("hasAnyRole('ADMIN','SUPPORT')", annotation.value());
+        assertEquals("denyAll()", annotation.value());
         var journals = AdminFinancialLedgerController.class.getMethod("journals",
                 String.class, String.class, String.class, BingoUserPrincipal.class,
                 org.springframework.data.domain.Pageable.class)

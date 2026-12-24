@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameSessionRequest;
@@ -103,6 +104,9 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         UserRepository userRepository;
+
+        @Autowired
+        StaffRoleRepository staffRoleRepository;
 
         @Autowired
         JwtService jwtService;
@@ -239,13 +243,16 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         private User financeUser(String phone, UserRole role, Instant now) {
-                return userRepository.save(User.create(
+                User user = User.create(
                                 phoneNormalizer.normalize(phone),
                                 "Finance " + role.name(),
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 role == UserRole.ADMIN ? Set.of(UserRole.ADMIN) : Set.of(UserRole.ADMIN, role),
-                                now));
+                                now);
+                user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
+                                Set.of(role == UserRole.ADMIN ? "FINANCE_APPROVER" : "FINANCE_OFFICER"))));
+                return userRepository.save(user);
         }
 
         private void fundWallet(User player, String reference) {

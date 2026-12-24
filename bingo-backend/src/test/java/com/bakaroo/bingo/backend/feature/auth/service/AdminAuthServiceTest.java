@@ -15,8 +15,11 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.ChangePasswordRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
@@ -55,9 +58,13 @@ class AdminAuthServiceTest {
                 activationTokenGenerator);
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        admin = User.create("251911000001", "Admin One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+        admin = User.create("251911000001", "Admin One", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.STAFF, Set.of(), now);
+        admin.replaceStaffRoles(Set.of(staffRole("SYSTEM_ADMIN", now)));
         admin.setEmail("admin@example.com");
-        support = User.create("251911000002", "Support One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.SUPPORT), now);
+        support = User.create("251911000002", "Support One", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.STAFF, Set.of(), now);
+        support.replaceStaffRoles(Set.of(staffRole("CUSTOMER_SUPPORT", now)));
         player = User.create("251911000003", "Player One", "hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
         ReflectionTestUtils.setField(admin, "id", 11L);
         ReflectionTestUtils.setField(support, "id", 12L);
@@ -65,7 +72,7 @@ class AdminAuthServiceTest {
     }
 
     @Test
-    void loginAcceptsAdminAndSupportAccounts() {
+    void loginAcceptsSystemAdminAccountsAndReturnsEffectivePermissions() {
         when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("Secret123!", admin.getPasswordHash())).thenReturn(true);
 
@@ -74,21 +81,26 @@ class AdminAuthServiceTest {
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.user().id()).isEqualTo(11L);
+        assertThat(response.user().staffRoles()).containsExactly("SYSTEM_ADMIN");
+        assertThat(response.user().effectivePermissions()).contains("ADMIN_ROLE_VIEW", "DASHBOARD_VIEW");
         verify(userRepository).recordLastLoginAt(eq(11L), any(Instant.class));
     }
 
     @Test
-    void loginAcceptsSupportAccountsToo() {
+    void loginAcceptsCustomerSupportAccounts() {
         when(userRepository.findByEmail("support@example.com")).thenReturn(Optional.of(support));
         when(passwordEncoder.matches("Secret123!", support.getPasswordHash())).thenReturn(true);
 
-        assertThat(service.login(new AdminLoginRequest("support@example.com", "Secret123!")).user().id())
-                .isEqualTo(12L);
+        var profile = service.login(new AdminLoginRequest("support@example.com", "Secret123!")).user();
+        assertThat(profile.id()).isEqualTo(12L);
+        assertThat(profile.staffRoles()).containsExactly("CUSTOMER_SUPPORT");
+        assertThat(profile.effectivePermissions())
+                .contains("SUPPORT_TICKET_VIEW", "FINANCE_DEPOSIT_VIEW", "FINANCE_WITHDRAWAL_VIEW");
         verify(userRepository).recordLastLoginAt(eq(12L), any(Instant.class));
     }
 
     @Test
-    void loginRejectsNonAdminAccounts() {
+    void loginRejectsPlayerAccounts() {
         when(userRepository.findByEmail("player@example.com")).thenReturn(Optional.of(player));
 
         assertThrows(BadCredentialsException.class,
@@ -125,7 +137,7 @@ class AdminAuthServiceTest {
         service.changePassword(new BingoUserPrincipal(admin), new ChangePasswordRequest("OldPass123!", "NewPass123!"));
 
         assertThat(admin.getPasswordHash()).isEqualTo("new-hash");
-        assertThat(admin.getSecurityTokenVersion()).isEqualTo(1L);
+        assertThat(admin.getSecurityTokenVersion()).isEqualTo(2L);
         assertFalse(admin.isMustChangePassword());
         assertThat(admin.getTemporaryPasswordExpiresAt()).isNull();
         verify(userRepository).save(admin);
@@ -138,6 +150,11 @@ class AdminAuthServiceTest {
 
         assertThrows(BadCredentialsException.class,
                 () -> service.login(new AdminLoginRequest("admin@example.com", "Secret123!")));
+    }
+
+    private static StaffRole staffRole(String roleKey, Instant now) {
+        return new StaffRole(roleKey, roleKey, roleKey, true,
+                StaffRoleTemplate.valueOf(roleKey).permissions(), now);
     }
 
     @Test

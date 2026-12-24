@@ -42,7 +42,8 @@ class DeploymentAdminBootstrapIntegrationTest extends MySqlIntegrationTest {
             assertTrue(service.bootstrap(email));
             User admin = users.findByEmailIgnoreCase(email).orElseThrow();
             assertEquals(AccountStatus.PENDING, admin.getStatus());
-            assertTrue(admin.hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN));
+            assertTrue(admin.getStaffRoleKeys().contains("SYSTEM_ADMIN"));
+            assertTrue(admin.getEffectiveStaffPermissions().contains("ADMIN_ROLE_MANAGE"));
             assertEquals(ActivationEmailStatus.SENT, admin.getActivationEmailStatus());
             assertNotNull(admin.getAccountActivationTokenHash());
             assertFalse(service.bootstrap(email));

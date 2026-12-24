@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserSummaryResponse;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
@@ -34,8 +35,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class AdminUserService {
 
     private static final Logger log = LoggerFactory.getLogger(AdminUserService.class);
+    private static final String SYSTEM_ADMIN = "SYSTEM_ADMIN";
 
     private final UserRepository userRepository;
+    private final StaffRoleRepository staffRoleRepository;
     private final PasswordEncoder passwordEncoder;
     private final EthiopianPhoneNormalizer phoneNormalizer;
     private final AdminPasswordGenerator passwordGenerator;
@@ -46,6 +49,7 @@ public class AdminUserService {
 
     @Autowired
     public AdminUserService(UserRepository userRepository,
+            StaffRoleRepository staffRoleRepository,
             PasswordEncoder passwordEncoder,
             EthiopianPhoneNormalizer phoneNormalizer,
             AdminPasswordGenerator passwordGenerator,
@@ -54,6 +58,7 @@ public class AdminUserService {
             @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl,
             @Value("${app.admin-account-email.reset-password-url:http://localhost:5173/reset-password}") String resetPasswordUrl) {
         this.userRepository = userRepository;
+        this.staffRoleRepository = staffRoleRepository;
         this.passwordEncoder = passwordEncoder;
         this.phoneNormalizer = phoneNormalizer;
         this.passwordGenerator = passwordGenerator;
@@ -64,13 +69,14 @@ public class AdminUserService {
     }
 
     public AdminUserService(UserRepository userRepository,
+            StaffRoleRepository staffRoleRepository,
             PasswordEncoder passwordEncoder,
             EthiopianPhoneNormalizer phoneNormalizer,
             AdminPasswordGenerator passwordGenerator,
             AdminAccountNotificationService notificationService,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             String activationUrl) {
-        this(userRepository, passwordEncoder, phoneNormalizer, passwordGenerator, notificationService,
+        this(userRepository, staffRoleRepository, passwordEncoder, phoneNormalizer, passwordGenerator, notificationService,
                 activationTokenGenerator, activationUrl, "http://localhost:5173/reset-password");
     }
 
@@ -203,6 +209,8 @@ public class AdminUserService {
     @Transactional
     public UserSummaryResponse updateUser(Long userId, AdminUserUpdateRequest request, Long actorUserId,
             String actorDisplayName) {
+        var systemAdminRole = staffRoleRepository.findByRoleKeyForUpdate(SYSTEM_ADMIN)
+                .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
         String normalizedEmail = normalizeEmail(request.email());
@@ -227,9 +235,23 @@ public class AdminUserService {
             ensureStaffPhoneAvailable(normalizedPhone, userId);
         }
 
+        boolean statusChanged = user.getStatus() != request.status();
+        if (statusChanged
+                && user.getStatus() == AccountStatus.ACTIVE
+                && request.status() != AccountStatus.ACTIVE
+                && user.getStaffRoleKeys().contains(SYSTEM_ADMIN)
+                && systemAdminRole.isActive()
+                && staffRoleRepository.countOtherActiveAssignees(SYSTEM_ADMIN, user.getId()) == 0) {
+            throw new ConflictException("LAST_SYSTEM_ADMIN_REQUIRED",
+                    "The last active system administrator cannot be suspended or disabled");
+        }
+
         user.setDisplayName(request.displayName().trim());
         user.setNormalizedPhone(normalizedPhone);
         user.setStatus(request.status());
+        if (statusChanged) {
+            user.revokeSecurityTokens();
+        }
         if (actorDisplayName != null) {
             user.setUpdatedByDisplayName(actorDisplayName);
         }

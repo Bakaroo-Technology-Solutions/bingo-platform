@@ -21,8 +21,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 class AdminNotificationControllerTest {
     @Test
-    void adminEndpointsRequireAdminRole() {
-        assertEquals("hasRole('ADMIN')", AdminNotificationController.class.getAnnotation(PreAuthorize.class).value());
+    void notificationEndpointsRequireExplicitPermissions() throws NoSuchMethodException {
+        assertEquals("denyAll()", AdminNotificationController.class.getAnnotation(PreAuthorize.class).value());
+        assertEquals("hasAuthority('NOTIFICATION_VIEW')",
+                AdminNotificationController.class.getMethod("overview").getAnnotation(PreAuthorize.class).value());
     }
 
     @Test

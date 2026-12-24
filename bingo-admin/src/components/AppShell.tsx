@@ -1,5 +1,7 @@
 import {
   AppBar,
+  Alert,
+  AlertTitle,
   Avatar,
   Box,
   Breadcrumbs,
@@ -44,6 +46,7 @@ import {
 } from "react-router-dom";
 import { clearSession, useSession } from "../api/session";
 import { useTranslation } from "react-i18next";
+import { translateAdminRole } from "../i18n";
 import {
   adminNavigationGroups,
   getAdminRouteMetadata,
@@ -362,7 +365,7 @@ export function AppShell() {
                   {session?.user.displayName ?? t("account")}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ lineHeight: 1.2, maxWidth: 160, display: { xs: "none", sm: "block" } }}>
-                  {session?.user.staffRoles?.join(", ") || t("noRole")}
+                  {session?.user.staffRoles?.map((role) => translateAdminRole(role, t)).join(", ") || t("noRole")}
                 </Typography>
               </Stack>
             </Stack>
@@ -698,6 +701,20 @@ export function AppShell() {
                 );
               })}
             </Breadcrumbs>
+          ) : null}
+          {session?.user.identityType === "STAFF" && permissions.length === 0 ? (
+            <Alert
+              severity="warning"
+              action={
+                <Button color="inherit" size="small" onClick={handleLogout}>
+                  {t("menu.logout")}
+                </Button>
+              }
+              sx={{ mb: 2 }}
+            >
+              <AlertTitle>{t("Access not configured")}</AlertTitle>
+              {t("Your account is signed in, but no staff permissions are assigned. Contact an administrator to configure your access.")}
+            </Alert>
           ) : null}
           <Outlet />
         </Box>

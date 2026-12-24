@@ -139,7 +139,6 @@ describe("AdminUsersPage", () => {
         email: "new@bingo.local",
         phoneNumber: "0925636541",
         status: "PENDING",
-        roles: ["ADMIN"],
       });
     });
   }, 20000);
@@ -324,7 +323,6 @@ describe("AdminUsersPage", () => {
         email: "alice@bingo.local",
         phoneNumber: "0911000002",
         status: "SUSPENDED",
-        roles: ["ADMIN", "SUPPORT"],
       });
     });
     expect(await screen.findByText("Admin user updated.")).toBeInTheDocument();
@@ -548,7 +546,7 @@ describe("AdminUsersPage", () => {
           displayName: "Support QA",
           email: "support@example.invalid",
           phoneNumber: "251911000017",
-          roles: ["ADMIN", "SUPPORT"],
+          staffRoles: ["SYSTEM_ADMIN", "CUSTOMER_SUPPORT"],
           status: "ACTIVE",
           createdAt: "2026-01-01T00:00:00.000Z",
           updatedAt: "2026-01-01T00:00:00.000Z",
@@ -564,8 +562,8 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
-    expect(screen.getByText("Administrator")).toBeInTheDocument();
-    expect(screen.getByText("Support staff")).toBeInTheDocument();
+    expect(screen.getByText("SYSTEM_ADMIN")).toBeInTheDocument();
+    expect(screen.getByText("CUSTOMER_SUPPORT")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /revoke finance/i }),

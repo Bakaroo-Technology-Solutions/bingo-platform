@@ -15,6 +15,7 @@ import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageReposi
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
 import com.bakaroo.bingo.backend.feature.support.service.SupportService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -60,6 +61,9 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
 
         @Autowired
         UserRepository userRepository;
+
+        @Autowired
+        StaffRoleRepository staffRoleRepository;
 
         @Autowired
         PasswordEncoder passwordEncoder;
@@ -135,20 +139,24 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.PLAYER),
                                 now));
-                admin = userRepository.save(User.create(
+                admin = User.create(
                                 phoneNormalizer.normalize(adminPhoneNumber),
                                 "Support Admin",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN),
-                                now));
-                support = userRepository.save(User.create(
+                                now);
+                admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
+                admin = userRepository.save(admin);
+                support = User.create(
                                 phoneNormalizer.normalize(String.format("09%08d", (uniqueSeed + 2) % 100_000_000L)),
                                 "Support Specialist",
                                 passwordEncoder.encode("SupportPass123!"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                now));
+                                now);
+                support.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+                support = userRepository.save(support);
         }
 
         @Test

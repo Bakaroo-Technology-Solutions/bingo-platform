@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -57,6 +58,9 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    StaffRoleRepository staffRoleRepository;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -424,6 +428,10 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, roles, Instant.now());
         if (roles.contains(UserRole.PLAYER)) {
             user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
+        } else if (roles.contains(UserRole.ADMIN)) {
+            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("PAYMENT_GATEWAY_OPERATOR"))));
+        } else if (roles.contains(UserRole.SUPPORT)) {
+            user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
         }
         user = userRepository.save(user);
         testUsers.add(user);

@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.game;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
@@ -127,6 +128,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         UserRepository userRepository;
 
         @Autowired
+        StaffRoleRepository staffRoleRepository;
+
+        @Autowired
         JwtService jwtService;
 
         @Autowired
@@ -233,13 +237,13 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
-                adminUser = userRepository.save(User.create(
+                adminUser = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000201"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN),
-                                now));
+                                now), Set.of("GAME_OPERATOR"));
                 playerUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player User",
@@ -247,27 +251,27 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.PLAYER),
                                 now));
-                supportUser = userRepository.save(User.create(
+                supportUser = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support User",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                now));
-                financeMaker = userRepository.save(User.create(
+                                now), Set.of("CUSTOMER_SUPPORT"));
+                financeMaker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000203"),
                                 "Finance Verifier",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                now));
-                financeChecker = userRepository.save(User.create(
+                                now), Set.of("FINANCE_OFFICER"));
+                financeChecker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000204"),
                                 "Finance Approver",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN, UserRole.SUPPORT),
-                                now));
+                                now), Set.of("FINANCE_APPROVER"));
                 walletService.createWalletIfMissing(playerUser);
                 var adjustment = walletAdjustmentService.submit(playerUser.getId(),
                                 new BingoUserPrincipal(financeMaker),
@@ -275,6 +279,11 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                                 "Approved integration fixture funding", "LIVE-DRAW-PLAYER"), "fixture-live-player-funding").body();
                 walletAdjustmentService.approve(adjustment.id(), new BingoUserPrincipal(financeChecker),
                                 new WalletAdjustmentReviewRequest("Independent integration fixture approval"));
+        }
+
+        private User saveWithStaffRoles(User user, Set<String> roleKeys) {
+                user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
+                return userRepository.save(user);
         }
 
         @Test

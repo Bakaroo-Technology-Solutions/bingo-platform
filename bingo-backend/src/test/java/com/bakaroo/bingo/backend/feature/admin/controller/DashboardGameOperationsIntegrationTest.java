@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.admin.controller;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.TestUserTokens;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -24,6 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EthiopianPhoneNormalizer phoneNormalizer;
     @Autowired JwtService jwtService;
@@ -32,7 +34,7 @@ class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService);
+        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService, staffRoleRepository);
     }
 
     @AfterEach

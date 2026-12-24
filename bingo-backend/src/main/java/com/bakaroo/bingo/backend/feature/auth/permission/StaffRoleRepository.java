@@ -19,7 +19,9 @@ public interface StaffRoleRepository extends JpaRepository<StaffRole, String> {
             select count(*)
             from user_staff_roles userRole
             join users userAccount on userAccount.id = userRole.user_id
-            where userRole.role_key = :roleKey and userAccount.status = 'ACTIVE'
+            where userRole.role_key = :roleKey
+                and userAccount.identity_type = 'STAFF'
+                and userAccount.status = 'ACTIVE'
             """, nativeQuery = true)
     long countActiveAssignees(@Param("roleKey") String roleKey);
 
@@ -31,6 +33,7 @@ public interface StaffRoleRepository extends JpaRepository<StaffRole, String> {
             from user_staff_roles userRole
             join users userAccount on userAccount.id = userRole.user_id
             where userRole.role_key = :roleKey
+                and userAccount.identity_type = 'STAFF'
                 and userAccount.status = 'ACTIVE'
                 and userAccount.id <> :excludedUserId
             """, nativeQuery = true)

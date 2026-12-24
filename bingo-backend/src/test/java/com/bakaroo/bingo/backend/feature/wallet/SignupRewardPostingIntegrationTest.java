@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -76,6 +77,7 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired UserRepository userRepository;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired SignupRewardPolicyRepository policyRepository;
     @Autowired SignupRewardGrantRepository grantRepository;
     @Autowired WalletRepository walletRepository;
@@ -123,8 +125,10 @@ class SignupRewardPostingIntegrationTest extends MySqlIntegrationTest {
     void setUp() {
         cleanupFixtures();
         Instant now = Instant.now();
-        admin = userRepository.save(User.create(phoneNormalizer.normalize(ADMIN_PHONE), "M03D Guard Admin",
-                passwordEncoder.encode("AdminPass123!"), AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now));
+        admin = User.create(phoneNormalizer.normalize(ADMIN_PHONE), "M03D Guard Admin",
+                passwordEncoder.encode("AdminPass123!"), AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+        admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("SYSTEM_ADMIN"))));
+        admin = userRepository.save(admin);
         player = userRepository.save(User.create(phoneNormalizer.normalize(PLAYER_PHONE), "M03D Guard Player",
                 passwordEncoder.encode("123456"), AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now));
         activePolicy = policyRepository.save(SignupRewardPolicy.create(true, new BigDecimal("25.00"), "ETB",
