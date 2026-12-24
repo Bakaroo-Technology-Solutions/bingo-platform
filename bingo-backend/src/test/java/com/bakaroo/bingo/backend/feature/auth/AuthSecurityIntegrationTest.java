@@ -25,15 +25,11 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Date;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import javax.crypto.SecretKey;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -799,23 +795,13 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 User player = userRepository.findByNormalizedPhone(phoneNormalizer.normalize("0911000004"))
                                 .orElseThrow();
                 Instant now = Instant.now();
-                SecretKey validKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                SecretKey otherKey = Keys.hmacShaKeyFor(
-                                "different-secret-key-different-secret-key".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                String wrongSignature = Jwts.builder()
-                                .subject(player.getNormalizedPhone())
-                                .issuedAt(Date.from(now))
-                                .expiration(Date.from(now.plusSeconds(60)))
-                                .signWith(otherKey, Jwts.SIG.HS256)
-                                .compact();
-                String expired = Jwts.builder()
-                                .subject(player.getNormalizedPhone())
-                                .issuedAt(Date.from(now.minusSeconds(120)))
-                                .expiration(Date.from(now.minusSeconds(60)))
-                                .claim("uid", player.getId())
-                                .claim("roles", java.util.List.of("PLAYER"))
-                                .signWith(validKey, Jwts.SIG.HS256)
-                                .compact();
+                String wrongSignature = JwtTestTokens.signed("different-secret-key-different-secret-key", java.util.Map.of(
+                                "sub", player.getNormalizedPhone(), "iat", now.getEpochSecond(),
+                                "exp", now.plusSeconds(60).getEpochSecond()));
+                String expired = JwtTestTokens.signed(jwtSecret, java.util.Map.of(
+                                "sub", player.getNormalizedPhone(), "iat", now.minusSeconds(120).getEpochSecond(),
+                                "exp", now.minusSeconds(60).getEpochSecond(), "uid", player.getId(),
+                                "roles", java.util.List.of("PLAYER")));
                 String[] validParts = jwtService.generateToken(player).split("\\.");
                 String tamperedPayload = Base64.getUrlEncoder().withoutPadding().encodeToString(
                                 ("{\"sub\":\"" + player.getNormalizedPhone()

@@ -1300,7 +1300,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 .header("Authorization", "Bearer " + playerToken))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$[0].id").value(receivingAccountId))
-                                .andExpect(jsonPath("$[0].accountNumber").value("12345678"));
+                                .andExpect(jsonPath("$[0].accountNumber").value("0911000103"));
 
                 JsonNode created = objectMapper.readTree(createResponse);
                 Long depositId = created.get("id").asLong();

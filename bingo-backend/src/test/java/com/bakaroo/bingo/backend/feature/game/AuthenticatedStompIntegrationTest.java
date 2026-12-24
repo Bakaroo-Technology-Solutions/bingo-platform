@@ -9,6 +9,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.JwtTestTokens;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
@@ -62,9 +63,6 @@ import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 import org.springframework.web.client.RestTemplate;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.util.Date;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -289,16 +287,15 @@ class AuthenticatedStompIntegrationTest extends MySqlIntegrationTest {
     void expiredJwtStopsAnExistingSocketAndCannotReconnect() throws Exception {
         String issuedToken = loginToken();
         var player = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(playerPhone)).orElseThrow();
-        String shortLivedToken = Jwts.builder()
-                .subject(playerPhone)
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusMillis(1800)))
-                .claim("uid", player.getId())
-                .claim("tokenVersion", player.getSecurityTokenVersion())
-                .claim("roles", List.of(UserRole.PLAYER.name()))
-                .claim("sid", jwtService.extractPlayerSessionId(issuedToken))
-                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
-                .compact();
+        long issuedAt = Instant.now().getEpochSecond();
+        String shortLivedToken = JwtTestTokens.signed(jwtSecret, java.util.Map.of(
+                "sub", playerPhone,
+                "iat", issuedAt,
+                "exp", Instant.now().plusMillis(1800).getEpochSecond(),
+                "uid", player.getId(),
+                "tokenVersion", player.getSecurityTokenVersion(),
+                "roles", List.of(UserRole.PLAYER.name()),
+                "sid", jwtService.extractPlayerSessionId(issuedToken)));
         WebSocketStompClient client = createClient();
         StompSession session = connect(client, shortLivedToken);
         CountDownLatch drawReceived = new CountDownLatch(1);
