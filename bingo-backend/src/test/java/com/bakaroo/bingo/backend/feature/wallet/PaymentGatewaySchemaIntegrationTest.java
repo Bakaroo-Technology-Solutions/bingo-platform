@@ -481,12 +481,17 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
 
     private long createClaim(String label) {
         String operationId = UUID.randomUUID().toString();
+        String reference = ref(label);
         jdbc.update("insert into deposit_claims (player_id,submitted_cash_amount,currency,conversion_rate_snapshot,"
-                        + "calculated_credit_amount,normalized_telebirr_reference,status,submitted_at,operation_id,"
-                        + "receiving_bank_account_id) values (?,10.00,'ETB',1.000000,10.00,?,'PENDING',?,?,?)",
-                playerId, ref(label), now(), operationId, accountId);
+                        + "calculated_credit_amount,normalized_telebirr_reference,payment_provider,"
+                        + "normalized_payment_reference,status,submitted_at,operation_id,receiving_bank_account_id) "
+                        + "values (?,10.00,'ETB',1.000000,10.00,?,'TELEBIRR',?,'PENDING',?,?,?)",
+                playerId, reference,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference),
+                now(), operationId, accountId);
         return jdbc.queryForObject("select id from deposit_claims where normalized_telebirr_reference=?",
-                Long.class, ref(label));
+                Long.class, reference);
     }
 
     private long insertEvent(String eventName, String transactionReference, long receivingAccountId) {

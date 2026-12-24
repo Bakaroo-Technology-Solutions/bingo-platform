@@ -17,16 +17,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.runner.RunWith
 import org.junit.Test
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.security.MessageDigest
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicReference
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class GatewayApiTest {
     private val config = GatewayConfig(
         deviceId = "gateway-test-01",
@@ -93,6 +88,54 @@ class GatewayApiTest {
         assertEquals(config.signingKeyAlias, signedPayload.get().first)
         assertTrue(canonical.contains("\n${request.url.encodedPath}\n"))
         assert(canonical.endsWith("\n${config.credentialKeyId}\n$expectedBodyHash"))
+    }
+
+    @Test
+    fun emptyUploadDoesNotMakeNetworkRequest() {
+        val api = apiWith("", onRequest = { throw AssertionError("unexpected request") })
+
+        assertEquals(UploadResult(emptySet(), emptyMap()), api.upload(emptyList()))
+    }
+
+    @Test
+    fun uploadReturnsSuspendedAndRetryableEventsSeparately() {
+        val api = apiWith(
+            """{"durablyAcceptedEventIds":[],"results":[{"eventId":"event-test-01","status":"SUSPENDED"},{"eventId":"event-test-02","status":"RETRY"}]}""",
+        )
+
+        val result = api.upload(listOf(event to payload, event.copy(eventId = "event-test-02") to payload))
+
+        assertEquals(mapOf("event-test-01" to "GATEWAY_PROCESSING_SUSPENDED"), result.suspendedEvents)
+        assertEquals(mapOf("event-test-02" to "GATEWAY_TEMPORARY_FAILURE"), result.retryableEvents)
+    }
+
+    @Test
+    fun uploadRejectsMissingAndMalformedAcknowledgementSections() {
+        listOf("{}", """{"durablyAcceptedEventIds":[]}""", """{"durablyAcceptedEventIds":[""],"results":[]}""")
+            .forEach { response ->
+                assertThrows(IllegalStateException::class.java) { apiWith(response).upload(listOf(event to payload)) }
+            }
+    }
+
+    @Test
+    fun uploadRejectsDuplicateOrIncompleteResults() {
+        val responses = listOf(
+            """{"durablyAcceptedEventIds":["event-test-01"],"results":[{"eventId":"event-test-01","status":"ACCEPTED"},{"eventId":"event-test-01","status":"DUPLICATE"}]}""",
+            """{"durablyAcceptedEventIds":[],"results":[]}""",
+        )
+        responses.forEach { response ->
+            assertThrows(IllegalStateException::class.java) { apiWith(response).upload(listOf(event to payload)) }
+        }
+    }
+
+    @Test
+    fun uploadPropagatesSafeHttpError() {
+        val api = apiWith("""{"code":"GATEWAY_DEVICE_SUSPENDED"}""", status = 423)
+
+        val failure = assertThrows(GatewayHttpException::class.java) { api.upload(listOf(event to payload)) }
+
+        assertEquals(423, failure.status)
+        assertEquals("GATEWAY_DEVICE_SUSPENDED", failure.safeCode)
     }
 
     @Test
@@ -184,6 +227,35 @@ class GatewayApiTest {
     }
 
     @Test
+    fun heartbeatSupportsSingleSimAndOptionalDeprecatedParserVersions() {
+        val api = apiWith(
+            """{"assignmentVersion":4,"paymentProvider":"telebirr","receivingBankAccountId":43,"receivingSubscriptionId":null,"singleSimAuthorized":true,"providerEnabled":false,"authorizedSmsSenderIdentifiers":[],"currency":"ETB","providerTimezone":"Africa/Addis_Ababa","supportedParserVersion":"${AppContainer.TELEBIRR_PARSER_VERSION}","providerConfigurationVersion":2,"supportedParserVersions":["${AppContainer.TELEBIRR_PARSER_VERSION}"]}""",
+        )
+
+        val assignment = api.heartbeat(JSONObject())
+
+        assertEquals(null, assignment.receivingSubscriptionId)
+        assertTrue(assignment.singleSimAuthorized)
+        assertTrue(assignment.deprecatedParserVersions.isEmpty())
+    }
+
+    @Test
+    fun rotateCredentialReturnsBackendKeyId() {
+        val api = apiWith("""{"credentialKeyId":"rotated-key"}""")
+
+        assertEquals("rotated-key", api.rotateCredential("public-key"))
+    }
+
+    @Test
+    fun httpErrorCodesAreSanitizedAndFallBackToStatus() {
+        val unsafe = response("""{"code":"unsafe-value"}""", 400)
+        val missing = response("not-json", 502)
+
+        assertEquals("GATEWAY_HTTP_400", gatewayHttpException(unsafe).safeCode)
+        assertEquals("GATEWAY_HTTP_502", gatewayHttpException(missing).safeCode)
+    }
+
+    @Test
     fun legacyQueuedPayloadWithoutAssignmentVersionIsNotSilentlyBound() {
         val legacyPayload = """
             {"providerReference":"SYNTHETIC-123","normalizedReference":"SYNTHETIC123",
@@ -211,6 +283,7 @@ class GatewayApiTest {
 
     private fun apiWith(
         responseBody: String,
+        status: Int = 200,
         onRequest: (Request) -> Unit = {},
         onSigned: (String, ByteArray) -> Unit = { _, _ -> },
     ): GatewayApi {
@@ -221,8 +294,8 @@ class GatewayApiTest {
                 Response.Builder()
                     .request(request)
                     .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
+                .code(status)
+                .message(if (status in 200..299) "OK" else "Error")
                     .body(responseBody.toResponseBody("application/json".toMediaType()))
                     .build()
             }
@@ -232,4 +305,12 @@ class GatewayApiTest {
             byteArrayOf(1)
         })
     }
+
+    private fun response(body: String, status: Int): Response = Response.Builder()
+        .request(Request.Builder().url("https://test.invalid/").build())
+        .protocol(Protocol.HTTP_1_1)
+        .code(status)
+        .message("Error")
+        .body(body.toResponseBody("application/json".toMediaType()))
+        .build()
 }

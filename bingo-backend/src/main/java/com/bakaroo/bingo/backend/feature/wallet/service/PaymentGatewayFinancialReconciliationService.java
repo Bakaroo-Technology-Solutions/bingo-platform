@@ -197,6 +197,7 @@ public class PaymentGatewayFinancialReconciliationService {
                 select count(*) as record_count, coalesce(sum(r.amount), 0.00) as amount
                 from payment_gateway_provider_report_rows r
                 join payment_gateway_provider_report_imports i on i.id=r.import_id
+                join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
                 where r.event_kind='PAYMENT' and r.transaction_direction='INCOMING'
                   and r.provider_transaction_at>=? and r.provider_transaction_at<?
                   and not exists (

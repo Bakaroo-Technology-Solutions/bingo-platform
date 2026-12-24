@@ -360,8 +360,10 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(jsonPath("$.active").value(true));
         mockMvc.perform(put(ENDPOINT + "/" + accountId + "/player-deposit-eligibility?enabled=true")
                 .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.playerDepositsEnabled").value(true));
+                .andExpect(status().isConflict());
+        assertFalse(jdbc.queryForObject(
+                "select player_deposits_enabled from deposit_receiving_bank_accounts where id=?",
+                Boolean.class, accountId));
     }
 
     @Test

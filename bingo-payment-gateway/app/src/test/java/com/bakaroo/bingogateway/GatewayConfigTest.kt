@@ -85,8 +85,36 @@ class GatewayConfigTest {
     @Test
     fun gatewayConfigurationIsBoundToTheBuildEnvironment() {
         assertTrue(config.configured)
+        assertFalse(config.copy(deviceId = "").configured)
+        assertFalse(config.copy(credentialKeyId = "ABC").configured)
+        assertFalse(config.copy(signingKeyAlias = "").configured)
+        assertFalse(config.copy(credentialRevoked = true).configured)
+        assertFalse(config.copy(paymentProvider = "OTHER").configured)
+        assertFalse(config.copy(receivingBankAccountId = 0).configured)
+        assertFalse(config.copy(assignmentVersion = -1).configured)
         assertFalse(config.copy(environmentId = "another-environment").configured)
         assertFalse(config.copy(environmentConflict = true).configured)
+    }
+
+    @Test
+    fun providerSettingsRequireEnabledSenderCurrencyTimezoneParserAndVersion() {
+        val valid = config.copy(
+            providerEnabled = true,
+            providerCurrency = "ETB",
+            providerTimezone = "Africa/Addis_Ababa",
+            supportedParserVersion = AppContainer.TELEBIRR_PARSER_VERSION,
+            providerConfigurationVersion = 2,
+            supportedParserVersions = setOf(AppContainer.TELEBIRR_PARSER_VERSION),
+        )
+
+        assertTrue(valid.providerConfigurationValid)
+        assertFalse(valid.copy(providerEnabled = false).providerConfigurationValid)
+        assertFalse(valid.copy(allowedSenderIds = emptySet()).providerConfigurationValid)
+        assertFalse(valid.copy(providerCurrency = "USD").providerConfigurationValid)
+        assertFalse(valid.copy(providerTimezone = "bad-zone").providerConfigurationValid)
+        assertFalse(valid.copy(supportedParserVersion = "unknown").providerConfigurationValid)
+        assertFalse(valid.copy(supportedParserVersions = setOf("old-version")).providerConfigurationValid)
+        assertFalse(valid.copy(providerConfigurationVersion = 0).providerConfigurationValid)
     }
 
     @Test

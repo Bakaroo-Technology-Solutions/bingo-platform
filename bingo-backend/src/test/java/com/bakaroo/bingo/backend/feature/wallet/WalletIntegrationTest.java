@@ -23,7 +23,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositStatementReconciliationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositReceivingAccountRemediationRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositVerificationRequest;
-import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimResponse;
@@ -304,7 +304,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 Set.of(UserRole.PLAYER),
                                 now));
 
-                receivingAccountId = createReceivingAccount(adminUser, "Test Bank", "••••1234");
+                receivingAccountId = createReceivingAccount(adminUser, "••••1234");
 
                 walletService.createWalletIfMissing(playerUser);
                 signupRewardPolicyRepository.save(SignupRewardPolicy.create(true, new BigDecimal("25.00"), "ETB",
@@ -476,7 +476,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 "bank-amount-verify").body().outcome());
                 assertNull(depositClaimRepository.findById(amountDeposit).orElseThrow().getVerifiedBy());
 
-                Long otherAccountId = createReceivingAccount(adminUser, "Other Test Bank", "••••5678");
+                Long otherAccountId = createReceivingAccount(adminUser, "••••5678");
                 Long accountDeposit = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("15.00"), "ETB", "BANK-ACCOUNT-REF"),
                                 "bank-account-submit").body().id();
@@ -569,11 +569,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(0, depositClaimRepository.count());
         }
 
-        private Long createReceivingAccount(User actor, String bankName, String maskedNumber) {
-                String accountNumber = maskedNumber.endsWith("1234") ? "12345678" : "87654321";
-                var account = depositBankAccountService.create(new BingoUserPrincipal(actor),
-                                new DepositBankAccountRequest(bankName, accountNumber, "Bingo Platform", "ETB"));
-                depositBankAccountService.updatePlayerDepositEligibility(new BingoUserPrincipal(actor), account.id(), true);
+        private Long createReceivingAccount(User actor, String maskedNumber) {
+                String phoneNumber = maskedNumber.endsWith("1234") ? "0911000103" : "0911000104";
+                var account = depositBankAccountService.createTelebirrRecipient(new BingoUserPrincipal(actor),
+                                new TelebirrDepositAccountRequest("Bingo Platform", phoneNumber));
                 return account.id();
         }
 

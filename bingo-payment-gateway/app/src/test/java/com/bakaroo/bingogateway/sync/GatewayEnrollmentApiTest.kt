@@ -13,14 +13,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class GatewayEnrollmentApiTest {
     private val signingKey = CryptoVault.SigningKey(
         "a".repeat(64),
@@ -74,6 +69,37 @@ class GatewayEnrollmentApiTest {
                 signingKey,
             )
         }
+    }
+
+    @Test
+    fun enrollmentRequiresEveryReturnedIdentityAndAssignmentFieldToMatch() {
+        val validId = UUID.randomUUID().toString()
+        val invalidResponses = listOf(
+            """{"deviceIdentifier":"bad-id","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"wrong","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"OTHER","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":-1,"assignmentVersion":1,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":0,"receivingSubscriptionId":null,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":7,"singleSimAuthorized":true,"status":"ACTIVE"}""",
+            """{"deviceIdentifier":"$validId","credentialKeyId":"${signingKey.keyId}","paymentProvider":"TELEBIRR","receivingBankAccountId":42,"assignmentVersion":1,"receivingSubscriptionId":7,"singleSimAuthorized":false,"status":"PENDING"}""",
+        )
+
+        invalidResponses.forEach { body ->
+            assertThrows(IllegalStateException::class.java) {
+                GatewayEnrollmentApi(fakeClient(body) {}).enroll("token", "name", "version", signingKey)
+            }
+        }
+    }
+
+    @Test
+    fun enrollmentRejectsOversizedResponse() {
+        val body = " ".repeat(16 * 1024 + 1)
+
+        val failure = assertThrows(IllegalStateException::class.java) {
+            GatewayEnrollmentApi(fakeClient(body) {}).enroll("token", "name", "version", signingKey)
+        }
+
+        assertEquals("GATEWAY_ENROLLMENT_RESPONSE_TOO_LARGE", failure.message)
     }
 
     @Test

@@ -1751,9 +1751,11 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("""
                 insert into deposit_receiving_bank_accounts
                     (bank_name, payment_provider_code, account_number_ciphertext, masked_account_number, account_holder_name,
-                     currency, active, player_deposits_enabled, created_by_user_id, updated_by_user_id,
+                     currency, active, player_deposits_enabled, gateway_assignment_enabled,
+                     created_by_user_id, updated_by_user_id,
                      created_at, updated_at)
-                values (?, 'TELEBIRR', 'synthetic-ciphertext', '****1234', 'Gateway Test', 'ETB', true, true, ?, ?, ?, ?)
+                values (?, 'TELEBIRR', 'synthetic-ciphertext', '****1234', 'Gateway Test',
+                        'ETB', true, true, true, ?, ?, ?, ?)
                 """, bankName, userId, userId, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         return jdbc.queryForObject("select last_insert_id()", Long.class);
     }
