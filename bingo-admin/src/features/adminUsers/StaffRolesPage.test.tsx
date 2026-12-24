@@ -38,6 +38,14 @@ const roles: StaffRoleResponse[] = [{
   active: true,
   version: 0,
   permissions: ["ADMIN_ROLE_VIEW"],
+}, {
+  roleKey: "GAME_OPERATOR",
+  displayName: "Game Operator",
+  description: "Can review game sessions",
+  systemProtected: false,
+  active: true,
+  version: 0,
+  permissions: ["GAME_SESSION_VIEW", "FINANCE_DEPOSIT_APPROVE"],
 }];
 
 const permissions: StaffPermissionResponse[] = [
@@ -73,7 +81,9 @@ describe("StaffRolesPage", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText("System role")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Role name" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create role" }));
     await user.type(screen.getByRole("textbox", { name: "Role name" }), "Game Viewer");
     await user.type(screen.getByRole("textbox", { name: "Description" }), "Can view game sessions");
     await user.click(await screen.findByRole("checkbox", { name: /GAME_SESSION_VIEW/ }));
@@ -87,5 +97,26 @@ describe("StaffRolesPage", () => {
       permissions: ["GAME_SESSION_VIEW"],
       reason: "Separating game operations",
     }));
+  });
+
+  it("shows assigned permissions in a separate panel for the selected role", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(screen.getByText("ADMIN_ROLE_VIEW")).toBeInTheDocument();
+    expect(screen.queryByText("View sessions")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Game Operator/ }));
+
+    expect(screen.getByText("View sessions")).toBeInTheDocument();
+    expect(screen.getByText("Approve deposits")).toBeInTheDocument();
+    expect(screen.getByText("FINANCE_DEPOSIT_APPROVE")).toBeInTheDocument();
   });
 });

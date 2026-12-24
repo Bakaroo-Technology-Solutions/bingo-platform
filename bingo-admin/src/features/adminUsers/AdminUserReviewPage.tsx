@@ -6,6 +6,7 @@ import {
   CardContent,
   Checkbox,
   Chip,
+  CircularProgress,
   Divider,
   FormControlLabel,
   FormGroup,
@@ -31,6 +32,7 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
+import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
@@ -83,6 +85,8 @@ export function AdminUserReviewPage() {
     phoneNumber: "",
     status: "ACTIVE",
   });
+  const [detailsEditing, setDetailsEditing] = useState(false);
+  const [staffRolesEditing, setStaffRolesEditing] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
@@ -127,6 +131,7 @@ export function AdminUserReviewPage() {
     if (!userQuery.data) return;
     setSelectedStaffRoles(userQuery.data.staffRoles ?? []);
     setStaffRoleReason("");
+    setStaffRolesEditing(false);
   }, [userQuery.data]);
   const staffRoleAssignmentMutation = useMutation({
     mutationFn: () =>
@@ -141,6 +146,7 @@ export function AdminUserReviewPage() {
         queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
       ]);
       setStaffRoleReason("");
+      setStaffRolesEditing(false);
     },
   });
   useEffect(() => {
@@ -148,6 +154,7 @@ export function AdminUserReviewPage() {
     setForm(toAdminUserEditState(userQuery.data));
     setFormError(null);
     setPhoneError(null);
+    setDetailsEditing(false);
   }, [userQuery.data]);
 
   const updateMutation = useMutation({
@@ -160,6 +167,7 @@ export function AdminUserReviewPage() {
       setFormError(null);
       setPhoneError(null);
       setSaveSuccess("Admin user updated.");
+      setDetailsEditing(false);
     },
     onError: (error) => {
       const message =
@@ -297,11 +305,19 @@ export function AdminUserReviewPage() {
   };
 
   return (
-    <AdminTablePage>
-      <Stack spacing={3}>
+    <AdminTablePage enabled={false}>
+      <Stack spacing={2.5}>
         <AdminPageHeader
           title={t("Review admin user")}
-          actions={<Button onClick={goBack}>{t("Back to admin users")}</Button>}
+          actions={
+            <Stack direction="row" spacing={1} alignItems="center">
+              <AdminStatusChip
+                status={user.status}
+                label={translateAdminStatus(user.status, t)}
+              />
+              <Button onClick={goBack}>{t("Back to admin users")}</Button>
+            </Stack>
+          }
           refresh={{
             isFetching: userQuery.isFetching,
             failed: userQuery.isRefetchError,
@@ -309,262 +325,377 @@ export function AdminUserReviewPage() {
             onRefresh: () => userQuery.refetch(),
           }}
         />
-
-        <Card component="section" aria-label={t("Account details")}>
-          <CardContent>
-            <Typography component="h2" variant="h6" gutterBottom>
-              {t("Account details")}
-            </Typography>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: {
-                  xs: "minmax(0, 1fr)",
-                  md: "minmax(0, 2fr) minmax(280px, 1fr)",
-                },
-                gap: 3,
-              }}
-            >
-              <Stack spacing={2} minWidth={0}>
-              <TextField
-                label={t("Display name")}
-                value={form.displayName}
-                onChange={(event) => {
-                  setForm((current) => ({
-                    ...current,
-                    displayName: event.target.value,
-                  }));
-                  setFormError(null);
-                  setSaveSuccess(null);
-                }}
-                disabled={updateMutation.isPending}
-                fullWidth
-                required
-              />
-              <TextField
-                label={t("Phone number (optional)")}
-                value={form.phoneNumber}
-                onChange={(event) => {
-                  setForm((current) => ({
-                    ...current,
-                    phoneNumber: event.target.value
-                      .replace(/\D/g, "")
-                      .slice(0, 10),
-                  }));
-                  setPhoneError(null);
-                  setFormError(null);
-                  setSaveSuccess(null);
-                }}
-                disabled={updateMutation.isPending}
-                fullWidth
-                error={Boolean(phoneError)}
-                helperText={
-                  phoneError
-                    ? t(phoneError)
-                    : t("Leave blank or enter exactly 10 digits.")
-                }
-                inputProps={{ inputMode: "numeric", maxLength: 10 }}
-              />
-              <Box component="div">
-                <TextField
-                  select
-                  label={t("Status")}
-                  value={form.status === user.status ? "" : form.status}
-                  SelectProps={{
-                    displayEmpty: true,
-                    renderValue: (value) =>
-                      value
-                        ? translateAdminStatus(String(value), t)
-                        : translateAdminStatus(user.status, t),
-                  }}
-                  InputLabelProps={{ shrink: true }}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    const nextStatus = statusOptions.find(
-                      (status) => status === value,
-                    );
-                    if (nextStatus) {
-                      setForm((current) => ({
-                        ...current,
-                        status: nextStatus,
-                      }));
-                      setFormError(null);
-                      setSaveSuccess(null);
-                    }
-                  }}
-                  disabled={
-                    isEditingOwnAccount ||
-                    availableStatusTransitions.length === 0 ||
-                    updateMutation.isPending
-                  }
-                  helperText={
-                    isEditingOwnAccount
-                      ? t("You cannot change your own account status.")
-                      : user.status === "PENDING"
-                        ? t(
-                            "Status stays pending until the invited user activates the account.",
-                          )
-                        : user.status === "DISABLED"
-                          ? t(
-                              "Disabled accounts are permanently deactivated and cannot be reactivated.",
-                            )
-                          : undefined
-                  }
-                  fullWidth
-                >
-                  {availableStatusTransitions.map((status) => (
-                    <MenuItem key={status} value={status}>
-                      {translateAdminStatus(status, t)}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Box>
-              {formError ? (
-                <Alert severity="error">
-                  {t(formError)}
-                </Alert>
-              ) : null}
-              {saveSuccess ? (
-                <Alert severity="success" role="status">
-                  {t(saveSuccess)}
-                </Alert>
-              ) : null}
-              {hasChanges ? (
-                <Stack
-                  direction="row"
-                  justifyContent="flex-end"
-                  spacing={1}
-                  sx={{ pt: 1 }}
-                >
-                  <Button
-                    disabled={updateMutation.isPending}
-                    onClick={() => {
-                      setForm(toAdminUserEditState(user));
-                      setFormError(null);
-                      setPhoneError(null);
-                      setSaveSuccess(null);
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.4fr) minmax(300px, 1fr)" },
+            gap: 2,
+            alignItems: "start",
+          }}
+        >
+          <Card component="section" aria-label={t("Account details")}>
+            <CardContent>
+              <Stack spacing={2}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                  <Typography component="h2" variant="h6">
+                    {t("Account details")}
+                  </Typography>
+                  {detailsEditing ? (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setForm(toAdminUserEditState(user));
+                        setFormError(null);
+                        setPhoneError(null);
+                        setSaveSuccess(null);
+                        setDetailsEditing(false);
+                      }}
+                      disabled={updateMutation.isPending}
+                    >
+                      {t("Cancel")}
+                    </Button>
+                  ) : (
+                    <Button variant="outlined" onClick={() => setDetailsEditing(true)}>
+                      {t("Edit details")}
+                    </Button>
+                  )}
+                </Stack>
+                {detailsEditing ? (
+                  <Stack
+                    component="form"
+                    spacing={2}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      saveChanges();
                     }}
                   >
-                    {t("Cancel")}
-                  </Button>
-                  <Button
-                    variant="contained"
-                    disabled={updateMutation.isPending}
-                    onClick={saveChanges}
+                    <TextField
+                      label={t("Display name")}
+                      value={form.displayName}
+                      onChange={(event) => {
+                        setForm((current) => ({ ...current, displayName: event.target.value }));
+                        setFormError(null);
+                        setSaveSuccess(null);
+                      }}
+                      disabled={updateMutation.isPending}
+                      fullWidth
+                      required
+                    />
+                    <TextField
+                      label={t("Phone number (optional)")}
+                      value={form.phoneNumber}
+                      onChange={(event) => {
+                        setForm((current) => ({
+                          ...current,
+                          phoneNumber: event.target.value.replace(/\D/g, "").slice(0, 10),
+                        }));
+                        setPhoneError(null);
+                        setFormError(null);
+                        setSaveSuccess(null);
+                      }}
+                      disabled={updateMutation.isPending}
+                      fullWidth
+                      error={Boolean(phoneError)}
+                      helperText={
+                        phoneError
+                          ? t(phoneError)
+                          : t("Leave blank or enter exactly 10 digits.")
+                      }
+                      inputProps={{ inputMode: "numeric", maxLength: 10 }}
+                    />
+                    <TextField
+                      select
+                      label={t("Status")}
+                      value={form.status === user.status ? "" : form.status}
+                      SelectProps={{
+                        displayEmpty: true,
+                        renderValue: (value) =>
+                          value
+                            ? translateAdminStatus(String(value), t)
+                            : translateAdminStatus(user.status, t),
+                      }}
+                      InputLabelProps={{ shrink: true }}
+                      onChange={(event) => {
+                        const nextStatus = statusOptions.find((status) => status === event.target.value);
+                        if (nextStatus) {
+                          setForm((current) => ({ ...current, status: nextStatus }));
+                          setFormError(null);
+                          setSaveSuccess(null);
+                        }
+                      }}
+                      disabled={
+                        isEditingOwnAccount ||
+                        availableStatusTransitions.length === 0 ||
+                        updateMutation.isPending
+                      }
+                      helperText={
+                        isEditingOwnAccount
+                          ? t("You cannot change your own account status.")
+                          : user.status === "PENDING"
+                            ? t("Status stays pending until the invited user activates the account.")
+                            : user.status === "DISABLED"
+                              ? t("Disabled accounts are permanently deactivated and cannot be reactivated.")
+                              : undefined
+                      }
+                      fullWidth
+                    >
+                      {availableStatusTransitions.map((status) => (
+                        <MenuItem key={status} value={status}>
+                          {translateAdminStatus(status, t)}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    {formError ? <Alert severity="error">{t(formError)}</Alert> : null}
+                    {phoneError && !formError ? <Alert severity="error">{t(phoneError)}</Alert> : null}
+                    <Box display="flex" justifyContent="flex-end">
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        disabled={!hasChanges || updateMutation.isPending}
+                      >
+                        {updateMutation.isPending ? t("Saving...") : t("Save changes")}
+                      </Button>
+                    </Box>
+                  </Stack>
+                ) : (
+                  <Box
+                    component="dl"
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" },
+                      gap: 2,
+                      m: 0,
+                    }}
                   >
-                    {updateMutation.isPending ? t("Saving...") : t("Save changes")}
-                  </Button>
-                </Stack>
-              ) : null}
+                    <Detail label={t("Display name")} value={user.displayName} />
+                    <Detail label={t("Phone number")} value={user.phoneNumber ? toLocalPhoneNumber(user.phoneNumber) : t("Not provided")} />
+                    <Box component="div">
+                      <Typography component="dt" variant="caption" color="text.secondary">
+                        {t("Status")}
+                      </Typography>
+                      <Box component="dd" sx={{ m: 0, mt: 0.5 }}>
+                        <AdminStatusChip status={user.status} label={translateAdminStatus(user.status, t)} size="small" />
+                      </Box>
+                    </Box>
+                  </Box>
+                )}
+                {saveSuccess ? (
+                  <Alert severity="success" role="status">{t(saveSuccess)}</Alert>
+                ) : null}
               </Stack>
-              <Stack
-                component="section"
-                aria-label={t("Account information")}
-                spacing={2}
-                sx={{
-                  minWidth: 0,
-                  borderLeft: { md: 1 },
-                  borderTop: { xs: 1, md: 0 },
-                  borderColor: "divider",
-                  pl: { md: 3 },
-                  pt: { xs: 2, md: 0 },
-                }}
-              >
-                <Typography component="h3" variant="subtitle1" fontWeight={600}>
-                  {t("Account information")}
-                </Typography>
+            </CardContent>
+          </Card>
+
+          <Card component="section" aria-label={t("Account information")}>
+            <CardContent>
+              <Stack spacing={2}>
+                <Typography component="h2" variant="h6">{t("Account information")}</Typography>
                 <Detail label={t("Email")} value={user.email} />
-                <Box component="div">
-                  <Typography component="dt" variant="caption" color="text.secondary">
-                    {t("Identity type")}
-                  </Typography>
-                  <Typography component="dd" variant="body2" sx={{ m: 0 }}>
-                    {user.identityType}
-                  </Typography>
-                </Box>
+                <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
                 <Detail
                   label={t("Last login")}
-                  value={
-                    user.lastLoginAt
-                      ? formatEthiopianDateTime(user.lastLoginAt)
-                      : t("Not recorded")
-                  }
+                  value={user.lastLoginAt ? formatEthiopianDateTime(user.lastLoginAt) : t("Not recorded")}
                 />
                 <Divider />
                 <Box
                   component="dl"
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: {
-                      xs: "minmax(0, 1fr)",
-                      sm: "repeat(2, minmax(0, 1fr))",
-                    },
+                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" },
                     gap: 2,
                     m: 0,
                   }}
                 >
-                  <Detail
-                    label={t("Created at")}
-                    value={formatEthiopianDateTime(user.createdAt)}
-                  />
-                  <Detail
-                    label={t("Created by")}
-                    value={user.createdByDisplayName || t("Not recorded")}
-                  />
-                  <Detail
-                    label={t("Updated at")}
-                    value={formatEthiopianDateTime(user.updatedAt)}
-                  />
-                  <Detail
-                    label={t("Updated by")}
-                    value={user.updatedByDisplayName || t("Not recorded")}
-                  />
+                  <Detail label={t("Created at")} value={formatEthiopianDateTime(user.createdAt)} />
+                  <Detail label={t("Created by")} value={user.createdByDisplayName || t("Not recorded")} />
+                  <Detail label={t("Updated at")} value={formatEthiopianDateTime(user.updatedAt)} />
+                  <Detail label={t("Updated by")} value={user.updatedByDisplayName || t("Not recorded")} />
                 </Box>
               </Stack>
-            </Box>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </Box>
 
         <Card component="section" aria-label={t("Staff roles and permissions")}>
           <CardContent>
             <Stack spacing={2}>
               <Box>
-                <Typography component="h2" variant="h6">
-                  {t("Staff roles and permissions")}
-                </Typography>
+                <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
                 <Typography color="text.secondary" variant="body2">
                   {t("Effective permissions are calculated from active staff roles.")}
                 </Typography>
               </Box>
-              <Stack direction="row" spacing={1} flexWrap="wrap">
-                {(user.staffRoles ?? []).length > 0 ? (
-                  (user.staffRoles ?? []).map((roleKey) => (
-                    <Chip key={roleKey} label={staffRolesQuery.data?.find((role) => role.roleKey === roleKey)?.displayName ?? roleKey} size="small" />
-                  ))
-                ) : (
-                  <Typography color="text.secondary" variant="body2">
-                    {t("No staff roles assigned")}
-                  </Typography>
-                )}
-              </Stack>
-              <Box>
-                <Typography component="h3" variant="subtitle2" gutterBottom>
-                  {t("Effective permissions")}
-                </Typography>
-                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                  {(user.effectivePermissions ?? []).length > 0 ? (
-                    (user.effectivePermissions ?? []).map((permissionKey) => {
-                      const permission = staffPermissionsQuery.data?.find((item) => item.key === permissionKey);
-                      return (
-                        <Chip
-                          key={permissionKey}
-                          label={permission ? `${permissionKey} — ${permission.description}` : permissionKey}
-                          color={permission?.sensitive ? "warning" : "default"}
-                          size="small"
-                          variant="outlined"
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 1fr)" },
+                  gap: 3,
+                }}
+              >
+                <Stack component="section" aria-label={t("Assigned staff roles")} spacing={1.5}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                    <Typography component="h3" variant="subtitle1" fontWeight={600}>
+                      {t("Assigned staff roles")}
+                    </Typography>
+                    {canManageStaffRoles && isActive && !isEditingOwnAccount && user.identityType === "STAFF" ? (
+                      <Button
+                        size="small"
+                        variant={staffRolesEditing ? "text" : "outlined"}
+                        onClick={() => {
+                          if (staffRolesEditing) {
+                            setSelectedStaffRoles(user.staffRoles ?? []);
+                            setStaffRoleReason("");
+                            setStaffRolesEditing(false);
+                          } else {
+                            staffRoleAssignmentMutation.reset();
+                            setStaffRolesEditing(true);
+                          }
+                        }}
+                      >
+                        {staffRolesEditing ? t("Cancel") : t("Manage roles")}
+                      </Button>
+                    ) : null}
+                  </Stack>
+                  {!staffRolesEditing ? (
+                    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                      {(user.staffRoles ?? []).length > 0 ? (
+                        (user.staffRoles ?? []).map((roleKey) => (
+                          <Chip
+                            key={roleKey}
+                            label={staffRolesQuery.data?.find((role) => role.roleKey === roleKey)?.displayName ?? roleKey}
+                            size="small"
+                          />
+                        ))
+                      ) : (
+                        <Typography color="text.secondary" variant="body2">
+                          {t("No staff roles assigned")}
+                        </Typography>
+                      )}
+                    </Stack>
+                  ) : null}
+                  {staffRolesEditing ? (
+                    staffRolesQuery.isPending ? (
+                      <Stack direction="row" spacing={1} alignItems="center" role="status">
+                        <CircularProgress size={18} />
+                        <Typography color="text.secondary" variant="body2">{t("Loading staff roles")}</Typography>
+                      </Stack>
+                    ) : staffRolesQuery.error ? (
+                      <Alert severity="error">
+                        {t(getUserFacingErrorMessage(staffRolesQuery.error) ?? "Unable to load staff roles")}
+                      </Alert>
+                    ) : (
+                      <Stack spacing={1.5}>
+                        <FormGroup>
+                          {(staffRolesQuery.data ?? [])
+                            .filter((role) => role.active)
+                            .map((role) => (
+                              <FormControlLabel
+                                key={role.roleKey}
+                                control={
+                                  <Checkbox
+                                    checked={selectedStaffRoles.includes(role.roleKey)}
+                                    disabled={staffRoleAssignmentMutation.isPending}
+                                    onChange={(event) =>
+                                      setSelectedStaffRoles((current) =>
+                                        event.target.checked
+                                          ? [...new Set([...current, role.roleKey])]
+                                          : current.filter((key) => key !== role.roleKey),
+                                      )
+                                    }
+                                  />
+                                }
+                                label={
+                                  <Stack>
+                                    <Typography variant="body2" fontWeight={600}>{role.displayName}</Typography>
+                                    <Typography variant="caption" color="text.secondary">{role.description}</Typography>
+                                  </Stack>
+                                }
+                              />
+                            ))}
+                        </FormGroup>
+                        <TextField
+                          label={t("Reason for role assignment")}
+                          value={staffRoleReason}
+                          onChange={(event) => setStaffRoleReason(event.target.value)}
+                          disabled={staffRoleAssignmentMutation.isPending}
+                          required
+                          fullWidth
+                          multiline
+                          minRows={2}
+                          inputProps={{ maxLength: 500 }}
                         />
-                      );
-                    })
+                        {staffRoleAssignmentMutation.error ? (
+                          <Alert severity="error">
+                            {t(getUserFacingErrorMessage(staffRoleAssignmentMutation.error) ?? "Unable to update staff roles")}
+                          </Alert>
+                        ) : null}
+                        <Box display="flex" justifyContent="flex-end">
+                          <Button
+                            variant="contained"
+                            disabled={
+                              staffRoleAssignmentMutation.isPending ||
+                              !staffRoleReason.trim() ||
+                              JSON.stringify([...selectedStaffRoles].sort()) ===
+                                JSON.stringify([...(user.staffRoles ?? [])].sort())
+                            }
+                            onClick={() => staffRoleAssignmentMutation.mutate()}
+                          >
+                            {staffRoleAssignmentMutation.isPending ? t("Saving...") : t("Save staff roles")}
+                          </Button>
+                        </Box>
+                      </Stack>
+                    )
+                  ) : null}
+                  {staffRoleAssignmentMutation.isSuccess ? (
+                    <Alert severity="success" role="status">
+                      {t("Staff roles updated. The account's existing tokens were revoked.")}
+                    </Alert>
+                  ) : null}
+                </Stack>
+
+                <Stack component="section" aria-label={t("Effective permissions")} spacing={1.5}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                    <Typography component="h3" variant="subtitle1" fontWeight={600}>
+                      {t("Effective permissions")}
+                    </Typography>
+                    <Chip size="small" label={(user.effectivePermissions ?? []).length} />
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("These permissions come from the assigned active roles.")}
+                  </Typography>
+                  {(user.effectivePermissions ?? []).length > 0 ? (
+                    <Stack
+                      spacing={1}
+                      sx={{ maxHeight: 360, overflowY: "auto", pr: 1 }}
+                    >
+                      {(user.effectivePermissions ?? []).map((permissionKey) => {
+                        const permission = staffPermissionsQuery.data?.find((item) => item.key === permissionKey);
+                        return (
+                          <Stack
+                            key={permissionKey}
+                            direction="row"
+                            justifyContent="space-between"
+                            alignItems="flex-start"
+                            gap={1}
+                            sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}
+                          >
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
+                                {permissionKey}
+                              </Typography>
+                              {permission?.description ? (
+                                <Typography variant="caption" color="text.secondary">
+                                  {permission.description}
+                                </Typography>
+                              ) : null}
+                            </Box>
+                            {permission?.sensitive ? (
+                              <Chip size="small" color="warning" label={t("Sensitive")} />
+                            ) : null}
+                          </Stack>
+                        );
+                      })}
+                    </Stack>
                   ) : (
                     <Typography color="text.secondary" variant="body2">
                       {t("No effective permissions")}
@@ -572,112 +703,27 @@ export function AdminUserReviewPage() {
                   )}
                 </Stack>
               </Box>
-              {canManageStaffRoles && isActive && !isEditingOwnAccount &&
-              user.identityType === "STAFF" ? (
-                <Box component="section" aria-label={t("Assign staff roles")}>
-                  <Divider sx={{ my: 1 }} />
-                  <Typography component="h3" variant="subtitle1" gutterBottom>
-                    {t("Assign staff roles")}
-                  </Typography>
-                  {staffRolesQuery.isLoading ? (
-                    <Typography color="text.secondary" variant="body2">
-                      {t("Loading staff roles")}
-                    </Typography>
-                  ) : staffRolesQuery.error ? (
-                    <Alert severity="error">
-                      {t(getUserFacingErrorMessage(staffRolesQuery.error) ?? "Unable to load staff roles")}
-                    </Alert>
-                  ) : (
-                    <>
-                      <FormGroup>
-                        {(staffRolesQuery.data ?? [])
-                          .filter((role) => role.active)
-                          .map((role) => (
-                            <FormControlLabel
-                              key={role.roleKey}
-                              control={
-                                <Checkbox
-                                  checked={selectedStaffRoles.includes(role.roleKey)}
-                                  disabled={staffRoleAssignmentMutation.isPending}
-                                  onChange={(event) =>
-                                    setSelectedStaffRoles((current) =>
-                                      event.target.checked
-                                        ? [...new Set([...current, role.roleKey])]
-                                        : current.filter((key) => key !== role.roleKey),
-                                    )
-                                  }
-                                />
-                              }
-                              label={`${role.displayName} — ${role.description}`}
-                            />
-                          ))}
-                      </FormGroup>
-                      <TextField
-                        label={t("Reason for role assignment")}
-                        value={staffRoleReason}
-                        onChange={(event) => setStaffRoleReason(event.target.value)}
-                        disabled={staffRoleAssignmentMutation.isPending}
-                        required
-                        fullWidth
-                        multiline
-                        minRows={2}
-                        inputProps={{ maxLength: 500 }}
-                      />
-                      {staffRoleAssignmentMutation.error ? (
-                        <Alert severity="error">
-                          {t(
-                            getUserFacingErrorMessage(staffRoleAssignmentMutation.error) ??
-                              "Unable to update staff roles",
-                          )}
-                        </Alert>
-                      ) : null}
-                      {staffRoleAssignmentMutation.isSuccess ? (
-                        <Alert severity="success" role="status">
-                          {t("Staff roles updated. The account's existing tokens were revoked.")}
-                        </Alert>
-                      ) : null}
-                      <Box display="flex" justifyContent="flex-end">
-                        <Button
-                          variant="contained"
-                          disabled={
-                            staffRoleAssignmentMutation.isPending ||
-                            !staffRoleReason.trim() ||
-                            JSON.stringify([...selectedStaffRoles].sort()) ===
-                              JSON.stringify([...(user.staffRoles ?? [])].sort())
-                          }
-                          onClick={() => staffRoleAssignmentMutation.mutate()}
-                        >
-                          {staffRoleAssignmentMutation.isPending ? t("Saving...") : t("Save staff roles")}
-                        </Button>
-                      </Box>
-                    </>
-                  )}
-                </Box>
-              ) : null}
             </Stack>
           </CardContent>
         </Card>
 
         <Card component="section" aria-label={t("Account activity")}>
           <CardContent>
-            <Typography component="h2" variant="h6" gutterBottom>
-              {t("Account activity")}
-            </Typography>
             <Stack spacing={2}>
+              <Typography component="h2" variant="h6">{t("Account activity")}</Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
+                  gap: 2,
+                }}
+              >
               {isPending ? (
-                <>
-                  <Alert
-                    severity={
-                      activationStatus === "SENT"
-                        ? "success"
-                        : activationStatus === "FAILED"
-                          ? "error"
-                          : "info"
-                    }
-                    role="status"
-                  >
-                    {t("Activation email status")}:{" "}
-                    {t(
+                <Stack spacing={1.5} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2 }}>
+                  <Typography variant="subtitle1" fontWeight={600}>{t("Activation email")}</Typography>
+                  <Detail
+                    label={t("Activation email status")}
+                    value={t(
                       activationStatus === "SENT"
                         ? "Sent successfully"
                         : activationStatus === "FAILED"
@@ -688,7 +734,7 @@ export function AdminUserReviewPage() {
                               ? "Not sent"
                               : "Not recorded",
                     )}
-                  </Alert>
+                  />
                   <Detail
                     label={t("Activation email status date")}
                     value={
@@ -704,8 +750,8 @@ export function AdminUserReviewPage() {
                     />
                   ) : null}
                   <Button
-                    size="small"
                     variant="outlined"
+                  sx={{ alignSelf: "flex-start" }}
                     disabled={
                       isEditingOwnAccount ||
                       resendMutation.isPending ||
@@ -726,22 +772,14 @@ export function AdminUserReviewPage() {
                       ? t("Sending...")
                       : t("Resend activation email")}
                   </Button>
-                </>
+                </Stack>
               ) : null}
               {isActive ? (
-                <>
-                  <Alert
-                    severity={
-                      passwordResetStatus === "SENT"
-                        ? "success"
-                        : passwordResetStatus === "FAILED"
-                          ? "error"
-                          : "info"
-                    }
-                    role="status"
-                  >
-                    {t("Password reset email status")}:{" "}
-                    {t(
+                <Stack spacing={1.5} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2 }}>
+                  <Typography variant="subtitle1" fontWeight={600}>{t("Password reset")}</Typography>
+                  <Detail
+                    label={t("Password reset email status")}
+                    value={t(
                       passwordResetStatus === "SENT"
                         ? "Sent successfully"
                         : passwordResetStatus === "FAILED"
@@ -752,7 +790,7 @@ export function AdminUserReviewPage() {
                               ? "Not requested"
                               : "Not recorded",
                     )}
-                  </Alert>
+                  />
                   <Detail
                     label={t("Password reset email status date")}
                     value={
@@ -762,7 +800,7 @@ export function AdminUserReviewPage() {
                     }
                   />
                   <Button
-                    size="small"
+                    variant="outlined"
                     color="warning"
                     sx={{ alignSelf: "flex-start" }}
                     disabled={
@@ -785,13 +823,10 @@ export function AdminUserReviewPage() {
                       ? t("Sending...")
                       : t("Reset password")}
                   </Button>
-                </>
+                </Stack>
               ) : null}
-              {activitySuccess ? (
-                <Alert severity="success" role="status">
-                  {t(activitySuccess)}
-                </Alert>
-              ) : null}
+              </Box>
+              {activitySuccess ? <Alert severity="success" role="status">{t(activitySuccess)}</Alert> : null}
               {!isPending && !isActive ? (
                 <Typography color="text.secondary">
                   {t("No email activity is available for this account status.")}

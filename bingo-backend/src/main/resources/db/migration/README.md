@@ -16,6 +16,10 @@ combine these directories or renumber an applied migration. New migrations
 from V143 onward belong in `common` so all environments share one sequence
 again.
 
+Applied migrations remain immutable. In particular, changes to staff-role
+permission grants after V156 belong in a new migration such as V157; do not
+edit V156 after it has been applied in any environment.
+
 V156 migrates only the explicitly designated legacy ADMIN identity and
 unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
 ADMIN, conflicting staff-role, and LEDGER_APPLY assignments are retained in

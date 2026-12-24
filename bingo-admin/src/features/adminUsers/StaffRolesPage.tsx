@@ -7,6 +7,8 @@ import {
   Card,
   CardContent,
   Checkbox,
+  Chip,
+  CircularProgress,
   Divider,
   FormControlLabel,
   Stack,
@@ -36,6 +38,8 @@ interface RoleForm {
 }
 
 const emptyForm: RoleForm = { displayName: "", description: "", reason: "", permissions: [] };
+const noStaffRoles: StaffRoleResponse[] = [];
+const noPermissionKeys: string[] = [];
 const roleQueryKey = ["staffRoles"];
 
 export function StaffRolesPage() {
@@ -45,10 +49,29 @@ export function StaffRolesPage() {
   const [editingRole, setEditingRole] = useState<StaffRoleResponse | null>(null);
   const [deactivatingRole, setDeactivatingRole] = useState<StaffRoleResponse | null>(null);
   const [form, setForm] = useState<RoleForm>(emptyForm);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [roleSearch, setRoleSearch] = useState("");
+  const [selectedRoleKey, setSelectedRoleKey] = useState<string | null>(null);
   const canManageRoles = hasPermission(session?.user, "ADMIN_ROLE_MANAGE");
   const canAssignSensitive = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE");
   const rolesQuery = useQuery({ queryKey: roleQueryKey, queryFn: staffRoles });
   const permissionsQuery = useQuery({ queryKey: ["staffPermissions"], queryFn: staffPermissions });
+  const roles = rolesQuery.data ?? noStaffRoles;
+  const filteredRoles = useMemo(() => {
+    const searchTerm = roleSearch.trim().toLocaleLowerCase();
+    if (!searchTerm) return roles;
+    return roles.filter((role) =>
+      [role.displayName, role.roleKey, role.description, ...role.permissions]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(searchTerm),
+    );
+  }, [roleSearch, roles]);
+  const selectedRole = filteredRoles.find((role) => role.roleKey === selectedRoleKey) ?? filteredRoles[0] ?? null;
+  const selectedPermissionKeys = selectedRole?.permissions ?? noPermissionKeys;
+  const uncataloguedPermissionKeys = selectedPermissionKeys.filter(
+    (key) => !permissionsQuery.data?.some((permission) => permission.key === key),
+  );
 
   const permissionsByDomain = useMemo(() => {
     return (permissionsQuery.data ?? []).reduce<Record<string, StaffPermissionResponse[]>>((groups, permission) => {
@@ -69,10 +92,12 @@ export function StaffRolesPage() {
         ? updateStaffRole(editingRole.roleKey, { ...request, expectedVersion: editingRole.version })
         : createStaffRole(request);
     },
-    onSuccess: async () => {
+    onSuccess: async (savedRole) => {
       await queryClient.invalidateQueries({ queryKey: roleQueryKey });
+      setSelectedRoleKey(savedRole.roleKey);
       setEditingRole(null);
       setForm(emptyForm);
+      setEditorOpen(false);
     },
   });
 
@@ -84,6 +109,7 @@ export function StaffRolesPage() {
       setEditingRole(null);
       setDeactivatingRole(null);
       setForm(emptyForm);
+      setEditorOpen(false);
     },
   });
 
@@ -95,7 +121,9 @@ export function StaffRolesPage() {
   const mutationError = saveMutation.error ?? deactivateMutation.error;
 
   function startEditing(role: StaffRoleResponse) {
+    setSelectedRoleKey(role.roleKey);
     setEditingRole(role);
+    setEditorOpen(true);
     setForm({
       displayName: role.displayName,
       description: role.description,
@@ -108,6 +136,16 @@ export function StaffRolesPage() {
 
   function startCreating() {
     setEditingRole(null);
+    setEditorOpen(true);
+    setRoleSearch("");
+    setForm(emptyForm);
+    saveMutation.reset();
+    deactivateMutation.reset();
+  }
+
+  function closeEditor() {
+    setEditingRole(null);
+    setEditorOpen(false);
     setForm(emptyForm);
     saveMutation.reset();
     deactivateMutation.reset();
@@ -129,61 +167,139 @@ export function StaffRolesPage() {
         <AdminPageHeader
           title={t("Staff roles")}
           description={t("Create custom staff roles and assign only the permissions each job requires.")}
+          actions={canManageRoles ? (
+            <Button variant="contained" onClick={startCreating}>{t("Create role")}</Button>
+          ) : undefined}
         />
         {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
-        {blockedBySensitiveAuthority && (
+        {editorOpen && blockedBySensitiveAuthority && (
           <Alert severity="warning">
             {t("This role contains sensitive permissions. You need sensitive-role assignment authority to modify it.")}
           </Alert>
         )}
-        <Stack direction={{ xs: "column", lg: "row" }} spacing={2} alignItems="flex-start">
-          <Stack spacing={1.5} sx={{ width: { xs: "100%", lg: "42%" } }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="h6">{t("Available roles")}</Typography>
-              {canManageRoles && (
-                <Button variant="outlined" onClick={startCreating}>{t("Create role")}</Button>
-              )}
-            </Stack>
-            {rolesQuery.data?.map((role) => (
-              <Card key={role.roleKey} variant="outlined">
-                <CardContent>
-                  <Stack spacing={1}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
-                      <Typography variant="subtitle1">{role.displayName}</Typography>
-                      <Typography variant="caption">
-                        {role.systemProtected ? t("System role") : role.active ? t("Active") : t("Inactive")}
-                      </Typography>
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary">{role.description}</Typography>
-                    <Typography variant="caption">
-                      {t("{{count}} permissions", { count: role.permissions.length })}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(280px, 0.85fr) minmax(0, 1.65fr)" },
+            gap: 2,
+            alignItems: "start",
+          }}
+        >
+          <Card component="section" aria-labelledby="staff-roles-heading" variant="outlined">
+            <CardContent>
+              <Stack spacing={1.5}>
+                <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                  <Box>
+                    <Typography id="staff-roles-heading" variant="h6" component="h2">
+                      {t("Roles")}
                     </Typography>
-                    {!role.systemProtected && role.active && canManageRoles && (
-                      <Button
-                        size="small"
-                        sx={{ alignSelf: "flex-start" }}
-                        onClick={() => startEditing(role)}
-                      >
-                        {t("Edit role")}
-                      </Button>
-                    )}
+                    <Typography variant="body2" color="text.secondary">
+                      {t("Select a role to review its permissions.")}
+                    </Typography>
+                  </Box>
+                  <Chip size="small" label={t("{{count}} roles", { count: roles.length })} />
+                </Stack>
+                <TextField
+                  size="small"
+                  label={t("Search roles")}
+                  placeholder={t("Search by name, role key, or permission")}
+                  value={roleSearch}
+                  onChange={(event) => setRoleSearch(event.target.value)}
+                />
+                {rolesQuery.isPending ? (
+                  <Stack direction="row" spacing={1} alignItems="center" role="status">
+                    <CircularProgress size={18} />
+                    <Typography>{t("Loading staff roles...")}</Typography>
                   </Stack>
-                </CardContent>
-              </Card>
-            ))}
-            {rolesQuery.isLoading && <Typography>{t("Loading staff roles...")}</Typography>}
-          </Stack>
+                ) : null}
+                {!rolesQuery.isPending && filteredRoles.length === 0 ? (
+                  <Alert severity="info">
+                    {roles.length === 0
+                      ? t("No staff roles are available yet.")
+                      : t("No staff roles match your search.")}
+                  </Alert>
+                ) : null}
+                <Stack component="nav" aria-label={t("Roles")} spacing={0.75}>
+                  {filteredRoles.map((role) => {
+                    const selected = selectedRole?.roleKey === role.roleKey;
+                    const status = role.systemProtected
+                      ? t("System role")
+                      : role.active
+                        ? t("Active")
+                        : t("Inactive");
+                    return (
+                      <Button
+                        key={role.roleKey}
+                        fullWidth
+                        variant={selected ? "outlined" : "text"}
+                        aria-pressed={selected}
+                        disabled={editorOpen}
+                        onClick={() => setSelectedRoleKey(role.roleKey)}
+                        sx={{
+                          justifyContent: "flex-start",
+                          textAlign: "left",
+                          textTransform: "none",
+                          px: 1.5,
+                          py: 1.25,
+                          borderColor: selected ? "primary.main" : "divider",
+                          bgcolor: selected ? "action.selected" : "transparent",
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          gap={1}
+                          sx={{ width: "100%", minWidth: 0 }}
+                        >
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="subtitle1" fontWeight={selected ? 700 : 500} noWrap>
+                              {role.displayName}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" noWrap>
+                              {role.roleKey}
+                            </Typography>
+                          </Box>
+                          <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
+                            <Chip
+                              size="small"
+                              label={status}
+                              color={role.active ? "success" : "default"}
+                              variant={role.active ? "filled" : "outlined"}
+                            />
+                            <Typography variant="caption" color="text.secondary">
+                              {t("{{count}} permissions", { count: role.permissions.length })}
+                            </Typography>
+                          </Stack>
+                        </Stack>
+                      </Button>
+                    );
+                  })}
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
 
-          {canManageRoles && (
-            <Card variant="outlined" sx={{ width: { xs: "100%", lg: "58%" } }}>
+          {editorOpen && canManageRoles ? (
+            <Card component="section" aria-labelledby="staff-role-editor-heading" variant="outlined">
               <CardContent>
                 <Stack component="form" spacing={2} onSubmit={(event) => {
                   event.preventDefault();
                   saveMutation.mutate();
                 }}>
-                  <Typography variant="h6">
-                    {editingRole ? t("Edit custom role") : t("Create custom role")}
-                  </Typography>
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                    <Box>
+                      <Typography id="staff-role-editor-heading" variant="h6" component="h2">
+                        {editingRole ? t("Edit custom role") : t("Create custom role")}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("Set the role details, then choose its permissions below.")}
+                      </Typography>
+                    </Box>
+                    <Button type="button" onClick={closeEditor} disabled={saveMutation.isPending}>
+                      {t("Cancel")}
+                    </Button>
+                  </Stack>
                   <TextField
                     label={t("Role name")}
                     value={form.displayName}
@@ -201,10 +317,26 @@ export function StaffRolesPage() {
                     inputProps={{ maxLength: 500 }}
                   />
                   <Divider />
-                  <Typography variant="subtitle1">{t("Permissions")}</Typography>
+                  <Box>
+                    <Typography variant="h6">{t("Permissions")}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {t("Choose only the access this role needs. Permissions are grouped by area.")}
+                    </Typography>
+                  </Box>
+                  {permissionsQuery.isPending ? (
+                    <Stack direction="row" spacing={1} alignItems="center" role="status">
+                      <CircularProgress size={18} />
+                      <Typography>{t("Loading staff permissions...")}</Typography>
+                    </Stack>
+                  ) : null}
                   {Object.entries(permissionsByDomain).map(([domain, permissions]) => (
-                    <Box key={domain}>
-                      <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{domain}</Typography>
+                    <Box
+                      key={domain}
+                      component="section"
+                      aria-label={domain}
+                      sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.5 }}
+                    >
+                      <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5 }}>{domain}</Typography>
                       <Stack>
                         {permissions.map((permission) => {
                           const checked = form.permissions.includes(permission.key);
@@ -264,6 +396,7 @@ export function StaffRolesPage() {
                     </Button>
                     {editingRole && !editingRole.systemProtected && editingRole.active && (
                       <Button
+                        type="button"
                         color="error"
                         disabled={!form.reason.trim() || deactivateMutation.isPending}
                         onClick={() => setDeactivatingRole(editingRole)}
@@ -271,13 +404,148 @@ export function StaffRolesPage() {
                         {t("Deactivate role")}
                       </Button>
                     )}
-                    <Button onClick={startCreating}>{t("Clear")}</Button>
                   </Stack>
                 </Stack>
               </CardContent>
             </Card>
+          ) : selectedRole ? (
+            <Card component="section" aria-labelledby="selected-role-heading" variant="outlined">
+              <CardContent>
+                <Stack spacing={2}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={2}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="overline" color="text.secondary">
+                        {t("Role details")}
+                      </Typography>
+                      <Typography id="selected-role-heading" variant="h5" component="h2" sx={{ overflowWrap: "anywhere" }}>
+                        {selectedRole.displayName}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+                        {selectedRole.roleKey}
+                      </Typography>
+                    </Box>
+                    <Chip
+                      size="small"
+                      label={selectedRole.systemProtected
+                        ? t("System role")
+                        : selectedRole.active
+                          ? t("Active")
+                          : t("Inactive")}
+                      color={selectedRole.active ? "success" : "default"}
+                      variant={selectedRole.active ? "filled" : "outlined"}
+                    />
+                  </Stack>
+                  <Typography color="text.secondary">
+                    {selectedRole.description || t("No description provided.")}
+                  </Typography>
+                  <Divider />
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                    <Box>
+                      <Typography variant="h6">{t("Permissions assigned to this role")}</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("These are the specific actions this role is allowed to perform.")}
+                      </Typography>
+                    </Box>
+                    <Chip
+                      size="small"
+                      label={t("{{count}} permissions", { count: selectedRole.permissions.length })}
+                    />
+                  </Stack>
+                  {permissionsQuery.isPending ? (
+                    <Stack direction="row" spacing={1} alignItems="center" role="status">
+                      <CircularProgress size={18} />
+                      <Typography>{t("Loading staff permissions...")}</Typography>
+                    </Stack>
+                  ) : null}
+                  {Object.entries(permissionsByDomain).map(([domain, permissions]) => {
+                    const assignedPermissions = permissions.filter((permission) =>
+                      selectedPermissionKeys.includes(permission.key),
+                    );
+                    if (assignedPermissions.length === 0) return null;
+                    return (
+                      <Box
+                        key={domain}
+                        component="section"
+                        aria-label={domain}
+                        sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.5 }}
+                      >
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
+                          <Typography variant="subtitle1" fontWeight={700}>{domain}</Typography>
+                          <Chip size="small" label={assignedPermissions.length} />
+                        </Stack>
+                        <Stack divider={<Divider flexItem />}>
+                          {assignedPermissions.map((permission) => (
+                            <Stack
+                              key={permission.key}
+                              direction="row"
+                              justifyContent="space-between"
+                              alignItems="center"
+                              gap={1.5}
+                              sx={{ py: 1 }}
+                            >
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
+                                  {permission.key}
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary">
+                                  {permission.description}
+                                </Typography>
+                              </Box>
+                              {permission.sensitive ? (
+                                <Chip size="small" color="warning" label={t("Sensitive")} />
+                              ) : null}
+                            </Stack>
+                          ))}
+                        </Stack>
+                      </Box>
+                    );
+                  })}
+                  {!permissionsQuery.isPending && uncataloguedPermissionKeys.length > 0 ? (
+                    <Box
+                      component="section"
+                      aria-label={t("Other permissions")}
+                      sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.5 }}
+                    >
+                      <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5 }}>
+                        {t("Other permissions")}
+                      </Typography>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
+                        {uncataloguedPermissionKeys.map((permission) => (
+                          <Chip key={permission} size="small" label={permission} variant="outlined" />
+                        ))}
+                      </Stack>
+                    </Box>
+                  ) : null}
+                  {selectedRole.permissions.length === 0 ? (
+                    <Alert severity="info">{t("No permissions assigned.")}</Alert>
+                  ) : null}
+                  {!selectedRole.systemProtected && selectedRole.active && canManageRoles ? (
+                    <Button
+                      variant="outlined"
+                      sx={{ alignSelf: "flex-start" }}
+                      onClick={() => startEditing(selectedRole)}
+                    >
+                      {t("Edit role")}
+                    </Button>
+                  ) : null}
+                </Stack>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card component="section" aria-labelledby="role-details-empty-heading" variant="outlined">
+              <CardContent>
+                <Stack spacing={1}>
+                  <Typography id="role-details-empty-heading" variant="h6" component="h2">
+                    {t("Role details")}
+                  </Typography>
+                  <Alert severity="info">
+                    {t("Select a role from the list to see its permissions.")}
+                  </Alert>
+                </Stack>
+              </CardContent>
+            </Card>
           )}
-        </Stack>
+        </Box>
       </Stack>
       <ConfirmDialog
         open={Boolean(deactivatingRole)}

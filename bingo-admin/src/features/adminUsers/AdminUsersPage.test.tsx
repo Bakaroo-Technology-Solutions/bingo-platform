@@ -242,26 +242,26 @@ describe("AdminUsersPage", () => {
     const accountDetails = screen.getByRole("region", {
       name: "Account details",
     });
-    expect(within(accountDetails).getByText("Platform Owner")).toBeInTheDocument();
-    expect(within(accountDetails).getByText("Operations Admin")).toBeInTheDocument();
+    const accountInformation = screen.getByRole("region", {
+      name: "Account information",
+    });
+    expect(within(accountInformation).getByText("Platform Owner")).toBeInTheDocument();
+    expect(within(accountInformation).getByText("Operations Admin")).toBeInTheDocument();
     expect(
-      within(accountDetails).getByText(
+      within(accountInformation).getByText(
         formatEthiopianDateTime("2026-01-01T00:00:00.000Z"),
       ),
     ).toBeInTheDocument();
     expect(
-      within(accountDetails).getByText(
+      within(accountInformation).getByText(
         formatEthiopianDateTime("2026-01-02T00:00:00.000Z"),
       ),
     ).toBeInTheDocument();
     const accountActivity = screen.getByRole("region", {
       name: "Account activity",
     });
-    expect(
-      within(accountActivity).getByText(
-        /Password reset email status: Failed to send/,
-      ),
-    ).toBeInTheDocument();
+    expect(within(accountActivity).getByText("Password reset email status")).toBeInTheDocument();
+    expect(within(accountActivity).getByText("Failed to send")).toBeInTheDocument();
     expect(
       within(accountActivity).getByText("Password reset email status date"),
     ).toBeInTheDocument();
@@ -277,6 +277,7 @@ describe("AdminUsersPage", () => {
       screen.queryByRole("button", { name: "Save changes" }),
     ).not.toBeInTheDocument();
 
+    await user.click(within(accountDetails).getByRole("button", { name: "Edit details" }));
     const nameField = within(accountDetails).getByRole("textbox", {
       name: "Display name",
     });
@@ -301,18 +302,27 @@ describe("AdminUsersPage", () => {
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "Suspended" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(nameField).toHaveValue("Alice Admin");
-    expect(phoneField).toHaveValue("0911000001");
-    expect(statusField).toHaveTextContent("Active");
+    expect(within(accountDetails).getByText("Alice Admin")).toBeInTheDocument();
+    expect(within(accountDetails).getByText("0911000001")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Save changes" }),
     ).not.toBeInTheDocument();
 
-    await user.clear(nameField);
-    await user.type(nameField, "Alice Admin Updated");
-    await user.clear(phoneField);
-    await user.type(phoneField, "0911000002");
-    await user.click(statusField);
+    await user.click(within(accountDetails).getByRole("button", { name: "Edit details" }));
+    const updatedNameField = within(accountDetails).getByRole("textbox", {
+      name: "Display name",
+    });
+    const updatedPhoneField = within(accountDetails).getByRole("textbox", {
+      name: "Phone number (optional)",
+    });
+    const updatedStatusField = within(accountDetails).getByRole("combobox", {
+      name: "Status",
+    });
+    await user.clear(updatedNameField);
+    await user.type(updatedNameField, "Alice Admin Updated");
+    await user.clear(updatedPhoneField);
+    await user.type(updatedPhoneField, "0911000002");
+    await user.click(updatedStatusField);
     expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
     await user.click(await screen.findByRole("option", { name: "Suspended" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -349,6 +359,7 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, {
       wrapper: createWrapper("/admin-users/9"),
     });
+    await user.click(await screen.findByRole("button", { name: "Edit details" }));
     const statusField = await screen.findByRole("combobox", { name: "Status" });
     expect(statusField).toHaveTextContent("Suspended");
     await user.click(statusField);
@@ -386,9 +397,10 @@ describe("AdminUsersPage", () => {
       wrapper: createWrapper("/admin-users/8"),
     });
 
-    expect(
-      await screen.findByRole("textbox", { name: "Display name" }),
-    ).toHaveValue("Direct Admin");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { name: "Review admin user" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Edit details" }));
+    expect(await screen.findByRole("textbox", { name: "Display name" })).toHaveValue("Direct Admin");
     expect(adminUserDetailMock).toHaveBeenCalledWith(8);
     const accountInformation = screen.getByRole("region", {
       name: "Account information",
@@ -434,11 +446,8 @@ describe("AdminUsersPage", () => {
     const accountActivity = await screen.findByRole("region", {
       name: "Account activity",
     });
-    expect(
-      within(accountActivity).getByText(
-        /Activation email status: Sent successfully/,
-      ),
-    ).toBeInTheDocument();
+    expect(within(accountActivity).getByText("Activation email status")).toBeInTheDocument();
+    expect(within(accountActivity).getByText("Sent successfully")).toBeInTheDocument();
     expect(
       within(accountActivity).getByText("Activation email last sent"),
     ).toBeInTheDocument();
