@@ -297,7 +297,7 @@ public class DepositFinancialService {
                             depositId, "Bound a missing receiving account after reviewing supporting evidence",
                             claim.getOperationId(), Map.of("receivingBankAccountId", request.receivingBankAccountId(),
                                     "supportingEvidenceReference", evidenceReference));
-                    return walletService.getAdminDeposit(depositId, principal);
+                    return toDepositResponse(claim);
                 });
     }
 

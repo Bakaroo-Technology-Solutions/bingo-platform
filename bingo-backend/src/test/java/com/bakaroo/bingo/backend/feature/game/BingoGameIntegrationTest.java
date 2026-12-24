@@ -1815,7 +1815,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 var room = bingoGameService.createRoom(roomRequest("Concurrent review", 2, 2, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var player = new BingoUserPrincipal(playerOne);
-                var admin = new BingoUserPrincipal(adminUser);
+                var financeApprover = new BingoUserPrincipal(financeChecker);
                 var purchase = bingoGameService.purchaseTicket(session.id(), player, "review-fixture");
                 assertEquals(1, notificationCount("TICKET_PURCHASED", playerOne.getId()));
                 Ticket ticket = ticketRepository.findById(purchase.body().ticket().id()).orElseThrow();
@@ -1838,7 +1838,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 CountDownLatch ready = new CountDownLatch(2), go = new CountDownLatch(1);
                 java.util.concurrent.Callable<String> decision = () -> {
                         ready.countDown(); go.await(5, TimeUnit.SECONDS);
-                        try { bingoGameService.reviewWinClaim(claim.id(), admin, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
+                        try { bingoGameService.reviewWinClaim(claim.id(), financeApprover, new WinClaimReviewRequest("Verified"), true); return "APPROVED"; }
                         catch (ConflictException failure) { return failure.getCode(); }
                 };
                 try {

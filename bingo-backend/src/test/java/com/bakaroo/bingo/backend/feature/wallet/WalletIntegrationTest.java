@@ -520,6 +520,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 new DepositReceivingAccountRemediationRequest(receivingAccountId, "CASE-EVIDENCE-184"),
                                 "legacy-bind-key");
                 assertEquals(receivingAccountId, bound.body().receivingBankAccountId());
+                assertEquals("*************CE23", bound.body().normalizedTelebirrReference());
                 assertEquals(bound.body().id(), replay.body().id());
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from deposit_claim_receiving_account_remediations where deposit_claim_id=?",
