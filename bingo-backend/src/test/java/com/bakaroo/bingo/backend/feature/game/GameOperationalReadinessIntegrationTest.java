@@ -117,6 +117,13 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         }
         return savedUser;
     }
+
+    private void authenticateAs(User user) {
+        BingoUserPrincipal principal = new BingoUserPrincipal(user);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        principal, null, principal.getAuthorities()));
+    }
     private GameSessionRequest request(List<BingoPatternType> patterns, List<BingoPrizeConfigRequest> config) {
         return new GameSessionRequest("Readiness", Instant.now().plusSeconds(3600), GameSessionState.OPEN,
                 null, null, null, null, true, true, patterns, config);
@@ -653,6 +660,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryAssessesReadOnlyAndResumesAfterAnInterruptedTransaction() throws Exception {
+        authenticateAs(admin);
         Long first = buy(one), second = buy(two);
         makeTicketsIdentical(first, second);
         calls(75);
@@ -710,6 +718,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryPreservesPendingApprovedAndRejectedDispositions() throws Exception {
+        authenticateAs(admin);
         User three = user(UserRole.PLAYER);
         Long first = buy(one), second = buy(two), third = buy(three);
         makeTicketsIdentical(first, second);
@@ -772,6 +781,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryReconstructsEveryEligibleTicketForTheConfiguredPrize() throws Exception {
+        authenticateAs(admin);
         usePatterns(List.of(BingoPatternType.LINE));
         Long first = buy(one), second = buy(two);
         makeTicketsIdentical(first, second);
@@ -894,6 +904,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void unclaimedSessionAfterAllBallsHasNoWinnerOrAutomaticClaim() {
+        authenticateAs(admin);
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); state(GameSessionState.CLOSED);
         assertTrue(games.getAdminUnclaimedWins().isEmpty());
         assertTrue(games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).isEmpty());
@@ -907,6 +918,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void drawingWinsAreProvisionalUntilUnclaimedGameClosesWithoutAWinner() throws Exception {
+        authenticateAs(admin);
         Long ticket = buy(one);
         Ticket card = tickets.findById(ticket).orElseThrow();
         card.setGridJson(grid(1));
@@ -1626,6 +1638,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void promotionalTicketFundingDoesNotBlockStartAndFundingSummaryIsPreserved() {
+        authenticateAs(admin);
         Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
         wallet.setAvailableBalance(BigDecimal.ZERO.setScale(2));
         wallet.setPromotionalBalance(new BigDecimal("100.00"));

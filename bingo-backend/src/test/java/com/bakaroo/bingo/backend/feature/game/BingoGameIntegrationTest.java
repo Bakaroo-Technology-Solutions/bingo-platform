@@ -172,6 +172,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         @BeforeEach
         void setUp() {
+                org.springframework.security.core.context.SecurityContextHolder.clearContext();
                 jdbcTemplate.update("update prize_settlement_control set enabled = false, updated_by_user_id = null where id = 1");
                 jdbcTemplate.update("delete from notification_events");
                 jdbcTemplate.update("delete from audit_log_entries");
@@ -532,7 +533,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(post("/api/v1/admin/rooms/" + room.id() + "/sessions")
                                 .header("Authorization", "Bearer " + supportToken)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(sessionRequest(GameSessionState.OPEN))))
+                                .content(objectMapper.writeValueAsString(sessionRequest(GameSessionState.DRAFT))))
                                 .andExpect(status().isForbidden());
         }
 
@@ -732,6 +733,20 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .header("Idempotency-Key", "support-claim-approval")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new WinClaimReviewRequest("approved"))))
+                                .andExpect(status().isForbidden());
+                User financeApprover = saveWithStaffRoles(User.create(
+                                phoneNormalizer.normalize("0911000207"),
+                                "Finance Claim Reviewer",
+                                passwordEncoder.encode("123456"),
+                                AccountStatus.ACTIVE,
+                                Set.of(UserRole.ADMIN),
+                                Instant.now()), Set.of("FINANCE_APPROVER"));
+                String financeApproverToken = jwtService.generateToken(financeApprover);
+                mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/approve")
+                                .header("Authorization", "Bearer " + financeApproverToken)
+                                .header("Idempotency-Key", "finance-claim-approval")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new WinClaimReviewRequest("approved"))))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("APPROVED"));
                 var entitlement = prizeEntitlementRepository.findAll().get(0);
@@ -744,7 +759,8 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.payoutsEnabled").value(true))
                                 .andExpect(jsonPath("$.settlementReference").value(org.hamcrest.Matchers.nullValue()));
                 var duplicateReview = assertThrows(ConflictException.class,
-                                () -> bingoGameService.reviewWinClaim(claim.getId(), adminPrincipal,
+                                () -> bingoGameService.reviewWinClaim(claim.getId(),
+                                                new BingoUserPrincipal(financeApprover),
                                                 new WinClaimReviewRequest("duplicate review"), true));
                 assertEquals("WIN_CLAIM_ALREADY_REVIEWED", duplicateReview.getCode());
                 assertEquals(1, prizeEntitlementRepository.findAll().size());
@@ -1564,8 +1580,11 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
         void roomChangesDoNotRewriteHistoricalSessionRulesOrTicketPrice() {
+                var principal = new BingoUserPrincipal(adminUser);
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                                principal, null, principal.getAuthorities()));
                 var room = bingoGameService.createRoom(roomRequest("Historical snapshot room", 5, 2, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.DRAFT));
                 var updatedRoom = bingoGameService.updateRoom(room.id(), roomUpdateRequest(room, new BigDecimal("9.00")));

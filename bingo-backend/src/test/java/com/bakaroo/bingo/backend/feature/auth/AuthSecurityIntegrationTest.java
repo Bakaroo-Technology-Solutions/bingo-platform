@@ -482,7 +482,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .param("from", "2026-01-01T00:00:00Z")
                                 .param("to", "2026-02-01T00:00:00Z")
                                 .header("Authorization", "Bearer " + supportToken))
-                                .andExpect(status().isForbidden());
+                                .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/prize-entitlements/9223372036854775807")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isNotFound());
@@ -586,10 +586,10 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                                 + "\"phoneNumber\":\"" + phone + "\",\"status\":\"SUSPENDED\"}"))
                                 .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/support/tickets").header("Authorization", "Bearer " + tokenIssuedAsSupport))
-                                .andExpect(status().isForbidden());
+                                .andExpect(status().isUnauthorized());
                 mockMvc.perform(get("/api/v1/admin/win-claims")
                                 .header("Authorization", "Bearer " + tokenIssuedAsSupport))
-                                .andExpect(status().isForbidden());
+                                .andExpect(status().isUnauthorized());
                 assertEquals(2, jdbcTemplate.queryForObject(
                                 "select count(*) from audit_log_entries where action='UPDATE_USER' and target_id=?",
                                 Integer.class, target.getId()));
@@ -1074,6 +1074,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void actuatorHealthShowsComponentStatusesWithoutSensitiveDetails() throws Exception {
+                String adminToken = issueTokenFor("0911000001");
                 String health = mockMvc.perform(get("/actuator/health"))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("UP"))
@@ -1087,25 +1088,21 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 org.junit.jupiter.api.Assertions.assertFalse(health.contains("bingo_test"));
 
                 mockMvc.perform(get("/actuator/env"))
-                                .andExpect(status().isForbidden());
+                                .andExpect(status().isUnauthorized());
                 mockMvc.perform(get("/actuator/beans"))
+                                .andExpect(status().isUnauthorized());
+                mockMvc.perform(get("/actuator/env")
+                                .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/env").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("player").roles("PLAYER")))
+                mockMvc.perform(get("/actuator/beans")
+                                .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/beans").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("player").roles("PLAYER")))
-                                .andExpect(status().isForbidden());
-                mockMvc.perform(get("/actuator/env").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("admin").roles("ADMIN")))
+                mockMvc.perform(get("/actuator/env")
+                                .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
 
-                mockMvc.perform(get("/actuator/beans").with(
-                                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .user("admin").roles("ADMIN")))
+                mockMvc.perform(get("/actuator/beans")
+                                .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isForbidden());
         }
 

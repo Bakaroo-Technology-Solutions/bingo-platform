@@ -286,6 +286,13 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 return userRepository.save(user);
         }
 
+        private void authenticateAs(User user) {
+                BingoUserPrincipal principal = new BingoUserPrincipal(user);
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                                principal, null, principal.getAuthorities()));
+        }
+
         @Test
         void competingWorkersPersistOnlyOneDraw() {
                 GameSession session = startedSession("Concurrency Room");
@@ -402,9 +409,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeApproverToken)
                                 .header("Idempotency-Key", "finance-approver-draw"))
-                                .andExpect(status().isConflict())
-                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                                                .jsonPath("$.code").value("SESSION_NOT_DRAWING"));
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer invalid-token")
                                 .header("Idempotency-Key", "invalid-token-draw"))
                                 .andExpect(status().isUnauthorized());
@@ -544,6 +549,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Test
         @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
         void underfundedDueSessionsStartWithHealthySessionsAndActiveDraws() {
+                authenticateAs(adminUser);
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
