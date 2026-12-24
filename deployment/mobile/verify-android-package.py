@@ -32,7 +32,17 @@ def inspect(apk):
     signature = run('apksigner', 'verify', '--verbose', '--print-certs', apk)
     if 'Verified using v2 scheme (APK Signature Scheme v2): true' not in signature:
         raise SystemExit('APK must have a valid v2 signature for Android 7+')
-    signer = re.search(r'Signer #1 certificate SHA-256 digest: ([a-f0-9]+)', signature)[1]
+    # Build-tools versions vary in how they format certificate digests: some
+    # print 64 contiguous hex characters, while others group them with spaces
+    # or colons. Read the whole digest line and normalize only its separators.
+    signer_match = re.search(
+        r'^\s*Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F: \t]+)$',
+        signature,
+        re.MULTILINE,
+    )
+    signer = re.sub(r'[:\s]', '', signer_match[1]).lower() if signer_match else ''
+    if len(signer) != 64:
+        raise SystemExit('Unable to read a valid SHA-256 signing certificate digest from apksigner')
     return dict(package=package, version_code=int(code), version=version, min_sdk=minimum, target_sdk=target, signer_sha256=signer)
 
 report = inspect(a.apk)

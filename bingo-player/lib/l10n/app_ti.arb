@@ -298,6 +298,7 @@
   "claimPatternApproved": "ጸዲቑ",
   "claimPatternRejected": "ተነጺጉ",
   "claimPatternFailed": "ምርግጋጽ ሰርቨር ኣይሰርሐን",
+  "claimPatternDisqualified": "ካብ ጸወታ ተሰሪዙ",
   "claimTicketStatus": "ትኬት {ticket} · {pattern}: {status}",
   "@claimTicketStatus": { "placeholders": { "ticket": { "type": "String" }, "pattern": { "type": "String" }, "status": { "type": "String" } } },
   "sessionTimesTitle": "ግዜታት ክፍለ ጊዜ",

@@ -59,7 +59,19 @@ if [[ -f "$PREVIOUS_REPORT" ]]; then
   fi
 fi
 
-BUILD_NUMBER=$((CURRENT_BUILD_NUMBER + 1))
+if [[ -n "${BINGO_BUILD_NUMBER:-}" ]]; then
+  [[ "$BINGO_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
+    echo 'ERROR: BINGO_BUILD_NUMBER must be a positive integer.' >&2
+    exit 1
+  }
+  if (( BINGO_BUILD_NUMBER <= CURRENT_BUILD_NUMBER )); then
+    echo "ERROR: BINGO_BUILD_NUMBER ($BINGO_BUILD_NUMBER) must be greater than the current APK build number ($CURRENT_BUILD_NUMBER)." >&2
+    exit 1
+  fi
+  BUILD_NUMBER="$BINGO_BUILD_NUMBER"
+else
+  BUILD_NUMBER=$((CURRENT_BUILD_NUMBER + 1))
+fi
 if (( BUILD_NUMBER > 2100000000 )); then
   echo 'ERROR: Android production build number exceeds the supported maximum.' >&2
   exit 1

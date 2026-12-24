@@ -65,8 +65,10 @@ report is available, so update the committed build number before building from
 a fresh checkout to avoid reusing a production version code. When run locally,
 the script only builds and does not require production SSH credentials; upload
 that APK from **Admin → Player app → Android APK**. On a release merge, the
-production APK workflow runs the same build script and publishes the verified
-APK to the same storage location. A successful upload
+production APK workflow passes the build number and app version from the
+verified Android release provenance, so the APK and Play Store AAB share the
+same version name and version code. It publishes the verified APK to the same
+storage location. A successful upload
 backs up the previous APK under `/opt/bingo-apk/backups/` before replacing the
 file served at <https://bingo.bakaroo.com/download-apk>; the backend calculates
 the SHA-256 checksum and displays it with the current release details. On the

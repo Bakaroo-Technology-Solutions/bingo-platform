@@ -853,6 +853,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
                         LiveCallPanel(
                           draws: state.draws,
                           drawCount: state.draws.length,
+                          winningPatterns: session.configuredPatterns,
                           drawIntervalSeconds: session.startedAt == null
                               ? null
                               : session.drawIntervalSeconds,
@@ -927,7 +928,7 @@ class _LiveSummaryLabel extends StatelessWidget {
     child: Semantics(
       label: '$label: $value',
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1155,6 +1156,9 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         key: const ValueKey('live-game-overview'),
         initiallyExpanded: false,
         maintainState: true,
+        dense: true,
+        visualDensity: const VisualDensity(vertical: -4),
+        minTileHeight: 36,
         tilePadding: const EdgeInsets.symmetric(horizontal: 8),
         childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
         title: Row(
@@ -1205,6 +1209,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
           LiveCallPanel(
             draws: displayedDraws,
             drawCount: displayedDraws.length,
+            winningPatterns: session?.configuredPatterns ?? const [],
             drawIntervalSeconds: session?.startedAt == null
                 ? null
                 : session?.drawIntervalSeconds,
@@ -1255,7 +1260,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                 state.connectionState == LiveGameConnectionState.connected,
             finished: state.isTerminalSession,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 2),
           overview,
         ],
       ),
@@ -1334,7 +1339,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                   child: ListView(
                     key: const ValueKey('live-ticket-list-scroll'),
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
                     children: [
                       if (widget.completed) ...completedResultSection,
                       ...ticketSection,
@@ -1485,18 +1490,6 @@ class _GameSettingsSheet extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 16),
-          const Text('Board'),
-          SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 1, label: Text('1')),
-              ButtonSegment(value: 2, label: Text('2')),
-              ButtonSegment(value: 3, label: Text('3')),
-              ButtonSegment(value: 4, label: Text('4')),
-            ],
-            selected: {preferences.cardsOnBoard},
-            onSelectionChanged: (values) => settings.setBoardSize(values.first),
-          ),
-          const SizedBox(height: 12),
           Text(strings.ticketGridColumns),
           SegmentedButton<int>(
             key: const ValueKey('ticket-grid-columns-setting'),
@@ -2414,7 +2407,7 @@ class _TicketsCard extends ConsumerWidget {
                   final textScale = MediaQuery.textScalerOf(
                     context,
                   ).scale(1).clamp(1.0, 2.0);
-                  final minimumCardWidth = 136 * textScale;
+                  final minimumCardWidth = 112 * textScale;
                   const spacing = 8.0;
                   final fittingColumns = constraints.maxWidth.isFinite
                       ? ((constraints.maxWidth + spacing) /
@@ -2426,6 +2419,10 @@ class _TicketsCard extends ConsumerWidget {
                   final columns = preferredColumns < fittingColumns
                       ? preferredColumns
                       : fittingColumns;
+                  final cardWidth =
+                      (constraints.maxWidth - spacing * (columns - 1)) /
+                      columns;
+                  final cardHeight = 120 + cardWidth * .55;
                   return GridView.builder(
                     key: const ValueKey('multi-ticket-board'),
                     shrinkWrap: true,
@@ -2435,7 +2432,7 @@ class _TicketsCard extends ConsumerWidget {
                       crossAxisCount: columns,
                       crossAxisSpacing: spacing,
                       mainAxisSpacing: spacing,
-                      childAspectRatio: .82,
+                      childAspectRatio: cardWidth / cardHeight,
                     ),
                     itemBuilder: (context, index) {
                       final ticket = boardTickets[index];
@@ -2546,9 +2543,8 @@ List<TicketResponse> _visibleTickets(
             )
             .toList()
       : tickets;
-  // Rank the full visible ticket set before applying the board-size limit so
-  // the strongest four tickets rise to the top instead of being hidden by the
-  // player's older manual selection order.
+  // Rank all visible tickets so the strongest tickets rise to the top while
+  // keeping every purchased ticket available in the 2/3/4-column grid.
   final candidates = List<TicketResponse>.of(boardCandidates)
     ..sort((a, b) => a.id.compareTo(b.id));
   if (candidates.isEmpty) return const <TicketResponse>[];
@@ -2559,7 +2555,7 @@ List<TicketResponse> _visibleTickets(
       .where((ticket) => _ticketIsDisqualified(ticket, state))
       .toList(growable: false);
   if (activeCandidates.isEmpty) {
-    return disqualifiedCandidates.take(preferences.cardsOnBoard).toList();
+    return disqualifiedCandidates;
   }
   final ranked = TicketRanking.rank(
     tickets: activeCandidates,
@@ -2574,10 +2570,7 @@ List<TicketResponse> _visibleTickets(
       ? List<TicketResponse>.of(activeCandidates)
       : ranked.map((rank) => rank.ticket).toList();
   if (ranked.isEmpty) orderedActive.sort((a, b) => a.id.compareTo(b.id));
-  return [
-    ...orderedActive,
-    ...disqualifiedCandidates,
-  ].take(preferences.cardsOnBoard).toList();
+  return [...orderedActive, ...disqualifiedCandidates];
 }
 
 List<TicketResponse> _displayTickets(
@@ -3036,7 +3029,10 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(fontWeight: FontWeight.w800),
+                                  ?.copyWith(
+                                    color: Colors.black,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                             ),
                           ),
                         ),
