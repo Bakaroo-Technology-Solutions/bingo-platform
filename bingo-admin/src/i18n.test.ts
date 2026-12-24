@@ -23,6 +23,8 @@ describe("Admin translations", () => {
       "nav.paymentGateways",
       "Overview",
       "Gateway Devices",
+      "Receiving Accounts",
+      "Add Receiving Account",
       "Received Payments",
       "Unmatched Payments",
       "Verification Exceptions",

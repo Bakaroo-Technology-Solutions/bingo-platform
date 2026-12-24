@@ -765,6 +765,10 @@ public class BingoGameService {
                     "Cannot transition session from " + current + " to " + next);
         }
         if (next == GameSessionState.STARTED) {
+            if (ticketRepository.countBySessionId(sessionId) == 0) {
+                throw new ConflictException("SESSION_NO_TICKETS_SOLD",
+                        "This game cannot be started because no tickets have been sold.");
+            }
             preparePrivateGamePrizePool(session);
             validateSessionPrizeConfiguration(session);
         }
@@ -898,8 +902,8 @@ public class BingoGameService {
                             || session.getScheduledStartAt().isAfter(now)
                             || session.getScheduledStartAt().isBefore(graceCutoff)) return false;
                     long ticketCount = ticketRepository.countBySessionId(sessionId);
-                    long requiredTicketCount = ((long) session.getSessionCapacitySnapshot()
-                            * minimumTicketSalesPercentage + 99L) / 100L;
+                    long requiredTicketCount = Math.max(1L, ((long) session.getSessionCapacitySnapshot()
+                            * minimumTicketSalesPercentage + 99L) / 100L);
                     if (ticketCount < requiredTicketCount) {
                         boolean deferred = roomSessionCadence.deferSessionToNextCadence(session, now);
                         if (deferred) {

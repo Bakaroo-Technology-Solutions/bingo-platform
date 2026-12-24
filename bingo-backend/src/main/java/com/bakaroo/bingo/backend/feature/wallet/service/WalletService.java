@@ -237,11 +237,27 @@ public class WalletService {
                                 "Deposit amount exceeds the configured maximum of "
                                         + maximumDepositAmount.toPlainString());
                     }
+                    com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse receivingAccount = null;
                     if (request.receivingBankAccountId() != null) {
-                        depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
+                        receivingAccount = depositBankAccountService.requireActive(
+                                request.receivingBankAccountId(), request.currency());
+                    }
+                    String paymentProviderCode = receivingAccount == null
+                            ? paymentProvider.currentInstructions().providerName()
+                            : receivingAccount.paymentProviderCode();
+                    if (paymentProviderCode == null || paymentProviderCode.isBlank()) {
+                        paymentProviderCode = receivingAccount == null
+                                ? null
+                                : PaymentGatewayProviderCatalog.providerCodeForReceivingAccount(
+                                        receivingAccount.bankName());
+                    }
+                    if (!PaymentGatewayProviderCatalog.supportsPlayerDeposits(paymentProviderCode)) {
+                        throw new BadRequestException("UNSUPPORTED_PAYMENT_PROVIDER",
+                                "The selected payment provider is not available for player deposits");
                     }
                     DepositClaim existingClaim = depositClaimRepository
-                            .findByNormalizedTelebirrReference(normalizedReference).orElse(null);
+                            .findByPaymentProviderAndNormalizedPaymentReference(
+                                    paymentProviderCode, normalizedReference).orElse(null);
                     Instant submittedAt = Instant.now();
                     String payerPhoneNumber = request.payerPhoneNumber();
                     if (payerPhoneNumber == null || payerPhoneNumber.isBlank()) {
@@ -258,12 +274,13 @@ public class WalletService {
                                 || !java.util.Objects.equals(existingClaim.getPayerPhoneFingerprint(),
                                         payerFingerprint == null ? null : payerFingerprint.value());
                         if (competing) {
-                            claimConflictRecorder.record(existingClaim.getId(), normalizedReference, player.getId(),
-                                    submittedAmount, request.currency(), request.receivingBankAccountId(),
+                            claimConflictRecorder.record(paymentProviderCode, existingClaim.getId(),
+                                    normalizedReference, player.getId(), submittedAmount, request.currency(),
+                                    request.receivingBankAccountId(),
                                     payerFingerprint, operationId);
                         }
                         throw new PersistedConflictException("DUPLICATE_TELEBIRR_REFERENCE",
-                                "That telebirr reference has already been submitted");
+                                "That payment reference has already been submitted");
                     }
 
                     BigDecimal cashAmount = MoneyValues.requireMoneyPrecision(request.submittedCashAmount());
@@ -285,6 +302,7 @@ public class WalletService {
                             payerFingerprint == null ? null : payerFingerprint.expiresAt(),
                             request.recipientAccountSuffix(),
                             request.playerTransactionAt());
+                    claim.setPaymentIdentity(paymentProviderCode, normalizedReference);
                     claim.setSubmissionMethod(request.submissionMethod() == null
                             ? DepositSubmissionMethod.MANUAL : request.submissionMethod());
                     claim = depositClaimRepository.save(claim);
@@ -299,22 +317,26 @@ public class WalletService {
                     return toDepositResponse(claim, false);
                     });
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
-            if (isDuplicateTelebirrReference(exception)) {
+            if (isDuplicatePaymentReference(exception)) {
                 throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
-                        "That telebirr reference has already been submitted");
+                        "That payment reference has already been submitted");
             }
             throw exception;
         }
     }
 
-    private boolean isDuplicateTelebirrReference(Throwable failure) {
+    private boolean isDuplicatePaymentReference(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException constraintFailure
-                    && "uk_deposit_claims_reference".equalsIgnoreCase(constraintFailure.getConstraintName())) {
+                    && ("uk_deposit_claims_provider_reference".equalsIgnoreCase(
+                            constraintFailure.getConstraintName())
+                    || "uk_deposit_claims_reference".equalsIgnoreCase(constraintFailure.getConstraintName()))) {
                 return true;
             }
             String message = cause.getMessage();
-            if (message != null && message.toLowerCase(Locale.ROOT).contains("uk_deposit_claims_reference")) {
+            if (message != null && (message.toLowerCase(Locale.ROOT)
+                    .contains("uk_deposit_claims_provider_reference")
+                    || message.toLowerCase(Locale.ROOT).contains("uk_deposit_claims_reference"))) {
                 return true;
             }
         }
@@ -444,7 +466,10 @@ public class WalletService {
                 paymentProgress(claim),
                 claim.getSubmissionMethod().name(),
                 claim.getRecipientAccountSuffix(),
-                claim.getPlayerTransactionAt());
+                claim.getPlayerTransactionAt(),
+                claim.getPaymentProvider(),
+                revealReference ? claim.getNormalizedPaymentReference()
+                        : maskReference(claim.getNormalizedPaymentReference()));
     }
 
     private boolean hasSufficientVerificationEvidence(DepositClaim claim) {

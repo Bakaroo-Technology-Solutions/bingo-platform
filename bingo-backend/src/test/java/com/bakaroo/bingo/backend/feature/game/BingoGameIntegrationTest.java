@@ -1245,6 +1245,10 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         void purchaseAndGameStartRaceCannotAdmitTicketsAfterTheStartTransition() throws Exception {
                 var room = bingoGameService.createRoom(roomRequest("Purchase start race", 4, 4, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN, 4));
+                bingoGameService.purchaseTicket(
+                                session.id(),
+                                new BingoUserPrincipal(userRepository.findById(playerTwo.getId()).orElseThrow()),
+                                "purchase-start-race-seed");
                 BigDecimal initialBalance = walletRepository.findByOwnerId(playerOne.getId()).orElseThrow()
                                 .getTotalBalance();
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
@@ -1272,14 +1276,15 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                         var started = gameSessionRepository.findById(session.id()).orElseThrow();
                         assertEquals(GameSessionState.STARTED, started.getState());
                         long ticketCount = ticketRepository.countBySessionId(session.id());
-                        assertTrue(ticketCount == 0 || ticketCount == 1);
-                        assertEquals(outcome.succeeded(), ticketCount == 1);
+                        assertTrue(ticketCount == 1 || ticketCount == 2);
+                        assertEquals(outcome.succeeded(), ticketCount == 2);
                         assertEquals(initialBalance.subtract(outcome.succeeded()
                                         ? new BigDecimal("4.00") : BigDecimal.ZERO),
                                         walletRepository.findByOwnerId(playerOne.getId()).orElseThrow().getTotalBalance());
                         assertEquals(ticketCount, ticketPurchaseTransactionCount(session.id()));
                         assertEquals(ticketCount, ticketSaleJournalSummary(session.id()).journalCount());
-                        assertEquals(ticketCount, notificationCount("TICKET_PURCHASED", playerOne.getId()));
+                        assertEquals(outcome.succeeded() ? 1 : 0,
+                                        notificationCount("TICKET_PURCHASED", playerOne.getId()));
                         if (ticketCount == 1) {
                                 assertTrue(ticketRepository.findBySessionIdOrderByIdAsc(session.id()).getFirst()
                                                 .getPurchasedAt().isBefore(started.getStartedAt()));

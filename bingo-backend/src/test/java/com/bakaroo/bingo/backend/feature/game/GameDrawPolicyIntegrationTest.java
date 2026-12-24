@@ -17,7 +17,9 @@ import com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeSettlementPath;
+import com.bakaroo.bingo.backend.feature.game.entity.Ticket;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
+import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.service.GameDrawPolicyService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -45,6 +47,7 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BingoGameService games;
     @Autowired private GameSessionRepository sessions;
+    @Autowired private TicketRepository tickets;
     @Autowired private IdempotencyService idempotency;
     @Autowired private RequestHashService hashes;
     @Autowired private AuditLogService audit;
@@ -91,6 +94,13 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
         games.updateSessionState(
                 createdSession.id(),
                 new GameSessionStateUpdateRequest(GameSessionState.OPEN));
+        Ticket ticket = new Ticket();
+        ticket.setSession(sessions.findById(createdSession.id()).orElseThrow());
+        ticket.setOwner(admin);
+        ticket.setPublicTicketCode("POLICY-" + UUID.randomUUID().toString().substring(0, 10));
+        ticket.setOperationId(UUID.randomUUID().toString());
+        ticket.setGridJson("[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]");
+        tickets.saveAndFlush(ticket);
         games.updateSessionState(
                 createdSession.id(),
                 new GameSessionStateUpdateRequest(GameSessionState.STARTED));

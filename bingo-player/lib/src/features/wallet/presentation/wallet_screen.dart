@@ -673,8 +673,23 @@ class _DepositSubmissionScreenState
         await ref
             .read(pendingWalletMutationStorageProvider)
             .clearDeposit(userId);
-      } catch (_) {
-        // A replay with the same key safely recovers a committed deposit.
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'bingo_player',
+            context: ErrorDescription(
+              'clearing a confirmed deposit retry record',
+            ),
+          ),
+        );
+        if (!mounted) return;
+        setState(() {
+          _depositError = AppLocalizations.of(context)!.walletPendingClearError;
+          _depositOutcomeUnknown = true;
+        });
+        return;
       }
       if (!mounted) return;
       setState(() {
@@ -810,7 +825,7 @@ class _DepositSubmissionScreenState
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final telebirrAccounts = (receivingAccountsAsync.asData?.value ?? [])
-        .where((account) => account.bankName.toLowerCase() == 'telebirr')
+        .where((account) => account.paymentProviderCode.toUpperCase() == 'TELEBIRR')
         .toList(growable: false);
     final selectedReceivingAccountId = _effectiveReceivingAccountId(
       telebirrAccounts,

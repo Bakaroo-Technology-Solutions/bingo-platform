@@ -17,8 +17,10 @@ and MySQL already running on host port **3307** (Docker mapping `3307:3306`). Co
 `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and a private
 `JWT_SECRET` of at least 32 UTF-8 bytes. Also configure
 `BINGO_DEPOSIT_BANK_ENCRYPTION_KEY` using a stable Base64-encoded 32-byte key
-for deposit receiving accounts. Local MySQL credentials are `root` / `root`. The `bingotest` schema must already exist
-and the account needs permission to run Flyway migrations. Startup applies
+for deposit receiving accounts. The `bingotest` schema must already exist and
+the configured local account needs permission to run Flyway migrations. The
+launcher reads database credentials from `.env` rather than putting them in
+Java command-line arguments. Startup applies
 pending migrations; Maven database tests are skipped. The launcher pins the
 database to `localhost:3307/bingotest` and Admin to the local API even when other
 targets are configured in environment files. The backend binds to `0.0.0.0`

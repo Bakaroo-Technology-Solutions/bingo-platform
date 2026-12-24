@@ -87,6 +87,16 @@ function createInitialDraft(): SessionDraft {
 
 const initialSessionStates = ["DRAFT", "OPEN"];
 
+function sessionNameForRoom(scheduleRule: string, roomName: string) {
+  const cadence = scheduleRule
+    .toLowerCase()
+    .replace(/(^|_)([a-z])/g, (_match, _separator: string, letter: string) =>
+      letter.toUpperCase(),
+    );
+  const prefix = `${cadence} `;
+  return `${prefix}${roomName}`.slice(0, 120).trimEnd();
+}
+
 export function SessionCreatePage() {
   const location = useLocation();
   const { t } = useTranslation();
@@ -186,7 +196,12 @@ export function SessionCreatePage() {
   function updatePrize(index: number, next: Partial<PrizeDraft>) {
     updateDraft({
       ...(next.prizeType
-        ? { sessionName: translateAdminValue(next.prizeType, t) }
+        ? {
+            sessionName: sessionNameForRoom(
+              selectedRoom?.scheduleRule ?? "",
+              translateAdminValue(next.prizeType, t),
+            ),
+          }
         : {}),
       configuredPrizes: draft.configuredPrizes.map((prize, prizeIndex) =>
         prizeIndex === index ? { ...prize, ...next } : prize,
@@ -270,7 +285,9 @@ export function SessionCreatePage() {
                       : { scheduledDate: "", scheduledTime: "" };
                     updateDraft({
                       roomId,
-                      sessionName: room ? room.name : "",
+                      sessionName: room
+                        ? sessionNameForRoom(room.scheduleRule, room.name)
+                        : "",
                       ticketPrice: room ? String(room.ticketPrice) : "",
                       prizePercentage: room ? String(room.prizePercentage) : "",
                       currency: "",

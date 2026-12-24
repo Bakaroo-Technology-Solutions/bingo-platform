@@ -2,6 +2,9 @@ package com.bakaroo.bingo.backend.feature.wallet.controller;
 
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.ReceivingAccountCreateRequest;
+import com.bakaroo.bingo.backend.feature.wallet.dto.ReceivingAccountManagementResponse;
+import com.bakaroo.bingo.backend.feature.wallet.dto.ReceivingAccountUpdateRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountResponse;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountService;
@@ -73,5 +76,34 @@ public class DepositBankAccountController {
             @AuthenticationPrincipal BingoUserPrincipal principal, @PathVariable Long accountId,
             @RequestParam boolean enabled) {
         return service.updatePlayerDepositEligibility(principal, accountId, enabled);
+    }
+
+    @GetMapping("/admin/payment-gateway/receiving-accounts")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<ReceivingAccountManagementResponse> managedAccounts() {
+        return service.managedAccounts();
+    }
+
+    @PostMapping("/admin/payment-gateway/receiving-accounts")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ReceivingAccountManagementResponse createManagedAccount(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @Valid @RequestBody ReceivingAccountCreateRequest request) {
+        return service.createManaged(principal, request);
+    }
+
+    @GetMapping("/admin/payment-gateway/receiving-accounts/{accountId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ReceivingAccountManagementResponse managedAccount(@PathVariable Long accountId) {
+        return service.managedAccount(accountId);
+    }
+
+    @PutMapping("/admin/payment-gateway/receiving-accounts/{accountId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ReceivingAccountManagementResponse updateManagedAccount(
+            @AuthenticationPrincipal BingoUserPrincipal principal,
+            @PathVariable Long accountId,
+            @Valid @RequestBody ReceivingAccountUpdateRequest request) {
+        return service.updateManaged(principal, accountId, request);
     }
 }

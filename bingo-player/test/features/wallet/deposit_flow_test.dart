@@ -18,6 +18,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('parses the backend provider code for a receiving account', () {
+    final account = DepositReceivingAccount.fromJson({
+      'id': 21,
+      'paymentProviderCode': 'TELEBIRR',
+      'bankName': 'Telebirr',
+      'accountNumber': '0914708903',
+      'accountHolderName': 'Sunset Bingo',
+      'currency': 'ETB',
+    });
+
+    expect(account.paymentProviderCode, 'TELEBIRR');
+  });
+
   testWidgets('refreshes the wallet balance after a claim notification', (
     tester,
   ) async {
@@ -55,6 +68,34 @@ void main() {
       sequence: 1,
     );
     await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(repository.balanceCalls, greaterThan(initialBalanceReads));
+    expect(depositReads, greaterThan(initialDepositReads));
+  });
+
+  testWidgets('refreshes wallet and deposit state when the app resumes', (
+    tester,
+  ) async {
+    final repository = _DepositRepository();
+    var depositReads = 0;
+    _setTestViewport(tester);
+    await tester.pumpWidget(
+      _app(
+        repository,
+        depositPage: (page) {
+          depositReads++;
+          return _emptyPage<DepositClaim>(page);
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final initialBalanceReads = repository.balanceCalls;
+    final initialDepositReads = depositReads;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
 
     expect(repository.balanceCalls, greaterThan(initialBalanceReads));
@@ -134,6 +175,7 @@ void main() {
         ..receivingAccounts = const [
           DepositReceivingAccount(
             id: 21,
+            paymentProviderCode: 'TELEBIRR',
             bankName: 'Telebirr',
             accountNumber: '0914708903',
             accountHolderName: 'Ephrem Tesfaye',
@@ -141,7 +183,8 @@ void main() {
           ),
           DepositReceivingAccount(
             id: 22,
-            bankName: 'Other bank',
+            paymentProviderCode: 'CBE_BIRR',
+            bankName: 'Telebirr',
             accountNumber: '1234567890',
             accountHolderName: 'Not shown',
             currency: 'ETB',
@@ -206,6 +249,7 @@ void main() {
         ..receivingAccounts = const [
           DepositReceivingAccount(
             id: 21,
+            paymentProviderCode: 'TELEBIRR',
             bankName: 'Telebirr',
             accountNumber: '0914708903',
             accountHolderName: 'Ephrem Tesfaye',
@@ -213,6 +257,7 @@ void main() {
           ),
           DepositReceivingAccount(
             id: 22,
+            paymentProviderCode: 'TELEBIRR',
             bankName: 'Telebirr',
             accountNumber: '0914708904',
             accountHolderName: 'Marta Ali',
@@ -570,6 +615,64 @@ Ethio telecom
   });
 
   testWidgets(
+    'does not show success twice when clearing the confirmed retry record fails',
+    (tester) async {
+      final repository = _DepositRepository()..succeedFirstCall = true;
+      final storage = _MemoryPendingWalletMutationStorage()
+        ..failNextDepositClear = true;
+      _setTestViewport(tester);
+      await tester.pumpWidget(_app(repository, mutationStorage: storage));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-amount-field')),
+        '5.25',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deposit-reference-field')),
+        'TBR-CLEAR-RETRY',
+      );
+      final confirm = find.byKey(
+        const ValueKey('wallet-confirm-deposit-button'),
+      );
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+
+      final localizations = AppLocalizations.of(
+        tester.element(find.byType(DepositSubmissionScreen)),
+      )!;
+      expect(find.text(localizations.walletPendingClearError), findsOneWidget);
+      expect(await storage.readDeposit(7), isNotNull);
+      expect(
+        find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+        findsOneWidget,
+      );
+      expect(find.text(localizations.depositSubmissionReceived), findsNothing);
+      expect(tester.takeException(), isA<StateError>());
+
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+
+      expect(repository.calls, 2);
+      expect(repository.keys[1], repository.keys[0]);
+      expect(await storage.readDeposit(7), isNull);
+      expect(
+        find.byKey(const ValueKey('wallet-deposit-submission-screen')),
+        findsNothing,
+      );
+      expect(
+        find.text(localizations.depositSubmissionReceived),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'restores a pending deposit with its original key after restart',
     (tester) async {
       final repository = _DepositRepository();
@@ -921,6 +1024,7 @@ class _MemoryPendingWalletMutationStorage
     implements PendingWalletMutationStorage {
   final Map<int, String> deposits = {};
   final Map<int, String> transfers = {};
+  bool failNextDepositClear = false;
   bool failNextTransferWrite = false;
 
   @override
@@ -936,6 +1040,10 @@ class _MemoryPendingWalletMutationStorage
 
   @override
   Future<void> clearDeposit(int userId) async {
+    if (failNextDepositClear) {
+      failNextDepositClear = false;
+      throw StateError('Unable to clear pending deposit');
+    }
     deposits.remove(userId);
   }
 
@@ -968,6 +1076,7 @@ class _DepositRepository extends WalletRepository {
   final requests = <DepositRequest>[];
   int balanceCalls = 0;
   bool rejectAboveChangedMaximum = false;
+  bool succeedFirstCall = false;
   List<DepositReceivingAccount> receivingAccounts = const [];
 
   @override
@@ -997,7 +1106,7 @@ class _DepositRepository extends WalletRepository {
     if (rejectAboveChangedMaximum) {
       throw ApiError(code: 'DEPOSIT_AMOUNT_ABOVE_MAXIMUM', statusCode: 400);
     }
-    if (calls == 1) {
+    if (calls == 1 && !succeedFirstCall) {
       throw ApiError(code: 'NETWORK_ERROR', outcomeUnknown: true);
     }
     return DepositClaim(

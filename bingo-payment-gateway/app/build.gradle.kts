@@ -2,7 +2,10 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("jacoco")
 }
+
+jacoco { toolVersion = "0.8.14" }
 
 android {
     namespace = "com.bakaroo.bingogateway"
@@ -18,27 +21,39 @@ android {
     }
     flavorDimensions += "environment"
     productFlavors {
+        create("local") {
+            dimension = "environment"
+            applicationIdSuffix = ".local"
+            versionNameSuffix = "-local"
+            buildConfigField("String", "ENVIRONMENT_ID", "\"local\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Local\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "true")
+        }
         create("dev") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"development\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "false")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"development\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Development\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
         create("qa") {
             dimension = "environment"
             applicationIdSuffix = ".qa"
             versionNameSuffix = "-qa"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"qa\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"qa\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"QA\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
         create("prod") {
             dimension = "environment"
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"production\"")
-            buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "BACKEND_URL_LOCKED", "true")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"production\"")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"Production\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.bingo.bakaroo.com\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
         }
     }
 
@@ -61,6 +76,13 @@ android {
     }
 
     gradle.taskGraph.whenReady {
+        val packagesLocalRelease = allTasks.any { task ->
+            task.name.endsWith("LocalRelease") &&
+                (task.name.startsWith("package") || task.name.startsWith("bundle"))
+        }
+        check(!packagesLocalRelease) {
+            "The local backend profile is debug-only and must not be packaged as a release APK"
+        }
         val packagesProductionRelease = allTasks.any { task ->
             task.name.endsWith("ProdRelease") &&
                 (task.name.startsWith("package") || task.name.startsWith("bundle"))
@@ -77,6 +99,7 @@ android {
         buildConfig = true
     }
     buildTypes {
+        debug { enableUnitTestCoverage = true }
         release {
             if (releaseSigningAvailable) {
                 signingConfig = signingConfigs.getByName("companyRelease")
@@ -88,6 +111,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+tasks.register<JacocoReport>("jacocoLocalDebugUnitTestReport") {
+    dependsOn("testLocalDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    val kotlinClasses = fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/localDebug")) {
+        include("**/classes/**")
+    }
+    val javaClasses = fileTree(layout.buildDirectory.dir("intermediates/javac/localDebug")) {
+        include("**/classes/**")
+    }
+    classDirectories.setFrom(files(kotlinClasses, javaClasses))
+    sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
+    executionData.setFrom(fileTree(layout.buildDirectory) {
+        include("outputs/unit_test_code_coverage/localDebugUnitTest/testLocalDebugUnitTest.exec")
+    })
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -113,6 +155,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

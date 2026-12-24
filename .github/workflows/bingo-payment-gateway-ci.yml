@@ -3,9 +3,6 @@ name: Bingo Payment Gateway Android CI
 on:
   pull_request:
     branches: [develop, release, main]
-    paths:
-      - bingo-payment-gateway/**
-      - .github/workflows/bingo-payment-gateway-ci.yml
   push:
     branches: [develop, release]
     paths:
@@ -47,15 +44,22 @@ jobs:
       - name: Run gateway unit tests and lint
         run: >-
           ./gradlew
+          :app:testLocalDebugUnitTest
           :app:testDevDebugUnitTest
           :app:testQaDebugUnitTest
           :app:testProdDebugUnitTest
+          :app:lintLocalDebug
           :app:lintDevDebug
           :app:lintQaDebug
           :app:lintProdDebug
 
-      - name: Build development and QA debug variants
-        run: ./gradlew :app:assembleDevDebug :app:assembleQaDebug
+      - name: Build local, development, QA, and production debug variants
+        run: >-
+          ./gradlew
+          :app:assembleLocalDebug
+          :app:assembleDevDebug
+          :app:assembleQaDebug
+          :app:assembleProdDebug
 
       - name: Upload test reports
         if: always()
@@ -65,6 +69,56 @@ jobs:
           path: |
             bingo-payment-gateway/app/build/reports/tests/**
             bingo-payment-gateway/app/build/reports/lint-results-*.html
+          if-no-files-found: ignore
+          retention-days: 14
+
+  instrumentation:
+    name: Emulator instrumentation for Local gateway startup and persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: bingo-payment-gateway
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: bingo-payment-gateway/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Local flavor instrumentation tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2.34.0
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: cd bingo-payment-gateway && ./gradlew :app:connectedLocalDebugAndroidTest
+
+      - name: Upload emulator instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-payment-gateway-emulator-test-reports
+          path: bingo-payment-gateway/app/build/reports/androidTests/connected/**
           if-no-files-found: ignore
           retention-days: 14
 
