@@ -77,6 +77,21 @@ class GatewayEnrollmentApiTest {
     }
 
     @Test
+    fun enrollmentPreservesSafeBackendRecoveryErrorCodes() {
+        val api = GatewayEnrollmentApi(fakeClient(
+            """{"code":"GATEWAY_INVITATION_INVALID","message":"The enrollment invitation is invalid"}""",
+            httpStatus = 409,
+        ) {})
+
+        val failure = assertThrows(GatewayHttpException::class.java) {
+            api.enroll("single-use-test-token", "Test gateway", "0.1.0", signingKey)
+        }
+
+        assertEquals(409, failure.status)
+        assertEquals("GATEWAY_INVITATION_INVALID", failure.safeCode)
+    }
+
+    @Test
     fun enrollmentUsesBuildProfileEndpointWithoutAcceptingAUserUrl() {
         val requestSeen = AtomicBoolean(false)
         val api = GatewayEnrollmentApi(fakeClient(
@@ -91,15 +106,19 @@ class GatewayEnrollmentApiTest {
         assertTrue(requestSeen.get())
     }
 
-    private fun fakeClient(body: String, onRequest: (Request) -> Unit): OkHttpClient =
+    private fun fakeClient(
+        body: String,
+        httpStatus: Int = 200,
+        onRequest: (Request) -> Unit,
+    ): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             onRequest(request)
             Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
+                .code(httpStatus)
+                .message(if (httpStatus in 200..299) "OK" else "Conflict")
                 .body(body.toResponseBody("application/json".toMediaType()))
                 .build()
         }.build()

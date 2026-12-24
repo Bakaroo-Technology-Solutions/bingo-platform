@@ -13,12 +13,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,22 +26,32 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PaymentGatewayAdminQueryService {
-    private static final String BUSINESS_TIMEZONE = "Africa/Addis_Ababa";
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of(BUSINESS_TIMEZONE);
+    private static final ZoneId DEFAULT_BUSINESS_ZONE = ZoneId.of("Africa/Addis_Ababa");
     private final JdbcTemplate jdbc;
     private final AuditLogService auditLogService;
     private final PaymentGatewayHealthSettingsService healthSettings;
     private final PaymentGatewayHealthPolicy healthPolicy;
     private final PaymentGatewayReferenceLockService referenceLocks;
+    private final PaymentGatewayProcessingBacklogService processingBacklogs;
+    @Value("${app.business-timezone:Africa/Addis_Ababa}")
+    private String businessTimezone = "Africa/Addis_Ababa";
+    @Value("${spring.task.scheduling.enabled:true}")
+    private boolean schedulingEnabled = true;
+    @Value("${app.payment-gateway.matching-recovery-enabled:true}")
+    private boolean matchingRecoveryEnabled = true;
+    @Value("${app.payment-gateway.financial-reconciliation-enabled:true}")
+    private boolean financialReconciliationEnabled = true;
 
     public PaymentGatewayAdminQueryService(JdbcTemplate jdbc, AuditLogService auditLogService,
             PaymentGatewayHealthSettingsService healthSettings, PaymentGatewayHealthPolicy healthPolicy,
-            PaymentGatewayReferenceLockService referenceLocks) {
+            PaymentGatewayReferenceLockService referenceLocks,
+            PaymentGatewayProcessingBacklogService processingBacklogs) {
         this.jdbc = jdbc;
         this.auditLogService = auditLogService;
         this.healthSettings = healthSettings;
         this.healthPolicy = healthPolicy;
         this.referenceLocks = referenceLocks;
+        this.processingBacklogs = processingBacklogs;
     }
 
     @Transactional(readOnly = true)
@@ -54,9 +64,13 @@ public class PaymentGatewayAdminQueryService {
         long smsPermissionUnavailable = 0;
         long smsPermissionUnknown = 0;
         long deliveryStalled = 0;
+        long freshHeartbeatDevices = 0;
+        Instant smsPermissionLastObservedAt = null;
         Instant lastHeartbeat = null;
         Instant lastSuccessfulDelivery = null;
         Instant now = Instant.now();
+        PaymentGatewayProcessingBacklogService.Snapshot backlog =
+                processingBacklogs.snapshot(timing.processingBacklogAgeSeconds());
         List<OverviewDevice> devices = jdbc.query("""
                 select status, last_heartbeat_at, last_successful_event_delivery_at,
                        pending_event_count, sms_permission_available
@@ -72,25 +86,38 @@ public class PaymentGatewayAdminQueryService {
         for (OverviewDevice device : devices) {
             if ("ACTIVE".equals(device.status())) {
                 active++;
-                if (device.heartbeat() != null
+                boolean freshHeartbeat = device.heartbeat() != null && !device.heartbeat().isAfter(now)
+                        && Duration.between(device.heartbeat(), now)
+                                .compareTo(Duration.ofMinutes(timing.staleAfterMinutes())) <= 0;
+                if (device.heartbeat() != null && !device.heartbeat().isAfter(now)
                         && (lastHeartbeat == null || device.heartbeat().isAfter(lastHeartbeat))) {
                     lastHeartbeat = device.heartbeat();
                 }
-                if (device.lastSuccessfulDelivery() != null
+                if (device.lastSuccessfulDelivery() != null && !device.lastSuccessfulDelivery().isAfter(now)
                         && (lastSuccessfulDelivery == null
                                 || device.lastSuccessfulDelivery().isAfter(lastSuccessfulDelivery))) {
                     lastSuccessfulDelivery = device.lastSuccessfulDelivery();
                 }
-                if (Boolean.FALSE.equals(device.smsPermissionAvailable())) {
-                    smsPermissionUnavailable++;
-                } else if (device.smsPermissionAvailable() == null) {
+                if (!freshHeartbeat) {
                     smsPermissionUnknown++;
-                }
-                if (device.pendingEventCount() > 0
-                        && (device.lastSuccessfulDelivery() == null
-                                || Duration.between(device.lastSuccessfulDelivery(), now)
-                                        .compareTo(Duration.ofMinutes(timing.uploadStalledAfterMinutes())) > 0)) {
-                    deliveryStalled++;
+                } else {
+                    freshHeartbeatDevices++;
+                    if (smsPermissionLastObservedAt == null
+                            || device.heartbeat().isAfter(smsPermissionLastObservedAt)) {
+                        smsPermissionLastObservedAt = device.heartbeat();
+                    }
+                    if (Boolean.FALSE.equals(device.smsPermissionAvailable())) {
+                        smsPermissionUnavailable++;
+                    } else if (device.smsPermissionAvailable() == null) {
+                        smsPermissionUnknown++;
+                    }
+                    if (device.pendingEventCount() > 0
+                            && (device.lastSuccessfulDelivery() == null
+                                    || device.lastSuccessfulDelivery().isAfter(now)
+                                    || Duration.between(device.lastSuccessfulDelivery(), now)
+                                            .compareTo(Duration.ofMinutes(timing.uploadStalledAfterMinutes())) > 0)) {
+                        deliveryStalled++;
+                    }
                 }
             }
             String state = healthPolicy.connectivity(device.status(), device.heartbeat(), now,
@@ -102,13 +129,12 @@ public class PaymentGatewayAdminQueryService {
                 default -> { }
             }
         }
-        LocalDate businessDate = LocalDate.now(BUSINESS_ZONE);
-        BusinessDayWindow businessDay = businessDayWindow(businessDate);
+        LocalDate businessDate = LocalDate.now(ZoneId.of(businessTimezone));
+        BusinessDayWindow businessDay = businessWindow(businessDate);
         Timestamp dayStart = Timestamp.from(businessDay.start());
         Timestamp dayEnd = Timestamp.from(businessDay.end());
         Timestamp hourStart = Timestamp.from(now.minus(Duration.ofHours(1)));
         Timestamp queryNow = Timestamp.from(now);
-        Timestamp overdueCutoff = Timestamp.from(now.minusSeconds(timing.processingBacklogAgeSeconds()));
         OverviewCounts counts = jdbc.queryForObject("""
                 select
                   (select count(*) from payment_gateway_devices) as registered_devices,
@@ -163,12 +189,6 @@ public class PaymentGatewayAdminQueryService {
                   ((select count(*) from payment_gateway_exceptions where status='OPEN')
                     + (select count(*) from deposit_payment_claim_conflicts where status='OPEN'))
                     as verification_exceptions,
-                  (select count(*) from payment_gateway_matching_outbox where status in ('PENDING','RETRY'))
-                    as processing_backlog,
-                  (select count(*) from payment_gateway_matching_outbox
-                    where status in ('PENDING','RETRY') and available_at < ?) as overdue_processing_backlog,
-                  (select count(*) from payment_gateway_matching_outbox where status='FAILED')
-                    as failed_processing_events,
                   (select max(backend_received_at) from payment_gateway_events
                     where event_kind='PAYMENT' and ingestion_status='ACCEPTED')
                     as last_accepted_payment_event_received_at,
@@ -203,16 +223,15 @@ public class PaymentGatewayAdminQueryService {
                 row.getLong("duplicate_payment_deliveries"),
                 row.getLong("conflicting_payment_deliveries"),
                 row.getLong("verification_exceptions"),
-                row.getLong("processing_backlog"),
-                row.getLong("overdue_processing_backlog"),
-                row.getLong("failed_processing_events"),
+                backlog.pendingCount(), backlog.scheduledCount(), backlog.dueCount(),
+                backlog.overdueCount(), backlog.failedCount(),
                 instant(row.getTimestamp("last_accepted_payment_event_received_at")),
                 row.getString("last_matching_run_status"),
                 instant(row.getTimestamp("last_matching_run_completed_at")),
                 row.getString("last_reconciliation_run_status"),
                 instant(row.getTimestamp("last_reconciliation_run_completed_at"))),
                 dayStart, dayEnd, dayStart, dayEnd, dayStart, dayEnd, dayStart, dayEnd,
-                hourStart, queryNow, hourStart, queryNow, overdueCutoff);
+                hourStart, queryNow, hourStart, queryNow);
 
         List<Boolean> providerState = jdbc.query("""
                 select enabled from payment_gateway_provider_settings where provider_name=?
@@ -231,10 +250,11 @@ public class PaymentGatewayAdminQueryService {
 
         List<PaymentGatewayOverviewResponse.HealthIndicator> indicators = gatewayHealthIndicators(
                 providerEnabled, active, online, offline, stale, smsPermissionUnavailable,
-                smsPermissionUnknown, deliveryStalled, counts, timing, now, lastSuccessfulDelivery);
+                smsPermissionUnknown, deliveryStalled, freshHeartbeatDevices, smsPermissionLastObservedAt,
+                counts, timing, now, lastSuccessfulDelivery);
         String overallStatus = overallGatewayStatus(providerEnabled, indicators);
-        String overallState = overallGatewayState(providerEnabled, active, indicators);
-        return new PaymentGatewayOverviewResponse(now, BUSINESS_TIMEZONE, counts.registeredDevices(), active,
+        String overallState = overallGatewayState(indicators);
+        return new PaymentGatewayOverviewResponse(now, businessTimezone, counts.registeredDevices(), active,
                 counts.pendingDevices(),
                 online, offline, stale, counts.suspendedDevices(), counts.revokedDevices(), counts.paymentsReceivedToday(),
                 counts.paymentsMatchedToday(), counts.paymentsVerifiedToday(),
@@ -242,7 +262,8 @@ public class PaymentGatewayAdminQueryService {
                 counts.verifiedPayments(), counts.automaticallyApprovedDeposits(), counts.pendingVerification(),
                 counts.unmatchedPayments(), counts.duplicatePaymentDeliveries(),
                 counts.conflictingPaymentDeliveries(), counts.verificationExceptions(),
-                counts.processingBacklog(), counts.overdueProcessingBacklog(), counts.failedProcessingEvents(),
+                counts.processingBacklog(), counts.scheduledProcessingRetries(), counts.dueProcessingBacklog(),
+                counts.overdueProcessingBacklog(), counts.failedProcessingEvents(),
                 counts.parserFailuresLastHour(), smsPermissionUnavailable, smsPermissionUnknown, deliveryStalled,
                 lastHeartbeat, lastSuccessfulDelivery,
                 counts.lastAcceptedPaymentEventReceivedAt(), overallStatus, overallState, indicators, openAlerts);
@@ -255,8 +276,15 @@ public class PaymentGatewayAdminQueryService {
 
     static BusinessDayWindow businessDayWindow(LocalDate businessDate) {
         return new BusinessDayWindow(
-                businessDate.atStartOfDay(BUSINESS_ZONE).toInstant(),
-                businessDate.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant());
+                businessDate.atStartOfDay(DEFAULT_BUSINESS_ZONE).toInstant(),
+                businessDate.plusDays(1).atStartOfDay(DEFAULT_BUSINESS_ZONE).toInstant());
+    }
+
+    private BusinessDayWindow businessWindow(LocalDate businessDate) {
+        ZoneId zone = ZoneId.of(businessTimezone);
+        return new BusinessDayWindow(
+                businessDate.atStartOfDay(zone).toInstant(),
+                businessDate.plusDays(1).atStartOfDay(zone).toInstant());
     }
 
     private record OverviewCounts(long registeredDevices, long pendingDevices, long suspendedDevices,
@@ -265,7 +293,8 @@ public class PaymentGatewayAdminQueryService {
             long parserFailuresLastHour, long matchedPayments, long verifiedPayments,
             long automaticallyApprovedDeposits, long pendingVerification, long unmatchedPayments,
             long duplicatePaymentDeliveries, long conflictingPaymentDeliveries, long verificationExceptions,
-            long processingBacklog, long overdueProcessingBacklog, long failedProcessingEvents,
+            long processingBacklog, long scheduledProcessingRetries, long dueProcessingBacklog,
+            long overdueProcessingBacklog, long failedProcessingEvents,
             Instant lastAcceptedPaymentEventReceivedAt, String lastMatchingRunStatus,
             Instant lastMatchingRunCompletedAt, String lastReconciliationRunStatus,
             Instant lastReconciliationRunCompletedAt) { }
@@ -273,6 +302,7 @@ public class PaymentGatewayAdminQueryService {
     private List<PaymentGatewayOverviewResponse.HealthIndicator> gatewayHealthIndicators(Boolean providerEnabled,
             long activeDevices, long onlineDevices, long offlineDevices, long staleDevices,
             long smsPermissionUnavailable, long smsPermissionUnknown, long deliveryStalled,
+            long freshHeartbeatDevices, Instant smsPermissionLastObservedAt,
             OverviewCounts counts, PaymentGatewayHealthSettingsResponse timing, Instant now,
             Instant lastSuccessfulDelivery) {
         List<PaymentGatewayOverviewResponse.HealthIndicator> indicators = new ArrayList<>();
@@ -294,13 +324,13 @@ public class PaymentGatewayAdminQueryService {
                         0L, now, "/payment-gateways/devices"));
             } else if (offlineDevices > 0) {
                 indicators.add(healthIndicator("PAYMENT_GATEWAY_CONNECTIVITY", "CRITICAL", "OFFLINE",
-                        offlineDevices, now, "/payment-gateways/devices"));
+                        offlineDevices, now, "/payment-gateways/devices?healthStatus=OFFLINE"));
             } else if (staleDevices > 0) {
                 indicators.add(healthIndicator("PAYMENT_GATEWAY_CONNECTIVITY", "WARNING", "STALE",
-                        staleDevices, now, "/payment-gateways/devices"));
+                        staleDevices, now, "/payment-gateways/devices?healthStatus=STALE"));
             } else {
                 indicators.add(healthIndicator("PAYMENT_GATEWAY_CONNECTIVITY", "HEALTHY", "ONLINE",
-                        onlineDevices, now, "/payment-gateways/devices"));
+                        onlineDevices, now, "/payment-gateways/devices?healthStatus=ONLINE"));
             }
         }
 
@@ -314,24 +344,42 @@ public class PaymentGatewayAdminQueryService {
         } else {
             indicators.add(smsPermissionUnavailable > 0
                     ? healthIndicator("PAYMENT_GATEWAY_SMS_PERMISSION", "WARNING", "PERMISSION_UNAVAILABLE",
-                            smsPermissionUnavailable, now, "/payment-gateways/devices")
+                            smsPermissionUnavailable, smsPermissionLastObservedAt,
+                            "/payment-gateways/devices?smsPermission=UNAVAILABLE")
                     : smsPermissionUnknown > 0
                             ? healthIndicator("PAYMENT_GATEWAY_SMS_PERMISSION", "UNKNOWN", "NOT_OBSERVED",
-                                    null, null, "/payment-gateways/devices")
+                                    smsPermissionUnknown, smsPermissionLastObservedAt,
+                                    "/payment-gateways/devices?smsPermission=UNKNOWN")
                             : healthIndicator("PAYMENT_GATEWAY_SMS_PERMISSION", "HEALTHY", "AVAILABLE",
-                                    activeDevices, now, "/payment-gateways/devices"));
+                                    activeDevices, smsPermissionLastObservedAt,
+                                    "/payment-gateways/devices?smsPermission=AVAILABLE"));
+            boolean freshDeliveryEvidence = freshHeartbeatDevices > 0 && lastSuccessfulDelivery != null
+                    && !lastSuccessfulDelivery.isAfter(now)
+                    && Duration.between(lastSuccessfulDelivery, now)
+                            .compareTo(Duration.ofMinutes(timing.uploadStalledAfterMinutes())) <= 0;
             indicators.add(deliveryStalled > 0
                     ? healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "WARNING", "DELIVERY_STALLED",
-                            deliveryStalled, lastSuccessfulDelivery, "/payment-gateways/payments")
-                    : lastSuccessfulDelivery == null
-                            ? healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "UNKNOWN", "NO_DELIVERY_EVIDENCE",
-                                    null, null, "/payment-gateways/payments")
-                            : healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "HEALTHY", "DELIVERING",
-                                    null, lastSuccessfulDelivery, "/payment-gateways/payments"));
+                            deliveryStalled, lastSuccessfulDelivery, "/payment-gateways/devices?delivery=STALLED")
+                    : freshDeliveryEvidence
+                            ? healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "HEALTHY", "DELIVERING",
+                                    null, lastSuccessfulDelivery, "/payment-gateways/devices?delivery=OBSERVED")
+                            : counts.acceptedEventsLastHour() > 0
+                                    ? healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "WARNING",
+                                            "DELIVERY_EVIDENCE_STALE", counts.acceptedEventsLastHour(),
+                                            lastSuccessfulDelivery, "/payment-gateways/payments")
+                                    : freshHeartbeatDevices > 0
+                                            ? healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "HEALTHY", "IDLE",
+                                                    0L, now, "/payment-gateways/devices?delivery=OBSERVED")
+                                            : healthIndicator("PAYMENT_GATEWAY_EVENT_DELIVERY", "UNKNOWN",
+                                                    "STALE_OBSERVATION", null, lastSuccessfulDelivery,
+                                                    "/payment-gateways/devices?delivery=UNKNOWN"));
         }
 
         Instant lastMatchingAt = counts.lastMatchingRunCompletedAt();
-        if (counts.lastMatchingRunStatus() == null) {
+        if (!schedulingEnabled || !matchingRecoveryEnabled) {
+            indicators.add(healthIndicator("PAYMENT_GATEWAY_MATCHING_PROCESSOR", "UNKNOWN", "DISABLED",
+                    null, lastMatchingAt, "/payment-gateways/reconciliation"));
+        } else if (counts.lastMatchingRunStatus() == null) {
             indicators.add(healthIndicator("PAYMENT_GATEWAY_MATCHING_PROCESSOR", "UNKNOWN", "WAITING_FOR_FIRST_RUN",
                     null, null, "/payment-gateways/reconciliation"));
         } else if ("FAILED".equals(counts.lastMatchingRunStatus())) {
@@ -346,7 +394,7 @@ public class PaymentGatewayAdminQueryService {
         } else if (!"SUCCEEDED".equals(counts.lastMatchingRunStatus())) {
             indicators.add(healthIndicator("PAYMENT_GATEWAY_MATCHING_PROCESSOR", "UNKNOWN",
                     counts.lastMatchingRunStatus(), null, lastMatchingAt, "/payment-gateways/reconciliation"));
-        } else if (lastMatchingAt == null
+        } else if (lastMatchingAt == null || lastMatchingAt.isAfter(now)
                 || Duration.between(lastMatchingAt, now)
                         .compareTo(Duration.ofMinutes(timing.heartbeatIntervalMinutes() * 3)) > 0) {
             indicators.add(healthIndicator("PAYMENT_GATEWAY_MATCHING_PROCESSOR", "UNKNOWN", "STALE",
@@ -365,51 +413,79 @@ public class PaymentGatewayAdminQueryService {
                 counts.acceptedEventsLastHour() == 0 ? null : now, "/payment-gateways/payments"));
 
         boolean backlogWarning = counts.overdueProcessingBacklog() > 0
-                || counts.processingBacklog() >= timing.processingBacklogThreshold();
+                || counts.dueProcessingBacklog() >= timing.processingBacklogThreshold();
         indicators.add(healthIndicator("PAYMENT_GATEWAY_PROCESSING_BACKLOG",
                 backlogWarning ? "WARNING" : "HEALTHY",
                 counts.overdueProcessingBacklog() > 0 ? "OVERDUE"
-                        : counts.processingBacklog() > 0 ? "QUEUED" : "EMPTY",
-                counts.processingBacklog(), now, "/payment-gateways/reconciliation"));
+                        : counts.dueProcessingBacklog() >= timing.processingBacklogThreshold()
+                                ? "DUE_BACKLOG"
+                                : counts.dueProcessingBacklog() > 0 ? "DUE"
+                                        : counts.scheduledProcessingRetries() > 0
+                                                ? "SCHEDULED_RETRIES" : "IDLE",
+                counts.dueProcessingBacklog(), now, "/payment-gateways/payments?processingState="
+                        + (counts.overdueProcessingBacklog() > 0 ? "OVERDUE"
+                                : counts.dueProcessingBacklog() > 0 ? "DUE" : "SCHEDULED")));
         indicators.add(healthIndicator("PAYMENT_GATEWAY_PROCESSING_FAILURES",
                 counts.failedProcessingEvents() > 0 ? "CRITICAL" : "HEALTHY",
                 counts.failedProcessingEvents() > 0 ? "FAILED" : "NONE",
-                counts.failedProcessingEvents(), now, "/payment-gateways/reconciliation"));
+                counts.failedProcessingEvents(), now, "/payment-gateways/payments?processingState=FAILED"));
         indicators.add(healthIndicator("PAYMENT_GATEWAY_VERIFICATION", "UNKNOWN", "NO_SERVICE_TELEMETRY",
                 null, null, "/payment-gateways/exceptions"));
 
         String reconciliationStatus = counts.lastReconciliationRunStatus();
-        String reconciliationCategory = reconciliationStatus == null || "RUNNING".equals(reconciliationStatus)
+        Instant reconciliationCompletedAt = counts.lastReconciliationRunCompletedAt();
+        boolean reconciliationStale = reconciliationCompletedAt == null
+                || reconciliationCompletedAt.isAfter(now)
+                || Duration.between(reconciliationCompletedAt, now).compareTo(Duration.ofHours(48)) > 0;
+        String reconciliationCategory = !schedulingEnabled || !financialReconciliationEnabled
+                ? "UNKNOWN"
+                : reconciliationStatus == null || "RUNNING".equals(reconciliationStatus)
                 ? "UNKNOWN" : "FAILED".equals(reconciliationStatus) ? "CRITICAL"
                         : "DEGRADED".equals(reconciliationStatus) ? "WARNING"
-                                : "SUCCEEDED".equals(reconciliationStatus) ? "HEALTHY" : "UNKNOWN";
+                                : "SUCCEEDED".equals(reconciliationStatus) && !reconciliationStale
+                                        ? "HEALTHY" : "UNKNOWN";
+        String reconciliationState = !schedulingEnabled || !financialReconciliationEnabled
+                ? "DISABLED"
+                : reconciliationStatus == null ? "WAITING_FOR_FIRST_RUN"
+                        : "SUCCEEDED".equals(reconciliationStatus) && reconciliationStale
+                                ? "STALE" : reconciliationStatus;
         indicators.add(healthIndicator("PAYMENT_GATEWAY_RECONCILIATION", reconciliationCategory,
-                reconciliationStatus == null ? "WAITING_FOR_FIRST_RUN" : reconciliationStatus,
+                reconciliationState,
                 "FAILED".equals(reconciliationStatus) || "DEGRADED".equals(reconciliationStatus) ? 1L : null,
-                counts.lastReconciliationRunCompletedAt(), "/payment-gateways/reconciliation"));
+                reconciliationCompletedAt, "/payment-gateways/reconciliation?view=daily-report"));
         return List.copyOf(indicators);
     }
 
     private String overallGatewayStatus(Boolean providerEnabled,
             List<PaymentGatewayOverviewResponse.HealthIndicator> indicators) {
-        if (providerEnabled == null) return "NOT_CONFIGURED";
-        if (!providerEnabled) return "DISABLED";
-        if (indicators.stream().anyMatch(indicator -> "CRITICAL".equals(indicator.category()))) return "CRITICAL";
-        if (indicators.stream().anyMatch(indicator -> "WARNING".equals(indicator.category()))) return "WARNING";
-        if (indicators.stream().anyMatch(indicator -> "UNKNOWN".equals(indicator.category()))) return "UNKNOWN";
+        String category = indicators.stream()
+                .max(java.util.Comparator.comparingInt(indicator -> healthSeverity(indicator.category())))
+                .map(PaymentGatewayOverviewResponse.HealthIndicator::category)
+                .orElse("HEALTHY");
+        if ("CRITICAL".equals(category)) return "CRITICAL";
+        if ("WARNING".equals(category)) return "WARNING";
+        if ("UNKNOWN".equals(category)) {
+            if (providerEnabled == null) return "NOT_CONFIGURED";
+            if (!providerEnabled) return "DISABLED";
+            return "UNKNOWN";
+        }
         return "HEALTHY";
     }
 
-    private String overallGatewayState(Boolean providerEnabled, long activeDevices,
-            List<PaymentGatewayOverviewResponse.HealthIndicator> indicators) {
-        if (providerEnabled == null) return "NOT_CONFIGURED";
-        if (!providerEnabled) return "DISABLED";
-        if (activeDevices == 0) return "NO_ACTIVE_DEVICES";
+    private String overallGatewayState(List<PaymentGatewayOverviewResponse.HealthIndicator> indicators) {
         return indicators.stream()
-                .filter(indicator -> !"HEALTHY".equals(indicator.category()))
+                .max(java.util.Comparator.comparingInt(indicator -> healthSeverity(indicator.category())))
                 .map(PaymentGatewayOverviewResponse.HealthIndicator::state)
-                .findFirst()
                 .orElse("OPERATIONAL");
+    }
+
+    private static int healthSeverity(String category) {
+        return switch (category) {
+            case "CRITICAL" -> 4;
+            case "WARNING" -> 3;
+            case "UNKNOWN" -> 2;
+            default -> 1;
+        };
     }
 
     private PaymentGatewayOverviewResponse.HealthIndicator healthIndicator(String id, String category, String state,
@@ -419,8 +495,9 @@ public class PaymentGatewayAdminQueryService {
 
     @Transactional(readOnly = true)
     public PageResponse<PaymentGatewayEventResponse> events(
-            String query, String provider, String deviceIdentifier, String matchingStatus,
-            String verificationStatus, String parsingStatus,
+            String query, String provider, Long receivingAccountId, String deviceIdentifier, String matchingStatus,
+            String verificationStatus, String parsingStatus, String processingState, boolean duplicateOnly,
+            boolean conflictingOnly,
             LocalDate from, LocalDate to,
             int page, int size, String sort, String direction) {
         if (page < 0 || size < 1 || size > 100) {
@@ -456,6 +533,10 @@ public class PaymentGatewayAdminQueryService {
             where.append(" and e.payment_provider=?");
             parameters.add(provider);
         }
+        if (receivingAccountId != null) {
+            where.append(" and e.receiving_bank_account_id=?");
+            parameters.add(receivingAccountId);
+        }
         if (deviceIdentifier != null && !deviceIdentifier.isBlank()) {
             where.append(" and e.gateway_device_id=(select id from payment_gateway_devices where device_identifier=?)");
             parameters.add(deviceIdentifier);
@@ -475,13 +556,39 @@ public class PaymentGatewayAdminQueryService {
             where.append(" and e.parsing_status=?");
             parameters.add(parsingStatus);
         }
+        if (processingState != null && !processingState.isBlank()) {
+            if (!Set.of("PENDING", "SCHEDULED", "DUE", "OVERDUE", "FAILED", "COMPLETED")
+                    .contains(processingState)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid payment processing state");
+            }
+            String processingPredicate = switch (processingState) {
+                case "PENDING" -> "o.status in ('PENDING','RETRY')";
+                case "SCHEDULED" -> "o.status in ('PENDING','RETRY') and o.available_at>utc_timestamp(6)";
+                case "DUE" -> "o.status in ('PENDING','RETRY') and o.available_at<=utc_timestamp(6)";
+                case "OVERDUE" -> "o.status in ('PENDING','RETRY') "
+                        + "and o.available_at<=timestampadd(SECOND, -?, utc_timestamp(6))";
+                case "FAILED" -> "o.status='FAILED'";
+                default -> "o.status='COMPLETED'";
+            };
+            where.append(" and exists (select 1 from payment_gateway_matching_outbox o "
+                    + "where o.payment_event_id=e.id and " + processingPredicate + ")");
+            if ("OVERDUE".equals(processingState)) {
+                parameters.add(healthSettings.get().processingBacklogAgeSeconds());
+            }
+        }
+        if (duplicateOnly) {
+            where.append(" and e.duplicate_delivery_count>0");
+        }
+        if (conflictingOnly) {
+            where.append(" and e.conflicting_delivery_count>0");
+        }
         if (from != null) {
             where.append(" and e.backend_received_at>=?");
-            parameters.add(Timestamp.from(from.atStartOfDay(ZoneOffset.UTC).toInstant()));
+            parameters.add(Timestamp.from(businessWindow(from).start()));
         }
         if (to != null) {
             where.append(" and e.backend_received_at<?");
-            parameters.add(Timestamp.from(to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+            parameters.add(Timestamp.from(businessWindow(to).end()));
         }
 
         Long total = jdbc.queryForObject("""
@@ -490,6 +597,7 @@ public class PaymentGatewayAdminQueryService {
                 left join deposit_payment_matches m on m.payment_event_id=e.id
                 left join deposit_claims d on d.id=m.deposit_claim_id
                 left join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
+                left join payment_gateway_matching_outbox o on o.payment_event_id=e.id
                 """ + where, Long.class, parameters.toArray());
         parameters.add(size);
         parameters.add((long) page * size);
@@ -503,11 +611,14 @@ public class PaymentGatewayAdminQueryService {
                        e.gateway_device_id, gd.device_identifier, e.matching_status,
                        e.verification_status, e.settlement_status, d.id as deposit_id,
                        d.operation_id as deposit_operation_id, d.status as deposit_status
+                       , o.status as matching_processing_status,
+                       e.duplicate_delivery_count, e.conflicting_delivery_count
                 from payment_gateway_events e
                 join payment_gateway_devices gd on gd.id=e.gateway_device_id
                 left join deposit_payment_matches m on m.payment_event_id=e.id
                 left join deposit_claims d on d.id=m.deposit_claim_id
                 left join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
+                left join payment_gateway_matching_outbox o on o.payment_event_id=e.id
                 """ + where + " order by " + orderBy + " " + orderDirection + ", e.id desc limit ? offset ?",
                 (row, index) -> new PaymentGatewayEventResponse(
                         row.getLong("id"), row.getString("event_identifier"), row.getString("payment_provider"),
@@ -522,7 +633,8 @@ public class PaymentGatewayAdminQueryService {
                         row.getString("deposit_operation_id"), row.getString("deposit_status"),
                         row.getString("parsing_status"), instant(row.getTimestamp("sms_received_at")),
                         row.getString("parser_version"), row.getInt("provider_configuration_version"),
-                        row.getInt("assignment_version")),
+                        row.getInt("assignment_version"), row.getString("matching_processing_status"),
+                        row.getLong("duplicate_delivery_count"), row.getLong("conflicting_delivery_count")),
                 parameters.toArray());
         long count = total == null ? 0 : total;
         int totalPages = (int) Math.ceil((double) count / size);

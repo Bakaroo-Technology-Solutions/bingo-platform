@@ -76,6 +76,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -1703,6 +1704,78 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("APPROVED", depositFinancialService.confirmApproval(depositId,
                                 new BingoUserPrincipal(checker), "pg02-idempotent-replay").body().status());
                 assertEquals(1L, walletTransactionRepository.count());
+        }
+
+        @Test
+        void ledgerFailureRollsBackDepositPostingsAndAllowsSameKeyRetry() {
+                User maker = financeUser("0911000211", Set.of(UserRole.SUPPORT));
+                User verifier = financeUser("0911000212", Set.of(UserRole.SUPPORT));
+                User recorder = financeUser("0911000213", Set.of(UserRole.SUPPORT));
+                User checker = financeUser("0911000214", Set.of(UserRole.ADMIN));
+                String reference = "TBR-LEDGER-FAIL-" + UUID.randomUUID().toString().replace("-", "");
+                BigDecimal amount = new BigDecimal("17.25");
+                Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
+                                depositRequest(amount, "ETB", reference),
+                                "deposit-ledger-failure-submit").body().id();
+                submitDepositApproval(depositId, maker, DepositApprovalReason.PAYMENT_REFERENCE_CONFIRMED,
+                                "deposit-ledger-failure-approval");
+                Long statementId = reconcileStatementEntry(recorder, reference, amount,
+                                "deposit-ledger-failure-statement");
+                assertEquals("MATCHED", depositFinancialService.verify(depositId,
+                                new BingoUserPrincipal(verifier), new DepositVerificationRequest(statementId))
+                                .outcome());
+                assertEquals(1, jdbcTemplate.update(
+                                "update financial_ledger_accounts set active=false "
+                                                + "where account_code='PLAYER_WALLET_LIABILITY'"));
+
+                String confirmationKey = "deposit-ledger-failure-retry";
+                try {
+                        ConflictException failure = assertThrows(ConflictException.class,
+                                        () -> depositFinancialService.confirmApproval(depositId,
+                                                        new BingoUserPrincipal(checker), confirmationKey));
+                        assertEquals("LEDGER_ACCOUNT_INACTIVE", failure.getCode());
+                } finally {
+                        jdbcTemplate.update("update financial_ledger_accounts set active=true "
+                                        + "where account_code='PLAYER_WALLET_LIABILITY'");
+                }
+
+                assertEquals(DepositClaimStatus.COMPLETION_PENDING,
+                                depositClaimRepository.findById(depositId).orElseThrow().getStatus());
+                assertEquals(new BigDecimal("0.00"),
+                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow()
+                                                .getAvailableBalance());
+                assertEquals(0L, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                                Long.class, depositId));
+                assertEquals(0L, jdbcTemplate.queryForObject("""
+                                select count(*) from financial_ledger_journals
+                                where source_type='DEPOSIT_CLAIM' and source_id=? and event_type='DEPOSIT_CREDIT'
+                                """, Long.class, depositId.toString()));
+                assertEquals(0L, jdbcTemplate.queryForObject("""
+                                select count(*) from wallet_transactions
+                                where reference_type='DEPOSIT_CLAIM' and reference_id=?
+                                  and transaction_type='DEPOSIT_CREDIT'
+                                """, Long.class, depositId));
+                assertEquals(0, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
+
+                assertEquals("APPROVED", depositFinancialService.confirmApproval(depositId,
+                                new BingoUserPrincipal(checker), confirmationKey).body().status());
+                assertEquals(new BigDecimal("17.25"),
+                                walletRepository.findByOwnerId(playerUser.getId()).orElseThrow()
+                                                .getAvailableBalance());
+                assertEquals(1L, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                                Long.class, depositId));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                                select count(*) from financial_ledger_journals
+                                where source_type='DEPOSIT_CLAIM' and source_id=? and event_type='DEPOSIT_CREDIT'
+                                """, Long.class, depositId.toString()));
+                assertEquals(1L, jdbcTemplate.queryForObject("""
+                                select count(*) from wallet_transactions
+                                where reference_type='DEPOSIT_CLAIM' and reference_id=?
+                                  and transaction_type='DEPOSIT_CREDIT'
+                                """, Long.class, depositId));
+                assertEquals(1, countPlayerNotifications("DEPOSIT_APPROVED", playerUser.getId()));
         }
 
         @Test

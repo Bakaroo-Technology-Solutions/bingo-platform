@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -40,6 +40,7 @@ import { ApiError, getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { UnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 
 type LifecycleAction = "suspend" | "activate" | "revoke";
@@ -47,12 +48,15 @@ type LifecycleAction = "suspend" | "activate" | "revoke";
 function isEligibleReceivingAccount(account: {
   active: boolean;
   playerDepositsEnabled: boolean;
-  bankName: string;
+  gatewayAssignmentEnabled?: boolean;
+  paymentProviderCode?: string | null;
   currency: string;
-}) {
+}, providerCode: string | null | undefined) {
   return account.active
     && account.playerDepositsEnabled
-    && account.bankName.toUpperCase() === "TELEBIRR"
+    && account.gatewayAssignmentEnabled === true
+    && Boolean(providerCode)
+    && account.paymentProviderCode?.toUpperCase() === providerCode?.toUpperCase()
     && account.currency.toUpperCase() === "ETB";
 }
 
@@ -91,6 +95,8 @@ export function GatewayDeviceDetailsPage() {
   const [subscriptionIdText, setSubscriptionIdText] = useState("");
   const [singleSimAuthorized, setSingleSimAuthorized] = useState(true);
   const [assignmentReason, setAssignmentReason] = useState("");
+  const [expectedAssignmentVersion, setExpectedAssignmentVersion] = useState<number | null>(null);
+  const [assignmentConflict, setAssignmentConflict] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   const [lifecycleReason, setLifecycleReason] = useState("");
@@ -111,7 +117,8 @@ export function GatewayDeviceDetailsPage() {
     queryFn: depositReceivingAccounts,
   });
   const device = details.data?.device;
-  const eligibleAccounts = (accounts.data ?? []).filter(isEligibleReceivingAccount);
+  const eligibleAccounts = (accounts.data ?? []).filter((account) =>
+    isEligibleReceivingAccount(account, device?.paymentProvider));
   const currentAccount = accounts.data?.find((account) => account.id === device?.receivingBankAccountId);
   const selectedAccount = eligibleAccounts.find((account) => String(account.id) === accountId);
   const originalAssignment = useMemo(() => device ? {
@@ -124,6 +131,7 @@ export function GatewayDeviceDetailsPage() {
     || subscriptionIdText.trim() !== originalAssignment.subscriptionId
     || singleSimAuthorized !== originalAssignment.singleSimAuthorized
   ));
+  const assignmentDirty = editingAssignment && (assignmentChanged || Boolean(assignmentReason.trim()));
   const subscriptionId = subscriptionIdText.trim() ? Number(subscriptionIdText) : null;
   const validSimAssignment = subscriptionId === null
     ? singleSimAuthorized
@@ -137,16 +145,6 @@ export function GatewayDeviceDetailsPage() {
     setAssignmentReason("");
   }, [device, editingAssignment]);
 
-  useEffect(() => {
-    if (!editingAssignment || !assignmentChanged) return undefined;
-    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warnBeforeUnload);
-    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [editingAssignment, assignmentChanged]);
-
   const invalidateDeviceData = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["payment-gateway-device-details", deviceIdentifier] }),
@@ -156,17 +154,32 @@ export function GatewayDeviceDetailsPage() {
     ]);
   };
   const assignment = useMutation({
-    mutationFn: () => updatePaymentGatewayAssignment(
-      deviceIdentifier,
-      Number(accountId),
-      singleSimAuthorized ? null : subscriptionId,
-      singleSimAuthorized,
-      assignmentReason.trim(),
-    ),
+    mutationFn: () => {
+      if (expectedAssignmentVersion === null) {
+        throw new Error("Assignment version is unavailable; reopen the assignment editor.");
+      }
+      return updatePaymentGatewayAssignment(
+        deviceIdentifier,
+        expectedAssignmentVersion,
+        Number(accountId),
+        singleSimAuthorized ? null : subscriptionId,
+        singleSimAuthorized,
+        assignmentReason.trim(),
+      );
+    },
     onSuccess: async () => {
       setEditingAssignment(false);
       setAssignmentReason("");
+      setExpectedAssignmentVersion(null);
+      setAssignmentConflict(false);
       await invalidateDeviceData();
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.status === 409
+        && error.code === "GATEWAY_ASSIGNMENT_VERSION_CONFLICT") {
+        setAssignmentConflict(true);
+        await details.refetch();
+      }
     },
   });
   const lifecycle = useMutation({
@@ -183,6 +196,8 @@ export function GatewayDeviceDetailsPage() {
   });
   const assignmentCanSave = Boolean(
     assignmentChanged
+    && expectedAssignmentVersion != null
+    && !assignmentConflict
     && selectedAccount
     && validSimAssignment
     && assignmentReason.trim()
@@ -194,21 +209,35 @@ export function GatewayDeviceDetailsPage() {
   const refresh = async () => {
     await Promise.all([details.refetch(), audit.refetch(), accounts.refetch()]);
   };
+  const previousDeviceIdentifier = useRef(deviceIdentifier);
+  const resetAssignmentMutation = assignment.reset;
+  useEffect(() => {
+    if (previousDeviceIdentifier.current === deviceIdentifier) return;
+    previousDeviceIdentifier.current = deviceIdentifier;
+    setEditingAssignment(false);
+    setAssignmentConflict(false);
+    setExpectedAssignmentVersion(null);
+    setAssignmentReason("");
+    resetAssignmentMutation();
+  }, [deviceIdentifier, resetAssignmentMutation]);
   const startAssignmentEdit = () => {
     if (!device) return;
     setAccountId(String(device.receivingBankAccountId ?? ""));
     setSubscriptionIdText(device.receivingSubscriptionId == null ? "" : String(device.receivingSubscriptionId));
     setSingleSimAuthorized(device.singleSimAuthorized);
     setAssignmentReason("");
+    setExpectedAssignmentVersion(device.assignmentVersion);
+    setAssignmentConflict(false);
     assignment.reset();
     setEditingAssignment(true);
   };
   const cancelAssignmentEdit = () => {
-    if (assignmentChanged) {
+    if (assignmentDirty) {
       setDiscardOpen(true);
       return;
     }
     setEditingAssignment(false);
+    setExpectedAssignmentVersion(null);
   };
   const discardAssignmentChanges = () => {
     setDiscardOpen(false);
@@ -219,6 +248,18 @@ export function GatewayDeviceDetailsPage() {
       setSingleSimAuthorized(device.singleSimAuthorized);
     }
     setAssignmentReason("");
+    setExpectedAssignmentVersion(null);
+    setAssignmentConflict(false);
+    assignment.reset();
+  };
+  const reviewCurrentAssignment = () => {
+    if (!device) return;
+    setAccountId(String(device.receivingBankAccountId ?? ""));
+    setSubscriptionIdText(device.receivingSubscriptionId == null ? "" : String(device.receivingSubscriptionId));
+    setSingleSimAuthorized(device.singleSimAuthorized);
+    setExpectedAssignmentVersion(device.assignmentVersion);
+    setAssignmentReason("");
+    setAssignmentConflict(false);
     assignment.reset();
   };
   const activityItems = details.data ? [
@@ -236,8 +277,9 @@ export function GatewayDeviceDetailsPage() {
   const smsPermission = device?.smsPermissionAvailable === true ? t("Available")
     : device?.smsPermissionAvailable === false ? t("Unavailable") : t("Unknown");
   const deliveryHealth = device?.paymentUploadStalled ? t("Stalled")
-    : device?.pendingEventCount === 0 ? t("No pending events")
-      : device?.lastSuccessfulEventDeliveryAt ? t("No delivery stall detected") : t("Unknown");
+    : !device?.lastSuccessfulEventDeliveryAt ? t("Unknown")
+      : device.pendingEventCount === 0 ? t("No pending events")
+        : t("No delivery stall detected");
 
   if (details.isPending) {
     return (
@@ -289,6 +331,19 @@ export function GatewayDeviceDetailsPage() {
         />
         {details.isRefetchError ? (
           <Alert severity="warning">{t("Showing the last loaded device information because the refresh failed.")}</Alert>
+        ) : null}
+        {assignmentConflict ? (
+          <Alert
+            severity="warning"
+            action={(
+              <Button onClick={reviewCurrentAssignment}
+                disabled={details.isFetching || details.isRefetchError}>
+                {t("Review latest assignment")}
+              </Button>
+            )}
+          >
+            {t("Another administrator changed this assignment. The latest device information has been refreshed. Review it before making another change.")}
+          </Alert>
         ) : null}
 
         <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap={1.5}>
@@ -436,7 +491,7 @@ export function GatewayDeviceDetailsPage() {
                       labelId="device-assignment-account-label"
                       value={accountId}
                       onChange={(event) => setAccountId(event.target.value)}
-                      disabled={accounts.isPending || accounts.isError}
+                      disabled={accounts.isPending || accounts.isError || assignmentConflict}
                       displayEmpty
                     >
                       <MenuItem value="" disabled>{t("Select an eligible receiving account")}</MenuItem>
@@ -447,7 +502,7 @@ export function GatewayDeviceDetailsPage() {
                       ))}
                     </Select>
                   </FormControl>
-                  <FormControl>
+                  <FormControl disabled={assignmentConflict}>
                     <FormLabel id="device-assignment-sim-label">{t("Device SIM configuration")}</FormLabel>
                     <RadioGroup
                       aria-labelledby="device-assignment-sim-label"
@@ -468,6 +523,7 @@ export function GatewayDeviceDetailsPage() {
                       type="number"
                       value={subscriptionIdText}
                       onChange={(event) => setSubscriptionIdText(event.target.value)}
+                      disabled={assignmentConflict}
                       required
                       inputProps={{ min: 0, step: 1 }}
                     />
@@ -476,13 +532,16 @@ export function GatewayDeviceDetailsPage() {
                     label={t("Reason for assignment change")}
                     value={assignmentReason}
                     onChange={(event) => setAssignmentReason(event.target.value)}
+                    disabled={assignmentConflict}
                     required
                     multiline
                     inputProps={{ maxLength: 500 }}
                   />
-                  {assignmentChanged ? <Alert severity="warning">{t("You have unsaved changes.")}</Alert> : null}
+                  {assignmentDirty ? <Alert severity="warning">{t("You have unsaved changes.")}</Alert> : null}
                   {assignment.error ? (
-                    <Alert severity="error">{getUserFacingErrorMessage(assignment.error) ?? t("Unable to update receiving assignment.")}</Alert>
+                    <Alert severity="error">{assignmentConflict
+                      ? t("Your assignment was not saved because another administrator changed it.")
+                      : getUserFacingErrorMessage(assignment.error) ?? t("Unable to update receiving assignment.")}</Alert>
                   ) : null}
                   <Stack direction="row" spacing={1} justifyContent="flex-end">
                     <Button onClick={cancelAssignmentEdit} disabled={assignment.isPending}>{t("Cancel")}</Button>
@@ -502,12 +561,14 @@ export function GatewayDeviceDetailsPage() {
               <Typography variant="h6">{t("Device lifecycle")}</Typography>
               {device.deviceStatus === "ACTIVE" ? (
                 <Button color="warning" variant="outlined" sx={{ alignSelf: "flex-start" }}
+                  disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
                     setLifecycleAction("suspend");
                   }}>{t("Suspend")}</Button>
               ) : device.deviceStatus === "DISABLED" ? (
                 <Button variant="outlined" sx={{ alignSelf: "flex-start" }}
+                  disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
                     setLifecycleAction("activate");
@@ -515,6 +576,7 @@ export function GatewayDeviceDetailsPage() {
               ) : null}
               {device.deviceStatus !== "REVOKED" ? (
                 <Button color="error" variant="outlined" sx={{ alignSelf: "flex-start" }}
+                  disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
                     setLifecycleAction("revoke");
@@ -523,6 +585,9 @@ export function GatewayDeviceDetailsPage() {
               <Typography variant="body2" color="text.secondary">
                 {t("Suspension is temporary and can be reversed. Revocation permanently disables the credential and requires a new enrollment.")}
               </Typography>
+              {editingAssignment ? (
+                <Alert severity="info">{t("Finish or cancel the assignment edit before changing device status.")}</Alert>
+              ) : null}
               {lifecycle.error ? (
                 <Alert severity="error">{getUserFacingErrorMessage(lifecycle.error) ?? t("Unable to update device status.")}</Alert>
               ) : null}
@@ -584,6 +649,7 @@ export function GatewayDeviceDetailsPage() {
         onCancel={() => setDiscardOpen(false)}
         onConfirm={discardAssignmentChanges}
       />
+      <UnsavedChangesGuard when={assignmentDirty} />
       <ConfirmDialog
         open={lifecycleAction !== null}
         title={t(lifecycleAction === "suspend" ? "Suspend device?" : lifecycleAction === "activate" ? "Activate device?" : "Revoke device?")}

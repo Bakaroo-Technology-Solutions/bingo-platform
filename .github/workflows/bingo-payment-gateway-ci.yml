@@ -3,9 +3,6 @@ name: Bingo Payment Gateway Android CI
 on:
   pull_request:
     branches: [develop, release, main]
-    paths:
-      - bingo-payment-gateway/**
-      - .github/workflows/bingo-payment-gateway-ci.yml
   push:
     branches: [develop, release]
     paths:
@@ -72,6 +69,48 @@ jobs:
           path: |
             bingo-payment-gateway/app/build/reports/tests/**
             bingo-payment-gateway/app/build/reports/lint-results-*.html
+          if-no-files-found: ignore
+          retention-days: 14
+
+  instrumentation:
+    name: Emulator instrumentation for Local gateway startup and persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: bingo-payment-gateway
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: bingo-payment-gateway/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Run Local flavor instrumentation tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2.34.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: cd bingo-payment-gateway && ./gradlew :app:connectedLocalDebugAndroidTest
+
+      - name: Upload emulator instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bingo-payment-gateway-emulator-test-reports
+          path: bingo-payment-gateway/app/build/reports/androidTests/connected/**
           if-no-files-found: ignore
           retention-days: 14
 

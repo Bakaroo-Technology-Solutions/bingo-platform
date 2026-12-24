@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 type TestUser = {
   id: number;
@@ -39,11 +39,78 @@ const gatewaySections = [
   { path: "/payment-gateways/settings", label: "ቅንብሮች" },
 ] as const;
 
-async function prepareIsolatedAdmin(page: Page, user: TestUser) {
+const workflowDevice = {
+  deviceIdentifier: "gateway-qa-01",
+  displayName: "QA Front Desk",
+  paymentProvider: "TELEBIRR",
+  receivingBankAccountId: 31,
+  assignmentVersion: 1,
+  receivingSubscriptionId: null,
+  singleSimAuthorized: true,
+  deviceStatus: "ACTIVE",
+  credentialStatus: "ACTIVE",
+  healthStatus: "ONLINE",
+  applicationVersion: "1.2.3",
+  reportedParserVersion: "telebirr-incoming-template-v3",
+  lastHeartbeatAt: "2026-11-02T10:00:00Z",
+  lastSuccessfulEventDeliveryAt: null,
+  pendingEventCount: 0,
+  smsPermissionAvailable: true,
+  paymentUploadStalled: false,
+  registeredAt: "2026-11-02T09:00:00Z",
+  revokedAt: null,
+};
+
+async function captureScreenshot(page: Page, testInfo: TestInfo, name: string) {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await testInfo.attach(name, { path, contentType: "image/png" });
+}
+
+async function prepareIsolatedAdmin(page: Page, user: TestUser, gatewayWorkflow = false) {
   await page.route("**/api/v1/**", async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/v1/auth/me") {
       await route.fulfill({ json: { user } });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/deposit-bank-accounts") {
+      await route.fulfill({ json: [{
+        id: 31,
+        bankName: "TELEBIRR",
+        maskedAccountNumber: "****0031",
+        accountHolderName: "Sunset Bingo",
+        currency: "ETB",
+        active: true,
+        playerDepositsEnabled: true,
+      }] });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/enrollments"
+      && route.request().method() === "POST") {
+      await route.fulfill({ json: {
+        invitationIdentifier: "qa-invitation-01",
+        enrollmentToken: "synthetic-one-time-token",
+        paymentProvider: "TELEBIRR",
+        receivingBankAccountId: 31,
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        displayName: "QA Front Desk",
+        receivingSubscriptionId: null,
+        singleSimAuthorized: true,
+      } });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/devices/gateway-qa-01/audit") {
+      await route.fulfill({ json: [] });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/devices/gateway-qa-01") {
+      await route.fulfill({ json: {
+        device: workflowDevice,
+        activity: {
+          receivedPaymentEvents: 2,
+          matchedPayments: 1,
+          unmatchedPayments: 1,
+          pendingVerification: 1,
+          verificationExceptions: 0,
+          failedPaymentProcessing: 0,
+        },
+        alerts: [],
+      } });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/devices") {
+      await route.fulfill({ json: [workflowDevice] });
     } else if (pathname === "/api/v1/admin/payment-gateway/overview") {
       await route.fulfill({
         json: {
@@ -155,10 +222,7 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await expect(collapsedDeviceLink).toHaveAttribute("aria-current", "page");
     await collapsedDeviceLink.hover();
     await expect(page.getByRole("tooltip", { name: gatewaySections[1].label })).toBeVisible();
-    await testInfo.attach("payment-gateways-desktop-collapsed", {
-      body: await page.screenshot({ fullPage: true }),
-      contentType: "image/png",
-    });
+    await captureScreenshot(page, testInfo, "payment-gateways-desktop-collapsed");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
@@ -178,18 +242,43 @@ test.describe("Admin Payment Gateways sidebar", () => {
       "aria-expanded",
       "true",
     );
-    await testInfo.attach("payment-gateways-mobile-drawer", {
-      body: await page.screenshot({ fullPage: true }),
-      contentType: "image/png",
-    });
+    await captureScreenshot(page, testInfo, "payment-gateways-mobile-drawer");
   });
 
   test("denies direct gateway-route access to a support-only user", async ({ page }) => {
     await prepareIsolatedAdmin(page, supportUser);
 
-    await page.goto("/payment-gateways/overview");
-    await expect(page).toHaveURL(/\/payment-gateways\/overview$/);
-    await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+    for (const path of [
+      ...gatewaySections.map(({ path }) => path),
+      "/payment-gateways/devices/new",
+      "/payment-gateways/devices/gateway-qa-01",
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+    }
     await expect(page.getByRole("button", { name: "Payment Gateways" })).toHaveCount(0);
+  });
+
+  test("completes the registration and device-details workflows", async ({ page }, testInfo) => {
+    await prepareIsolatedAdmin(page, { ...adminUser, preferredLanguage: "en" }, true);
+    await page.goto("/payment-gateways/devices/new");
+
+    await expect(page.getByRole("heading", { name: "Register Gateway Device" })).toBeVisible();
+    await page.getByRole("textbox", { name: "Device name" }).fill("QA Front Desk");
+    await page.getByRole("combobox", { name: "Company receiving account" }).click();
+    await page.getByRole("option", { name: /Sunset Bingo · \*\*\*\*0031/ }).click();
+    await captureScreenshot(page, testInfo, "gateway-registration-form");
+
+    await page.getByRole("button", { name: "Generate enrollment invitation" }).click();
+    await expect(page.getByLabel("Enrollment token")).toHaveValue("synthetic-one-time-token");
+    await expect(page.getByText("Invitation created. The device is awaiting enrollment.")).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("bingo-admin:gateway-invitation-request-key"))).toBeNull();
+
+    await page.getByRole("link", { name: "Return to Gateway Devices" }).click();
+    await page.getByRole("link", { name: "QA Front Desk" }).click();
+    await expect(page.getByRole("heading", { name: "QA Front Desk" })).toBeVisible();
+    await expect(page.getByText("Payment activity")).toBeVisible();
+    await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible();
+    await captureScreenshot(page, testInfo, "gateway-device-details");
   });
 });

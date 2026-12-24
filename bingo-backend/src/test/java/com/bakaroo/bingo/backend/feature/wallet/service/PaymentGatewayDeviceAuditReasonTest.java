@@ -26,7 +26,8 @@ class PaymentGatewayDeviceAuditReasonTest {
                 mock(AuditLogService.class),
                 mock(PaymentGatewayHealthSettingsService.class),
                 mock(PaymentGatewayHealthPolicy.class),
-                mock(PaymentGatewayReferenceLockService.class));
+                mock(PaymentGatewayReferenceLockService.class),
+                mock(PaymentGatewayProcessingBacklogService.class));
 
         when(jdbc.query(
                 contains("select id from payment_gateway_devices"),

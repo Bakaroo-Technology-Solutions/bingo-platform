@@ -10,7 +10,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunR
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +36,8 @@ public class PaymentGatewayReconciliationService {
     private final ScheduledProcessHealthRegistry processHealth;
     private final AuditLogService audit;
     private final int batchSize;
+    @Value("${app.business-timezone:Africa/Addis_Ababa}")
+    private String businessTimezone = "Africa/Addis_Ababa";
 
     public PaymentGatewayReconciliationService(JdbcTemplate jdbc, PaymentGatewayMatchingProcessor matching,
             PaymentGatewayProcessingRunStore runs, PaymentGatewayHealthMonitor healthMonitor,
@@ -150,7 +152,7 @@ public class PaymentGatewayReconciliationService {
     }
 
     public PaymentGatewayProcessingRunResponse runScheduledDailyReport() {
-        return runDailyReport(null, LocalDate.now(ZoneOffset.UTC).minusDays(1), false);
+        return runDailyReport(null, LocalDate.now(ZoneId.of(businessTimezone)).minusDays(1), false);
     }
 
     public PaymentGatewayProcessingRunResponse runManualDailyReport(User actor, LocalDate businessDate) {

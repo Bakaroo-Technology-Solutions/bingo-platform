@@ -191,18 +191,6 @@ class GatewayApi(
         return http.newCall(request).execute()
     }
 
-    private fun gatewayHttpException(response: okhttp3.Response): GatewayHttpException {
-        val fallback = "GATEWAY_HTTP_${response.code}"
-        val safeCode = runCatching {
-            response.body?.let { body ->
-                val bytes = readBoundedResponseBody(body, MAX_ACK_BYTES, "GATEWAY_ERROR_TOO_LARGE")
-                JSONObject(bytes.toString(Charsets.UTF_8)).optString("code")
-                    .takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
-            }
-        }.getOrNull() ?: fallback
-        return GatewayHttpException(response.code, safeCode)
-    }
-
     private fun canonicalRequest(
         method: String,
         path: String,
@@ -221,6 +209,18 @@ class GatewayApi(
         const val VERIFICATION_STATUS = "UNVERIFIED"
         private const val MAX_ACK_BYTES = 64 * 1024L
     }
+}
+
+internal fun gatewayHttpException(response: okhttp3.Response): GatewayHttpException {
+    val fallback = "GATEWAY_HTTP_${response.code}"
+    val safeCode = runCatching {
+        response.body.let { body ->
+            val bytes = readBoundedResponseBody(body, 64 * 1024L, "GATEWAY_ERROR_TOO_LARGE")
+            JSONObject(bytes.toString(Charsets.UTF_8)).optString("code")
+                .takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
+        }
+    }.getOrNull() ?: fallback
+    return GatewayHttpException(response.code, safeCode)
 }
 
 data class UploadResult(

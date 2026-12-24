@@ -9,7 +9,12 @@ import {
   paymentGatewayOverview,
   paymentGatewayDevices,
   paymentGatewayEvents,
+  paymentGatewayDailyReconciliation,
+  paymentGatewayProviders,
+  runPaymentGatewayDailyReconciliation,
   createPaymentGatewayInvitation,
+  recoverPaymentGatewayInvitation,
+  replacePaymentGatewayInvitation,
   updatePaymentGatewayAssignment,
   resolvePaymentGatewayException,
   retryPaymentGatewayMatching,
@@ -558,13 +563,21 @@ describe("admin API client", () => {
     await paymentGatewayEvents({
       query: "TX-27",
       matchingStatus: "UNMATCHED",
+      processingState: "OVERDUE",
+      duplicateOnly: true,
+      conflictingOnly: true,
       page: 1,
       size: 25,
       sort: "receivedAt",
       direction: "desc",
     });
-    await createPaymentGatewayInvitation("Front Desk Phone", 17, null, true);
-    await updatePaymentGatewayAssignment("gateway-01", 18, 22, false, "Replacement company SIM");
+    await paymentGatewayProviders();
+    await createPaymentGatewayInvitation("Front Desk Phone", 17, null, true, "invitation-request-key", "TELEBIRR");
+    await recoverPaymentGatewayInvitation("invitation-request-key");
+    await replacePaymentGatewayInvitation("invitation-1", "replacement-request-key");
+    await paymentGatewayDailyReconciliation("2026-04-15", "Africa/Addis_Ababa");
+    await runPaymentGatewayDailyReconciliation("2026-04-15");
+    await updatePaymentGatewayAssignment("gateway-01", 3, 18, 22, false, "Replacement company SIM");
     await resolvePaymentGatewayException("PAYMENT_EVENT", 8, "RESOLVED", "Reviewed evidence");
     await retryPaymentGatewayMatching(51);
     await depositAutomationControl();
@@ -572,11 +585,15 @@ describe("admin API client", () => {
 
     expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/overview");
     expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/devices");
+    expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/providers");
     expect(httpMock.get).toHaveBeenCalledWith("/api/v1/admin/payment-gateway/events", {
       params: {
         query: "TX-27",
         matchingStatus: "UNMATCHED",
         verificationStatus: undefined,
+        processingState: "OVERDUE",
+        duplicateOnly: true,
+        conflictingOnly: true,
         page: 1,
         size: 25,
         sort: "receivedAt",
@@ -589,10 +606,29 @@ describe("admin API client", () => {
       paymentProvider: "TELEBIRR",
       receivingSubscriptionId: null,
       singleSimAuthorized: true,
-    });
+    }, { headers: { "Idempotency-Key": "invitation-request-key" } });
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/enrollments/recovery",
+      { headers: { "Idempotency-Key": "invitation-request-key" } },
+    );
+    expect(httpMock.get).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/reconciliation/daily-report",
+      { params: { date: "2026-04-15", reportTimezone: "Africa/Addis_Ababa" } },
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/reconciliation/daily-report/run",
+      null,
+      { params: { date: "2026-04-15" } },
+    );
+    expect(httpMock.post).toHaveBeenCalledWith(
+      "/api/v1/admin/payment-gateway/enrollments/invitation-1/replace",
+      undefined,
+      { headers: { "Idempotency-Key": "replacement-request-key" } },
+    );
     expect(httpMock.post).toHaveBeenCalledWith(
       "/api/v1/admin/payment-gateway/devices/gateway-01/assignment",
       {
+        expectedAssignmentVersion: 3,
         receivingBankAccountId: 18,
         receivingSubscriptionId: 22,
         singleSimAuthorized: false,

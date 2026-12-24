@@ -39,7 +39,7 @@ class GatewayEnrollmentApi(
             .post(body)
             .build()
         return http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw GatewayHttpException(response.code, "ENROLLMENT_HTTP_${response.code}")
+            if (!response.isSuccessful) throw gatewayHttpException(response)
             val responseBody = response.body
             val bytes = readBoundedResponseBody(
                 responseBody,

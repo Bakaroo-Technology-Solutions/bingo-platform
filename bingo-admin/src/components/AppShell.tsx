@@ -258,6 +258,9 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
   { match: /^\/dashboard$/, title: "nav.dashboard" },
   { match: /^\/payment-gateways\/devices\/new$/, title: "Register Gateway Device", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
   { match: /^\/payment-gateways\/devices\/[^/]+$/, title: "Gateway Device Details", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
+  { match: /^\/payment-gateways\/providers\/[^/]+$/, title: "Payment Provider Details", parent: "Payment Providers", parentTo: "/payment-gateways/providers" },
+  { match: /^\/payment-gateways\/receiving-accounts\/new$/, title: "Add Receiving Account", parent: "Receiving Accounts", parentTo: "/payment-gateways/receiving-accounts" },
+  { match: /^\/payment-gateways\/receiving-accounts\/[^/]+$/, title: "Receiving Account Details", parent: "Receiving Accounts", parentTo: "/payment-gateways/receiving-accounts" },
   ...paymentGatewaySections.map((section) => ({
     match: new RegExp(`^${section.to}/?$`),
     title: section.label,
@@ -265,7 +268,7 @@ const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parent
     parentTo: "/payment-gateways/overview",
   })),
   { match: /^\/payment-gateways(?:\/.*)?$/, title: "Overview", parent: "nav.paymentGateways", parentTo: "/payment-gateways/overview" },
-  { match: /^\/player-app$/, title: "nav.playerApp", parent: "nav.administration" },
+  { match: /^\/player-app(?:\/[^/]+)?$/, title: "nav.playerApp", parent: "nav.administration" },
   { match: /^\/notifications(?:\/.*)?$/, title: "nav.notifications" },
   { match: /^\/sessions\/new$/, title: "Create session", parent: "nav.sessions", parentTo: "/sessions" },
   { match: /^\/sessions\/[^/]+$/, title: "Session details", parent: "nav.sessions", parentTo: "/sessions" },

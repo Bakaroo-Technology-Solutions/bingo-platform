@@ -26,5 +26,8 @@ public record PaymentGatewayEventResponse(
         Instant smsReceivedAt,
         String parserVersion,
         int providerConfigurationVersion,
-        int assignmentVersion) {
+        int assignmentVersion,
+        String matchingProcessingStatus,
+        long duplicateDeliveryCount,
+        long conflictingDeliveryCount) {
 }

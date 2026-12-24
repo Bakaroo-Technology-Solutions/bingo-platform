@@ -155,6 +155,26 @@ const GatewayDeviceDetailsPage = lazy(() =>
     default: module.GatewayDeviceDetailsPage,
   })),
 );
+const PaymentGatewayProvidersPage = lazy(() =>
+  import("../features/finance/PaymentGatewayProvidersPage").then((module) => ({
+    default: module.PaymentGatewayProvidersPage,
+  })),
+);
+const ReceivingAccountsPage = lazy(() =>
+  import("../features/finance/ReceivingAccountsPage").then((module) => ({
+    default: module.ReceivingAccountsPage,
+  })),
+);
+const ReceivingAccountCreatePage = lazy(() =>
+  import("../features/finance/ReceivingAccountsPage").then((module) => ({
+    default: module.ReceivingAccountCreatePage,
+  })),
+);
+const ReceivingAccountDetailsPage = lazy(() =>
+  import("../features/finance/ReceivingAccountsPage").then((module) => ({
+    default: module.ReceivingAccountDetailsPage,
+  })),
+);
 
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
@@ -220,6 +240,8 @@ export function AppRouter() {
               <Route path="scheduled-processes" element={<ScheduledProcessesPage />} />
               <Route path="notifications/*" element={<NotificationsPage />} />
               <Route path="player-app" element={<PlayerAppPage />} />
+              <Route path="player-app/telebirr" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
+              <Route path="player-app/:tab" element={<PlayerAppPage />} />
               <Route path="audit-logs" element={<AuditLogsPage />} />
               <Route path="reports/saved" element={<ReportsPage />} />
               <Route path="reports/scheduled" element={<ReportsPage />} />
@@ -242,9 +264,14 @@ export function AppRouter() {
               <Route path="finance/ledger" element={<FinancialLedgerPage />} />
               <Route path="payment-gateways/devices/new" element={<GatewayDeviceRegistrationPage />} />
               <Route path="payment-gateways/devices/:deviceIdentifier" element={<GatewayDeviceDetailsPage />} />
+              <Route path="payment-gateways/providers" element={<PaymentGatewayProvidersPage />} />
+              <Route path="payment-gateways/providers/:providerCode" element={<PaymentGatewayProvidersPage />} />
+              <Route path="payment-gateways/receiving-accounts" element={<ReceivingAccountsPage />} />
+              <Route path="payment-gateways/receiving-accounts/new" element={<ReceivingAccountCreatePage />} />
+              <Route path="payment-gateways/receiving-accounts/:accountId" element={<ReceivingAccountDetailsPage />} />
               <Route path="payment-gateways/*" element={<PaymentGatewayManagementPage />} />
               <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
-              <Route path="wallet/telebirr-numbers" element={<Navigate to="/player-app?tab=telebirr" replace />} />
+              <Route path="wallet/telebirr-numbers" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
               <Route path="game-policy/private-games" element={<PrivateGamePolicyPage />} />
               <Route path="game-policy/draw" element={<GameDrawSettingsPage />} />

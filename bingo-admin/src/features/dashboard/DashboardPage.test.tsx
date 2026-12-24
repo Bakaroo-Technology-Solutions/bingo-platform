@@ -120,6 +120,8 @@ function paymentGatewayResponse(overrides: Partial<Awaited<ReturnType<typeof pay
     conflictingPaymentDeliveries: 0,
     verificationExceptions: 1,
     processingBacklog: 3,
+    scheduledProcessingRetries: 1,
+    dueProcessingBacklog: 2,
     overdueProcessingBacklog: 1,
     failedProcessingEvents: 1,
     parserFailuresLastHour: 0,
@@ -133,7 +135,7 @@ function paymentGatewayResponse(overrides: Partial<Awaited<ReturnType<typeof pay
     overallState: "OFFLINE",
     healthIndicators: [
       { id: "PAYMENT_GATEWAY_CONNECTIVITY", category: "CRITICAL", state: "OFFLINE", count: 1,
-        lastObservedAt: new Date().toISOString(), href: "/payment-gateways/devices" },
+        lastObservedAt: new Date().toISOString(), href: "/payment-gateways/devices?healthStatus=OFFLINE" },
       { id: "PAYMENT_GATEWAY_VERIFICATION", category: "UNKNOWN", state: "NO_SERVICE_TELEMETRY", count: null,
         lastObservedAt: null, href: "/payment-gateways/exceptions" },
     ],
@@ -263,7 +265,7 @@ describe("DashboardPage", () => {
       .toHaveAttribute("href", "/notifications");
     expect(within(systemHealth).getByText("Waiting for first execution")).toBeInTheDocument();
     expect(within(systemHealth).getByRole("link", { name: /Payment gateway connectivity: Critical/ }))
-      .toHaveAttribute("href", "/payment-gateways/devices");
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=OFFLINE");
     expect(within(systemHealth).getByRole("link", { name: /Payment verification service: Unknown/ }))
       .toHaveTextContent("No service telemetry");
     const gatewaySummary = await screen.findByRole("region", { name: "Payment gateways" });
@@ -277,7 +279,7 @@ describe("DashboardPage", () => {
     expect(within(gatewaySummary).queryByText(/Last successful gateway synchronization/)).not.toBeInTheDocument();
     const attention = screen.getByRole("region", { name: "Needs attention" });
     expect(within(attention).getByRole("link", { name: /Offline active gateway devices/ }))
-      .toHaveAttribute("href", "/payment-gateways/devices");
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=OFFLINE");
     expect(within(attention).getByRole("link", { name: /Open payment verification exceptions/ }))
       .toHaveAttribute("href", "/payment-gateways/exceptions");
     expect(screen.getByText("No active sessions right now.")).toBeInTheDocument();
@@ -501,6 +503,52 @@ describe("DashboardPage", () => {
     expect(within(gatewaySummary).getByText("Warning")).toBeInTheDocument();
     expect(within(gatewaySummary).getByText("No active devices")).toBeInTheDocument();
     expect(within(gatewaySummary).queryByText("Healthy")).not.toBeInTheDocument();
+  });
+
+  it("qualifies stale gateway metrics and removes stale healthy health indicators", async () => {
+    paymentGatewayMock.mockResolvedValue(paymentGatewayResponse({
+      generatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      overallStatus: "HEALTHY",
+      overallState: "OPERATIONAL",
+      healthIndicators: [{
+        id: "PAYMENT_GATEWAY_CONNECTIVITY",
+        category: "HEALTHY",
+        state: "ONLINE",
+        count: 2,
+        lastObservedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+        href: "/payment-gateways/devices?healthStatus=ONLINE",
+      }, {
+        id: "PAYMENT_GATEWAY_RECONCILIATION",
+        category: "WARNING",
+        state: "DISCREPANCIES_FOUND",
+        count: 1,
+        lastObservedAt: new Date().toISOString(),
+        href: "/payment-gateways/reconciliation?view=daily-report",
+      }],
+    }));
+    render(<DashboardPage />, { wrapper: createWrapper });
+
+    const summary = await screen.findByRole("region", { name: "Payment gateways" });
+    expect(within(summary).getByText("Payment gateway data may be out of date."))
+      .toBeInTheDocument();
+    expect(within(summary).getByText("UNKNOWN")).toBeInTheDocument();
+    expect(within(summary).getByText("STALE")).toBeInTheDocument();
+
+    const systemHealth = await screen.findByRole("region", { name: "System health and operational alerts" });
+    expect(within(systemHealth).getByText(/Gateway health observations and counts below may be stale or unrefreshed/))
+      .toBeInTheDocument();
+    expect(within(systemHealth).getByRole("link", { name: /Payment gateway connectivity: Unknown/ }))
+      .toHaveAttribute("href", "/payment-gateways/devices?healthStatus=ONLINE");
+
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    expect(within(attention).getByText(/Gateway attention counts below are from an uncertain snapshot/))
+      .toBeInTheDocument();
+    expect(within(attention).getByRole("link", { name: /Overdue gateway processing backlog/ }))
+      .toHaveAttribute("href", "/payment-gateways/payments?processingState=OVERDUE");
+    expect(within(attention).getByRole("link", { name: /Gateway reconciliation requires review/ }))
+      .toHaveAttribute("href", "/payment-gateways/reconciliation?view=daily-report");
+    expect(within(attention).getByRole("link", { name: /Open gateway operational alerts/ }))
+      .toHaveAttribute("href", "/payment-gateways/exceptions?view=alerts");
   });
 
   it("warns when the financial snapshot is stale", async () => {

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, Card, CardContent, FormControlLabel, LinearProgress, Stack, Switch, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   createPlayerAnnouncement,
   deletePlayerAnnouncement,
@@ -23,7 +24,6 @@ import {
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
-import { TelebirrDepositAccountsPage } from "../wallet/TelebirrDepositAccountsPage";
 
 const emptySettings: PlayerAppSettingsRequest = {
   bannerTitleEn: "", bannerTitleAm: "", bannerBodyEn: "", bannerBodyAm: "",
@@ -35,8 +35,13 @@ const emptyAnnouncement: PlayerAnnouncementRequest = {
   showInCarousel: false, displayOrder: 0,
 };
 
+const playerAppTabIds = new Set(["information", "carousel", "messages", "apk"]);
+
 export function PlayerAppPage() {
   const { t } = useTranslation();
+  const { tab } = useParams<{ tab?: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const settingsQuery = useQuery({ queryKey: ["player-app-settings"], queryFn: playerAppSettings });
   const sessionDurationQuery = useQuery({ queryKey: ["player-app-session-duration"], queryFn: playerSessionDuration });
@@ -51,15 +56,28 @@ export function PlayerAppPage() {
   const [banner, setBanner] = useState<PlayerAnnouncementRequest>({ ...emptyAnnouncement, showInCarousel: true });
   const [editingBannerId, setEditingBannerId] = useState<number | null>(null);
   const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
-  const [activeTab, setActiveTab] = useState(() =>
-    new URLSearchParams(window.location.search).get("tab") === "telebirr"
-      ? "telebirr"
-      : "information",
-  );
+  const activeTab = tab && playerAppTabIds.has(tab) ? tab : "information";
   const [apkFile, setApkFile] = useState<File | null>(null);
   const [apkProgress, setApkProgress] = useState(0);
   const [apkNotice, setApkNotice] = useState<string | null>(null);
   const [apkFileError, setApkFileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (location.pathname === "/player-app" && location.search) {
+      const legacyTab = new URLSearchParams(location.search).get("tab");
+      if (legacyTab === "telebirr") {
+        navigate("/payment-gateways/receiving-accounts", { replace: true });
+      } else if (legacyTab && playerAppTabIds.has(legacyTab)) {
+        navigate(legacyTab === "information" ? "/player-app" : `/player-app/${legacyTab}`, { replace: true });
+      } else {
+        navigate("/player-app", { replace: true });
+      }
+    } else if (tab === "telebirr") {
+      navigate("/payment-gateways/receiving-accounts", { replace: true });
+    } else if (tab && !playerAppTabIds.has(tab)) {
+      navigate("/player-app", { replace: true });
+    }
+  }, [location.pathname, location.search, navigate, tab]);
 
   useEffect(() => {
     if (settingsQuery.data) setSettings({
@@ -158,7 +176,7 @@ export function PlayerAppPage() {
 
     <Tabs
       value={activeTab}
-      onChange={(_, value: string) => setActiveTab(value)}
+      onChange={(_, value: string) => navigate(value === "information" ? "/player-app" : `/player-app/${value}`)}
       variant="scrollable"
       scrollButtons="auto"
       allowScrollButtonsMobile
@@ -168,7 +186,6 @@ export function PlayerAppPage() {
       <Tab id="player-app-tab-information" aria-controls="player-app-panel-information" value="information" label={t("App information")} />
       <Tab id="player-app-tab-carousel" aria-controls="player-app-panel-carousel" value="carousel" label={t("Carousel slides")} />
       <Tab id="player-app-tab-messages" aria-controls="player-app-panel-messages" value="messages" label={t("Messages and announcements")} />
-      <Tab id="player-app-tab-telebirr" aria-controls="player-app-panel-telebirr" value="telebirr" label={t("nav.telebirrNumbers")} />
       <Tab id="player-app-tab-apk" aria-controls="player-app-panel-apk" value="apk" label={t("Android APK")} />
     </Tabs>
 
@@ -215,10 +232,6 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
-    </Box>
-
-    <Box role="tabpanel" id="player-app-panel-telebirr" aria-labelledby="player-app-tab-telebirr" hidden={activeTab !== "telebirr"}>
-      {activeTab === "telebirr" && <TelebirrDepositAccountsPage embedded />}
     </Box>
 
     <Box role="tabpanel" id="player-app-panel-apk" aria-labelledby="player-app-tab-apk" hidden={activeTab !== "apk"}>

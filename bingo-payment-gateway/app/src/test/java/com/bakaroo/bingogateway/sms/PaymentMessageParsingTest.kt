@@ -308,6 +308,13 @@ class PaymentMessageParsingTest {
     }
 
     @Test
+    fun amountParserAcceptsOuterWhitespaceAroundDecimalAndGroupedAmounts() {
+        assertEquals("1250.00", PaymentAmountParser.parse(" \t1,250.00\u00a0 ")?.toPlainString())
+        assertEquals("42.50", PaymentAmountParser.parse("\u00a0 42.50 \t")?.toPlainString())
+        assertNull(PaymentAmountParser.parse("1, 250.00"))
+    }
+
+    @Test
     fun parsesMaskedPhoneComponentsAndRejectsAnInconsistentMask() {
         val masked = MaskedPhoneNumber.parse("2519 **** 2426")!!
         assertEquals("2519", masked.visiblePrefix)

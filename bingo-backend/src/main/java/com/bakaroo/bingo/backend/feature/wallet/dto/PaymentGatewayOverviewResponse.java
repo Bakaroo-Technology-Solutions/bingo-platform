@@ -27,6 +27,8 @@ public record PaymentGatewayOverviewResponse(
         long conflictingPaymentDeliveries,
         long verificationExceptions,
         long processingBacklog,
+        long scheduledProcessingRetries,
+        long dueProcessingBacklog,
         long overdueProcessingBacklog,
         long failedProcessingEvents,
         long parserFailuresLastHour,

@@ -367,19 +367,21 @@ function PaymentGatewaySummary({ data, pending, error, failure, retry, locale, u
 }) {
   const generatedAt = data ? new Date(data.generatedAt).getTime() : Number.NaN;
   const stale = data && (!Number.isFinite(generatedAt) || Date.now() - generatedAt > staleAfterMs);
-  const statusColor = data?.overallStatus === "CRITICAL" ? "error"
+  const statusColor = stale ? "default" : data?.overallStatus === "CRITICAL" ? "error"
     : data?.overallStatus === "WARNING" ? "warning"
       : data?.overallStatus === "HEALTHY" ? "success" : "default";
   const metrics = data ? [
-    { label: "Online devices / active devices", value: `${formatCount(data.onlineDevices, locale, unavailable)} / ${formatCount(data.activeDevices, locale, unavailable)}`, to: "/payment-gateways/devices" },
-    { label: "Offline devices", value: formatCount(data.offlineDevices, locale, unavailable), to: "/payment-gateways/devices" },
-    { label: "Stale devices", value: formatCount(data.staleDevices, locale, unavailable), to: "/payment-gateways/devices" },
+    { label: "Online devices / active devices", value: `${formatCount(data.onlineDevices, locale, unavailable)} / ${formatCount(data.activeDevices, locale, unavailable)}`, to: "/payment-gateways/devices?healthStatus=ONLINE" },
+    { label: "Offline devices", value: formatCount(data.offlineDevices, locale, unavailable), to: "/payment-gateways/devices?healthStatus=OFFLINE" },
+    { label: "Stale devices", value: formatCount(data.staleDevices, locale, unavailable), to: "/payment-gateways/devices?healthStatus=STALE" },
     { label: "Payments received today", value: formatCount(data.paymentsReceivedToday, locale, unavailable), to: "/payment-gateways/payments" },
     { label: "Automatically approved and posted deposits today", value: formatCount(data.automaticallyApprovedAndPostedDepositsToday, locale, unavailable), to: "/payment-gateways/payments" },
-    { label: "Pending verification", value: formatCount(data.pendingVerification, locale, unavailable), to: "/payment-gateways/exceptions" },
+    { label: "Pending verification", value: formatCount(data.pendingVerification, locale, unavailable), to: "/payment-gateways/payments?verificationStatus=UNVERIFIED" },
     { label: "Unmatched payments", value: formatCount(data.unmatchedPayments, locale, unavailable), to: "/payment-gateways/unmatched" },
+    { label: "Equivalent duplicate deliveries", value: formatCount(data.duplicatePaymentDeliveries, locale, unavailable), to: "/payment-gateways/payments?duplicateOnly=true" },
+    { label: "Conflicting payment deliveries", value: formatCount(data.conflictingPaymentDeliveries, locale, unavailable), to: "/payment-gateways/payments?conflictingOnly=true" },
     { label: "Open verification exceptions", value: formatCount(data.verificationExceptions, locale, unavailable), to: "/payment-gateways/exceptions" },
-    { label: "Processing backlog", value: formatCount(data.processingBacklog, locale, unavailable), to: "/payment-gateways/reconciliation" },
+    { label: "Processing backlog", value: formatCount(data.processingBacklog, locale, unavailable), to: "/payment-gateways/payments?processingState=PENDING" },
   ] : [];
   return (
     <Box className="admin-workspace-panel" component="section" aria-labelledby="payment-gateway-summary-title">
@@ -407,10 +409,10 @@ function PaymentGatewaySummary({ data, pending, error, failure, retry, locale, u
               : stale ? <Alert severity="warning">{t("Payment gateway data may be out of date.")}</Alert> : null}
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
               <Chip size="small" variant="outlined" color={statusColor}
-                aria-label={t("Gateway status: {{status}}", { status: t(systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus) })}
-                label={t(systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus)} />
+                aria-label={t("Gateway status: {{status}}", { status: t(stale && data.overallStatus === "HEALTHY" ? "UNKNOWN" : systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus) })}
+                label={t(stale && data.overallStatus === "HEALTHY" ? "UNKNOWN" : systemHealthCategoryLabels[data.overallStatus] ?? data.overallStatus)} />
               <Typography variant="body2" color="text.secondary">
-                {t(systemHealthStateLabels[data.overallState] ?? data.overallState)}
+                {t(stale && data.overallStatus === "HEALTHY" ? "STALE" : systemHealthStateLabels[data.overallState] ?? data.overallState)}
               </Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
@@ -569,26 +571,33 @@ export function DashboardPage() {
     ? attentionItems
     : attentionItems.filter((item) => !item.adminOnly);
   const paymentGateway = paymentGatewayQuery.data;
+  const gatewayGeneratedAt = paymentGateway ? Date.parse(paymentGateway.generatedAt) : Number.NaN;
+  const gatewayOverviewStale = paymentGateway && (
+    !Number.isFinite(gatewayGeneratedAt) || Date.now() - gatewayGeneratedAt > staleAfterMs
+  );
+  const gatewayDataUncertain = Boolean(paymentGatewayQuery.isError || gatewayOverviewStale);
   const gatewayConfiguredAndEnabled = paymentGateway?.overallStatus !== "DISABLED"
     && paymentGateway?.overallStatus !== "NOT_CONFIGURED";
   const reconciliationNeedsReview = paymentGateway?.healthIndicators.some((indicator) =>
     indicator.id === "PAYMENT_GATEWAY_RECONCILIATION"
       && (indicator.category === "WARNING" || indicator.category === "CRITICAL")) ?? false;
   const gatewayAttentionItems = paymentGateway ? [
-    { label: "No active gateway devices", count: gatewayConfiguredAndEnabled && paymentGateway.activeDevices === 0 ? 1 : 0, to: "/payment-gateways/devices" },
-    { label: "Offline active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.offlineDevices : 0, to: "/payment-gateways/devices" },
-    { label: "Stale active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.staleDevices : 0, to: "/payment-gateways/devices" },
-    { label: "Gateway SMS permissions unavailable", count: gatewayConfiguredAndEnabled ? paymentGateway.smsPermissionUnavailableDevices : 0, to: "/payment-gateways/devices" },
-    { label: "Gateway event delivery stalled", count: gatewayConfiguredAndEnabled ? paymentGateway.deliveryStalledDevices : 0, to: "/payment-gateways/devices" },
+    { label: "No active gateway devices", count: gatewayConfiguredAndEnabled && paymentGateway.activeDevices === 0 ? 1 : 0, to: "/payment-gateways/devices/new" },
+    { label: "Offline active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.offlineDevices : 0, to: "/payment-gateways/devices?healthStatus=OFFLINE" },
+    { label: "Stale active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.staleDevices : 0, to: "/payment-gateways/devices?healthStatus=STALE" },
+    { label: "Gateway SMS permissions unavailable", count: gatewayConfiguredAndEnabled ? paymentGateway.smsPermissionUnavailableDevices : 0, to: "/payment-gateways/devices?smsPermission=UNAVAILABLE" },
+    { label: "Gateway event delivery stalled", count: gatewayConfiguredAndEnabled ? paymentGateway.deliveryStalledDevices : 0, to: "/payment-gateways/devices?delivery=STALLED" },
     { label: "Open payment verification exceptions", count: paymentGateway.verificationExceptions, to: "/payment-gateways/exceptions" },
-    { label: "Overdue gateway processing backlog", count: paymentGateway.overdueProcessingBacklog, to: "/payment-gateways/reconciliation" },
-    { label: "Failed gateway payment processing", count: paymentGateway.failedProcessingEvents, to: "/payment-gateways/reconciliation" },
-    { label: "Gateway reconciliation requires review", count: reconciliationNeedsReview ? 1 : 0, to: "/payment-gateways/reconciliation" },
-    { label: "Open gateway operational alerts", count: paymentGateway.openOperationalAlerts.reduce((total, alert) => total + alert.count, 0), to: "/payment-gateways/reconciliation" },
+    { label: "Overdue gateway processing backlog", count: paymentGateway.overdueProcessingBacklog, to: "/payment-gateways/payments?processingState=OVERDUE" },
+    { label: "Failed gateway payment processing", count: paymentGateway.failedProcessingEvents, to: "/payment-gateways/payments?processingState=FAILED" },
+    { label: "Gateway reconciliation requires review", count: reconciliationNeedsReview ? 1 : 0, to: "/payment-gateways/reconciliation?view=daily-report" },
+    { label: "Open gateway operational alerts", count: paymentGateway.openOperationalAlerts.reduce((total, alert) => total + alert.count, 0), to: "/payment-gateways/exceptions?view=alerts" },
   ].filter((item) => item.count > 0) : [];
   const systemHealthIndicators = [
     ...(systemHealthQuery.data?.indicators ?? []),
-    ...(paymentGateway?.healthIndicators ?? []),
+    ...(paymentGateway?.healthIndicators.map((indicator) => gatewayDataUncertain && indicator.category === "HEALTHY"
+      ? { ...indicator, category: "UNKNOWN", state: "STALE" }
+      : indicator) ?? []),
   ];
 
   return (
@@ -813,6 +822,11 @@ export function DashboardPage() {
             {isAdmin && paymentGatewayQuery.isError && !paymentGateway ? (
               <Alert severity="warning" role="status">{t("Gateway health indicators are unavailable.")}</Alert>
             ) : null}
+            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+              <Alert severity="warning" role="status">
+                {t("Gateway health observations and counts below may be stale or unrefreshed; healthy states are shown as unknown where their source snapshot is stale.")}
+              </Alert>
+            ) : null}
             {systemHealthIndicators.length > 0 ? (
               <>
                 {systemHealthQuery.isError && systemHealthQuery.data ? (
@@ -889,6 +903,11 @@ export function DashboardPage() {
         >
           <Box className="admin-workspace-panel" component="section" aria-labelledby="needs-attention-title">
             <Typography id="needs-attention-title" variant="h6" fontWeight={700} sx={{ mb: 1 }}>{t("Needs attention")}</Typography>
+            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+              <Alert severity="warning" sx={{ mb: 1 }}>
+                {t("Gateway attention counts below are from an uncertain snapshot and may not reflect current device or processing state.")}
+              </Alert>
+            ) : null}
             <Stack divider={<Box sx={{ borderBottom: "1px solid", borderColor: "divider" }} />}>
               {visibleAttentionItems.map((item) => {
                 const count = item.value(metrics);

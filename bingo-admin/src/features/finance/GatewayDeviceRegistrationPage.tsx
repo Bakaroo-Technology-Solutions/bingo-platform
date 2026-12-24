@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
-  Breadcrumbs,
   Button,
   Card,
   CardContent,
@@ -11,7 +10,6 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
-  Link,
   MenuItem,
   Radio,
   RadioGroup,
@@ -23,22 +21,49 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { createPaymentGatewayInvitation, depositReceivingAccounts } from "../../api/admin";
-import type { PaymentGatewayInvitationResponse } from "../../api/admin";
-import { getUserFacingErrorMessage } from "../../api/types";
+import {
+  createPaymentGatewayInvitation,
+  depositReceivingAccounts,
+  paymentGatewayProviders,
+  recoverPaymentGatewayInvitation,
+  replacePaymentGatewayInvitation,
+} from "../../api/admin";
+import type {
+  PaymentGatewayProviderCatalogEntry,
+  PaymentGatewayInvitationRecoveryResponse,
+  PaymentGatewayInvitationResponse,
+} from "../../api/admin";
+import { ApiError, getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 
+const INVITATION_RECOVERY_STORAGE_KEY = "bingo-admin:gateway-invitation-request-key";
+
+function readInvitationRecoveryKey() {
+  try {
+    return { key: window.sessionStorage.getItem(INVITATION_RECOVERY_STORAGE_KEY), available: true };
+  } catch {
+    return { key: null, available: false };
+  }
+}
+
+function invitationResultIsAmbiguous(error: unknown) {
+  if (!(error instanceof ApiError)) return true;
+  return error.outcomeUnknown || error.status === 0 || error.status === 408 || error.status >= 500;
+}
+
 function isEligibleReceivingAccount(account: {
   active: boolean;
   playerDepositsEnabled: boolean;
-  bankName: string;
+  gatewayAssignmentEnabled?: boolean;
+  paymentProviderCode?: string | null;
   currency: string;
-}) {
+}, providerCode: string) {
   return account.active
     && account.playerDepositsEnabled
-    && account.bankName.toUpperCase() === "TELEBIRR"
+    && account.gatewayAssignmentEnabled === true
+    && account.paymentProviderCode?.toUpperCase() === providerCode
     && account.currency.toUpperCase() === "ETB";
 }
 
@@ -52,6 +77,7 @@ export function GatewayDeviceRegistrationPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [deviceName, setDeviceName] = useState("");
+  const [providerCode, setProviderCode] = useState("TELEBIRR");
   const [accountId, setAccountId] = useState("");
   const [simConfiguration, setSimConfiguration] = useState<"single" | "dual">("single");
   const [subscriptionIdText, setSubscriptionIdText] = useState("");
@@ -59,15 +85,31 @@ export function GatewayDeviceRegistrationPage() {
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [generationOutcomeUnknown, setGenerationOutcomeUnknown] = useState(false);
+  const [initialRecovery] = useState(readInvitationRecoveryKey);
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(initialRecovery.key);
+  const [recoveryStorageAvailable, setRecoveryStorageAvailable] = useState(initialRecovery.available);
+  const [recovery, setRecovery] = useState<PaymentGatewayInvitationRecoveryResponse | null>(null);
+  const [isCheckingRecovery, setIsCheckingRecovery] = useState(false);
   const [generationError, setGenerationError] = useState<unknown>(null);
   const [copyError, setCopyError] = useState(false);
   const submitting = useRef(false);
+  const initialRecoveryKey = useRef(initialRecovery.key);
   const accounts = useQuery({
     queryKey: ["deposit-receiving-accounts"],
     queryFn: depositReceivingAccounts,
     refetchOnWindowFocus: true,
   });
-  const eligibleAccounts = (accounts.data ?? []).filter(isEligibleReceivingAccount);
+  const providers = useQuery({
+    queryKey: ["payment-gateway-providers"],
+    queryFn: paymentGatewayProviders,
+    refetchOnWindowFocus: true,
+  });
+  const availableProviders = (providers.data ?? []).filter((provider) =>
+    provider.gatewayEnrollmentSupported && provider.selectableForGatewayEnrollment);
+  const selectedProvider = availableProviders.find((provider) => provider.providerCode === providerCode);
+  const eligibleAccounts = selectedProvider
+    ? (accounts.data ?? []).filter((account) => isEligibleReceivingAccount(account, selectedProvider.providerCode))
+    : [];
   const selectedAccount = eligibleAccounts.find((account) => String(account.id) === accountId);
   const refetchAccounts = accounts.refetch;
   const subscriptionId = subscriptionIdText.trim() ? Number(subscriptionIdText) : null;
@@ -75,14 +117,63 @@ export function GatewayDeviceRegistrationPage() {
     || (subscriptionId !== null && Number.isSafeInteger(subscriptionId) && subscriptionId >= 0);
   const canSubmit = Boolean(
     deviceName.trim()
+    && selectedProvider
     && selectedAccount
     && validSubscriptionId
     && !accounts.isPending
     && !accounts.isError
+    && !providers.isPending
+    && !providers.isError
     && !isSubmitting
-    && !generationOutcomeUnknown
+    && (!generationOutcomeUnknown || recovery?.status === "NOT_FOUND")
     && !invitation,
   );
+
+  const storeRecoveryKey = useCallback((key: string) => {
+    try {
+      window.sessionStorage.setItem(INVITATION_RECOVERY_STORAGE_KEY, key);
+      setRecoveryStorageAvailable(true);
+      return true;
+    } catch {
+      setRecoveryStorageAvailable(false);
+      return false;
+    }
+  }, []);
+  const clearStoredRecoveryKey = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(INVITATION_RECOVERY_STORAGE_KEY);
+      setRecoveryStorageAvailable(true);
+    } catch {
+      setRecoveryStorageAvailable(false);
+    }
+    setRecoveryKey(null);
+  }, []);
+  const checkInvitationRecovery = useCallback(async (key: string) => {
+    setIsCheckingRecovery(true);
+    try {
+      const result = await recoverPaymentGatewayInvitation(key);
+      setRecovery(result);
+      setGenerationError(null);
+      if (result.status === "EXPIRED") {
+        clearStoredRecoveryKey();
+        setGenerationOutcomeUnknown(false);
+      } else {
+        setGenerationOutcomeUnknown(result.status !== "NOT_FOUND");
+      }
+    } catch (error) {
+      setGenerationError(error);
+      setGenerationOutcomeUnknown(true);
+    } finally {
+      setIsCheckingRecovery(false);
+    }
+  }, [clearStoredRecoveryKey]);
+
+  useEffect(() => {
+    const key = initialRecoveryKey.current;
+    if (!key) return;
+    setGenerationOutcomeUnknown(true);
+    void checkInvitationRecovery(key);
+  }, [checkInvitationRecovery]);
 
   useEffect(() => {
     const refreshOnReturn = () => {
@@ -113,7 +204,13 @@ export function GatewayDeviceRegistrationPage() {
   }, [invitationExpiry]);
 
   const handleGenerateInvitation = async () => {
-    if (!canSubmit || !selectedAccount || submitting.current) return;
+    if (!canSubmit || !selectedProvider || !selectedAccount || submitting.current) return;
+    const idempotencyKey = recoveryKey ?? crypto.randomUUID();
+    if (!recoveryKey && !storeRecoveryKey(idempotencyKey)) {
+      setGenerationError(new Error("The browser could not save the invitation recovery reference. Enable session storage and try again."));
+      return;
+    }
+    setRecoveryKey(idempotencyKey);
     submitting.current = true;
     setIsSubmitting(true);
     setGenerationError(null);
@@ -123,11 +220,65 @@ export function GatewayDeviceRegistrationPage() {
         selectedAccount.id,
         simConfiguration === "dual" ? subscriptionId : null,
         simConfiguration === "single",
+        idempotencyKey,
+        selectedProvider.providerCode,
       );
+      clearStoredRecoveryKey();
+      setRecovery(null);
+      setGenerationOutcomeUnknown(false);
       setInvitation(response);
     } catch (error) {
       setGenerationError(error);
-      setGenerationOutcomeUnknown(true);
+      if (error instanceof ApiError && error.code === "GATEWAY_INVITATION_ALREADY_CREATED"
+        || invitationResultIsAmbiguous(error)) {
+        setGenerationOutcomeUnknown(true);
+        await checkInvitationRecovery(idempotencyKey);
+      } else {
+        clearStoredRecoveryKey();
+        setRecovery(null);
+        setGenerationOutcomeUnknown(false);
+      }
+    } finally {
+      submitting.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleReplaceInvitation = async () => {
+    if (!recovery?.invitationIdentifier || recovery.status !== "PENDING" || submitting.current) return;
+    const previousKey = recoveryKey;
+    const replacementKey = crypto.randomUUID();
+    if (!storeRecoveryKey(replacementKey)) {
+      setGenerationError(new Error("The browser could not save the invitation recovery reference. Enable session storage and try again."));
+      return;
+    }
+    setRecoveryKey(replacementKey);
+    setRecovery(null);
+    submitting.current = true;
+    setIsSubmitting(true);
+    setGenerationError(null);
+    try {
+      const response = await replacePaymentGatewayInvitation(recovery.invitationIdentifier, replacementKey);
+      clearStoredRecoveryKey();
+      setGenerationOutcomeUnknown(false);
+      setInvitation(response);
+    } catch (error) {
+      setGenerationError(error);
+      if (error instanceof ApiError && error.code === "GATEWAY_INVITATION_ALREADY_CREATED"
+        || invitationResultIsAmbiguous(error)) {
+        setGenerationOutcomeUnknown(true);
+        await checkInvitationRecovery(replacementKey);
+      } else {
+        clearStoredRecoveryKey();
+        if (previousKey) {
+          storeRecoveryKey(previousKey);
+          setRecoveryKey(previousKey);
+          await checkInvitationRecovery(previousKey);
+        } else {
+          setRecoveryKey(null);
+          setGenerationOutcomeUnknown(false);
+        }
+      }
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
@@ -146,149 +297,222 @@ export function GatewayDeviceRegistrationPage() {
 
   const registrationForm = (
     <Stack spacing={2.5}>
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">{t("Device information")}</Typography>
-            <TextField
-              label={t("Device name")}
-              value={deviceName}
-              onChange={(event) => setDeviceName(event.target.value)}
-              required
-              fullWidth
-              inputProps={{ maxLength: 120 }}
-            />
-            <TextField label={t("Payment provider")} value="Telebirr" fullWidth InputProps={{ readOnly: true }} />
-          </Stack>
-        </CardContent>
-      </Card>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" },
+          gap: 2,
+          alignItems: "stretch",
+        }}
+      >
+        <Card variant="outlined" sx={{ height: "100%" }}>
+          <CardContent sx={{ height: "100%" }}>
+            <Stack spacing={2}>
+              <Typography variant="h6">{t("Device information")}</Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                <TextField
+                  label={t("Device name")}
+                  value={deviceName}
+                  onChange={(event) => setDeviceName(event.target.value)}
+                  disabled={Boolean(recoveryKey) || isSubmitting}
+                  required
+                  fullWidth
+                  inputProps={{ maxLength: 120 }}
+                />
+                {providers.isPending ? (
+                  <TextField label={t("Payment provider")} value={t("Loading providers")} fullWidth disabled />
+                ) : providers.isError ? (
+                  <Alert severity="error" action={<Button onClick={() => void providers.refetch()}>{t("Retry")}</Button>}>
+                    {getUserFacingErrorMessage(providers.error) ?? t("Unable to load payment providers.")}
+                  </Alert>
+                ) : availableProviders.length > 1 ? (
+                  <FormControl fullWidth required>
+                    <FormLabel id="gateway-provider-label">{t("Payment provider")}</FormLabel>
+                    <Select
+                      labelId="gateway-provider-label"
+                      value={selectedProvider?.providerCode ?? ""}
+                      onChange={(event) => {
+                        setProviderCode(event.target.value);
+                        setAccountId("");
+                      }}
+                      disabled={Boolean(recoveryKey) || isSubmitting}
+                    >
+                      {availableProviders.map((provider: PaymentGatewayProviderCatalogEntry) => (
+                        <MenuItem key={provider.providerCode} value={provider.providerCode}>
+                          {provider.displayName}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                ) : (
+                  <TextField
+                    label={t("Payment provider")}
+                    value={availableProviders[0]?.displayName ?? t("No supported provider available")}
+                    fullWidth
+                    InputProps={{ readOnly: true }}
+                  />
+                )}
+              </Box>
+            </Stack>
+          </CardContent>
+        </Card>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">{t("Receiving account")}</Typography>
-            {accounts.isPending ? (
-              <Stack direction="row" spacing={1} alignItems="center" role="status">
-                <CircularProgress size={18} />
-                <Typography>{t("Loading receiving accounts")}</Typography>
-              </Stack>
-            ) : null}
-            {accounts.isError ? (
-              <Alert severity="error" action={<Button onClick={() => void accounts.refetch()}>{t("Retry")}</Button>}>
-                {getUserFacingErrorMessage(accounts.error) ?? t("Unable to load receiving accounts.")}
-              </Alert>
-            ) : null}
-            {accounts.isSuccess && accounts.data.length === 0 ? (
-              <Alert severity="warning">
-                <Stack spacing={1}>
-                  <Typography>{t("No receiving accounts are configured for gateway assignment.")}</Typography>
-                  <ConfigureAccountsLink />
+        <Card variant="outlined" sx={{ height: "100%" }}>
+          <CardContent sx={{ height: "100%" }}>
+            <Stack spacing={2}>
+              <Typography variant="h6">{t("Receiving account")}</Typography>
+              {accounts.isPending ? (
+                <Stack direction="row" spacing={1} alignItems="center" role="status">
+                  <CircularProgress size={18} />
+                  <Typography>{t("Loading receiving accounts")}</Typography>
                 </Stack>
-              </Alert>
-            ) : null}
-            {accounts.isSuccess && accounts.data.length > 0 && eligibleAccounts.length === 0 ? (
-              <Alert severity="warning">
-                <Stack spacing={1}>
-                  <Typography>{t("No active eligible Telebirr receiving accounts are available for gateway assignment.")}</Typography>
-                  <ConfigureAccountsLink />
-                </Stack>
-              </Alert>
-            ) : null}
-            {eligibleAccounts.length > 0 ? (
-              <>
-                <FormControl fullWidth required>
-                  <FormLabel id="gateway-receiving-account-label">{t("Company receiving account")}</FormLabel>
-                  <Select
-                    labelId="gateway-receiving-account-label"
-                    value={accountId}
-                    onChange={(event) => setAccountId(event.target.value)}
-                    displayEmpty
-                  >
-                    <MenuItem value="" disabled>{t("Select an eligible receiving account")}</MenuItem>
-                    {eligibleAccounts.map((account) => (
-                      <MenuItem key={account.id} value={String(account.id)}>
-                        {account.accountHolderName} · {account.maskedAccountNumber}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                {selectedAccount ? (
-                  <Box>
-                    <Typography variant="body2">{t("Account holder")}: {selectedAccount.accountHolderName}</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {t("Masked account number")}: {selectedAccount.maskedAccountNumber}
-                    </Typography>
-                  </Box>
-                ) : null}
-              </>
-            ) : null}
-          </Stack>
-        </CardContent>
-      </Card>
+              ) : null}
+              {accounts.isError ? (
+                <Alert severity="error" action={<Button onClick={() => void accounts.refetch()}>{t("Retry")}</Button>}>
+                  {getUserFacingErrorMessage(accounts.error) ?? t("Unable to load receiving accounts.")}
+                </Alert>
+              ) : null}
+              {accounts.isSuccess && accounts.data.length === 0 ? (
+                <Alert severity="warning">
+                  <Stack spacing={1}>
+                    <Typography>{t("No receiving accounts are configured for gateway assignment.")}</Typography>
+                    <ConfigureAccountsLink />
+                  </Stack>
+                </Alert>
+              ) : null}
+              {accounts.isSuccess && accounts.data.length > 0 && eligibleAccounts.length === 0
+                && !providers.isError && !providers.isPending ? (
+                <Alert severity="warning">
+                  <Stack spacing={1}>
+                    <Typography>{t("No active eligible Telebirr receiving accounts are available for gateway assignment.")}</Typography>
+                    <ConfigureAccountsLink />
+                  </Stack>
+                </Alert>
+              ) : null}
+              {eligibleAccounts.length > 0 ? (
+                <>
+                  <FormControl fullWidth required>
+                    <FormLabel id="gateway-receiving-account-label">{t("Company receiving account")}</FormLabel>
+                    <Select
+                      labelId="gateway-receiving-account-label"
+                      value={accountId}
+                      onChange={(event) => setAccountId(event.target.value)}
+                      disabled={Boolean(recoveryKey) || isSubmitting}
+                      displayEmpty
+                    >
+                      <MenuItem value="" disabled>{t("Select an eligible receiving account")}</MenuItem>
+                      {eligibleAccounts.map((account) => (
+                        <MenuItem key={account.id} value={String(account.id)}>
+                          {account.accountHolderName} · {account.maskedAccountNumber}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {selectedAccount ? (
+                    <Box>
+                      <Typography variant="body2">{t("Account holder")}: {selectedAccount.accountHolderName}</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("Masked account number")}: {selectedAccount.maskedAccountNumber}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                </>
+              ) : null}
+            </Stack>
+          </CardContent>
+        </Card>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">{t("SIM configuration")}</Typography>
-            <FormControl>
-              <FormLabel id="gateway-sim-configuration-label">{t("Device SIM configuration")}</FormLabel>
-              <RadioGroup
-                aria-labelledby="gateway-sim-configuration-label"
-                value={simConfiguration}
-                onChange={(event) => {
-                  const value = event.target.value as "single" | "dual";
-                  setSimConfiguration(value);
-                  if (value === "single") setSubscriptionIdText("");
-                }}
-              >
-                <FormControlLabel value="single" control={<Radio />} label={t("Single-SIM device")} />
-                <FormControlLabel value="dual" control={<Radio />} label={t("Dual-SIM device")} />
-              </RadioGroup>
-            </FormControl>
-            {simConfiguration === "dual" ? (
-              <TextField
-                label={t("Receiving SIM subscription ID")}
-                type="number"
-                value={subscriptionIdText}
-                onChange={(event) => setSubscriptionIdText(event.target.value)}
-                required
-                inputProps={{ min: 0, step: 1 }}
-                helperText={t("Enter the Android subscription ID for the receiving SIM. This is not a phone number or SMS sender ID.")}
-              />
-            ) : (
-              <Alert severity="info">
-                {t("Single-SIM routing must be explicitly authorized. Telebirr phone numbers and sender ID 127 are not SIM subscription IDs.")}
-              </Alert>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
+        <Card variant="outlined" sx={{ height: "100%" }}>
+          <CardContent sx={{ height: "100%" }}>
+            <Stack spacing={2}>
+              <Typography variant="h6">{t("SIM configuration")}</Typography>
+              <FormControl disabled={Boolean(recoveryKey) || isSubmitting}>
+                <FormLabel id="gateway-sim-configuration-label">{t("Device SIM configuration")}</FormLabel>
+                <RadioGroup
+                  aria-labelledby="gateway-sim-configuration-label"
+                  value={simConfiguration}
+                  onChange={(event) => {
+                    const value = event.target.value as "single" | "dual";
+                    setSimConfiguration(value);
+                    if (value === "single") setSubscriptionIdText("");
+                  }}
+                >
+                  <FormControlLabel value="single" control={<Radio />} label={t("Single-SIM device")} />
+                  <FormControlLabel value="dual" control={<Radio />} label={t("Dual-SIM device")} />
+                </RadioGroup>
+              </FormControl>
+              {simConfiguration === "dual" ? (
+                <TextField
+                  label={t("Receiving SIM subscription ID")}
+                  type="number"
+                  value={subscriptionIdText}
+                  onChange={(event) => setSubscriptionIdText(event.target.value)}
+                  disabled={Boolean(recoveryKey) || isSubmitting}
+                  required
+                  inputProps={{ min: 0, step: 1 }}
+                  helperText={t("Enter the Android subscription ID for the receiving SIM. This is not a phone number or SMS sender ID.")}
+                />
+              ) : (
+                <Alert severity="info">
+                  {t("Single-SIM routing must be explicitly authorized. Telebirr phone numbers and sender ID 127 are not SIM subscription IDs.")}
+                </Alert>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={1}>
-            <Typography variant="h6">{t("Enrollment security")}</Typography>
-            <Typography>{t("The enrollment invitation is single-use and expires at the time shown after it is created.")}</Typography>
-            <Typography color="text.secondary">{t("Enrollment must be completed on the gateway device using the invitation token.")}</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
+        <Card variant="outlined" sx={{ height: "100%" }}>
+          <CardContent sx={{ height: "100%" }}>
+            <Stack spacing={1}>
+              <Typography variant="h6">{t("Enrollment security")}</Typography>
+              <Typography>{t("The enrollment invitation is single-use and expires at the time shown after it is created.")}</Typography>
+              <Typography color="text.secondary">{t("Enrollment must be completed on the gateway device using the invitation token.")}</Typography>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Box>
 
       {generationError ? (
         <Alert severity="error">
           <Stack spacing={1}>
             <Typography>
-              {getUserFacingErrorMessage(generationError) ?? t("Unable to confirm whether the invitation was created.")}
+              {getUserFacingErrorMessage(generationError) ?? (generationOutcomeUnknown
+                ? t("Unable to confirm whether the invitation was created.")
+                : t("The invitation could not be created."))}
             </Typography>
-            <Typography>{t("To avoid issuing multiple active invitations, generation is disabled after an uncertain result. Verify the device state or contact an administrator before trying again.")}</Typography>
+            {generationOutcomeUnknown ? (
+              <Typography>{t("Check the recovery status before retrying. Any retry uses the same request key and cannot create a duplicate invitation.")}</Typography>
+            ) : null}
+            {recoveryKey ? (
+              <Button size="small" disabled={isCheckingRecovery}
+                onClick={() => void checkInvitationRecovery(recoveryKey)}>
+                {isCheckingRecovery ? t("Checking...") : t("Check invitation status")}
+              </Button>
+            ) : null}
           </Stack>
+        </Alert>
+      ) : null}
+      {!recoveryStorageAvailable ? (
+        <Alert severity="error">
+          {t("Session storage is unavailable. The invitation recovery reference cannot be saved, so no invitation request was sent. Enable session storage and reload this page.")}
+        </Alert>
+      ) : null}
+      {recovery?.status === "NOT_FOUND" ? (
+        <Alert severity="info">
+          {t("No invitation was created for this request key. You can safely retry the same request.")}
+        </Alert>
+      ) : null}
+      {recovery?.status === "EXPIRED" ? (
+        <Alert severity="warning">
+          {t("The earlier invitation has expired. You can create a new invitation.")}
         </Alert>
       ) : null}
 
       <Stack direction={{ xs: "column", sm: "row" }} justifyContent="flex-end" spacing={1}>
-        <Button onClick={() => navigate("/payment-gateways/devices")}>{t("Cancel")}</Button>
         <Button variant="contained" disabled={!canSubmit} onClick={() => void handleGenerateInvitation()}>
-          {isSubmitting ? t("Creating...") : t("Generate enrollment invitation")}
+          {isSubmitting ? t("Creating...")
+            : recovery?.status === "NOT_FOUND" ? t("Retry invitation request safely")
+              : t("Generate enrollment invitation")}
         </Button>
       </Stack>
     </Stack>
@@ -297,16 +521,48 @@ export function GatewayDeviceRegistrationPage() {
   return (
     <AdminTablePage>
       <Stack spacing={2.5}>
-        <Breadcrumbs aria-label={t("Breadcrumb")}>
-          <Link component={RouterLink} to="/payment-gateways/overview">{t("Payment Gateways")}</Link>
-          <Link component={RouterLink} to="/payment-gateways/devices">{t("Gateway Devices")}</Link>
-          <Typography color="text.primary">{t("Register Device")}</Typography>
-        </Breadcrumbs>
         <AdminPageHeader
           title={t("Register Gateway Device")}
           description={t("Configure the receiving account and enrollment authorization for a new gateway device.")}
+          actions={(
+            <Button variant="outlined" onClick={() => navigate("/payment-gateways/devices")} disabled={isSubmitting}>
+              ← {t("Back to Gateway Devices")}
+            </Button>
+          )}
         />
-        {invitation ? (
+        {recovery && (recovery.status === "PENDING" || recovery.status === "ENROLLED") && !invitation ? (
+          <Stack spacing={2.5}>
+            <Alert severity={recovery.status === "PENDING" ? "warning" : "success"}>
+              {recovery.status === "PENDING"
+                ? t("An invitation was created, but its one-time token is no longer available in this page. Replace the invitation to issue a fresh token.")
+                : t("This invitation has been successfully enrolled.")}
+            </Alert>
+            <Card variant="outlined">
+              <CardContent>
+                <Stack spacing={1.5}>
+                  <Typography variant="h6">{t("Invitation recovery status")}</Typography>
+                  {recovery.displayName ? <Typography>{t("Device name")}: {recovery.displayName}</Typography> : null}
+                  {recovery.receivingBankAccountId != null
+                    ? <Typography>{t("Receiving account ID")}: {recovery.receivingBankAccountId}</Typography> : null}
+                  {recovery.expiresAt
+                    ? <Typography>{t("Invitation expires")}: {formatDeviceDateTime(recovery.expiresAt)}</Typography> : null}
+                  {recovery.deviceIdentifier
+                    ? <Typography>{t("Enrolled device")}: {recovery.deviceIdentifier}</Typography> : null}
+                  {recovery.status === "PENDING" ? (
+                    <Button variant="contained" onClick={() => void handleReplaceInvitation()} disabled={isSubmitting}>
+                      {isSubmitting ? t("Creating...") : t("Expire and replace invitation")}
+                    </Button>
+                  ) : null}
+                  {recoveryKey ? (
+                    <Button onClick={() => void checkInvitationRecovery(recoveryKey)} disabled={isCheckingRecovery}>
+                      {isCheckingRecovery ? t("Checking...") : t("Refresh recovery status")}
+                    </Button>
+                  ) : null}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Stack>
+        ) : invitation ? (
           <Stack spacing={2.5}>
             <Alert severity={remainingSeconds > 0 ? "success" : "warning"}>
               {remainingSeconds > 0
@@ -347,9 +603,6 @@ export function GatewayDeviceRegistrationPage() {
                 </Stack>
               </CardContent>
             </Card>
-            <Button component={RouterLink} to="/payment-gateways/devices" variant="contained" sx={{ alignSelf: "flex-start" }}>
-              {t("Return to Gateway Devices")}
-            </Button>
           </Stack>
         ) : registrationForm}
       </Stack>
@@ -363,7 +616,7 @@ function ConfigureAccountsLink() {
     <Stack spacing={0.5} alignItems="flex-start">
       <Button
         component={RouterLink}
-        to="/player-app?tab=telebirr"
+        to="/payment-gateways/receiving-accounts"
         target="_blank"
         rel="noopener noreferrer"
         size="small"

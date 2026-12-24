@@ -12,8 +12,10 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReport
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportResponse;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -67,7 +69,7 @@ public class PaymentGatewayProviderReportImportService {
         receivingAccounts.requireConfigured(request.receivingBankAccountId(), "ETB");
         Long telebirrAccount = jdbc.queryForObject("""
                 select count(*) from deposit_receiving_bank_accounts
-                where id=? and lower(bank_name)='telebirr' and currency='ETB'
+                where id=? and payment_provider_code='TELEBIRR' and currency='ETB'
                 """, Long.class, request.receivingBankAccountId());
         if (telebirrAccount == null || telebirrAccount != 1L) {
             throw new BadRequestException("PROVIDER_REPORT_ACCOUNT_NOT_TELEBIRR",
@@ -76,6 +78,23 @@ public class PaymentGatewayProviderReportImportService {
         List<NormalizedTransaction> transactions = request.transactions().stream()
                 .map(transaction -> normalize(transaction, coverageStart, coverageEnd))
                 .toList();
+        Map<TransactionKey, NormalizedTransaction> uniqueTransactions = new HashMap<>();
+        for (NormalizedTransaction transaction : transactions) {
+            TransactionKey key = new TransactionKey(transaction.reference(), transaction.eventKind(),
+                    transaction.direction());
+            NormalizedTransaction previous = uniqueTransactions.putIfAbsent(key, transaction);
+            if (previous != null) {
+                boolean exactDuplicate = previous.amount().compareTo(transaction.amount()) == 0
+                        && Objects.equals(previous.currency(), transaction.currency())
+                        && Objects.equals(previous.transactionAt(), transaction.transactionAt());
+                throw new BadRequestException(exactDuplicate
+                        ? "DUPLICATE_PROVIDER_REPORT_TRANSACTION"
+                        : "CONFLICTING_PROVIDER_REPORT_TRANSACTION",
+                        exactDuplicate
+                                ? "A provider report cannot contain the same transaction more than once"
+                                : "A provider report contains conflicting records for one transaction reference");
+            }
+        }
         Instant importedAt = Instant.now();
         try {
             jdbc.update("""
@@ -128,5 +147,8 @@ public class PaymentGatewayProviderReportImportService {
 
     private record NormalizedTransaction(String reference, String eventKind, String direction,
             java.math.BigDecimal amount, String currency, Instant transactionAt) {
+    }
+
+    private record TransactionKey(String reference, String eventKind, String direction) {
     }
 }

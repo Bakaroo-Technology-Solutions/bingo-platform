@@ -35,7 +35,7 @@ String depositClaimStatusLabel(
     case 'REJECTED':
       return localizations.depositStatusRejected;
     case 'COMPLETION_PENDING':
-      return localizations.depositStatusVerificationInProgress;
+      return localizations.depositStatusAwaitingFinalApproval;
     case 'PENDING':
       return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
           ? localizations.depositStatusAdditionalReview
@@ -58,7 +58,7 @@ String depositClaimStatusDescription(
     case 'REJECTED':
       return localizations.depositStatusRejectedDescription;
     case 'COMPLETION_PENDING':
-      return localizations.depositStatusVerificationDescription;
+      return localizations.depositStatusAwaitingFinalApprovalDescription;
     case 'PENDING':
       return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
           ? localizations.depositStatusAdditionalReviewDescription

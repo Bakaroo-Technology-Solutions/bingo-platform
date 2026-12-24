@@ -47,6 +47,29 @@ def main():
             "change detection must expose whether any application needs deployment")
 
     deploy_job = deploy["jobs"]["build-and-deploy"]
+    validation_job = deploy["jobs"]["predeployment-validation"]
+    require(validation_job.get("needs") == "detect-changes"
+            and validation_job.get("if") == "needs.detect-changes.outputs.any == 'true'",
+            "deployment acceptance validation must run only after application changes are identified")
+    validation_steps = {step.get("name"): step for step in validation_job.get("steps", [])}
+    for required_step in (
+        "Configure disposable MySQL and restrict test account",
+        "Run backend integration tests, Flyway migrations, and OpenAPI contract checks",
+        "Run Admin tests, lint, dependency audit, and production build",
+        "Run website validation, dependency audit, and production build",
+    ):
+        require(required_step in validation_steps,
+                f"deployment acceptance validation is missing {required_step}")
+    require("bingo_qa_maven_test" in str(validation_job)
+            and "bingo_qa_maven_runner" in str(validation_job),
+            "deployment integration tests must use the disposable, schema-scoped MySQL account")
+    dependency_scan = deploy["jobs"]["dependency-scan"]
+    require("osv-scanner-action" in dependency_scan.get("uses", "")
+            and "--recursive" in dependency_scan.get("with", {}).get("scan-args", ""),
+            "deployment must pass the repository dependency scan")
+    require({"predeployment-validation", "dependency-scan"}.issubset(
+        set(deploy["jobs"]["build-and-deploy"].get("needs", []))),
+        "deployment must depend on acceptance tests and dependency scanning")
     deploy_gate = deploy_job["if"]
     for required in ("Bakaroo-Technology-Solutions/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
                      "refs/heads/develop", "refs/heads/release", "confirm_production"):
@@ -58,6 +81,12 @@ def main():
     environment_expression = "${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}"
     require(deploy_job.get("environment") == environment_expression,
             "develop must use the test environment and release must use prod")
+    require(not any("secrets." in str(value) for value in deploy_job.get("env", {}).values()),
+            "deployment secrets must not be exposed to build and validation commands")
+    for step_name in ("Configure SSH", "Validate deployment configuration", "Deploy backend"):
+        step = next(step for step in deploy_job["steps"] if step.get("name") == step_name)
+        require(any("secrets." in str(value) for value in step.get("env", {}).values()),
+                f"{step_name} must receive only its required deployment secrets at step scope")
     trusted_ref_step = next(step for step in deploy_job["steps"] if step.get("name") == "Verify trusted deployment ref")
     require("Bakaroo-Technology-Solutions/bingo-platform" in trusted_ref_step["run"],
             "trusted deployment refs must be checked against the canonical repository")
@@ -68,13 +97,18 @@ def main():
         "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
         "MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL": "false",
     }.items():
-        require(deploy_job["env"].get(key) == value, f"deployment environment mapping is incorrect for {key}")
-    require("LIGHTSAIL_HOST" in deploy_job["env"]["DEPLOY_HOST"]
-            and "LIGHTSAIL_USER" in deploy_job["env"]["DEPLOY_USER"]
-            and "LIGHTSAIL_SSH_KEY_B64" in deploy_job["env"]["DEPLOY_SSH_KEY_B64"]
-            and "secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY" in deploy_job["env"]["BINGO_DEPOSIT_BANK_ENCRYPTION_KEY"],
-            "production deployment must use the existing Lightsail SSH settings")
+        require(deploy_job["env"].get(key) == value,
+                f"deployment environment mapping is incorrect for {key}")
     ssh_step = next(step for step in deploy_job["steps"] if step.get("name") == "Configure SSH")
+    ssh_env = ssh_step.get("env", {})
+    config_step = next(step for step in deploy_job["steps"]
+                       if step.get("name") == "Validate deployment configuration")
+    config_env = config_step.get("env", {})
+    require("LIGHTSAIL_HOST" in ssh_env["DEPLOY_HOST"]
+            and "LIGHTSAIL_USER" in ssh_env["DEPLOY_USER"]
+            and "LIGHTSAIL_SSH_KEY_B64" in ssh_env["DEPLOY_SSH_KEY_B64"]
+            and "secrets.BINGO_FLOAT_BANK_ENCRYPTION_KEY" in config_env["BINGO_DEPOSIT_BANK_ENCRYPTION_KEY"],
+            "production deployment must use the existing Lightsail SSH settings")
     require('ssh-keyscan -T 20 -H "$DEPLOY_HOST"' in ssh_step["run"],
             "deployment must obtain the SSH host key for the existing Lightsail host")
     require("APP_GAME_PAYOUTS_ENABLED" not in deploy_job["env"]
@@ -84,6 +118,21 @@ def main():
 
     ci = workflows["pr-validation-pipeline.yml"]
     require(set(ci["on"]["pull_request"]["branches"]) >= {"develop", "release", "main"}, "CI must validate PRs to all promotion branches")
+    require("osv-scanner-action" in workflows["pr-validation-pipeline.yml"]["jobs"]["dependency-scan"].get("uses", ""),
+            "PR validation must scan repository dependencies")
+
+    player_ci = workflows["bingo-player-mobile-ci.yml"]
+    require(set(player_ci["on"]["pull_request"].get("branches", [])) >= {"develop", "release", "main"}
+            and "paths" not in player_ci["on"]["pull_request"],
+            "Player CI must produce required checks for every protected-branch PR")
+    gateway_ci = workflows["bingo-payment-gateway-ci.yml"]
+    require("paths" not in gateway_ci["on"]["pull_request"],
+            "Gateway CI must produce required checks for every protected-branch PR")
+    require("Emulator instrumentation for Local gateway startup and persistence"
+            in gateway_ci["jobs"]["instrumentation"].get("name", "")
+            and ":app:connectedLocalDebugAndroidTest"
+            in str(gateway_ci["jobs"]["instrumentation"]),
+            "Gateway CI must run Local flavor emulator instrumentation")
 
     admin_e2e = workflows["admin-browser-e2e.yml"]
     require(set(admin_e2e["on"]) == {"workflow_dispatch"}, "Admin browser E2E must be manually dispatched")
@@ -168,6 +217,8 @@ def main():
         require(set(workflow["on"]["push"].get("paths", [])) == expected_paths,
                 f"{name}: only that platform's packaged app inputs should trigger store uploads")
         job = next(iter(workflow["jobs"].values()))
+        require(not any("secrets." in str(value) for value in job.get("env", {}).values()),
+                f"{name}: signing and publishing secrets must not be job-wide")
         for required in (
             "Bakaroo-Technology-Solutions/bingo-platform",
             "refs/heads/develop",
@@ -198,6 +249,21 @@ def main():
             if step.get("name") == "Validate store release configuration"
         ]
         require(len(validation_steps) == 1, f"{name}: expected one store configuration guard")
+        steps = job.get("steps", [])
+        validation_index = next(
+            (index for index, step in enumerate(steps)
+             if step.get("name") == "Validate Player before release signing"),
+            -1,
+        )
+        signing_index = next(
+            (index for index, step in enumerate(steps)
+             if step.get("name") in {"Prepare Android signing and Play credentials", "Prepare iOS signing assets"}),
+            -1,
+        )
+        require(validation_index >= 0 and validation_index < signing_index
+                and "flutter analyze" in steps[validation_index].get("run", "")
+                and "flutter test" in steps[validation_index].get("run", ""),
+                f"{name}: Player tests and analysis must pass before signing secrets are exposed")
         validation_script = validation_steps[0]
         for branch, expected_app_id in publishing_app_ids[name].items():
             arm_start = validation_script.find(f"{branch})")
@@ -227,6 +293,21 @@ def main():
                 f"{name}: each upload must use a unique run-derived build number")
         require("inputs.mobile_api_base_url" not in str(workflow),
                 f"{name}: users must not be able to override branch-specific API URLs")
+
+    for workflow_name, step_name, secret_name in (
+        ("bingo-player-android-production.yml", "Prepare Google Play credentials", "GOOGLE_PLAY_JSON"),
+        ("bingo-player-ios-app-store.yml", "Prepare App Store Connect key", "APPSTORE_DEPLOYER_KEY"),
+    ):
+        job = next(iter(workflows[workflow_name]["jobs"].values()))
+        require(not any("secrets." in str(value) for value in job.get("env", {}).values()),
+                f"{workflow_name}: production publishing secrets must not be job-wide")
+        credential_step = next(
+            (step for step in job.get("steps", []) if step.get("name") == step_name),
+            None,
+        )
+        require(credential_step is not None
+                and "secrets." in str(credential_step.get("env", {}).get(secret_name, "")),
+                f"{workflow_name}: store credentials must be scoped to their preparation step")
 
     for name, workflow in workflows.items():
         require("pull_request_target" not in workflow["on"], f"{name}: pull_request_target is not allowed")

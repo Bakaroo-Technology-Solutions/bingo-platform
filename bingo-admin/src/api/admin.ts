@@ -19,11 +19,51 @@ export interface ReportExecutionResponse {
   totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
 }
 
+export interface PaymentGatewayDailyReconciliationResponse {
+  reportId: number | null;
+  businessDate: string;
+  businessTimezone: string;
+  periodStartUtc: string;
+  periodEndUtc: string;
+  status: string;
+  providerEvidenceCount: number;
+  gatewayEventCount: number;
+  matchedDepositCount: number;
+  verifiedDepositCount: number;
+  walletCreditCount: number;
+  ledgerEntryCount: number;
+  openExceptionCount: number;
+  providerAmount: string | number;
+  gatewayAmount: string | number;
+  verifiedAmount: string | number;
+  walletCreditAmount: string | number;
+  ledgerAmount: string | number;
+  generatedAt: string | null;
+  categories: Array<{ code: string; recordCount: number; amount: string | number }>;
+  findings: Array<{ code: string; recordCount: number; amount: string | number }>;
+}
+
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;
   expiresInSeconds: number;
   user: AdminUserProfile;
+}
+
+export async function paymentGatewayDailyReconciliation(date?: string, reportTimezone?: string) {
+  const { data } = await http.get<PaymentGatewayDailyReconciliationResponse>(
+    "/api/v1/admin/payment-gateway/reconciliation/daily-report",
+    { params: { date, reportTimezone } },
+  );
+  return data;
+}
+
+export async function runPaymentGatewayDailyReconciliation(date?: string) {
+  await http.post(
+    "/api/v1/admin/payment-gateway/reconciliation/daily-report/run",
+    null,
+    { params: { date } },
+  );
 }
 
 export interface AdminUserProfile {
@@ -1452,6 +1492,8 @@ export interface PaymentGatewayOverviewResponse {
   conflictingPaymentDeliveries: number;
   verificationExceptions: number;
   processingBacklog: number;
+  scheduledProcessingRetries: number;
+  dueProcessingBacklog: number;
   overdueProcessingBacklog: number;
   failedProcessingEvents: number;
   parserFailuresLastHour: number;
@@ -1529,6 +1571,16 @@ export interface PaymentGatewayInvitationResponse {
   singleSimAuthorized: boolean;
 }
 
+export interface PaymentGatewayInvitationRecoveryResponse {
+  status: "NOT_FOUND" | "PENDING" | "EXPIRED" | "ENROLLED";
+  invitationIdentifier: string | null;
+  displayName: string | null;
+  receivingBankAccountId: number | null;
+  expiresAt: string | null;
+  usedAt: string | null;
+  deviceIdentifier: string | null;
+}
+
 export interface PaymentGatewayEventResponse {
   id: number;
   eventIdentifier: string;
@@ -1553,15 +1605,22 @@ export interface PaymentGatewayEventResponse {
   parserVersion: string;
   providerConfigurationVersion: number;
   assignmentVersion: number;
+  matchingProcessingStatus: string | null;
+  duplicateDeliveryCount: number;
+  conflictingDeliveryCount: number;
 }
 
 export interface PaymentGatewayEventQuery {
   query?: string;
   provider?: string;
+  receivingAccountId?: number;
   deviceIdentifier?: string;
   matchingStatus?: string;
   verificationStatus?: string;
   parsingStatus?: string;
+  processingState?: "PENDING" | "SCHEDULED" | "DUE" | "OVERDUE" | "FAILED" | "COMPLETED";
+  duplicateOnly?: boolean;
+  conflictingOnly?: boolean;
   from?: string;
   to?: string;
   page: number;
@@ -1584,6 +1643,37 @@ export interface PaymentGatewayProviderSettings {
   updatedAt: string;
   supportedVerificationModes: string[];
   automaticVerifiedAvailable: boolean;
+}
+
+export interface PaymentGatewayProviderCatalogEntry {
+  providerCode: string;
+  displayName: string;
+  description: string;
+  integrationStatus: "READY" | "NOT_INTEGRATED" | "SUSPENDED" | string;
+  administrativelyEnabled: boolean;
+  currency: string;
+  supportedCurrencies: string[];
+  supportedIntegrationMethods: string[];
+  gatewayEnrollmentSupported: boolean;
+  eventIngestionSupported: boolean;
+  playerDepositSupported: boolean;
+  smsParsingSupported: boolean;
+  paymentMatchingSupported: boolean;
+  trustedVerificationSupported: boolean;
+  automaticApprovalEligible: boolean;
+  reconciliationSupported: boolean;
+  depositsAvailable: boolean;
+  withdrawalsAvailable: boolean;
+  verificationAvailability: string;
+  operationalHealth: string;
+  settingsEnabled: boolean;
+  eligibleReceivingAccountCount: number;
+  registeredDeviceCount: number;
+  selectableForGatewayEnrollment: boolean;
+  configurationVersion: number;
+  updatedByUserId: number | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PaymentGatewayHealthSettings {
@@ -1676,6 +1766,20 @@ export async function paymentGatewayProviderSettings() {
   return data;
 }
 
+export async function paymentGatewayProviders() {
+  const { data } = await http.get<PaymentGatewayProviderCatalogEntry[]>(
+    "/api/v1/admin/payment-gateway/providers",
+  );
+  return data;
+}
+
+export async function paymentGatewayProvider(providerCode: string) {
+  const { data } = await http.get<PaymentGatewayProviderCatalogEntry>(
+    `/api/v1/admin/payment-gateway/providers/${encodeURIComponent(providerCode)}`,
+  );
+  return data;
+}
+
 export async function updatePaymentGatewayProviderSettings(
   settings: Pick<PaymentGatewayProviderSettings, "enabled" | "authorizedSmsSenderIdentifiers"
     | "currency" | "providerTimezone" | "supportedParserVersion"> & { reason: string; expectedConfigurationVersion: number },
@@ -1735,19 +1839,39 @@ export async function createPaymentGatewayInvitation(
   receivingBankAccountId: number,
   receivingSubscriptionId: number | null,
   singleSimAuthorized: boolean,
+  idempotencyKey: string,
+  paymentProvider = "TELEBIRR",
 ) {
   const { data } = await http.post<PaymentGatewayInvitationResponse>("/api/v1/admin/payment-gateway/enrollments", {
     displayName,
     receivingBankAccountId,
-    paymentProvider: "TELEBIRR",
+    paymentProvider,
     receivingSubscriptionId,
     singleSimAuthorized,
-  });
+  }, { headers: { "Idempotency-Key": idempotencyKey } });
+  return data;
+}
+
+export async function recoverPaymentGatewayInvitation(idempotencyKey: string) {
+  const { data } = await http.get<PaymentGatewayInvitationRecoveryResponse>(
+    "/api/v1/admin/payment-gateway/enrollments/recovery",
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return data;
+}
+
+export async function replacePaymentGatewayInvitation(invitationIdentifier: string, idempotencyKey: string) {
+  const { data } = await http.post<PaymentGatewayInvitationResponse>(
+    `/api/v1/admin/payment-gateway/enrollments/${encodeURIComponent(invitationIdentifier)}/replace`,
+    undefined,
+    { headers: { "Idempotency-Key": idempotencyKey } },
+  );
   return data;
 }
 
 export async function updatePaymentGatewayAssignment(
   deviceIdentifier: string,
+  expectedAssignmentVersion: number,
   receivingBankAccountId: number,
   receivingSubscriptionId: number | null,
   singleSimAuthorized: boolean,
@@ -1755,7 +1879,7 @@ export async function updatePaymentGatewayAssignment(
 ) {
   await http.post(
     `/api/v1/admin/payment-gateway/devices/${encodeURIComponent(deviceIdentifier)}/assignment`,
-    { receivingBankAccountId, receivingSubscriptionId, singleSimAuthorized, reason },
+    { expectedAssignmentVersion, receivingBankAccountId, receivingSubscriptionId, singleSimAuthorized, reason },
   );
 }
 
@@ -1836,11 +1960,70 @@ export interface DepositVerificationResponse {
 export interface DepositBankAccountResponse {
   id: number;
   bankName: string;
+  paymentProviderCode?: string | null;
   maskedAccountNumber: string;
   accountHolderName: string;
   currency: string;
   active: boolean;
   playerDepositsEnabled: boolean;
+  gatewayAssignmentEnabled?: boolean;
+  configurationVersion?: number;
+}
+
+export interface ReceivingAccountAuditEntryResponse {
+  id: number;
+  action: string;
+  actorDisplayName: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface ReceivingAccountManagementResponse {
+  id: number;
+  paymentProviderCode: string | null;
+  providerName: string;
+  integrationStatus: string;
+  providerDepositsAvailable: boolean;
+  providerGatewayEnrollmentSupported: boolean;
+  accountType: string | null;
+  accountHolderName: string;
+  maskedAccountNumber: string;
+  currency: string;
+  internalDescription: string | null;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+  gatewayAssignmentEnabled: boolean;
+  configurationVersion: number;
+  assignedDeviceCount: number;
+  paymentEventCount: number;
+  unmatchedPaymentEventCount: number;
+  depositClaimCount: number;
+  lastPaymentEventAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  auditHistory: ReceivingAccountAuditEntryResponse[];
+}
+
+export interface ReceivingAccountCreateRequest {
+  paymentProviderCode: string;
+  accountType?: string;
+  accountHolderName: string;
+  accountIdentifier: string;
+  currency: string;
+  internalDescription?: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+  gatewayAssignmentEnabled: boolean;
+  reason: string;
+}
+
+export interface ReceivingAccountUpdateRequest {
+  expectedConfigurationVersion: number;
+  internalDescription?: string;
+  active: boolean;
+  playerDepositsEnabled: boolean;
+  gatewayAssignmentEnabled: boolean;
+  reason: string;
 }
 
 export interface TelebirrDepositAccountResponse {
@@ -2369,6 +2552,39 @@ export async function verifyDeposit(depositId: number, evidence: number | string
 
 export async function depositReceivingAccounts() {
   const { data } = await http.get<DepositBankAccountResponse[]>('/api/v1/admin/deposit-bank-accounts');
+  return data;
+}
+
+export async function managedReceivingAccounts() {
+  const { data } = await http.get<ReceivingAccountManagementResponse[]>(
+    "/api/v1/admin/payment-gateway/receiving-accounts",
+  );
+  return data;
+}
+
+export async function managedReceivingAccount(accountId: number) {
+  const { data } = await http.get<ReceivingAccountManagementResponse>(
+    `/api/v1/admin/payment-gateway/receiving-accounts/${accountId}`,
+  );
+  return data;
+}
+
+export async function createReceivingAccount(request: ReceivingAccountCreateRequest) {
+  const { data } = await http.post<ReceivingAccountManagementResponse>(
+    "/api/v1/admin/payment-gateway/receiving-accounts",
+    request,
+  );
+  return data;
+}
+
+export async function updateReceivingAccount(
+  accountId: number,
+  request: ReceivingAccountUpdateRequest,
+) {
+  const { data } = await http.put<ReceivingAccountManagementResponse>(
+    `/api/v1/admin/payment-gateway/receiving-accounts/${accountId}`,
+    request,
+  );
   return data;
 }
 

@@ -68,6 +68,13 @@ data class GatewayConfig(
 
 }
 
+data class PendingGatewayEnrollment(
+    val invitationToken: String,
+    val displayName: String,
+    val applicationVersion: String,
+    val signingKeyId: String,
+)
+
 class AppContainer(context: Context) {
     val crypto = CryptoVault()
     val database: GatewayDatabase = Room.databaseBuilder(context, GatewayDatabase::class.java, "gateway-events.db")
@@ -76,6 +83,7 @@ class AppContainer(context: Context) {
     private val configKey = "encrypted_config_v1"
     private val pendingRotationKey = "encrypted_pending_rotation_v1"
     private val pendingEnrollmentKey = "encrypted_pending_enrollment_v1"
+    private val pendingEnrollmentRequestKey = "encrypted_pending_enrollment_request_v1"
 
     fun hasStoredConfig(): Boolean = preferences.contains(configKey)
 
@@ -147,6 +155,16 @@ class AppContainer(context: Context) {
     }.onFailure { recordDiagnostic("CONFIG_DECRYPTION_FAILED") }.getOrNull()
 
     fun saveConfig(config: GatewayConfig) {
+        persistConfig(validateConfig(config))
+        recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    fun saveEnrolledConfig(config: GatewayConfig) {
+        persistConfig(validateConfig(config), clearPendingEnrollment = true)
+        recordDiagnostic("CONFIGURATION_SAVED")
+    }
+
+    private fun validateConfig(config: GatewayConfig): GatewayConfig {
         require(config.environmentId == BuildConfig.ENVIRONMENT_ID && !config.environmentConflict) {
             "Gateway credentials must belong to the current build environment"
         }
@@ -166,11 +184,7 @@ class AppContainer(context: Context) {
         }
         val senders = config.allowedSenderIds.mapNotNull(::normalizeSender).toSet()
         require(senders.size == config.allowedSenderIds.size) { "Invalid provider sender identifier" }
-        persistConfig(config.copy(
-            allowedSenderIds = senders,
-            credentialRevoked = false,
-        ))
-        recordDiagnostic("CONFIGURATION_SAVED")
+        return config.copy(allowedSenderIds = senders, credentialRevoked = false)
     }
 
     fun applyServerAssignment(
@@ -315,6 +329,7 @@ class AppContainer(context: Context) {
         config()?.signingKeyAlias?.takeIf(String::isNotBlank)?.let(crypto::deleteSigningKey)
         clearPendingRotation()
         clearPendingEnrollmentKey()
+        clearPendingEnrollmentRequest()
         preferences.edit { remove(configKey) }
         recordDiagnostic("LOCAL_CREDENTIALS_CLEARED")
     }
@@ -338,14 +353,70 @@ class AppContainer(context: Context) {
 
     fun clearPendingEnrollmentKey(deleteKey: Boolean = true) {
         if (deleteKey) pendingEnrollmentKey()?.let { crypto.deleteSigningKey(it.alias) }
-        preferences.edit { remove(pendingEnrollmentKey) }
+        check(preferences.edit().remove(pendingEnrollmentKey).commit()) {
+            "PENDING_SIGNING_KEY_CLEAR_FAILED"
+        }
+    }
+
+    @Synchronized
+    fun savePendingEnrollmentRequest(request: PendingGatewayEnrollment) {
+        require(request.invitationToken.matches(Regex("[A-Za-z0-9_-]{40,80}"))
+            && request.displayName.isNotBlank() && request.displayName.length <= 120
+            && request.applicationVersion.matches(Regex("[A-Za-z0-9._+-]{1,40}"))
+            && request.signingKeyId.matches(Regex("[0-9a-f]{64}"))) {
+            "Invalid pending gateway enrollment request"
+        }
+        val existing = pendingEnrollmentRequest()
+        require(!hasPendingEnrollmentRequest() || existing == request) {
+            "An interrupted enrollment must be recovered or resolved by an Admin before starting another"
+        }
+        val encrypted = Base64.getEncoder().encodeToString(crypto.encrypt(
+            JSONObject()
+                .put("invitationToken", request.invitationToken)
+                .put("displayName", request.displayName)
+                .put("applicationVersion", request.applicationVersion)
+                .put("signingKeyId", request.signingKeyId)
+                .toString()
+                .toByteArray(Charsets.UTF_8),
+        ))
+        check(preferences.edit().putString(pendingEnrollmentRequestKey, encrypted).commit()) {
+            "PENDING_ENROLLMENT_REQUEST_PERSIST_FAILED"
+        }
+    }
+
+    @Synchronized
+    fun pendingEnrollmentRequest(): PendingGatewayEnrollment? = runCatching {
+        val encoded = preferences.getString(pendingEnrollmentRequestKey, null) ?: return null
+        val json = JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(encoded)), Charsets.UTF_8))
+        PendingGatewayEnrollment(
+            invitationToken = json.getString("invitationToken"),
+            displayName = json.getString("displayName"),
+            applicationVersion = json.getString("applicationVersion"),
+            signingKeyId = json.getString("signingKeyId"),
+        ).takeIf {
+            it.invitationToken.matches(Regex("[A-Za-z0-9_-]{40,80}"))
+                && it.displayName.isNotBlank() && it.displayName.length <= 120
+                && it.applicationVersion.matches(Regex("[A-Za-z0-9._+-]{1,40}"))
+                && it.signingKeyId.matches(Regex("[0-9a-f]{64}"))
+        } ?: error("Pending enrollment record is invalid")
+    }.onFailure { recordDiagnostic("PENDING_ENROLLMENT_UNAVAILABLE") }.getOrNull()
+
+    fun hasPendingEnrollmentRequest(): Boolean = preferences.contains(pendingEnrollmentRequestKey)
+
+    @Synchronized
+    fun clearPendingEnrollmentRequest() {
+        check(preferences.edit().remove(pendingEnrollmentRequestKey).commit()) {
+            "PENDING_ENROLLMENT_REQUEST_CLEAR_FAILED"
+        }
     }
 
     private fun saveSigningKey(storageKey: String, key: CryptoVault.SigningKey) {
         val json = JSONObject().put("keyId", key.keyId).put("alias", key.alias)
             .put("publicKey", key.publicKeyBase64).toString().toByteArray(Charsets.UTF_8)
-        preferences.edit {
-            putString(storageKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+        check(preferences.edit()
+            .putString(storageKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+            .commit()) {
+            "PENDING_SIGNING_KEY_PERSIST_FAILED"
         }
     }
 
@@ -394,7 +465,7 @@ class AppContainer(context: Context) {
     fun lastSuccessfulHeartbeat(): Long? =
         preferences.getLong("last_successful_heartbeat_utc", -1L).takeIf { it >= 0L }
 
-    private fun persistConfig(config: GatewayConfig) {
+    private fun persistConfig(config: GatewayConfig, clearPendingEnrollment: Boolean = false) {
         val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
         val json = JSONObject()
             .put("environmentId", config.environmentId)
@@ -416,7 +487,13 @@ class AppContainer(context: Context) {
             .put("supportedParserVersions", JSONArray().apply { config.supportedParserVersions.sorted().forEach { put(it) } })
             .toString()
             .toByteArray(Charsets.UTF_8)
-        preferences.edit { putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json))) }
+        val editor = preferences.edit()
+            .putString(configKey, Base64.getEncoder().encodeToString(crypto.encrypt(json)))
+        if (clearPendingEnrollment) {
+            editor.remove(pendingEnrollmentRequestKey)
+            editor.remove(pendingEnrollmentKey)
+        }
+        check(editor.commit()) { "GATEWAY_CONFIGURATION_PERSIST_FAILED" }
     }
 
     companion object {
