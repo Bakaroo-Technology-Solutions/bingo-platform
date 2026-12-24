@@ -711,7 +711,7 @@ public class BingoGameService {
         session.setTicketSalesCloseOnSessionStart(true);
         session.setAllowMultipleWinnersPerPrize(
                 request.allowMultipleWinnersPerPrize() != null ? request.allowMultipleWinnersPerPrize()
-                        : true);
+                        : false);
         session.setPatternsSnapshotJson(writePatterns(
                 request.configuredPatterns() != null ? request.configuredPatterns() : roomPatterns(room)));
         if (request.configuredPrizes() != null) {
@@ -1104,7 +1104,7 @@ public class BingoGameService {
                     ticket.setOwner(player);
                     ticket.setOperationId(operationId);
                     ticket.setPublicTicketCode(reservePublicTicketCode());
-                    ticket.setGridJson(writeGrid(new BingoCardGenerator().generate().grid()));
+                    ticket.setGridJson(writeGrid(generateValidTicketCard().grid()));
                     ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(transferableUsed, promotionalUsed,
                             transferableBefore, promotionalBefore, transferableAfter, promotionalAfter));
                     ticket = ticketRepository.save(ticket);
@@ -1198,7 +1198,7 @@ public class BingoGameService {
                         ticket.setOwner(player);
                         ticket.setOperationId(operationId);
                         ticket.setPublicTicketCode(reservePublicTicketCode());
-                        ticket.setGridJson(writeGrid(cardGenerator.generate().grid()));
+                        ticket.setGridJson(writeGrid(generateValidTicketCard().grid()));
                         ticket.setWalletFundingSnapshotJson(writeFundingSnapshot(cashUsed, promoUsed,
                                 cashBefore, promoBefore, cash, promotional));
                         ticket = ticketRepository.save(ticket);
@@ -2998,6 +2998,12 @@ public class BingoGameService {
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to read ticket grid", exception);
         }
+    }
+
+    private BingoCard generateValidTicketCard() {
+        BingoCard card = cardGenerator.generate();
+        cardGenerator.validate(card);
+        return card;
     }
 
     private String writeGrid(List<List<Integer>> grid) {

@@ -91,7 +91,7 @@ void main() {
       tester.element(find.byType(GameHistoryScreen)),
     )!;
 
-    expect(find.text(l.gameHistoryLoadError), findsOneWidget);
+    expect(find.text(l.errorGeneric), findsOneWidget);
     historyApi.failHistory = false;
     await tester.tap(find.text(l.retry));
     await tester.pumpAndSettle();
