@@ -23,7 +23,7 @@ import {
   searchSessionTicketSessions,
   searchSessionTickets,
 } from "../../api/admin";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
@@ -66,10 +66,7 @@ export function SessionTicketsPage() {
   );
   const selectedSessionId = sessionIdFromSearch(currentSessionId);
   const session = useSession();
-  const canOpenPlayer = Boolean(
-    session?.user.roles.includes("ADMIN") ||
-    session?.user.roles.includes("SUPPORT"),
-  );
+  const canOpenPlayer = hasPermission(session?.user, "PLAYER_VIEW");
 
   const sessionsQuery = useQuery({
     queryKey: [

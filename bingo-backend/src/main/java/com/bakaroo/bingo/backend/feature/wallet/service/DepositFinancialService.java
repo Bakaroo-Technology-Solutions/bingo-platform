@@ -13,7 +13,7 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosti
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
@@ -141,7 +141,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositVerificationResponse> verify(Long depositId, BingoUserPrincipal principal,
             DepositVerificationRequest input, String idempotencyKey) {
-        User verifier = requireFinanceStaff(principal.getUser());
+        User verifier = requireFinancePermission(principal, "FINANCE_DEPOSIT_VERIFY");
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
         try {
@@ -160,7 +160,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositStatementEntryResponse> reconcileStatementEntry(
             BingoUserPrincipal principal, DepositStatementReconciliationRequest input, String idempotencyKey) {
-        User recorder = requireFinanceStaff(principal.getUser());
+        User recorder = requireFinancePermission(principal, "FINANCE_DEPOSIT_EVIDENCE_RECORD");
         String hash = requestHashService.hash("POST", "/api/v1/admin/deposits/statement-entries", input);
         return idempotencyService.execute(recorder.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.CREATED.value(), DepositStatementEntryResponse.class, () -> {
@@ -200,7 +200,7 @@ public class DepositFinancialService {
     @Transactional(readOnly = true)
     public Page<DepositStatementEntryResponse> searchStatementEntries(Long depositId,
             BingoUserPrincipal principal, String query, Pageable pageable) {
-        User verifier = requireFinanceStaff(principal.getUser());
+        User verifier = requireFinancePermission(principal, "FINANCE_DEPOSIT_VIEW");
         DepositClaim claim = claims.findById(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         if (claim.getReceivingBankAccountId() == null) {
@@ -252,11 +252,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> remediateReceivingAccount(Long depositId,
             BingoUserPrincipal principal, DepositReceivingAccountRemediationRequest request, String idempotencyKey) {
-        User actor = requireFinanceStaff(principal.getUser());
-        if (!actor.hasRole(UserRole.ADMIN)) {
-            throw new ConflictException("DEPOSIT_REMEDIATION_ADMIN_REQUIRED",
-                    "An active administrator must link the company Telebirr account to the claim");
-        }
+        User actor = requireFinancePermission(principal, "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE");
         claims.findByIdForUpdate(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/receiving-account-remediation";
@@ -310,9 +306,11 @@ public class DepositFinancialService {
             return false;
         }
         if (claim.getStatus() == DepositClaimStatus.PENDING) {
-            return claim.getVerifiedBy() == null && user.hasRole(UserRole.SUPPORT);
+            return claim.getVerifiedBy() == null
+                    && user.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VERIFY);
         }
-        return claim.getStatus() == DepositClaimStatus.REJECTED && user.hasRole(UserRole.ADMIN)
+        return claim.getStatus() == DepositClaimStatus.REJECTED
+                && user.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE)
                 && (claim.getVerifiedBy() == null || !claim.getVerifiedBy().getId().equals(user.getId()));
     }
 
@@ -380,7 +378,7 @@ public class DepositFinancialService {
         User verifier = users.findById(evidence.verifierUserId())
                 .orElseThrow(() -> new ConflictException("DEPOSIT_VERIFIER_NOT_AUTHORIZED",
                         "The verifying user is no longer authorized"));
-        if (!verifier.isActive() || !(verifier.hasRole(UserRole.SUPPORT) || verifier.hasRole(UserRole.ADMIN))
+        if (!verifier.isActive() || !verifier.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VERIFY)
                 || verifier.getId().equals(approver.getId())
                 || !verifier.getId().equals(claim.getVerifiedBy() == null ? null : claim.getVerifiedBy().getId())
                 || claim.getVerifiedAt() == null
@@ -409,9 +407,10 @@ public class DepositFinancialService {
             throw new ConflictException("DEPOSIT_ALREADY_REVIEWED", "This deposit has already been posted");
         }
         requireNoOpenPaymentGatewayReview(depositId);
-        boolean adminReview = verifier.hasRole(UserRole.ADMIN)
+        boolean adminReview = verifier.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE)
                 && claim.getStatus() == DepositClaimStatus.REJECTED;
-        if (verifier.hasRole(UserRole.ADMIN) && !verifier.hasRole(UserRole.SUPPORT) && !adminReview) {
+        if (verifier.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE)
+                && !verifier.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VERIFY) && !adminReview) {
             throw new ConflictException("DEPOSIT_ADMIN_REVIEW_REQUIRED",
                     "Administrators can only review deposits rejected by support");
         }
@@ -513,7 +512,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> approve(Long depositId, BingoUserPrincipal principal,
             DepositApprovalRequest request, String idempotencyKey) {
-        User maker = requireFinanceStaff(principal.getUser());
+        User maker = requireFinancePermission(principal, "FINANCE_DEPOSIT_APPROVAL_PREPARE");
         if (request.paymentReference() == null || request.paymentReference().isBlank()) {
             throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_REQUIRED",
                     "A payment reference is required to submit deposit approval");
@@ -540,10 +539,6 @@ public class DepositFinancialService {
                             && claim.getStatus() != DepositClaimStatus.REJECTED) {
                         throw new ConflictException("DEPOSIT_ALREADY_REVIEWED",
                                 "Only a pending or rejected deposit can be submitted for approval");
-                    }
-                    if (claim.getStatus() == DepositClaimStatus.REJECTED && !maker.hasRole(UserRole.ADMIN)) {
-                        throw new ConflictException("DEPOSIT_ADMIN_REVIEW_REQUIRED",
-                                "Only an administrator can resubmit a rejected deposit for approval");
                     }
                     if (!claim.getNormalizedTelebirrReference().equals(normalizedPaymentReference)) {
                         throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_MISMATCH",
@@ -573,11 +568,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> confirmApproval(Long depositId, BingoUserPrincipal principal,
             String idempotencyKey) {
-        User checker = principal.getUser();
-        if (!checker.isActive() || !checker.hasRole(UserRole.ADMIN)) {
-            throw new ConflictException("DEPOSIT_ADMIN_CONFIRMATION_REQUIRED",
-                    "An active administrator must confirm deposit approval");
-        }
+        User checker = requireFinancePermission(principal, "FINANCE_DEPOSIT_CONFIRM");
         String path = "/api/v1/admin/deposits/" + depositId + "/confirm";
         String requestHash = requestHashService.hash("POST", path, Map.of());
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-" + depositId)
@@ -605,7 +596,8 @@ public class DepositFinancialService {
                     }
                     User maker = claim.getApprovalMaker();
                     if (maker == null || !maker.isActive()
-                            || !(maker.hasRole(UserRole.ADMIN) || maker.hasRole(UserRole.SUPPORT))) {
+                            || !maker.getEffectiveStaffPermissions()
+                                    .contains("FINANCE_DEPOSIT_APPROVAL_PREPARE")) {
                         throw new ConflictException("DEPOSIT_APPROVAL_MAKER_NOT_AUTHORIZED",
                                 "The approval maker is no longer an authorized staff member");
                     }
@@ -710,7 +702,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> reject(Long depositId, BingoUserPrincipal principal,
             DepositRejectionRequest request, String idempotencyKey) {
-        User reviewer = requireFinanceStaff(principal.getUser());
+        User reviewer = requireFinancePermission(principal, "FINANCE_DEPOSIT_REJECT");
         if (request.rejectionReason() == null) {
             throw new BadRequestException("DEPOSIT_REJECTION_REASON_REQUIRED",
                     "Choose a supported reason for rejecting the deposit");
@@ -742,7 +734,7 @@ public class DepositFinancialService {
 
     @Transactional(readOnly = true)
     public List<DepositVerificationResponse> verificationHistory(Long depositId, BingoUserPrincipal principal) {
-        User viewer = requireFinanceStaff(principal.getUser());
+        User viewer = requireFinancePermission(principal, "FINANCE_DEPOSIT_VIEW");
         DepositClaim claim = claims.findById(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         boolean reveal = canVerifyClaim(viewer, claim);
@@ -757,7 +749,7 @@ public class DepositFinancialService {
 
     @Transactional(readOnly = true)
     public List<DepositPaymentEvidenceResponse> paymentEvidence(Long depositId, BingoUserPrincipal principal) {
-        User viewer = requireFinanceStaff(principal.getUser());
+        User viewer = requireFinancePermission(principal, "FINANCE_DEPOSIT_VIEW");
         DepositClaim claim = claims.findById(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         boolean revealReference = canVerifyClaim(viewer, claim);
@@ -1189,7 +1181,8 @@ public class DepositFinancialService {
         if (verifierId == null || claim.getVerifiedBy() == null
                 || !verifierId.equals(claim.getVerifiedBy().getId()) || claim.getVerifiedAt() == null) return false;
         return users.findById(verifierId).filter(User::isActive)
-                .map(user -> user.hasRole(UserRole.SUPPORT) || user.hasRole(UserRole.ADMIN)).orElse(false);
+                .map(user -> user.getEffectiveStaffPermissions().contains("FINANCE_DEPOSIT_VERIFY"))
+                .orElse(false);
     }
 
     private DepositStatementEntryResponse statementEntryResponse(BankStatement statement, boolean revealReference) {
@@ -1204,13 +1197,9 @@ public class DepositFinancialService {
         return "*".repeat(reference.length() - 4) + reference.substring(reference.length() - 4);
     }
 
-    private User requireFinanceStaff(User user) {
-        boolean staffUser = user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT);
-        if (!user.isActive() || !staffUser) {
-            throw new ConflictException("DEPOSIT_STAFF_AUTHORIZATION_REQUIRED",
-                    "An active support or administrator account is required");
-        }
-        return user;
+    private User requireFinancePermission(BingoUserPrincipal principal, String permission) {
+        principal.requirePermission(permission);
+        return principal.getUser();
     }
 
     private Long nullableLong(ResultSet rs, String column) throws SQLException {

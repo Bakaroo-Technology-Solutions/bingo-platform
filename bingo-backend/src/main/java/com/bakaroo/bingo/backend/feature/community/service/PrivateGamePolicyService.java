@@ -10,7 +10,6 @@ import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -68,7 +67,7 @@ public class PrivateGamePolicyService {
   @Transactional
   public IdempotentResult<PrivateGamePolicyItemResponse> createDraft(
       BingoUserPrincipal principal, PrivateGamePolicyDraftRequest request, String idempotencyKey) {
-    User actor = requireAdmin(principal);
+    User actor = requireGamePolicyPermission(principal);
     String operationId = UUID.randomUUID().toString();
     return idempotency.execute(
         actor.getId(),
@@ -120,7 +119,7 @@ public class PrivateGamePolicyService {
       long policyId,
       PrivateGamePolicyTransitionRequest request,
       String idempotencyKey) {
-    User actor = requireAdmin(principal);
+    User actor = requireGamePolicyPermission(principal);
     String path = POLICY_PATH + "/" + policyId + "/activate";
     String operationId = UUID.randomUUID().toString();
     return idempotency.execute(
@@ -139,7 +138,7 @@ public class PrivateGamePolicyService {
       long policyId,
       PrivateGamePolicyTransitionRequest request,
       String idempotencyKey) {
-    User actor = requireAdmin(principal);
+    User actor = requireGamePolicyPermission(principal);
     String path = POLICY_PATH + "/" + policyId + "/deactivate";
     String operationId = UUID.randomUUID().toString();
     return idempotency.execute(
@@ -438,12 +437,13 @@ public class PrivateGamePolicyService {
         resultSet.getString("reason"));
   }
 
-  private User requireAdmin(BingoUserPrincipal principal) {
+  private User requireGamePolicyPermission(BingoUserPrincipal principal) {
     User actor = principal == null ? null : principal.getUser();
-    if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+    if (actor == null || principal == null || !principal.isEnabled()) {
       throw new org.springframework.security.access.AccessDeniedException(
-          "Active admin account required");
+          "Active staff account required");
     }
+    principal.requirePermission("GAME_POLICY_MANAGE");
     return actor;
   }
 

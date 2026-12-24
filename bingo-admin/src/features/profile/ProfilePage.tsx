@@ -160,7 +160,7 @@ export function ProfilePage() {
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} flexWrap="wrap">
-            {session?.user.roles.map((role) => (
+            {session?.user.staffRoles?.map((role) => (
               <Chip
                 key={role}
                 label={role}
@@ -264,7 +264,7 @@ export function ProfilePage() {
                     label={t("profile.roles")}
                     value={
                       <Stack direction="row" spacing={1} flexWrap="wrap">
-                        {session?.user.roles.map((role) => (
+                        {session?.user.staffRoles?.map((role) => (
                           <Chip key={role} label={role} size="small" />
                         ))}
                       </Stack>

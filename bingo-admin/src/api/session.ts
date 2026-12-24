@@ -7,6 +7,9 @@ export interface AdminUserProfile {
   email?: string | null;
   phoneNumber: string | null;
   roles: string[];
+  identityType?: "STAFF" | "PLAYER" | "MIGRATION_HOLD";
+  staffRoles?: string[];
+  effectivePermissions?: string[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -34,6 +37,7 @@ function isAdminAuthSession(value: unknown): value is AdminAuthSession {
   return typeof candidate.accessToken === 'string' && candidate.accessToken.length > 0 &&
     candidate.tokenType === 'Bearer' && typeof user === 'object' && user !== null &&
     Number.isSafeInteger(user.id) && (user.id ?? 0) > 0 &&
+    user.identityType === 'STAFF' &&
     Array.isArray(user.roles) && user.roles.every((role) => typeof role === 'string');
 }
 
@@ -127,6 +131,6 @@ export function useSession(): AdminAuthSession | null {
   );
 }
 
-export function hasRequiredRole(roles: string[], allowedRoles: string[]): boolean {
-  return allowedRoles.length === 0 || roles.some((role) => allowedRoles.includes(role));
+export function hasPermission(user: AdminUserProfile | null | undefined, permission: string): boolean {
+  return user?.effectivePermissions?.includes(permission) === true;
 }

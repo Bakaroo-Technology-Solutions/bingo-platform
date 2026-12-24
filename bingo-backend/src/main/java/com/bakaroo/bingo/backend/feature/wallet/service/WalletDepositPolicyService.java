@@ -6,7 +6,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletDepositPolicyRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletDepositPolicyResponse;
@@ -114,9 +114,10 @@ public class WalletDepositPolicyService {
     }
 
     private void requireAdmin(BingoUserPrincipal principal) {
-        if (principal == null || principal.getUser() == null
-                || !principal.getUser().isActive() || !principal.getUser().hasRole(UserRole.ADMIN)) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin accounts only");
+        if (principal == null) {
+            throw new BadRequestException("DEPOSIT_POLICY_PERMISSION_REQUIRED",
+                    "An active staff account with deposit-policy permission is required");
         }
+        principal.requirePermission(StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE.name());
     }
 }

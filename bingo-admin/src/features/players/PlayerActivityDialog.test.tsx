@@ -13,12 +13,24 @@ import {
 } from "../../api/admin";
 import { PlayerActivityDialog } from "./PlayerActivityDialog";
 
+const sessionState = vi.hoisted(() => ({
+  user: {
+    effectivePermissions: [] as string[],
+  },
+}));
+
 vi.mock("../../api/admin", () => ({
   playerDeposits: vi.fn(),
   playerSupportTickets: vi.fn(),
   playerTickets: vi.fn(),
   playerWalletTransactions: vi.fn(),
   playerWinClaims: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  hasPermission: (user: { effectivePermissions?: string[] } | null | undefined, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+  useSession: () => sessionState,
 }));
 
 const playerDepositsMock = vi.mocked(playerDeposits);
@@ -56,11 +68,62 @@ describe("PlayerActivityDialog", () => {
   afterEach(cleanup);
 
   beforeEach(() => {
+    sessionState.user.effectivePermissions = [
+      "FINANCE_LEDGER_VIEW",
+      "FINANCE_DEPOSIT_VIEW",
+      "SUPPORT_TICKET_VIEW",
+      "GAME_TICKET_VIEW",
+      "GAME_CLAIM_REVIEW",
+    ];
     playerDepositsMock.mockReset().mockResolvedValue(createPage([]));
     playerSupportTicketsMock.mockReset().mockResolvedValue(createPage([]));
     playerTicketsMock.mockReset().mockResolvedValue(createPage([]));
     playerWalletTransactionsMock.mockReset().mockResolvedValue(createPage([]));
     playerWinClaimsMock.mockReset().mockResolvedValue(createPage([]));
+  });
+
+  it("limits activity tabs and queries to the permissions granted", async () => {
+    sessionState.user.effectivePermissions = ["FINANCE_DEPOSIT_VIEW"];
+    render(
+      <PlayerActivityDialog
+        open
+        playerId={6}
+        initialActivity="wallet"
+        onClose={vi.fn()}
+      />,
+      { wrapper: createWrapper() },
+    );
+
+    expect(await screen.findByText("No records for this player.")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Deposits" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Wallet" })).not.toBeInTheDocument();
+    expect(playerDepositsMock).toHaveBeenCalledWith(6, 0, 10);
+    expect(playerWalletTransactionsMock).not.toHaveBeenCalled();
+    expect(playerSupportTicketsMock).not.toHaveBeenCalled();
+    expect(playerTicketsMock).not.toHaveBeenCalled();
+    expect(playerWinClaimsMock).not.toHaveBeenCalled();
+  });
+
+  it("does not issue activity requests when no activity permission is granted", async () => {
+    sessionState.user.effectivePermissions = [];
+    render(
+      <PlayerActivityDialog
+        open
+        playerId={6}
+        initialActivity="wallet"
+        onClose={vi.fn()}
+      />,
+      { wrapper: createWrapper() },
+    );
+
+    expect(
+      await screen.findByText("You don’t have permission to view player activity."),
+    ).toBeInTheDocument();
+    expect(playerWalletTransactionsMock).not.toHaveBeenCalled();
+    expect(playerDepositsMock).not.toHaveBeenCalled();
+    expect(playerSupportTicketsMock).not.toHaveBeenCalled();
+    expect(playerTicketsMock).not.toHaveBeenCalled();
+    expect(playerWinClaimsMock).not.toHaveBeenCalled();
   });
 
   it("loads and renders rows for each player activity category", async () => {

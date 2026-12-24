@@ -46,7 +46,7 @@ import { StatusState } from "../../components/StatusState";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import {
   EntitlementReferenceDialog,
   type EntitlementReference,
@@ -96,7 +96,6 @@ function formatDate(value: string | null | undefined, unavailable: string) {
 export function WinClaimReviewPage() {
   const { t } = useTranslation();
   const authSession = useSession();
-  const isAdmin = authSession?.user.roles.includes("ADMIN") ?? false;
   const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -138,11 +137,12 @@ export function WinClaimReviewPage() {
     sessionQuery.isSuccess && ticketQuery.isSuccess && drawsQuery.isSuccess;
   const canApprove =
     detailsReady &&
+    hasPermission(authSession?.user, "GAME_CLAIM_APPROVE") &&
     claim?.status === "PENDING_REVIEW" &&
     claim.serverValidationPassed &&
     claim.prizeCreditEnabled;
   const canReject =
-    isAdmin &&
+    hasPermission(authSession?.user, "GAME_CLAIM_REJECT") &&
     detailsReady &&
     (claim?.status === "PENDING_REVIEW" ||
       claim?.status === "FAILED_SERVER_VALIDATION");
@@ -516,7 +516,7 @@ export function WinClaimReviewPage() {
         ) : null}
 
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="flex-end">
-          {isAdmin ? (
+          {hasPermission(authSession?.user, "GAME_CLAIM_REJECT") ? (
             <Button
               color="error"
               variant="outlined"

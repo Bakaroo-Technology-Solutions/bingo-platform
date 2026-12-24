@@ -17,8 +17,9 @@ import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketReposit
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -190,10 +191,10 @@ public class SupportService {
 
     @Transactional(readOnly = true)
     public List<SupportAssigneeResponse> listAssignees() {
-        return userRepository.findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), null,
-                        AccountStatus.ACTIVE, Pageable.unpaged())
-                .map(user -> new SupportAssigneeResponse(user.getId(), user.getDisplayName(), user.getRoles()))
-                .getContent();
+        return userRepository.findActiveStaffWithPermission(UserIdentityType.STAFF, AccountStatus.ACTIVE,
+                        StaffPermission.SUPPORT_TICKET_VIEW).stream()
+                .map(user -> new SupportAssigneeResponse(user.getId(), user.getDisplayName(), user.getStaffRoleKeys()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -215,7 +216,7 @@ public class SupportService {
                             .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
                     User assignee = userRepository.findById(request.assignedToUserId())
                             .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Assignee not found"));
-                    if (!assignee.isActive() || (!assignee.hasRole(UserRole.ADMIN) && !assignee.hasRole(UserRole.SUPPORT))) {
+                    if (!assignee.isActive() || !assignee.hasStaffPermission(StaffPermission.SUPPORT_TICKET_VIEW)) {
                         throw new BadRequestException("SUPPORT_ASSIGNEE_REQUIRED",
                                 "Tickets can only be assigned to active admin or support accounts");
                     }
@@ -324,7 +325,7 @@ public class SupportService {
     }
 
     private void notifyPlayer(SupportTicket ticket, String eventType, String operationId) {
-        if (playerNotifications != null && ticket.getRequester().hasRole(UserRole.PLAYER)) {
+        if (playerNotifications != null && ticket.getRequester().isPlayerIdentity()) {
             playerNotifications.send("support:" + ticket.getId() + ":" + operationId + ":" + eventType,
                     eventType, NotificationCategory.SUPPORT, ticket.getRequester().getId(),
                     "/support/tickets/" + ticket.getId(),
@@ -333,9 +334,9 @@ public class SupportService {
     }
 
     private void publishStaffReplyNotifications(SupportTicket ticket, String detail) {
-        userRepository.findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), null, AccountStatus.ACTIVE,
-                        Pageable.unpaged())
-                .getContent().stream().filter(staff -> staff.getEmail() != null && !staff.getEmail().isBlank())
+        userRepository.findActiveStaffWithPermission(UserIdentityType.STAFF, AccountStatus.ACTIVE,
+                        StaffPermission.SUPPORT_TICKET_VIEW).stream()
+                .filter(staff -> staff.getEmail() != null && !staff.getEmail().isBlank())
                 .forEach(staff -> eventPublisher.publishEvent(new SupportTicketNotificationEvent(staff.getEmail(),
                         ticket.getTicketNumber(), ticket.getSubject(), "A player replied to a support ticket.", detail,
                         ticket.getId())));
@@ -374,14 +375,14 @@ public class SupportService {
     }
 
     private void ensureRequesterRole(User user) {
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("SUPPORT_ROLE_REQUIRED",
                     "Only player accounts can create support tickets");
         }
     }
 
     private User requireAdminOrSupport(User user) {
-        if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+        if (!user.isActive() || !user.hasStaffPermission(StaffPermission.SUPPORT_TICKET_VIEW)) {
             throw new BadRequestException("SUPPORT_ROLE_REQUIRED", "This endpoint is available to support staff only");
         }
         return user;

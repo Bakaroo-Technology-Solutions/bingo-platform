@@ -22,7 +22,10 @@ import type {
 import i18n from "../../i18n";
 import { WinClaimReviewPage } from "./WinClaimReviewPage";
 
-const sessionRoles = vi.hoisted(() => ({ value: ["ADMIN"] as string[] }));
+const sessionState = vi.hoisted(() => ({
+  roles: ["ADMIN"] as string[],
+  permissions: ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"] as string[],
+}));
 
 vi.mock("../../api/admin", () => ({
   adminPrizeEntitlement: vi.fn(),
@@ -35,7 +38,9 @@ vi.mock("../../api/admin", () => ({
 }));
 
 vi.mock("../../api/session", () => ({
-  useSession: () => ({ user: { roles: sessionRoles.value } }),
+  useSession: () => ({ user: { roles: sessionState.roles, effectivePermissions: sessionState.permissions } }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
 }));
 
 const adminPrizeEntitlementMock = vi.mocked(adminPrizeEntitlement);
@@ -164,7 +169,8 @@ describe("WinClaimReviewPage", () => {
   afterEach(cleanup);
 
   beforeEach(async () => {
-    sessionRoles.value = ["ADMIN"];
+    sessionState.roles = ["ADMIN"];
+    sessionState.permissions = ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"];
     await i18n.changeLanguage("en");
     adminPrizeEntitlementMock.mockReset();
     adminSessionDetailMock.mockReset();
@@ -202,12 +208,21 @@ describe("WinClaimReviewPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled());
   });
 
-  it("allows Support to approve claims without exposing the Admin-only reject action", async () => {
-    sessionRoles.value = ["SUPPORT"];
+  it("allows a permissioned finance approver to approve claims without granting rejection", async () => {
+    sessionState.roles = ["SUPPORT"];
+    sessionState.permissions = ["GAME_CLAIM_REVIEW", "GAME_CLAIM_APPROVE"];
     renderReviewPage();
 
     const approveButton = await screen.findByRole("button", { name: "Approve" });
     await waitFor(() => expect(approveButton).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+
+  it("does not grant claim actions to a legacy admin role without explicit permissions", async () => {
+    sessionState.permissions = [];
+    renderReviewPage();
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
 

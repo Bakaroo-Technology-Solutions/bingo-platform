@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/support/session-tickets")
-@PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
+@PreAuthorize("denyAll()")
 @Tag(name = "Support Session Tickets")
 public class SessionTicketLookupController {
 
@@ -32,6 +32,7 @@ public class SessionTicketLookupController {
     }
 
     @GetMapping("/sessions")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     @Operation(operationId = "searchSessionTicketSessions", summary = "Search sessions for ticket lookup")
     public PageResponse<AdminSessionSummaryResponse> sessions(
             @RequestParam(required = false) String query,
@@ -41,6 +42,7 @@ public class SessionTicketLookupController {
     }
 
     @GetMapping("/sessions/{sessionId}/tickets")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     @Operation(operationId = "searchSessionTickets", summary = "Search tickets purchased for a session")
     public PageResponse<SessionTicketLookupResponse> tickets(
             @PathVariable Long sessionId,

@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/wallet/transfers")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminWalletTransferController {
 
     private final WalletTransferService walletTransferService;
@@ -35,13 +35,13 @@ public class AdminWalletTransferController {
     }
 
     @GetMapping("/settings")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_POLICY_MANAGE')")
     public WalletTransferSettingsResponse currentSettings() {
         return walletTransferService.currentSettings();
     }
 
     @GetMapping("/settings/history")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_POLICY_MANAGE')")
     public PageResponse<WalletTransferSettingsResponse> settingsHistory(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean enabled,
@@ -50,20 +50,21 @@ public class AdminWalletTransferController {
     }
 
     @PostMapping("/settings")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_POLICY_MANAGE')")
     public WalletTransferSettingsResponse updateSettings(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletTransferSettingsRequest request) {
         return walletTransferService.saveSettings(principal, request);
     }
 
     @PutMapping("/settings/{policyId}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_POLICY_MANAGE')")
     public WalletTransferSettingsResponse updateTransferPolicyStatus(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long policyId, @RequestBody WalletTransferPolicyStatusRequest request) {
         return walletTransferService.setPolicyStatus(principal, policyId, request.enabled());
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_VIEW')")
     public PageResponse<WalletTransferResponse> list(@RequestParam(required = false) String query,
             @RequestParam(required = false) WalletTransferStatus status,
             @RequestParam(required = false) String senderPhone,
@@ -74,6 +75,7 @@ public class AdminWalletTransferController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('FINANCE_TRANSFER_VIEW')")
     public WalletTransferDetailResponse detail(@PathVariable Long id) {
         return walletTransferService.getTransferDetail(id);
     }

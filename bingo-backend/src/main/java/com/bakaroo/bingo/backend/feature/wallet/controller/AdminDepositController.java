@@ -43,7 +43,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/deposits")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminDepositController {
 
     private final WalletService walletService;
@@ -58,13 +58,13 @@ public class AdminDepositController {
     }
 
     @GetMapping("/automation-control")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_POLICY_MANAGE')")
     public DepositAutomationControlResponse automationControl() {
         return automationControlService.current();
     }
 
     @PostMapping("/automation-control")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_POLICY_MANAGE')")
     public DepositAutomationControlResponse updateAutomationControl(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositAutomationControlRequest request) {
@@ -72,6 +72,7 @@ public class AdminDepositController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public PageResponse<DepositClaimResponse> list(@AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestParam(required = false) DepositClaimStatus status,
             @RequestParam(required = false) String query,
@@ -80,17 +81,20 @@ public class AdminDepositController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public DepositClaimResponse get(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal) {
         return walletService.getAdminDeposit(id, principal);
     }
 
     @GetMapping("/{id}/payment-evidence")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public List<DepositPaymentEvidenceResponse> paymentEvidence(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return depositFinancialService.paymentEvidence(id, principal);
     }
 
     @GetMapping("/report")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public PageResponse<DepositReportResponse> depositReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -102,6 +106,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/{id}/approve")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_APPROVAL_PREPARE')")
     public ResponseEntity<DepositClaimResponse> approve(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositApprovalRequest request,
@@ -112,7 +117,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/{id}/confirm")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_CONFIRM')")
     public ResponseEntity<DepositClaimResponse> confirmApproval(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
@@ -122,6 +127,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_REJECT')")
     public ResponseEntity<DepositClaimResponse> reject(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositRejectionRequest request,
@@ -132,7 +138,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/{id}/verify")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VERIFY')")
     public ResponseEntity<DepositVerificationResponse> verify(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositVerificationRequest request,
@@ -143,6 +149,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/statement-entries")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_EVIDENCE_RECORD')")
     public ResponseEntity<DepositStatementEntryResponse> reconcileStatementEntry(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositStatementReconciliationRequest request,
@@ -153,6 +160,7 @@ public class AdminDepositController {
     }
 
     @GetMapping("/{id}/statement-entries")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public PageResponse<DepositStatementEntryResponse> statementEntries(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestParam(required = false) String query,
@@ -161,7 +169,7 @@ public class AdminDepositController {
     }
 
     @PostMapping("/{id}/receiving-account-remediation")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_ACTIVATE')")
     public ResponseEntity<DepositClaimResponse> remediateReceivingAccount(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositReceivingAccountRemediationRequest request,
@@ -172,19 +180,20 @@ public class AdminDepositController {
     }
 
     @GetMapping("/{id}/verifications")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public List<DepositVerificationResponse> verificationHistory(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return depositFinancialService.verificationHistory(id, principal);
     }
 
     @GetMapping("/{id}/posting")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public DepositPostingResponse posting(@PathVariable Long id) {
         return depositFinancialService.getPosting(id);
     }
 
     @GetMapping("/verification-discrepancies")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VERIFY')")
     public List<DepositVerificationDiscrepancyResponse> verificationDiscrepancies() {
         return depositFinancialService.verificationDiscrepancies();
     }

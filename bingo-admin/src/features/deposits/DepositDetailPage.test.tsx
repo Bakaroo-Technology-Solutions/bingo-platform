@@ -55,7 +55,16 @@ function claim(status = "PENDING", overrides: Record<string, unknown> = {}) {
   } as Awaited<ReturnType<typeof deposit>>;
 }
 
-function staff(roles: string[], id = 5) {
+function staff(
+  roles: string[],
+  id = 5,
+  effectivePermissions = [
+    "FINANCE_DEPOSIT_VIEW",
+    "FINANCE_DEPOSIT_APPROVAL_PREPARE",
+    "FINANCE_DEPOSIT_CONFIRM",
+    "FINANCE_DEPOSIT_REJECT",
+  ],
+) {
   writeSession({
     accessToken: "test-token",
     tokenType: "Bearer",
@@ -64,6 +73,7 @@ function staff(roles: string[], id = 5) {
       displayName: "Deposit Reviewer",
       phoneNumber: "251911000005",
       roles,
+      effectivePermissions,
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",

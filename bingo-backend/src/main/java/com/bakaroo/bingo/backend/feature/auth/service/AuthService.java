@@ -22,6 +22,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.Locale;
@@ -81,7 +82,8 @@ public class AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
-        if (userRepository.countByPhoneAndAnyRoleExceptUser(normalizedPhone, Set.of(UserRole.PLAYER), null) > 0) {
+        if (userRepository.countByPhoneAndIdentityTypeExceptUser(
+                normalizedPhone, UserIdentityType.PLAYER, null) > 0) {
             throw new ConflictException("PHONE_ALREADY_REGISTERED", "That phone number is already registered");
         }
 
@@ -98,7 +100,7 @@ public class AuthService {
         if (requestedReferralCode != null && !requestedReferralCode.isBlank()) {
             referrer = userRepository.findByReferralCodeIgnoreCase(requestedReferralCode)
                     .orElseThrow(() -> new BadRequestException("INVALID_REFERRAL_CODE", "Referral code was not found"));
-            if (!referrer.hasRole(UserRole.PLAYER) || !referrer.isActive()
+            if (!referrer.isPlayerIdentity() || !referrer.isActive()
                     || normalizedPhone.equals(referrer.getNormalizedPhone())) {
                 throw new BadRequestException("INVALID_REFERRAL_CODE", "Referral code must belong to another active player");
             }
@@ -141,7 +143,8 @@ public class AuthService {
     private AuthResponse login(LoginRequest request, boolean replaceActiveSession) {
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
         throttleService.requireAccountAllowed("player", normalizedPhone);
-        var player = userRepository.findByNormalizedPhoneAndRole(normalizedPhone, UserRole.PLAYER);
+        var player = userRepository.findByNormalizedPhoneAndIdentityType(normalizedPhone, UserIdentityType.PLAYER);
+        player = player.filter(User::isPlayerIdentity);
         if (player.isEmpty()) {
             throttleService.recordAccountFailure("player", normalizedPhone);
             throw new org.springframework.security.authentication.BadCredentialsException("Invalid credentials");
@@ -214,7 +217,7 @@ public class AuthService {
     public void changeMyPin(Long userId, ChangePlayerPinRequest request) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ACCOUNT_REQUIRED", "A player account is required to change this PIN");
         }
         throttleService.requireAccountAllowed("player", user.getNormalizedPhone());
@@ -304,7 +307,10 @@ public class AuthService {
                 UserLanguages.resolve(user.getPreferredLanguage()),
                 user.getReferralCode(),
                 user.getPreferredCalendar() == null ? "AUTO" : user.getPreferredCalendar(),
-                user.isAutoMarkCalledNumbers());
+                user.isAutoMarkCalledNumbers(),
+                user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(),
+                user.getIdentityType());
     }
 
     private boolean isDuplicatePhoneConstraint(Throwable failure) {

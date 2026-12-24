@@ -28,6 +28,7 @@ import {
   updatePlayerStatus,
   walletAdjustmentHistory,
 } from "../../api/admin";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -95,20 +96,25 @@ function PlayerActivityCard({
   title: string;
   value: ReactNode;
   description: string;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
   const { t } = useTranslation();
   return (
     <Card sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
       <ButtonBase
         onClick={onClick}
+        disabled={!onClick}
         sx={{
           display: "block",
           height: "100%",
           textAlign: "left",
           width: "100%",
         }}
-        aria-label={t("View {{title}} details", { title: title.toLowerCase() })}
+        aria-label={
+          onClick
+            ? t("View {{title}} details", { title: title.toLowerCase() })
+            : undefined
+        }
       >
         <Box sx={{ p: 2 }}>
           <Typography variant="overline">{title}</Typography>
@@ -129,6 +135,43 @@ export function PlayerDetailPage() {
   const { playerId } = useParams();
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
+  const session = useSession();
+  const canViewWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_VIEW",
+  );
+  const canRequestWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+  );
+  const canApproveWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_APPROVE",
+  );
+  const canRejectWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_REJECT",
+  );
+  const canViewWalletActivity = hasPermission(
+    session?.user,
+    "FINANCE_LEDGER_VIEW",
+  );
+  const canViewDepositActivity = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_VIEW",
+  );
+  const canViewSupportActivity = hasPermission(
+    session?.user,
+    "SUPPORT_TICKET_VIEW",
+  );
+  const canViewTicketActivity = hasPermission(
+    session?.user,
+    "GAME_TICKET_VIEW",
+  );
+  const canViewClaimActivity = hasPermission(
+    session?.user,
+    "GAME_CLAIM_REVIEW",
+  );
   const queryClient = useQueryClient();
   const adjustmentIdempotency = useIdempotencyKey(
     validPlayerId ? `wallet-adjustment-submit:${id}` : undefined,
@@ -159,7 +202,7 @@ export function PlayerDetailPage() {
   const adjustmentHistoryQuery = useQuery({
     queryKey: ["wallet-adjustment-history", id],
     queryFn: () => walletAdjustmentHistory(id),
-    enabled: validPlayerId,
+    enabled: validPlayerId && canViewWalletAdjustments,
   });
   const adjustmentMutation = useMutation({
     mutationFn: async (body: AdjustmentDraft) => {
@@ -360,7 +403,9 @@ export function PlayerDetailPage() {
               });
             }}
             disabled={
-              !player.roles.includes("PLAYER") || adjustmentOutcomeUnknown
+              !canRequestWalletAdjustments ||
+              !player.roles.includes("PLAYER") ||
+              adjustmentOutcomeUnknown
             }
           >
             {t("Adjust wallet")}
@@ -429,32 +474,42 @@ export function PlayerDetailPage() {
           <PlayerActivityCard
             title={t("Wallet transactions")}
             value={player.walletTransactionCount}
-            description={t("View wallet history")}
-            onClick={() => setActivity("wallet")}
+            description={canViewWalletActivity ? t("View wallet history") : ""}
+            onClick={
+              canViewWalletActivity ? () => setActivity("wallet") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Deposits")}
             value={player.depositClaimCount}
-            description={t("View deposit claims")}
-            onClick={() => setActivity("deposits")}
+            description={canViewDepositActivity ? t("View deposit claims") : ""}
+            onClick={
+              canViewDepositActivity ? () => setActivity("deposits") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Support tickets")}
             value={player.supportTicketCount}
-            description={t("View support history")}
-            onClick={() => setActivity("support")}
+            description={canViewSupportActivity ? t("View support history") : ""}
+            onClick={
+              canViewSupportActivity ? () => setActivity("support") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Game tickets")}
             value={player.ticketCount}
-            description={t("View purchased tickets")}
-            onClick={() => setActivity("tickets")}
+            description={canViewTicketActivity ? t("View purchased tickets") : ""}
+            onClick={
+              canViewTicketActivity ? () => setActivity("tickets") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Win claims")}
             value={player.winClaimCount}
-            description={t("View win claim history")}
-            onClick={() => setActivity("wins")}
+            description={canViewClaimActivity ? t("View win claim history") : ""}
+            onClick={
+              canViewClaimActivity ? () => setActivity("wins") : undefined
+            }
           />
         </Box>
       </Box>
@@ -479,8 +534,14 @@ export function PlayerDetailPage() {
                       ? t("No wallet")
                       : formatCurrency(player.walletAvailableBalance, player.walletCurrency)
                   }
-                  description={t("View wallet history")}
-                  onClick={() => setActivity("wallet")}
+                  description={
+                    canViewWalletActivity ? t("View wallet history") : ""
+                  }
+                  onClick={
+                    canViewWalletActivity
+                      ? () => setActivity("wallet")
+                      : undefined
+                  }
                 />
               </Grid>
               <Grid item xs={12} sm={6}>
@@ -491,13 +552,19 @@ export function PlayerDetailPage() {
                       ? t("No wallet")
                       : formatCurrency(player.walletPromotionalBalance, player.walletCurrency)
                   }
-                  description={t("View wallet history")}
-                  onClick={() => setActivity("wallet")}
+                  description={
+                    canViewWalletActivity ? t("View wallet history") : ""
+                  }
+                  onClick={
+                    canViewWalletActivity
+                      ? () => setActivity("wallet")
+                      : undefined
+                  }
                 />
               </Grid>
             </Grid>
           </Grid>
-          <Grid item xs={12} md={7}>
+          {canViewWalletAdjustments ? <Grid item xs={12} md={7}>
             <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={1}>
@@ -569,37 +636,43 @@ export function PlayerDetailPage() {
                             {t("Checker review note:")} {request.reviewNote}
                           </Typography>
                         ) : null}
-                        {request.status === "PENDING" ? (
+                        {request.status === "PENDING" &&
+                        (canApproveWalletAdjustments ||
+                          canRejectWalletAdjustments) ? (
                           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                            <Button
-                              size="small"
-                              disabled={uncertainReviewRequestIds.has(
-                                request.id,
-                              )}
-                              onClick={() => {
-                                adjustmentReviewMutation.reset();
-                                setReviewDecision("approve");
-                                setReviewNote("");
-                                setReviewRequestId(request.id);
-                              }}
-                            >
-                              {t("Approve request")}
-                            </Button>
-                            <Button
-                              size="small"
-                              color="error"
-                              disabled={uncertainReviewRequestIds.has(
-                                request.id,
-                              )}
-                              onClick={() => {
-                                adjustmentReviewMutation.reset();
-                                setReviewDecision("reject");
-                                setReviewNote("");
-                                setReviewRequestId(request.id);
-                              }}
-                            >
-                              {t("Reject request")}
-                            </Button>
+                            {canApproveWalletAdjustments ? (
+                              <Button
+                                size="small"
+                                disabled={uncertainReviewRequestIds.has(
+                                  request.id,
+                                )}
+                                onClick={() => {
+                                  adjustmentReviewMutation.reset();
+                                  setReviewDecision("approve");
+                                  setReviewNote("");
+                                  setReviewRequestId(request.id);
+                                }}
+                              >
+                                {t("Approve request")}
+                              </Button>
+                            ) : null}
+                            {canRejectWalletAdjustments ? (
+                              <Button
+                                size="small"
+                                color="error"
+                                disabled={uncertainReviewRequestIds.has(
+                                  request.id,
+                                )}
+                                onClick={() => {
+                                  adjustmentReviewMutation.reset();
+                                  setReviewDecision("reject");
+                                  setReviewNote("");
+                                  setReviewRequestId(request.id);
+                                }}
+                              >
+                                {t("Reject request")}
+                              </Button>
+                            ) : null}
                           </Stack>
                         ) : null}
                       </Box>
@@ -619,7 +692,7 @@ export function PlayerDetailPage() {
                 </Stack>
               </CardContent>
             </Card>
-          </Grid>
+          </Grid> : null}
         </Grid>
       </Box>
 

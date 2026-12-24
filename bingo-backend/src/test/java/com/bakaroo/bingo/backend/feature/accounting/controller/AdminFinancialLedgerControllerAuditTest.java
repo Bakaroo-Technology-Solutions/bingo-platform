@@ -40,9 +40,14 @@ class AdminFinancialLedgerControllerAuditTest {
     }
 
     @Test
-    void ledgerControllerRequiresAdminRole() {
+    void ledgerControllerRequiresStaffRoleAndExplicitPermission() throws NoSuchMethodException {
         var annotation = AdminFinancialLedgerController.class
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
-        assertEquals("hasRole('ADMIN')", annotation.value());
+        assertEquals("hasAnyRole('ADMIN','SUPPORT')", annotation.value());
+        var journals = AdminFinancialLedgerController.class.getMethod("journals",
+                String.class, String.class, String.class, BingoUserPrincipal.class,
+                org.springframework.data.domain.Pageable.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertEquals("hasAuthority('FINANCE_LEDGER_VIEW')", journals.value());
     }
 }

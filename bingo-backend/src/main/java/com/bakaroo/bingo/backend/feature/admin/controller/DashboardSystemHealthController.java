@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/dashboard/system-health")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('DASHBOARD_SYSTEM_HEALTH_VIEW')")
 public class DashboardSystemHealthController {
     private final DashboardSystemHealthService health;
 

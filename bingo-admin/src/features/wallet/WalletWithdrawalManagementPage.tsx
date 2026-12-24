@@ -1,7 +1,7 @@
 import { Tab, Tabs } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { WalletWithdrawalPolicyPage } from "./WalletWithdrawalPolicyPage";
 import { WalletWithdrawalsPage } from "./WalletWithdrawalsPage";
 
@@ -12,10 +12,11 @@ export function WalletWithdrawalManagementPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const isAdmin = Boolean(useSession()?.user.roles.includes("ADMIN"));
+  const session = useSession();
+  const canManagePolicy = hasPermission(session?.user, "FINANCE_WITHDRAWAL_POLICY_MANAGE");
   const selectedTab =
-    isAdmin && location.pathname === withdrawalPolicyPath ? "policy" : "requests";
-  const tabs = isAdmin ? (
+    canManagePolicy && location.pathname === withdrawalPolicyPath ? "policy" : "requests";
+  const tabs = canManagePolicy ? (
     <Tabs
       value={selectedTab}
       onChange={(_, value: string) =>

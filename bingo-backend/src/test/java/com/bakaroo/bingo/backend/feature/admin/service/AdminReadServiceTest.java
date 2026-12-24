@@ -39,6 +39,7 @@ import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketReposit
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaim;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
@@ -159,7 +160,7 @@ class AdminReadServiceTest {
     @Test
     void dashboardMetricsAndPlayerLookupsAreProjected() {
         when(walletRepository.sumPlayerBalanceByCurrency("ETB")).thenReturn(new BigDecimal("50.00"));
-        when(userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE)).thenReturn(1L);
+        when(userRepository.countByIdentityTypeAndStatus(UserIdentityType.PLAYER, AccountStatus.ACTIVE)).thenReturn(1L);
         when(supportTicketRepository.countByStatusIn(List.of(
                 SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS))).thenReturn(1L);
         when(depositClaimRepository.countByStatus(DepositClaimStatus.PENDING)).thenReturn(2L);
@@ -170,7 +171,9 @@ class AdminReadServiceTest {
         when(gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
                 List.of(GameSessionState.STARTED, GameSessionState.DRAWING))).thenReturn(1L);
 
-        var metrics = service.dashboardMetrics(true);
+        var metrics = service.dashboardMetrics(Set.of(
+                "FINANCE_LEDGER_VIEW", "FINANCE_DEPOSIT_VIEW", "FINANCE_WITHDRAWAL_VIEW",
+                "GAME_CLAIM_REVIEW", "SUPPORT_TICKET_VIEW"));
         assertThat(metrics.businessTimezone()).isEqualTo("Africa/Addis_Ababa");
         assertThat(metrics.activePlayers()).isEqualTo(1L);
         assertThat(metrics.pendingDepositReviews()).isEqualTo(2L);
@@ -184,15 +187,15 @@ class AdminReadServiceTest {
         verify(supportTicketRepository, never()).findAll();
         verify(winClaimRepository, never()).findAll();
         org.mockito.Mockito.clearInvocations(walletRepository);
-        assertThat(service.dashboardMetrics(false).playerWalletBalanceTotal()).isNull();
+        assertThat(service.dashboardMetrics(Set.of()).playerWalletBalanceTotal()).isNull();
         verifyNoInteractions(walletRepository);
 
         Pageable playersPage = PageRequest.of(0, 20);
-        when(userRepository.findAdminUsers(eq(List.of(UserRole.PLAYER)), isNull(), isNull(), eq(playersPage)))
+        when(userRepository.findUsersByIdentityType(eq(UserIdentityType.PLAYER), isNull(), isNull(), eq(playersPage)))
                 .thenReturn(new PageImpl<>(List.of(player)));
-        when(userRepository.findAdminUsers(eq(List.of(UserRole.PLAYER)), eq("player"), isNull(), eq(playersPage)))
+        when(userRepository.findUsersByIdentityType(eq(UserIdentityType.PLAYER), eq("player"), isNull(), eq(playersPage)))
                 .thenReturn(new PageImpl<>(List.of(player)));
-        when(userRepository.findAdminUsers(eq(List.of(UserRole.PLAYER)), isNull(), eq(AccountStatus.ACTIVE),
+        when(userRepository.findUsersByIdentityType(eq(UserIdentityType.PLAYER), isNull(), eq(AccountStatus.ACTIVE),
                 eq(playersPage)))
                 .thenReturn(new PageImpl<>(List.of(player)));
         when(walletTransactionRepository.countByOwnerId(player.getId())).thenReturn(15L);

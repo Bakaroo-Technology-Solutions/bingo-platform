@@ -11,6 +11,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -20,6 +22,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 
 @Entity
 @Table(name = "users", uniqueConstraints = {
@@ -119,11 +124,21 @@ public class User {
     @Column(name = "status", nullable = false, length = 20)
     private AccountStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "identity_type", nullable = false, length = 20)
+    private UserIdentityType identityType = UserIdentityType.MIGRATION_HOLD;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private Set<UserRole> roles = new LinkedHashSet<>();
+
+    @ManyToMany(fetch = FetchType.EAGER)
+    @JoinTable(name = "user_staff_roles",
+            joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "role_key"))
+    private Set<StaffRole> staffRoles = new LinkedHashSet<>();
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -145,11 +160,22 @@ public class User {
 
     public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
             Set<UserRole> roles, Instant now) {
+        UserIdentityType identityType = roles.contains(UserRole.PLAYER)
+                ? (roles.stream().anyMatch(role -> role != UserRole.PLAYER)
+                        ? UserIdentityType.MIGRATION_HOLD
+                        : UserIdentityType.PLAYER)
+                : UserIdentityType.STAFF;
+        return create(normalizedPhone, displayName, passwordHash, status, identityType, roles, now);
+    }
+
+    public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
+            UserIdentityType identityType, Set<UserRole> roles, Instant now) {
         User user = new User();
         user.normalizedPhone = normalizedPhone;
         user.displayName = displayName;
         user.passwordHash = passwordHash;
         user.status = status;
+        user.identityType = identityType;
         user.roles = new LinkedHashSet<>(roles);
         user.createdAt = now;
         user.updatedAt = now;
@@ -390,6 +416,22 @@ public class User {
         return status;
     }
 
+    public UserIdentityType getIdentityType() {
+        return identityType;
+    }
+
+    public boolean isPlayerIdentity() {
+        return identityType == UserIdentityType.PLAYER;
+    }
+
+    public boolean isStaffIdentity() {
+        return identityType == UserIdentityType.STAFF;
+    }
+
+    public void setIdentityType(UserIdentityType identityType) {
+        this.identityType = identityType;
+    }
+
     public void setStatus(AccountStatus status) {
         this.status = status;
     }
@@ -400,6 +442,37 @@ public class User {
 
     public void setRoles(Set<UserRole> roles) {
         this.roles = roles;
+    }
+
+    public Set<StaffRole> getStaffRoles() {
+        return staffRoles;
+    }
+
+    public Set<String> getStaffRoleKeys() {
+        return staffRoles.stream().map(StaffRole::getRoleKey).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public Set<String> getEffectiveStaffPermissions() {
+        return staffRoles.stream()
+                .filter(StaffRole::isActive)
+                .flatMap(role -> role.getPermissions().stream())
+                .map(StaffPermission::name)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    public boolean hasStaffPermission(StaffPermission permission) {
+        return isStaffIdentity() && getEffectiveStaffPermissions().contains(permission.name());
+    }
+
+    public void replaceStaffRoles(Set<StaffRole> staffRoles) {
+        Set<String> currentKeys = getStaffRoleKeys();
+        Set<String> requestedKeys = staffRoles.stream()
+                .map(StaffRole::getRoleKey)
+                .collect(Collectors.toUnmodifiableSet());
+        if (!currentKeys.equals(requestedKeys)) {
+            this.staffRoles = new LinkedHashSet<>(staffRoles);
+            revokeSecurityTokens();
+        }
     }
 
     public Instant getCreatedAt() {

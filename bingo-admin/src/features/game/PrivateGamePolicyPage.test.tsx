@@ -15,7 +15,11 @@ vi.mock("../../api/admin", () => ({
   deactivatePrivateGamePolicy: vi.fn(),
   privateGamePolicyHistory: vi.fn(),
 }));
-vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: { id: 7, roles: ["ADMIN"], effectivePermissions: ["GAME_POLICY_MANAGE"] } }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
+}));
 
 const historyMock = vi.mocked(privateGamePolicyHistory);
 const createMock = vi.mocked(createPrivateGamePolicy);

@@ -59,6 +59,7 @@ function writeSessionWithRoles(roles: string[]) {
       displayName: "Review Admin",
       phoneNumber: "251911000005",
       roles,
+      identityType: "STAFF",
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -99,7 +100,8 @@ describe("DepositsPage", () => {
     render(<DepositsPage />, { wrapper: createWrapper });
 
     const row = await screen.findByTestId("deposit-row-32");
-    expect(within(row).getByText("TXN-8842")).toBeInTheDocument();
+    expect(within(row).getByText("****8842")).toBeInTheDocument();
+    expect(within(row).queryByText("TXN-8842")).not.toBeInTheDocument();
     expect(within(row).getByText("Player Name")).toBeInTheDocument();
     expect(within(row).getByText("+251911000014")).toBeInTheDocument();
     const reviewButton = within(row).getByRole("button", { name: "Review deposit #32" });
@@ -113,7 +115,7 @@ describe("DepositsPage", () => {
     expect(depositsMock).toHaveBeenCalledWith(0, 20, undefined, undefined);
   });
 
-  it("masks payment references for support users", async () => {
+  it("masks payment references regardless of legacy staff role", async () => {
     writeSessionWithRoles(["SUPPORT"]);
     render(<DepositsPage />, { wrapper: createWrapper });
 

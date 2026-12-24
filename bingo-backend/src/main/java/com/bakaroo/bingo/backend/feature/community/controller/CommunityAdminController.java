@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/admin/community")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class CommunityAdminController {
   private final PrivateGameService games;
   private final PlayerProgressService progress;
@@ -23,16 +23,19 @@ public class CommunityAdminController {
   }
 
   @GetMapping("/summary")
+  @PreAuthorize("hasAuthority('PLAYER_COMMUNITY_MODERATE')")
   public CommunitySummary summary() {
     return progress.summary();
   }
 
   @GetMapping("/private-games")
+  @PreAuthorize("hasAuthority('PLAYER_COMMUNITY_MODERATE')")
   public List<PrivateGame> rooms() {
     return games.adminGames();
   }
 
   @PostMapping("/private-games/{id}/disable")
+  @PreAuthorize("hasAuthority('PLAYER_COMMUNITY_MODERATE')")
   public void disable(
       @PathVariable Long id,
       @AuthenticationPrincipal BingoUserPrincipal p,

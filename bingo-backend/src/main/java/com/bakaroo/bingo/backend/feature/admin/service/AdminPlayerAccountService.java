@@ -4,12 +4,11 @@ import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.admin.dto.PlayerStatusResponse;
 import com.bakaroo.bingo.backend.feature.admin.dto.PlayerStatusUpdateRequest;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationDeviceTokenService;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +33,7 @@ public class AdminPlayerAccountService {
     @Transactional
     public PlayerStatusResponse updatePlayerStatus(Long playerId, PlayerStatusUpdateRequest request) {
         User player = userRepository.findById(playerId)
-                .filter(user -> user.getRoles().equals(Set.of(UserRole.PLAYER)))
+                .filter(user -> user.getIdentityType() == UserIdentityType.PLAYER)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
         var previous = player.getStatus();
         if (previous == request.status()) return new PlayerStatusResponse(player.getId(), previous, player.getUpdatedAt());

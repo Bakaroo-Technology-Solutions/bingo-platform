@@ -10,6 +10,8 @@ const { useSessionMock } = vi.hoisted(() => ({
 
 vi.mock("../../api/session", () => ({
   useSession: () => useSessionMock(),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
 }));
 
 vi.mock("./WalletWithdrawalPolicyPage", () => ({
@@ -57,7 +59,7 @@ describe("WalletWithdrawalManagementPage", () => {
   });
 
   it("switches between withdrawal requests and policy for admins", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"] } });
+    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
     renderPage("/wallet/withdrawals");
 
     expect(screen.getByRole("tab", { name: "nav.withdrawals" })).toHaveAttribute(
@@ -76,7 +78,7 @@ describe("WalletWithdrawalManagementPage", () => {
   });
 
   it("opens the policy tab through its existing URL", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"] } });
+    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"], effectivePermissions: ["FINANCE_WITHDRAWAL_POLICY_MANAGE"] } });
     renderPage("/wallet/withdrawal-policy");
 
     expect(screen.getByRole("tab", { name: "nav.withdrawalPolicy" })).toHaveAttribute(

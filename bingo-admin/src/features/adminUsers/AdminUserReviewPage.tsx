@@ -4,8 +4,11 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Divider,
+  FormControlLabel,
+  FormGroup,
   MenuItem,
   Stack,
   TextField,
@@ -17,8 +20,11 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   adminUserDetail,
+  assignAdminUserStaffRoles,
   resendAdminUserActivation,
   resetAdminUserPassword,
+  staffPermissions,
+  staffRoles,
   updateAdminUser,
   type AdminUserUpdateRequest,
   type UserSummaryResponse,
@@ -28,8 +34,8 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
-import { translateAdminRole, translateAdminStatus } from "../../i18n";
-import { useSession } from "../../api/session";
+import { translateAdminStatus } from "../../i18n";
+import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
@@ -85,6 +91,8 @@ export function AdminUserReviewPage() {
   const [resendError, setResendError] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [activitySuccess, setActivitySuccess] = useState<string | null>(null);
+  const [selectedStaffRoles, setSelectedStaffRoles] = useState<string[]>([]);
+  const [staffRoleReason, setStaffRoleReason] = useState("");
   const userQuery = useQuery({
     queryKey: ["admin-user", userId],
     queryFn: () => adminUserDetail(userId),
@@ -102,6 +110,37 @@ export function AdminUserReviewPage() {
         currentUser.passwordResetEmailStatus === "SENDING"
         ? 1000
         : false;
+    },
+  });
+  const canManageStaffRoles = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN");
+  const staffRolesQuery = useQuery({
+    queryKey: ["staff-roles"],
+    queryFn: staffRoles,
+    enabled: canManageStaffRoles && Boolean(userQuery.data),
+  });
+  const staffPermissionsQuery = useQuery({
+    queryKey: ["staff-permissions"],
+    queryFn: staffPermissions,
+    enabled: canManageStaffRoles && Boolean(userQuery.data),
+  });
+  useEffect(() => {
+    if (!userQuery.data) return;
+    setSelectedStaffRoles(userQuery.data.staffRoles ?? []);
+    setStaffRoleReason("");
+  }, [userQuery.data]);
+  const staffRoleAssignmentMutation = useMutation({
+    mutationFn: () =>
+      assignAdminUserStaffRoles(userId, {
+        roleKeys: selectedStaffRoles,
+        expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
+        reason: staffRoleReason.trim(),
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
+      ]);
+      setStaffRoleReason("");
     },
   });
   useEffect(() => {
@@ -254,7 +293,6 @@ export function AdminUserReviewPage() {
       email: user.email,
       phoneNumber: form.phoneNumber || null,
       status: form.status,
-      roles: user.roles,
     });
   };
 
@@ -438,13 +476,11 @@ export function AdminUserReviewPage() {
                 <Detail label={t("Email")} value={user.email} />
                 <Box component="div">
                   <Typography component="dt" variant="caption" color="text.secondary">
-                    {t("Roles")}
+                    {t("Identity type")}
                   </Typography>
-                  <Stack component="dd" direction="row" spacing={1} flexWrap="wrap" sx={{ m: 0 }}>
-                    {user.roles.map((role) => (
-                      <Chip key={role} label={translateAdminRole(role, t)} size="small" />
-                    ))}
-                  </Stack>
+                  <Typography component="dd" variant="body2" sx={{ m: 0 }}>
+                    {user.identityType}
+                  </Typography>
                 </Box>
                 <Detail
                   label={t("Last login")}
@@ -486,6 +522,139 @@ export function AdminUserReviewPage() {
                 </Box>
               </Stack>
             </Box>
+          </CardContent>
+        </Card>
+
+        <Card component="section" aria-label={t("Staff roles and permissions")}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Box>
+                <Typography component="h2" variant="h6">
+                  {t("Staff roles and permissions")}
+                </Typography>
+                <Typography color="text.secondary" variant="body2">
+                  {t("Effective permissions are calculated from active staff roles.")}
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={1} flexWrap="wrap">
+                {(user.staffRoles ?? []).length > 0 ? (
+                  (user.staffRoles ?? []).map((roleKey) => (
+                    <Chip key={roleKey} label={staffRolesQuery.data?.find((role) => role.roleKey === roleKey)?.displayName ?? roleKey} size="small" />
+                  ))
+                ) : (
+                  <Typography color="text.secondary" variant="body2">
+                    {t("No staff roles assigned")}
+                  </Typography>
+                )}
+              </Stack>
+              <Box>
+                <Typography component="h3" variant="subtitle2" gutterBottom>
+                  {t("Effective permissions")}
+                </Typography>
+                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                  {(user.effectivePermissions ?? []).length > 0 ? (
+                    (user.effectivePermissions ?? []).map((permissionKey) => {
+                      const permission = staffPermissionsQuery.data?.find((item) => item.key === permissionKey);
+                      return (
+                        <Chip
+                          key={permissionKey}
+                          label={permission ? `${permissionKey} — ${permission.description}` : permissionKey}
+                          color={permission?.sensitive ? "warning" : "default"}
+                          size="small"
+                          variant="outlined"
+                        />
+                      );
+                    })
+                  ) : (
+                    <Typography color="text.secondary" variant="body2">
+                      {t("No effective permissions")}
+                    </Typography>
+                  )}
+                </Stack>
+              </Box>
+              {canManageStaffRoles && isActive && !isEditingOwnAccount &&
+              user.identityType === "STAFF" ? (
+                <Box component="section" aria-label={t("Assign staff roles")}>
+                  <Divider sx={{ my: 1 }} />
+                  <Typography component="h3" variant="subtitle1" gutterBottom>
+                    {t("Assign staff roles")}
+                  </Typography>
+                  {staffRolesQuery.isLoading ? (
+                    <Typography color="text.secondary" variant="body2">
+                      {t("Loading staff roles")}
+                    </Typography>
+                  ) : staffRolesQuery.error ? (
+                    <Alert severity="error">
+                      {t(getUserFacingErrorMessage(staffRolesQuery.error) ?? "Unable to load staff roles")}
+                    </Alert>
+                  ) : (
+                    <>
+                      <FormGroup>
+                        {(staffRolesQuery.data ?? [])
+                          .filter((role) => role.active)
+                          .map((role) => (
+                            <FormControlLabel
+                              key={role.roleKey}
+                              control={
+                                <Checkbox
+                                  checked={selectedStaffRoles.includes(role.roleKey)}
+                                  disabled={staffRoleAssignmentMutation.isPending}
+                                  onChange={(event) =>
+                                    setSelectedStaffRoles((current) =>
+                                      event.target.checked
+                                        ? [...new Set([...current, role.roleKey])]
+                                        : current.filter((key) => key !== role.roleKey),
+                                    )
+                                  }
+                                />
+                              }
+                              label={`${role.displayName} — ${role.description}`}
+                            />
+                          ))}
+                      </FormGroup>
+                      <TextField
+                        label={t("Reason for role assignment")}
+                        value={staffRoleReason}
+                        onChange={(event) => setStaffRoleReason(event.target.value)}
+                        disabled={staffRoleAssignmentMutation.isPending}
+                        required
+                        fullWidth
+                        multiline
+                        minRows={2}
+                        inputProps={{ maxLength: 500 }}
+                      />
+                      {staffRoleAssignmentMutation.error ? (
+                        <Alert severity="error">
+                          {t(
+                            getUserFacingErrorMessage(staffRoleAssignmentMutation.error) ??
+                              "Unable to update staff roles",
+                          )}
+                        </Alert>
+                      ) : null}
+                      {staffRoleAssignmentMutation.isSuccess ? (
+                        <Alert severity="success" role="status">
+                          {t("Staff roles updated. The account's existing tokens were revoked.")}
+                        </Alert>
+                      ) : null}
+                      <Box display="flex" justifyContent="flex-end">
+                        <Button
+                          variant="contained"
+                          disabled={
+                            staffRoleAssignmentMutation.isPending ||
+                            !staffRoleReason.trim() ||
+                            JSON.stringify([...selectedStaffRoles].sort()) ===
+                              JSON.stringify([...(user.staffRoles ?? [])].sort())
+                          }
+                          onClick={() => staffRoleAssignmentMutation.mutate()}
+                        >
+                          {staffRoleAssignmentMutation.isPending ? t("Saving...") : t("Save staff roles")}
+                        </Button>
+                      </Box>
+                    </>
+                  )}
+                </Box>
+              ) : null}
+            </Stack>
           </CardContent>
         </Card>
 

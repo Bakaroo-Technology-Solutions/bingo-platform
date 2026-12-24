@@ -15,7 +15,7 @@ import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategor
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
@@ -348,7 +348,7 @@ public class WalletService {
             BingoUserPrincipal principal,
             DepositReviewRequest request,
             String idempotencyKey) {
-        requireAdmin(principal);
+        principal.requirePermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE.name());
         throw new ConflictException("DEPOSIT_VERIFICATION_REQUIRED",
                 "An unverified deposit cannot be approved or credited");
     }
@@ -358,7 +358,7 @@ public class WalletService {
             BingoUserPrincipal principal,
             WalletAdjustmentRequest request,
             String idempotencyKey) {
-        requireAdmin(principal);
+        principal.requirePermission(StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST.name());
         throw new ConflictException("WALLET_ADJUSTMENT_MAKER_CHECKER_REQUIRED",
                 "Direct wallet adjustments are disabled; submit a maker-checker request instead");
     }
@@ -375,16 +375,8 @@ public class WalletService {
 
     private User requirePlayer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "This endpoint is available to player accounts only");
-        }
-        return user;
-    }
-
-    private User requireAdmin(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin or support accounts only");
         }
         return user;
     }
@@ -528,17 +520,19 @@ public class WalletService {
 
     private User requireFinanceViewer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+        if (!user.isActive() || !user.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VIEW)) {
             throw new ConflictException("DEPOSIT_STAFF_AUTHORIZATION_REQUIRED",
-                    "An active support or administrator account is required");
+                    "An active staff account with deposit-view permission is required");
         }
         return user;
     }
 
     private boolean canVerifyReference(User viewer, DepositClaim claim) {
         return viewer.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
-                && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
+                && (claim.getStatus() == DepositClaimStatus.PENDING
+                                && viewer.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VERIFY)
+                        || claim.getStatus() == DepositClaimStatus.REJECTED
+                                && viewer.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE));
     }
 
     private String maskReference(String reference) {

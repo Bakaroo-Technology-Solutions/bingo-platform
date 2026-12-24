@@ -21,6 +21,9 @@ const resendAdminUserActivationMock = vi.fn();
 const resetAdminUserPasswordMock = vi.fn();
 const createAdminUserMock = vi.fn();
 const updateAdminUserMock = vi.fn();
+const staffRolesMock = vi.fn();
+const staffPermissionsMock = vi.fn();
+const assignAdminUserStaffRolesMock = vi.fn();
 
 vi.mock("../../api/admin", () => ({
   adminUsers: (...args: unknown[]) => adminUsersMock(...args),
@@ -31,6 +34,10 @@ vi.mock("../../api/admin", () => ({
     resetAdminUserPasswordMock(...args),
   createAdminUser: (...args: unknown[]) => createAdminUserMock(...args),
   updateAdminUser: (...args: unknown[]) => updateAdminUserMock(...args),
+  staffRoles: (...args: unknown[]) => staffRolesMock(...args),
+  staffPermissions: (...args: unknown[]) => staffPermissionsMock(...args),
+  assignAdminUserStaffRoles: (...args: unknown[]) =>
+    assignAdminUserStaffRolesMock(...args),
 }));
 
 function createWrapper(initialEntry = "/admin-users") {
@@ -65,6 +72,8 @@ describe("AdminUsersPage", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    staffRolesMock.mockResolvedValue([]);
+    staffPermissionsMock.mockResolvedValue([]);
     await i18n.changeLanguage("en");
   });
 

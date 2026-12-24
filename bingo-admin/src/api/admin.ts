@@ -72,6 +72,8 @@ export interface AdminUserProfile {
   email: string | null;
   phoneNumber: string | null;
   roles: string[];
+  staffRoles?: string[];
+  effectivePermissions?: string[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -413,15 +415,15 @@ export interface AdminDashboardMetricsResponse {
   generatedAt: string;
   businessTimezone: string;
   activePlayers: number;
-  openDepositReviews: number;
-  pendingDepositReviews: number;
-  depositsAwaitingConfirmation: number;
-  openWinClaims: number;
+  openDepositReviews: number | null;
+  pendingDepositReviews: number | null;
+  depositsAwaitingConfirmation: number | null;
+  openWinClaims: number | null;
   activeSessions: number;
   playerWalletBalanceTotal: number | string | null;
-  pendingWithdrawals: number;
-  withdrawalsAwaitingConfirmation: number;
-  supportTicketsNeedingResponse: number;
+  pendingWithdrawals: number | null;
+  withdrawalsAwaitingConfirmation: number | null;
+  supportTicketsNeedingResponse: number | null;
 }
 
 export interface DailyTrendPoint {
@@ -749,7 +751,10 @@ export interface UserSummaryResponse {
   displayName: string;
   email: string;
   phoneNumber: string | null;
-  roles: string[];
+  identityType: "STAFF" | "PLAYER" | "MIGRATION_HOLD";
+  staffRoles: string[];
+  effectivePermissions: string[];
+  securityTokenVersion: number;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -768,7 +773,6 @@ export interface AdminUserCreateRequest {
   email: string;
   phoneNumber: string | null;
   status: string;
-  roles: string[];
 }
 
 export interface AdminUserUpdateRequest {
@@ -776,7 +780,6 @@ export interface AdminUserUpdateRequest {
   email: string;
   phoneNumber: string | null;
   status: string;
-  roles: string[];
 }
 
 export interface SupportMessageResponse {
@@ -811,7 +814,7 @@ export interface SupportTicketSummaryResponse {
 export interface SupportAssigneeResponse {
   userId: number;
   displayName: string;
-  roles: string[];
+  staffRoles: string[];
 }
 
 export interface SupportTicketResponse {
@@ -2998,6 +3001,78 @@ export async function adminUsers(page = 0, size = 20, search = "", status = "") 
 
 export async function adminUserDetail(userId: number) {
   const { data } = await http.get<UserSummaryResponse>(`/api/v1/admin/users/${userId}`);
+  return data;
+}
+
+export interface StaffRoleResponse {
+  roleKey: string;
+  displayName: string;
+  description: string;
+  systemProtected: boolean;
+  active: boolean;
+  version: number;
+  permissions: string[];
+}
+
+export interface StaffPermissionResponse {
+  key: string;
+  domain: string;
+  description: string;
+  sensitive: boolean;
+}
+
+export async function staffRoles() {
+  const { data } = await http.get<StaffRoleResponse[]>("/api/v1/admin/roles");
+  return data;
+}
+
+export async function staffPermissions() {
+  const { data } = await http.get<StaffPermissionResponse[]>("/api/v1/admin/roles/permissions");
+  return data;
+}
+
+export async function createStaffRole(request: {
+  displayName: string;
+  description: string;
+  permissions: string[];
+  reason: string;
+}) {
+  const { data } = await http.post<StaffRoleResponse>("/api/v1/admin/roles", request);
+  return data;
+}
+
+export async function updateStaffRole(
+  roleKey: string,
+  request: {
+    displayName: string;
+    description: string;
+    permissions: string[];
+    expectedVersion: number;
+    reason: string;
+  },
+) {
+  const { data } = await http.put<StaffRoleResponse>(`/api/v1/admin/roles/${encodeURIComponent(roleKey)}`, request);
+  return data;
+}
+
+export async function deactivateStaffRole(roleKey: string, reason: string) {
+  const { data } = await http.delete<StaffRoleResponse>(
+    `/api/v1/admin/roles/${encodeURIComponent(roleKey)}`,
+    { params: { reason } },
+  );
+  return data;
+}
+
+export async function assignAdminUserStaffRoles(
+  userId: number,
+  request: { roleKeys: string[]; expectedSecurityTokenVersion: number; reason: string },
+) {
+  const { data } = await http.put<{
+    userId: number;
+    staffRoles: string[];
+    effectivePermissions: string[];
+    securityTokenVersion: number;
+  }>(`/api/v1/admin/roles/users/${userId}`, request);
   return data;
 }
 

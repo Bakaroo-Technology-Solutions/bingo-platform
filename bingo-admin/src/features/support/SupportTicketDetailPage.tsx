@@ -26,6 +26,7 @@ import {
   updateSupportTicketStatus,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   ListRefreshButton,
@@ -46,6 +47,9 @@ const statusOptions = [
 export function SupportTicketDetailPage() {
   const location = useLocation();
   const { t } = useTranslation();
+  const authSession = useSession();
+  const canRespond = hasPermission(authSession?.user, "SUPPORT_TICKET_RESPOND");
+  const canResolve = hasPermission(authSession?.user, "SUPPORT_TICKET_RESOLVE");
   const { ticketId } = useParams();
   const id = Number(ticketId);
   const queryClient = useQueryClient();
@@ -279,7 +283,7 @@ export function SupportTicketDetailPage() {
 
         <Grid item xs={12} lg={7}>
           <Stack spacing={2}>
-            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+            {canRespond ? <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={2}>
                   <Typography variant="h6">{t("Assignment")}</Typography>
@@ -309,9 +313,9 @@ export function SupportTicketDetailPage() {
                   </Button>
                 </Stack>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+            {canRespond || canResolve ? <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={2}>
                   <Typography variant="h6">{t("Status update")}</Typography>
@@ -362,9 +366,9 @@ export function SupportTicketDetailPage() {
                   </Button>
                 </Stack>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+            {canRespond ? <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={2}>
                   <Typography variant="h6">{t("Public reply")}</Typography>
@@ -386,9 +390,9 @@ export function SupportTicketDetailPage() {
                   </Button>
                 </Stack>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+            {canRespond ? <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={2}>
                   <Typography variant="h6">{t("Internal note")}</Typography>
@@ -410,7 +414,7 @@ export function SupportTicketDetailPage() {
                   </Button>
                 </Stack>
               </CardContent>
-            </Card>
+            </Card> : null}
           </Stack>
         </Grid>
       </Grid>

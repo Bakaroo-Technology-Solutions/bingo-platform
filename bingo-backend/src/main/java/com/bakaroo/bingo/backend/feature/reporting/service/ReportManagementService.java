@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
@@ -341,11 +343,21 @@ public class ReportManagementService {
     }
 
     private Authentication currentOwnerAuthentication(long owner) {
-        List<String> roles = jdbc.query("select r.role from users u join user_roles r on r.user_id=u.id " +
-                "where u.id=? and u.status='ACTIVE'", (rs,n) -> rs.getString(1), owner);
-        if (!roles.contains("ADMIN")) throw new IllegalStateException("Schedule owner is no longer an active administrator");
-        var authorities = roles.stream().map(role -> new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_"+role)).toList();
-        return new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("scheduled-report-owner", "N/A", authorities);
+        List<String> permissions = jdbc.query("""
+                select distinct permission.permission_key
+                from users userAccount
+                join user_staff_roles assignedRole on assignedRole.user_id = userAccount.id
+                join staff_roles staffRole on staffRole.role_key = assignedRole.role_key and staffRole.active = true
+                join staff_role_permissions permission on permission.role_key = staffRole.role_key
+                where userAccount.id = ? and userAccount.status = 'ACTIVE' and userAccount.identity_type = 'STAFF'
+                """, (rs, n) -> rs.getString(1), owner);
+        if (permissions.isEmpty()) {
+            throw new IllegalStateException("Scheduled report owner no longer has an active staff role.");
+        }
+        var authorities = new java.util.ArrayList<SimpleGrantedAuthority>();
+        authorities.add(new SimpleGrantedAuthority("STAFF_IDENTITY"));
+        permissions.stream().map(SimpleGrantedAuthority::new).forEach(authorities::add);
+        return new UsernamePasswordAuthenticationToken("scheduled-report-owner", "N/A", authorities);
     }
 
     private void validateSchedule(ScheduledReportRequest r, Authentication auth) {
@@ -400,7 +412,7 @@ public class ReportManagementService {
     }
     private ReportDefinition withColumns(ReportDefinition d,List<String> selected) {
         java.util.Set<String> keys=java.util.Set.copyOf(selected);
-        return new ReportDefinition(d.id(),d.name(),d.description(),d.category(),d.columns().stream().filter(c->keys.contains(c.key())).toList(),d.filters(),d.supportedDateFields(),d.summaryMetrics(),d.visualizations(),d.sortableColumns(),d.groupableColumns(),d.exportFormats(),d.requiredRoles(),d.sensitiveFields(),d.drillDownTemplate(),d.legacyEndpoint(),d.executable(),d.maximumPeriodDays(),d.maximumPageSize(),d.timeout());
+        return new ReportDefinition(d.id(),d.name(),d.description(),d.category(),d.columns().stream().filter(c->keys.contains(c.key())).toList(),d.filters(),d.supportedDateFields(),d.summaryMetrics(),d.visualizations(),d.sortableColumns(),d.groupableColumns(),d.exportFormats(),d.requiredPermissions(),d.sensitiveFields(),d.drillDownTemplate(),d.legacyEndpoint(),d.executable(),d.maximumPeriodDays(),d.maximumPageSize(),d.timeout());
     }
     private static NotFoundException notFound() { return new NotFoundException("REPORT_CONFIGURATION_NOT_FOUND","Report configuration was not found"); }
     private Map<String,Object> rowMap(ResultSet rs) throws SQLException { java.util.LinkedHashMap<String,Object> m=new java.util.LinkedHashMap<>(); for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i)); return m; }

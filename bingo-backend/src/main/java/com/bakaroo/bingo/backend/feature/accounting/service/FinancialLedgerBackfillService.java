@@ -14,7 +14,7 @@ import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -92,7 +92,7 @@ public class FinancialLedgerBackfillService {
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') and hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
     public FinancialLedgerBackfillPlanResponse approvePlan(String planId, User approver, String evidenceReference) {
         requireAuthorizedFinanceUser(approver);
         BackfillPlan plan = readPlanForUpdate(planId);
@@ -124,7 +124,7 @@ public class FinancialLedgerBackfillService {
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') and hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
     public FinancialLedgerBackfillPlanResponse applyApprovedPlan(String planId, User executor) {
         if (!backfillEnabled) {
             throw new ConflictException("LEDGER_BACKFILL_DISABLED",
@@ -188,7 +188,8 @@ public class FinancialLedgerBackfillService {
     }
 
     private void requireAuthorizedFinanceUser(User user) {
-        if (user == null || !user.isActive() || !user.hasRole(UserRole.ADMIN) || !user.hasRole(UserRole.LEDGER_APPLY)) {
+        if (user == null || !user.isActive()
+                || !user.hasStaffPermission(StaffPermission.FINANCE_LEDGER_BACKFILL_APPLY)) {
             throw new ConflictException("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED",
                     "An active administrator with the ledger backfill finance permission is required");
         }

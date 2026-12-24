@@ -3,7 +3,7 @@ import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { deleteReportConfiguration, deleteScheduledReport, downloadScheduledReport, duplicateReportConfiguration, executeSavedReport, runScheduledReport, saveReportConfiguration, saveScheduledReport, savedReportConfigurations, scheduledReportConfigurations, scheduledReportHistory, setScheduledReportEnabled, type ReportDefinition, type ReportExecutionRequest, type SavedReportConfiguration, type ScheduledReportConfiguration } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
 
@@ -16,7 +16,7 @@ export function ReportManagementPanel({reports,selected,request,visibleColumns,v
   const [searchParams,setSearchParams]=useSearchParams();
   const [savedName,setSavedName]=useState("");const [scheduleName,setScheduleName]=useState("");const [format,setFormat]=useState("CSV");const [scheduleReportId,setScheduleReportId]=useState("");const [editingSchedule,setEditingSchedule]=useState<ScheduledReportConfiguration|null>(null);
   const [frequency,setFrequency]=useState("DAILY");const [localTime,setLocalTime]=useState("06:00");const [period,setPeriod]=useState("PREVIOUS_DAY");const [timezone,setTimezone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC");const [editing,setEditing]=useState<SavedReportConfiguration|null>(null);const [editName,setEditName]=useState("");const [notice,setNotice]=useState("");
-  const isAdmin=session?.user.roles.includes("ADMIN")===true;
+  const canManageReports=hasPermission(session?.user,"REPORT_SCHEDULE_MANAGE");
   const resolvedScheduleReportId=scheduleReportId||selected?.id||"";
   const scheduleDefinition=reports.find(report=>report.id===resolvedScheduleReportId);
   const scheduleRequest=editingSchedule?.reportId===resolvedScheduleReportId?editingSchedule.configuration:
@@ -27,9 +27,9 @@ export function ReportManagementPanel({reports,selected,request,visibleColumns,v
   const routeScheduleId=searchParams.get("schedule")??"";
   const [focusSchedule,setFocusSchedule]=useState(routeScheduleId);
   useEffect(()=>{if(routeScheduleId&&routeScheduleId!==focusSchedule)setFocusSchedule(routeScheduleId);},[routeScheduleId,focusSchedule]);
-  const saved=useQuery({queryKey:["saved-report-configurations"],queryFn:savedReportConfigurations,enabled:isAdmin});
-  const schedules=useQuery({queryKey:["scheduled-report-configurations"],queryFn:scheduledReportConfigurations,enabled:isAdmin});
-  const history=useQuery({queryKey:["scheduled-report-history",focusSchedule],queryFn:()=>scheduledReportHistory(focusSchedule),enabled:isAdmin&&Boolean(focusSchedule)});
+  const saved=useQuery({queryKey:["saved-report-configurations"],queryFn:savedReportConfigurations,enabled:canManageReports});
+  const schedules=useQuery({queryKey:["scheduled-report-configurations"],queryFn:scheduledReportConfigurations,enabled:canManageReports});
+  const history=useQuery({queryKey:["scheduled-report-history",focusSchedule],queryFn:()=>scheduledReportHistory(focusSchedule),enabled:canManageReports&&Boolean(focusSchedule)});
   const refresh=()=>Promise.all([client.invalidateQueries({queryKey:["saved-report-configurations"]}),client.invalidateQueries({queryKey:["scheduled-report-configurations"]}),client.invalidateQueries({queryKey:["scheduled-report-history"]})]);
   const saveConfig=useMutation({mutationFn:()=>saveReportConfiguration({name:savedName.trim(),reportId:selected!.id,configuration:request!,preferredFormat:format,favorite:false,visibleColumns}),onSuccess:async()=>{setSavedName("");setNotice(t("Saved report configuration created."));await refresh();}});
   const editConfig=useMutation({mutationFn:()=>saveReportConfiguration({...editing!,name:editName.trim()},editing!.id),onSuccess:async()=>{setEditing(null);await refresh();}});
@@ -42,7 +42,7 @@ export function ReportManagementPanel({reports,selected,request,visibleColumns,v
   const toggleSchedule=useMutation({mutationFn:({id,enabled}:{id:string;enabled:boolean})=>setScheduledReportEnabled(id,enabled),onSuccess:refresh});
   const runSchedule=useMutation({mutationFn:runScheduledReport,onSuccess:async({executionId})=>{setNotice(t("Execution queued: {{id}}",{id:executionId}));await refresh();}});
   const download=useMutation({mutationFn:downloadScheduledReport,onSuccess:({blob,filename})=>{const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);}});
-  if(!isAdmin)return null;
+  if(!canManageReports)return null;
   const errors=[saved.error,schedules.error,saveConfig.error,editConfig.error,deleteConfig.error,duplicateConfig.error,executeConfig.error,createSchedule.error,removeSchedule.error,toggleSchedule.error,runSchedule.error,history.error,download.error].filter(Boolean);
   const selectedSupportsFormat=selected?.exportFormats.includes(format)===true;
   const content=<Stack spacing={2.5}>

@@ -33,7 +33,7 @@ import type {
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
@@ -127,7 +127,7 @@ export function GameDrawSettingsPage() {
   const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const canManagePolicy = hasPermission(session?.user, "GAME_POLICY_MANAGE");
   const draftKey = useIdempotencyKey(`game-draw-policy-create-${session?.user.id ?? "unknown"}`);
   const policyQuery = useQuery({
     queryKey: ["game-policies", "draw"],
@@ -310,14 +310,14 @@ export function GameDrawSettingsPage() {
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                   <Button
                     variant="outlined"
-                    disabled={!isAdmin || !canValidate || validation.isPending}
+                    disabled={!canManagePolicy || !canValidate || validation.isPending}
                     onClick={submitValidation}
                   >
                     {validation.isPending ? t("Validating...") : t("Validate policy")}
                   </Button>
                   <Button
                     variant="contained"
-                    disabled={!isAdmin || !validationMatches || !validation.data?.valid || create.isPending}
+                    disabled={!canManagePolicy || !validationMatches || !validation.data?.valid || create.isPending}
                     onClick={() => create.mutate(request)}
                   >
                     {create.isPending ? t("Creating...") : t("Create draft")}
@@ -392,7 +392,7 @@ export function GameDrawSettingsPage() {
                           <ActivatePolicyButton
                             version={version.version}
                             userId={session?.user.id ?? "unknown"}
-                            disabled={!isAdmin
+                            disabled={!canManagePolicy
                               || (activationVersion !== null && activationVersion !== version.version)}
                             onStarted={setActivationVersion}
                             onFinished={versionToFinish => {

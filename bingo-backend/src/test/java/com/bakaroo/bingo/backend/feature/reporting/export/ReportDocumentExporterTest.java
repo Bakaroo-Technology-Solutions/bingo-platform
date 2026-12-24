@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class ReportDocumentExporterTest {
     private final ReportDocumentExporter exporter=new ReportDocumentExporter();
     private final ReportDefinition definition=new ReportDefinition("test","Test report","Safe description", ReportCategory.FINANCE,
-            List.of(new ReportColumnDefinition("amount","Amount",ReportDataType.DECIMAL,null,false,null)),List.of(),Set.of(),List.of(),Set.of(),Set.of(),Set.of(),Set.of("CSV","XLSX","PDF","PRINT"),Set.of("ADMIN"),Set.of(),null,null,true,366,100,Duration.ofSeconds(30));
+            List.of(new ReportColumnDefinition("amount","Amount",ReportDataType.DECIMAL,null,false,null)),List.of(),Set.of(),List.of(),Set.of(),Set.of(),Set.of(),Set.of("CSV","XLSX","PDF","PRINT"),Set.of(),Set.of(),null,null,true,366,100,Duration.ofSeconds(30));
     private final ReportExecutionRequest request=new ReportExecutionRequest(Instant.parse("2026-01-01T00:00:00Z"),Instant.parse("2026-01-02T00:00:00Z"),null,"UTC",Map.of(),0,100,null,null,null);
     private final ReportExecutionResponse response=new ReportExecutionResponse("test",Instant.parse("2026-01-02T00:01:00Z"),"UTC",0,100,1,2,Map.of(),List.of(Map.of("amount",new java.math.BigDecimal("12345678901234567890.12"))));
 

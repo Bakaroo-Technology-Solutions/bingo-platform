@@ -3,10 +3,13 @@ package com.bakaroo.bingo.backend.feature.user.repository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
+import java.util.List;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Lock;
@@ -63,6 +66,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("select distinct u from User u join u.roles role where u.normalizedPhone = :phone and role = :role")
     Optional<User> findByNormalizedPhoneAndRole(@Param("phone") String normalizedPhone, @Param("role") UserRole role);
+
+    Optional<User> findByNormalizedPhoneAndIdentityType(String normalizedPhone, UserIdentityType identityType);
 
     @Query("select count(distinct u) from User u join u.roles role "
             + "where u.normalizedPhone = :phone and role in :roles and (:excludeUserId is null or u.id <> :excludeUserId)")
@@ -152,6 +157,53 @@ public interface UserRepository extends JpaRepository<User, Long> {
                         @Param("search") String search,
                         @Param("status") AccountStatus status,
                         Pageable pageable);
+
+        @Query(value = """
+                select u from User u
+                where u.identityType = :identityType
+                    and (:status is null or u.status = :status)
+                    and (:search is null or :search = ''
+                        or lower(u.displayName) like concat('%', :search, '%')
+                        or lower(u.email) like concat('%', :search, '%')
+                        or lower(u.normalizedPhone) like concat('%', :search, '%'))
+                """,
+                countQuery = """
+                select count(u) from User u
+                where u.identityType = :identityType
+                    and (:status is null or u.status = :status)
+                    and (:search is null or :search = ''
+                        or lower(u.displayName) like concat('%', :search, '%')
+                        or lower(u.email) like concat('%', :search, '%')
+                        or lower(u.normalizedPhone) like concat('%', :search, '%'))
+                """)
+        Page<User> findUsersByIdentityType(
+                @Param("identityType") UserIdentityType identityType,
+                @Param("search") String search,
+                @Param("status") AccountStatus status,
+                Pageable pageable);
+
+            @Query("select count(u) from User u where u.identityType = :identityType and u.status = :status")
+            long countByIdentityTypeAndStatus(
+                    @Param("identityType") UserIdentityType identityType,
+                    @Param("status") AccountStatus status);
+
+            @Query("""
+                    select distinct u from User u
+                    join u.staffRoles role join role.permissions permission
+                    where u.identityType = :identityType and u.status = :status
+                        and role.active = true and permission = :permission
+                    """)
+            List<User> findActiveStaffWithPermission(
+                    @Param("identityType") UserIdentityType identityType,
+                    @Param("status") AccountStatus status,
+                    @Param("permission") StaffPermission permission);
+
+        @Query("select count(u) from User u where u.normalizedPhone = :phone "
+                + "and u.identityType = :identityType and (:excludeUserId is null or u.id <> :excludeUserId)")
+        long countByPhoneAndIdentityTypeExceptUser(
+                @Param("phone") String normalizedPhone,
+                @Param("identityType") UserIdentityType identityType,
+                @Param("excludeUserId") Long excludeUserId);
 
     boolean existsByEmail(String email);
 }

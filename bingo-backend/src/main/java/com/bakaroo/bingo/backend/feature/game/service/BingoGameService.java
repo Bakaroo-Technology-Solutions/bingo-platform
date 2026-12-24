@@ -438,14 +438,14 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public GameSessionResponse getSession(Long sessionId) {
         GameSession session = requireSession(sessionId);
         return toSessionResponse(session);
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public List<SessionWinnerResponse> getSessionWinners(Long sessionId) {
         GameSession session = requireSession(sessionId);
         if (session.getState() != GameSessionState.CLOSED && session.getState() != GameSessionState.SETTLED) {
@@ -493,7 +493,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public TicketResponse getAdminTicket(Long ticketId) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Ticket not found"));
@@ -501,7 +501,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public WinClaimResponse getAdminWinClaim(Long claimId) {
         WinClaim claim = winClaimRepository.findById(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
@@ -525,14 +525,14 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public Page<TicketResponse> getAdminPlayerTickets(Long playerId, Pageable pageable) {
         return ticketRepository.findByOwnerIdOrderByPurchasedAtDesc(playerId, pageable)
                 .map(this::toTicketResponse);
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public Page<SessionTicketLookupResponse> getAdminSessionTickets(Long sessionId, String query, Pageable pageable) {
         if (!gameSessionRepository.existsById(sessionId)) {
             throw new NotFoundException("SESSION_NOT_FOUND", "Session not found");
@@ -565,7 +565,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public Page<WinClaimResponse> getAdminPlayerWinClaims(Long playerId, Pageable pageable) {
         return winClaimRepository.findByClaimantIdOrderByCreatedAtDesc(playerId, pageable)
                 .map(this::toWinClaimResponse);
@@ -615,7 +615,7 @@ public class BingoGameService {
     /** Admin-only entry point used by the Admin API. Scheduler-created sessions bypass this API intentionally. */
     @Transactional
     public BingoRoomResponse createRoomForAdmin(BingoUserPrincipal principal, BingoRoomRequest request) {
-        requireAdmin(principal);
+        requireStaffPermission(principal, "GAME_ROOM_MANAGE");
         return createRoom(request);
     }
 
@@ -657,7 +657,7 @@ public class BingoGameService {
 
     @Transactional
     public BingoRoomResponse updateRoomForAdmin(BingoUserPrincipal principal, Long roomId, BingoRoomRequest request) {
-        requireAdmin(principal);
+        requireStaffPermission(principal, "GAME_ROOM_MANAGE");
         return updateRoom(roomId, request);
     }
 
@@ -738,7 +738,7 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<GameSessionResponse> createSessionForAdmin(BingoUserPrincipal principal, Long roomId,
             GameSessionRequest request, String idempotencyKey) {
-        requireAdmin(principal);
+        requireStaffPermission(principal, "GAME_SESSION_CREATE");
         String path = "/api/v1/admin/rooms/" + roomId + "/sessions";
         String hash = requestHashService.hash("POST", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -873,7 +873,13 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<GameSessionResponse> updateSessionStateForAdmin(BingoUserPrincipal principal, Long sessionId,
             GameSessionStateUpdateRequest request, String idempotencyKey) {
-        requireAdmin(principal);
+        if (principal == null || !principal.isEnabled()) {
+            throw new AccessDeniedException("An active staff account is required");
+        }
+        if (request == null || request.state() == null) {
+            throw new BadRequestException("SESSION_STATE_REQUIRED", "A target session state is required");
+        }
+        requireStaffPermission(principal, sessionStatePermission(request.state()));
         String path = "/api/v1/admin/sessions/" + sessionId + "/state";
         String hash = requestHashService.hash("PUT", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -1032,7 +1038,7 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<GameSessionResponse> updateSessionForAdmin(BingoUserPrincipal principal, Long sessionId,
             GameSessionUpdateRequest request, String idempotencyKey) {
-        requireAdmin(principal);
+        requireStaffPermission(principal, "GAME_SESSION_UPDATE");
         String path = "/api/v1/admin/sessions/" + sessionId;
         String hash = requestHashService.hash("PUT", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -1235,7 +1241,7 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<DrawEventResponse> triggerAutomaticDraw(Long sessionId, BingoUserPrincipal principal,
             String idempotencyKey) {
-        User operator = requireAdmin(principal);
+        User operator = requireStaffPermission(principal, "GAME_SESSION_START");
         String path = "/api/v1/admin/sessions/" + sessionId + "/draws";
         String hash = requestHashService.hash("POST", path, null);
         String operationId = UUID.randomUUID().toString();
@@ -1650,7 +1656,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public Page<WinClaimResponse> getAdminWinClaims(String query, WinClaimStatus status, BingoPatternType pattern,
             Boolean validationPassed, Pageable pageable) {
         String search = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
@@ -1667,7 +1673,7 @@ public class BingoGameService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public List<UnclaimedWinResponse> getAdminUnclaimedWins() {
         return gameSessionRepository.findByStateInOrderByScheduledStartAtAscIdAsc(
                 List.of(GameSessionState.DRAWING, GameSessionState.CLOSED)).stream()
@@ -1746,7 +1752,7 @@ public class BingoGameService {
     @Transactional
     public PrizeEntitlementResponse expireUnclaimedWin(Long ticketId, BingoPatternType pattern,
             BingoUserPrincipal principal, WinClaimReviewRequest request) {
-        User admin = requireAdmin(principal);
+        User admin = requireClaimPermission(principal, "GAME_CLAIM_REJECT");
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new NotFoundException("TICKET_NOT_FOUND", "Ticket not found"));
         GameSession session = gameSessionRepository.findByIdForUpdate(ticket.getSession().getId())
@@ -1808,7 +1814,7 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<PrizeEntitlementResponse> expireUnclaimedWin(Long ticketId, BingoPatternType pattern,
             BingoUserPrincipal principal, WinClaimReviewRequest request, String idempotencyKey) {
-        User admin = requireAdmin(principal);
+        User admin = requireClaimPermission(principal, "GAME_CLAIM_REJECT");
         String path = "/api/v1/admin/unclaimed-wins/" + ticketId + "/" + pattern + "/expire";
         String hash = requestHashService.hash("POST", path, request);
         return idempotencyService.execute(admin.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -1819,7 +1825,8 @@ public class BingoGameService {
     @Transactional
     public WinClaimResponse reviewWinClaim(Long claimId, BingoUserPrincipal principal, WinClaimReviewRequest request,
             boolean approve) {
-        User reviewer = approve ? requireClaimReviewer(principal) : requireAdmin(principal);
+        User reviewer = requireClaimPermission(principal,
+                approve ? "GAME_CLAIM_APPROVE" : "GAME_CLAIM_REJECT");
         Long sessionId = winClaimRepository.findSessionIdById(claimId)
                 .orElseThrow(() -> new NotFoundException("WIN_CLAIM_NOT_FOUND", "Win claim not found"));
         GameSession lockedSession = gameSessionRepository.findByIdForUpdate(sessionId)
@@ -1906,7 +1913,8 @@ public class BingoGameService {
     @Transactional
     public IdempotentResult<WinClaimResponse> reviewWinClaim(Long claimId, BingoUserPrincipal principal,
             WinClaimReviewRequest request, boolean approve, String idempotencyKey) {
-        User reviewer = approve ? requireClaimReviewer(principal) : requireAdmin(principal);
+        User reviewer = requireClaimPermission(principal,
+                approve ? "GAME_CLAIM_APPROVE" : "GAME_CLAIM_REJECT");
         String path = "/api/v1/admin/win-claims/" + claimId + (approve ? "/approve" : "/reject");
         String hash = requestHashService.hash("POST", path, request);
         return idempotencyService.execute(reviewer.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -1917,7 +1925,7 @@ public class BingoGameService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<PrizeEntitlementResponse> recoverHistoricalPrizeCredit(Long entitlementId,
             BingoUserPrincipal principal, PrizeCreditRecoveryRequest request, String idempotencyKey) {
-        User admin = requireAdmin(principal);
+        User admin = requireStaffPermission(principal, "FINANCE_PRIZE_CREDIT_CONTROL");
         String path = "/api/v1/admin/prize-entitlements/" + entitlementId + "/recover-credit";
         String requestHash = requestHashService.hash("POST", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -2261,27 +2269,30 @@ public class BingoGameService {
 
     private User requirePlayer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "This endpoint is available to player accounts only");
         }
         return user;
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
-        if (principal == null || !principal.isEnabled() || !principal.getUser().isActive()
-                || !principal.getUser().hasRole(UserRole.ADMIN)) {
-            throw new AccessDeniedException("An active admin account is required");
+    private User requireClaimPermission(BingoUserPrincipal principal, String permission) {
+        if (principal == null || !principal.isEnabled()) {
+            throw new AccessDeniedException("An active staff account is required");
         }
+        principal.requirePermission(permission);
         return principal.getUser();
     }
 
-    private User requireClaimReviewer(BingoUserPrincipal principal) {
-        if (principal == null || !principal.isEnabled() || !principal.getUser().isActive()
-                || !(principal.getUser().hasRole(UserRole.ADMIN)
-                        || principal.getUser().hasRole(UserRole.SUPPORT))) {
-            throw new AccessDeniedException("An active admin or support account is required");
-        }
-        return principal.getUser();
+    private User requireStaffPermission(BingoUserPrincipal principal, String permission) {
+        return requireClaimPermission(principal, permission);
+    }
+
+    private static String sessionStatePermission(GameSessionState state) {
+        return switch (state) {
+            case STARTED -> "GAME_SESSION_START";
+            case CANCELLED -> "GAME_SESSION_CANCEL";
+            default -> "GAME_SESSION_UPDATE";
+        };
     }
 
     private void creditPrizeToWallet(PrizeEntitlement entitlement) {

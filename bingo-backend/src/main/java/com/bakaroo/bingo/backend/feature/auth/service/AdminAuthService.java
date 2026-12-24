@@ -9,7 +9,6 @@ import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.util.Locale;
 import java.time.Instant;
@@ -48,7 +47,7 @@ public class AdminAuthService {
             User user = userRepository.findByEmail(email)
                     .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
-            if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+            if (!user.isStaffIdentity()) {
                 throw new BadCredentialsException("Invalid credentials");
             }
 
@@ -84,7 +83,7 @@ public class AdminAuthService {
         User user = userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid or expired"));
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -102,7 +101,7 @@ public class AdminAuthService {
         userRepository.findByAccountActivationTokenHash(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid, expired or already used"));
     }
 
@@ -114,7 +113,7 @@ public class AdminAuthService {
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE
                         && candidate.isMustChangePassword()
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Password reset link is invalid or expired"));
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -132,16 +131,16 @@ public class AdminAuthService {
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE
                         && candidate.isMustChangePassword()
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Password reset link is invalid or expired"));
     }
 
     @Transactional
     public void changePassword(BingoUserPrincipal principal, ChangePasswordRequest request) {
         User actor = principal.getUser();
-        if (!actor.isActive() || !(actor.hasRole(UserRole.ADMIN) || actor.hasRole(UserRole.SUPPORT))) {
+        if (!actor.isActive() || !actor.isStaffIdentity()) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "An active admin or support account is required to change this password");
+                    "An active staff account is required to change this password");
         }
         User user = userRepository.findByIdForUpdate(actor.getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
@@ -181,6 +180,7 @@ public class AdminAuthService {
                 user.isMustChangePassword(),
                 UserLanguages.resolve(user.getPreferredLanguage()), user.getReferralCode(),
                 user.getPreferredCalendar() == null ? "AUTO" : user.getPreferredCalendar(),
-                user.isAutoMarkCalledNumbers());
+                user.isAutoMarkCalledNumbers(), user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(), user.getIdentityType());
     }
 }

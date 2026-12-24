@@ -14,7 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/admin/player-app/apk")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminPlayerApkController {
     private final PlayerApkStorageService service;
 
@@ -23,11 +23,13 @@ public class AdminPlayerApkController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ADMIN_APK_MANAGE')")
     public PlayerApkReleaseResponse currentRelease() throws IOException {
         return service.currentRelease();
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('ADMIN_APK_MANAGE')")
     public PlayerApkReleaseResponse upload(@RequestPart("file") MultipartFile file) throws IOException {
         return service.upload(file);
     }

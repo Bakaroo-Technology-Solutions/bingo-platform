@@ -3,7 +3,7 @@ package com.bakaroo.bingo.backend.feature.community.service;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.repository.GameSessionRepository;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,10 +36,11 @@ public class GameAccessService {
     if (!Boolean.TRUE.equals(restricted)) return;
     if (principal != null
         && principal.isEnabled()
-        && (principal.getUser().hasRole(UserRole.ADMIN) || principal.getUser().hasRole(UserRole.SUPPORT))) return;
+        && (principal.getUser().hasStaffPermission(StaffPermission.GAME_ROOM_MANAGE)
+            || principal.getUser().hasStaffPermission(StaffPermission.PLAYER_COMMUNITY_MODERATE))) return;
     if (principal == null
         || !principal.isEnabled()
-        || !principal.getUser().getRoles().contains(UserRole.PLAYER)
+        || !principal.getUser().isPlayerIdentity()
         || !isMember(roomId, principal.getUser().getId())) {
       throw new NotFoundException("ROOM_NOT_FOUND", "Room not found");
     }

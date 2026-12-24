@@ -29,7 +29,7 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("login")).toBeInTheDocument();
   });
 
-  it("renders an access denied state for authenticated users without the right role", () => {
+  it("renders an access denied state for authenticated player identities", () => {
     writeSession({
       accessToken: "token",
       tokenType: "Bearer",
@@ -38,6 +38,7 @@ describe("ProtectedRoute", () => {
         displayName: "Player",
         phoneNumber: "251911000002",
         roles: ["PLAYER"],
+        identityType: "PLAYER",
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -57,7 +58,7 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("Access denied")).toBeInTheDocument();
   });
 
-  it("allows SUPPORT on shared admin pages", () => {
+  it("allows staff with the required permission on shared admin pages", () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -66,6 +67,8 @@ describe("ProtectedRoute", () => {
         displayName: "Support User",
         phoneNumber: "251911000005",
         roles: ["SUPPORT"],
+        identityType: "STAFF",
+        effectivePermissions: ["FINANCE_DEPOSIT_VIEW"],
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -75,7 +78,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/deposits"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} />}>
+          <Route element={<ProtectedRoute requiredPermission="FINANCE_DEPOSIT_VIEW" />}>
             <Route path="/deposits" element={<div>deposits page</div>} />
           </Route>
         </Routes>
@@ -85,7 +88,7 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("deposits page")).toBeInTheDocument();
   });
 
-  it("allows SUPPORT to open the promotional reward grants page", () => {
+  it("allows staff with grant-view permission to open reward grant history", () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -94,6 +97,8 @@ describe("ProtectedRoute", () => {
         displayName: "Support User",
         phoneNumber: "251911000008",
         roles: ["SUPPORT"],
+        identityType: "STAFF",
+        effectivePermissions: ["REWARD_GRANT_VIEW"],
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -103,7 +108,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/wallet/promotional-reward-grants"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} />}>
+          <Route element={<ProtectedRoute requiredPermission="REWARD_GRANT_VIEW" />}>
             <Route path="/wallet/promotional-reward-grants" element={<div>promotional reward grants page</div>} />
           </Route>
         </Routes>
@@ -113,7 +118,7 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("promotional reward grants page")).toBeInTheDocument();
   });
 
-  it("keeps the restricted admin pages inaccessible to SUPPORT", () => {
+  it("denies staff without the page permission", () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -122,6 +127,8 @@ describe("ProtectedRoute", () => {
         displayName: "Support User",
         phoneNumber: "251911000006",
         roles: ["SUPPORT"],
+        identityType: "STAFF",
+        effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -131,7 +138,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/rooms"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+          <Route element={<ProtectedRoute requiredPermission="GAME_ROOM_MANAGE" />}>
             <Route path="/rooms" element={<div>rooms page</div>} />
           </Route>
         </Routes>
@@ -142,7 +149,7 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("rooms page")).not.toBeInTheDocument();
   });
 
-  it("keeps audit logs inaccessible to SUPPORT", () => {
+  it("denies audit logs without the audit permission", () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -151,6 +158,8 @@ describe("ProtectedRoute", () => {
         displayName: "Support User",
         phoneNumber: "251911000007",
         roles: ["SUPPORT"],
+        identityType: "STAFF",
+        effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -160,7 +169,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/audit-logs"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+          <Route element={<ProtectedRoute requiredPermission="ADMIN_AUDIT_VIEW" />}>
             <Route path="/audit-logs" element={<div>audit logs page</div>} />
           </Route>
         </Routes>
@@ -171,7 +180,7 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("audit logs page")).not.toBeInTheDocument();
   });
 
-  it("keeps Payment Gateway routes inaccessible to SUPPORT", () => {
+  it("denies Payment Gateway routes without a gateway permission", () => {
     writeSession({
       accessToken: "support-token",
       tokenType: "Bearer",
@@ -180,6 +189,8 @@ describe("ProtectedRoute", () => {
         displayName: "Support User",
         phoneNumber: "251911000008",
         roles: ["SUPPORT"],
+        identityType: "STAFF",
+        effectivePermissions: ["SUPPORT_TICKET_VIEW"],
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -189,7 +200,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/payment-gateways/settings"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+          <Route element={<ProtectedRoute requiredPermission="GATEWAY_PROVIDER_VIEW" />}>
             <Route path="/payment-gateways/settings" element={<div>gateway settings page</div>} />
           </Route>
         </Routes>
@@ -209,6 +220,7 @@ describe("ProtectedRoute", () => {
         displayName: "Temporary Admin",
         phoneNumber: "251911000003",
         roles: ["ADMIN"],
+        identityType: "STAFF",
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -236,6 +248,7 @@ describe("ProtectedRoute", () => {
       displayName: "Former Admin",
       phoneNumber: "251911000004",
       roles: ["PLAYER"],
+      identityType: "PLAYER",
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -248,6 +261,7 @@ describe("ProtectedRoute", () => {
         displayName: "Former Admin",
         phoneNumber: "251911000004",
         roles: ["ADMIN"],
+        identityType: "STAFF",
         status: "ACTIVE",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -257,7 +271,7 @@ describe("ProtectedRoute", () => {
     render(
       <MemoryRouter initialEntries={["/deposits"]}>
         <Routes>
-          <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} refreshSession />}>
+          <Route element={<ProtectedRoute refreshSession />}>
             <Route path="/deposits" element={<div>admin dashboard</div>} />
           </Route>
         </Routes>

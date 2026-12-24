@@ -22,7 +22,7 @@ class ReportCsvExporterTest {
     void neutralizesFormulaCellsAndQuotesCsvValues() {
         var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.GAMES,
                 List.of(new ReportColumnDefinition("value", "Value", ReportDataType.STRING, null, false, null)),
-                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of("ADMIN"),
+                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of(),
                 Set.of(), null, null, true, 366, 100, Duration.ofSeconds(30));
         HashMap<String, Object> row = new HashMap<>();
         row.put("value", "=1+1,\"attack\"");
@@ -38,7 +38,7 @@ class ReportCsvExporterTest {
     void neutralizesFormulaAfterEmbeddedNewline() {
         var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.GAMES,
                 List.of(new ReportColumnDefinition("value", "Value", ReportDataType.STRING, null, false, null)),
-                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of("ADMIN"),
+                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of(),
                 Set.of(), null, null, true, 366, 100, Duration.ofSeconds(30));
         var response = new ReportExecutionResponse("example", Instant.now(), "UTC", 0, 1, 1, 4,
                 Map.of(), List.of(Map.of("value", "safe\n=1+1")));
@@ -50,7 +50,7 @@ class ReportCsvExporterTest {
     void redactsColumnsMarkedSensitiveInEveryCsvExport() {
         var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.PLAYERS,
                 List.of(new ReportColumnDefinition("playerId", "Player ID", ReportDataType.INTEGER, null, true, null)),
-                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of("ADMIN"),
+                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of(),
                 Set.of("playerId"), null, null, true, 366, 100, Duration.ofSeconds(30));
         var response = new ReportExecutionResponse("example", Instant.now(), "UTC", 0, 1, 1, 4,
                 Map.of(), List.of(Map.of("playerId", 42)));
@@ -65,7 +65,7 @@ class ReportCsvExporterTest {
     void includesReportPeriodTimezoneAndSummaryInExportMetadata() {
         var definition = new ReportDefinition("example", "Example", "Example report", ReportCategory.GAMES,
                 List.of(new ReportColumnDefinition("value", "Value", ReportDataType.DECIMAL, null, false, null)),
-                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of("ADMIN"),
+                List.of(), Set.of(), List.of(), Set.of(), Set.of(), Set.of(), Set.of("CSV"), Set.of(),
                 Set.of(), null, null, true, 366, 100, Duration.ofSeconds(30));
         var from=Instant.parse("2026-02-01T00:00:00Z");
         var to=Instant.parse("2026-02-02T00:00:00Z");

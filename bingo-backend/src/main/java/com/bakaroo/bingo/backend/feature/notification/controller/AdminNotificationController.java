@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 /** Admin read and control surface for the centralized notification store. */
 @RestController
 @RequestMapping("/api/v1/admin/notifications")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminNotificationController {
     private final JdbcTemplate jdbc;
     private final AuditLogService audit;
@@ -33,6 +33,7 @@ public class AdminNotificationController {
     }
 
     @GetMapping("/overview")
+    @PreAuthorize("hasAuthority('NOTIFICATION_VIEW')")
     public Map<String,Object> overview() {
         Map<String,Object> totals = jdbc.queryForMap("""
             select (select count(*) from notifications where created_at >= current_date()) createdToday,
@@ -64,6 +65,7 @@ public class AdminNotificationController {
     }
 
     @GetMapping("/history")
+    @PreAuthorize("hasAuthority('NOTIFICATION_VIEW')")
     public Map<String,Object> history(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int size,
             @RequestParam(required=false) Long playerId,@RequestParam(required=false) String eventType,
             @RequestParam(required=false) String category,@RequestParam(required=false) String channel,
@@ -85,6 +87,7 @@ public class AdminNotificationController {
     }
 
     @GetMapping("/templates")
+    @PreAuthorize("hasAuthority('NOTIFICATION_TEMPLATE_MANAGE')")
     public List<Map<String,Object>> templates(@RequestParam(required=false) String eventType) {
         return eventType==null?jdbc.queryForList("select * from notification_templates order by event_type,locale,version desc"):
             jdbc.queryForList("select * from notification_templates where event_type=? order by locale,version desc",eventType);
@@ -94,6 +97,7 @@ public class AdminNotificationController {
             String pushTitleTemplate,String pushBodyTemplate) { }
 
     @PostMapping("/templates/{eventType}/{locale}")
+    @PreAuthorize("hasAuthority('NOTIFICATION_TEMPLATE_MANAGE')")
     @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public Map<String,Object> createTemplateVersion(@PathVariable String eventType,@PathVariable String locale,
             @RequestBody TemplateRequest request,@AuthenticationPrincipal BingoUserPrincipal actor) {
@@ -137,6 +141,7 @@ public class AdminNotificationController {
     private String toJson(Object value){try{return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);}catch(Exception ex){throw new IllegalStateException(ex);}}
 
     @GetMapping("/history/{notificationId}")
+    @PreAuthorize("hasAuthority('NOTIFICATION_VIEW')")
     public Map<String,Object> notificationDetail(@PathVariable long notificationId,@RequestParam long playerId) {
         var rows=jdbc.queryForList("""
             select n.id notificationId,n.category,n.priority,n.created_at createdAt,n.expires_at expiresAt,e.event_type eventType,
@@ -152,6 +157,7 @@ public class AdminNotificationController {
     }
 
     @PutMapping("/templates/{id}/active")
+    @PreAuthorize("hasAuthority('NOTIFICATION_TEMPLATE_MANAGE')")
     public Map<String,Object> activateTemplate(@PathVariable long id,@RequestBody Map<String,Boolean> body,@AuthenticationPrincipal BingoUserPrincipal actor) {
         boolean active=Boolean.TRUE.equals(body.get("active")); int updated=jdbc.update("update notification_templates set active=?,updated_at=?,updated_by_user_id=? where id=?",active,Timestamp.from(Instant.now()),actor.getUser().getId(),id);
         if(updated==0) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
@@ -159,9 +165,12 @@ public class AdminNotificationController {
         return Map.of("id",id,"active",active);
     }
 
-    @GetMapping("/rules") public List<Map<String,Object>> rules(){return jdbc.queryForList("select category,channel,enabled,updated_at updatedAt from notification_rules order by category,channel");}
-    @GetMapping("/event-defaults") public List<Map<String,Object>> eventDefaults(){return jdbc.queryForList("select event_type eventType,channel,enabled,updated_at updatedAt from notification_event_channel_defaults order by event_type,channel");}
+    @GetMapping("/rules") @PreAuthorize("hasAuthority('NOTIFICATION_RULE_MANAGE')")
+    public List<Map<String,Object>> rules(){return jdbc.queryForList("select category,channel,enabled,updated_at updatedAt from notification_rules order by category,channel");}
+    @GetMapping("/event-defaults") @PreAuthorize("hasAuthority('NOTIFICATION_RULE_MANAGE')")
+    public List<Map<String,Object>> eventDefaults(){return jdbc.queryForList("select event_type eventType,channel,enabled,updated_at updatedAt from notification_event_channel_defaults order by event_type,channel");}
     @PutMapping("/event-defaults/{eventType}/{channel}")
+    @PreAuthorize("hasAuthority('NOTIFICATION_RULE_MANAGE')")
     public Map<String,Object> updateEventDefault(@PathVariable String eventType,@PathVariable String channel,@RequestBody Map<String,Boolean> body,@AuthenticationPrincipal BingoUserPrincipal actor){
         if(!List.of("IN_APP","PUSH","EMAIL").contains(channel)||NotificationTemplateCatalog.get(eventType)==null)
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Unsupported notification event or channel");
@@ -172,6 +181,7 @@ public class AdminNotificationController {
         return Map.of("eventType",eventType,"channel",channel,"enabled",enabled);
     }
     @PutMapping("/rules/{category}/{channel}")
+    @PreAuthorize("hasAuthority('NOTIFICATION_RULE_MANAGE')")
     public Map<String,Object> updateRule(@PathVariable String category,@PathVariable String channel,@RequestBody Map<String,Boolean> body,@AuthenticationPrincipal BingoUserPrincipal actor){
         boolean enabled=Boolean.TRUE.equals(body.get("enabled"));
         if(!List.of("DEPOSIT","WITHDRAWAL","WIN_CLAIM","PRIZE","WALLET","TICKET","GAME","PRIVATE_GAME","REWARD","ACCOUNT","SECURITY","SUPPORT","ANNOUNCEMENT","SYSTEM").contains(category)
@@ -186,6 +196,7 @@ public class AdminNotificationController {
     }
 
     @GetMapping("/failed-deliveries")
+    @PreAuthorize("hasAuthority('NOTIFICATION_VIEW')")
     public Map<String,Object> failed(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int size,
             @RequestParam(required=false) String search,@RequestParam(required=false) String errorCode,
             @RequestParam(required=false) String status,@RequestParam(required=false) String channel){
@@ -205,6 +216,7 @@ public class AdminNotificationController {
 
     public record RetryRequest(String reason) { }
     @PostMapping("/deliveries/{id}/retry")
+    @PreAuthorize("hasAuthority('NOTIFICATION_RETRY')")
     @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> retry(@PathVariable long id,@RequestBody RetryRequest request,@AuthenticationPrincipal BingoUserPrincipal actor){
         String reason=request==null?null:request.reason();

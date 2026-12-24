@@ -16,7 +16,11 @@ vi.mock("../../api/admin", () => ({
   searchAuditLogs: vi.fn(),
   updateScheduledSessionStartPolicy: vi.fn(),
 }));
-vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: { id: 7, roles: ["ADMIN"], effectivePermissions: ["GAME_POLICY_MANAGE"] } }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
+}));
 
 const policyMock = vi.mocked(scheduledSessionStartPolicy);
 const historyMock = vi.mocked(searchAuditLogs);

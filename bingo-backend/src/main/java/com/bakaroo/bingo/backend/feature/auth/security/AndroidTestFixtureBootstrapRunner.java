@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.AuthService;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.net.URI;
@@ -48,6 +49,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final EthiopianPhoneNormalizer phoneNormalizer;
     private final AuthService authService;
+    private final StaffIdentityBootstrapService staffIdentityBootstrap;
     private final boolean enabled;
     private final String confirmation;
     private final String playerPhone;
@@ -63,6 +65,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
             PasswordEncoder passwordEncoder,
             EthiopianPhoneNormalizer phoneNormalizer,
             AuthService authService,
+            StaffIdentityBootstrapService staffIdentityBootstrap,
             @Value("${app.qa.android-test-fixtures-bootstrap-enabled:false}") boolean enabled,
             @Value("${BINGO_ANDROID_TEST_FIXTURES_CONFIRMATION:}") String confirmation,
             @Value("${BINGO_QA_PLAYER_001_PHONE:}") String playerPhone,
@@ -76,6 +79,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
         this.phoneNormalizer = phoneNormalizer;
         this.authService = authService;
+        this.staffIdentityBootstrap = staffIdentityBootstrap;
         this.enabled = enabled;
         this.confirmation = confirmation;
         this.playerPhone = playerPhone;
@@ -197,7 +201,7 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
 
     private FixtureIdentity ensureAdmin() {
         String phone = normalize(adminPhone);
-        User byPhone = users.findByNormalizedPhoneAndRole(phone, UserRole.ADMIN).orElse(null);
+        User byPhone = users.findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.STAFF).orElse(null);
         User byEmail = users.findByEmail(adminEmail).orElse(null);
         require(byPhone == null || byEmail == null || byPhone.getId().equals(byEmail.getId()),
                 "Existing Admin phone and email identify different accounts; no account was changed.");
@@ -205,7 +209,9 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         if (existing != null) {
             require(existing.getNormalizedPhone().equals(phone)
                             && adminEmail.equalsIgnoreCase(existing.getEmail())
-                            && existing.getRoles().equals(Set.of(UserRole.ADMIN))
+                            && existing.getIdentityType() == UserIdentityType.STAFF
+                            && existing.getRoles().isEmpty()
+                            && existing.getStaffRoleKeys().contains("SYSTEM_ADMIN")
                             && existing.getStatus() == AccountStatus.ACTIVE
                             && existing.getAccountActivationTokenHash() == null
                             && passwordEncoder.matches(adminPassword, existing.getPasswordHash()),
@@ -214,7 +220,8 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
         }
 
         User created = User.create(phone, "QA Android Test Admin", passwordEncoder.encode(adminPassword),
-                AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), Instant.now());
+                AccountStatus.ACTIVE, Set.of(), Instant.now());
+        staffIdentityBootstrap.assignSystemAdmin(created);
         created.setEmail(adminEmail);
         created = users.save(created);
         return new FixtureIdentity("admin", created.getId(), "ACTIVE", "created");

@@ -15,6 +15,12 @@ import {
 import { ApiError } from "../../api/types";
 import { PlayerDetailPage } from "./PlayerDetailPage";
 
+const sessionState = vi.hoisted(() => ({
+  user: {
+    effectivePermissions: [] as string[],
+  },
+}));
+
 vi.mock("../../api/admin", () => ({
   submitWalletAdjustmentRequest: vi.fn(),
   reviewWalletAdjustmentRequest: vi.fn(),
@@ -26,6 +32,12 @@ vi.mock("../../api/admin", () => ({
   playerTickets: vi.fn(),
   playerWalletTransactions: vi.fn(),
   playerWinClaims: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  hasPermission: (user: { effectivePermissions?: string[] } | null | undefined, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+  useSession: () => sessionState,
 }));
 
 const submitWalletAdjustmentRequestMock = vi.mocked(submitWalletAdjustmentRequest);
@@ -72,6 +84,17 @@ describe("PlayerDetailPage", () => {
   afterEach(cleanup);
 
   beforeEach(() => {
+    sessionState.user.effectivePermissions = [
+      "FINANCE_WALLET_ADJUSTMENT_VIEW",
+      "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+      "FINANCE_WALLET_ADJUSTMENT_APPROVE",
+      "FINANCE_WALLET_ADJUSTMENT_REJECT",
+      "FINANCE_LEDGER_VIEW",
+      "FINANCE_DEPOSIT_VIEW",
+      "SUPPORT_TICKET_VIEW",
+      "GAME_TICKET_VIEW",
+      "GAME_CLAIM_REVIEW",
+    ];
     playerDetailMock.mockReset();
     submitWalletAdjustmentRequestMock.mockReset();
     reviewWalletAdjustmentRequestMock.mockReset();
@@ -259,6 +282,18 @@ describe("PlayerDetailPage", () => {
       })),
     );
     expect(await screen.findByText(/wallet balance has not changed/i)).toBeInTheDocument();
+  });
+
+  it("does not fetch or display wallet adjustment history without view permission", async () => {
+    sessionState.user.effectivePermissions = [
+      "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+    ];
+    render(<PlayerDetailPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByText("Player Six")).toBeInTheDocument();
+    expect(screen.queryByText("Wallet adjustment requests")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adjust wallet" })).toBeEnabled();
+    expect(walletAdjustmentHistoryMock).not.toHaveBeenCalled();
   });
 
   it("submits a wallet credit request as a positive amount", async () => {

@@ -6,7 +6,6 @@ import com.bakaroo.bingo.backend.feature.auth.service.AdminPasswordGenerator;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,18 +27,21 @@ public class DeploymentAdminBootstrapService {
     private final AdminPasswordGenerator passwordGenerator;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
     private final AdminAccountNotificationService notifications;
+    private final StaffIdentityBootstrapService staffIdentityBootstrap;
     private final String activationUrl;
 
     public DeploymentAdminBootstrapService(UserRepository users, PasswordEncoder encoder,
             AdminPasswordGenerator passwordGenerator,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             AdminAccountNotificationService notifications,
+            StaffIdentityBootstrapService staffIdentityBootstrap,
             @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl) {
         this.users = users;
         this.encoder = encoder;
         this.passwordGenerator = passwordGenerator;
         this.activationTokenGenerator = activationTokenGenerator;
         this.notifications = notifications;
+        this.staffIdentityBootstrap = staffIdentityBootstrap;
         this.activationUrl = activationUrl;
     }
 
@@ -53,7 +55,8 @@ public class DeploymentAdminBootstrapService {
         String activationToken = activationTokenGenerator.generateToken();
         Instant now = Instant.now();
         User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(password),
-                AccountStatus.PENDING, Set.of(UserRole.ADMIN), now);
+                AccountStatus.PENDING, Set.of(), now);
+        staffIdentityBootstrap.assignSystemAdmin(admin);
         admin.setEmail(email);
         admin.requireAccountActivation(activationTokenGenerator.hashToken(activationToken),
                 now.plus(Duration.ofHours(24)));

@@ -10,7 +10,6 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.ScheduledSessionStartPolicyResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
@@ -72,7 +71,7 @@ public class ScheduledSessionStartPolicyService {
     @Transactional
     public IdempotentResult<ScheduledSessionStartPolicyResponse> update(BingoUserPrincipal principal,
             ScheduledSessionStartPolicyRequest request, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requireGamePolicyPermission(principal);
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(actor.getId(), idempotencyKey, hashes.hash("PUT", POLICY_PATH, request),
                 operationId, HttpStatus.OK.value(), ScheduledSessionStartPolicyResponse.class, () -> {
@@ -142,11 +141,12 @@ public class ScheduledSessionStartPolicyService {
                 state.changedAt());
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
+    private User requireGamePolicyPermission(BingoUserPrincipal principal) {
         User actor = principal == null ? null : principal.getUser();
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
-            throw new org.springframework.security.access.AccessDeniedException("Active admin account required");
+        if (actor == null || principal == null || !principal.isEnabled()) {
+            throw new org.springframework.security.access.AccessDeniedException("Active staff account required");
         }
+        principal.requirePermission("GAME_POLICY_MANAGE");
         return actor;
     }
 

@@ -10,11 +10,10 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -78,14 +77,14 @@ public class AdminUserService {
     @Transactional(readOnly = true)
     public Page<UserSummaryResponse> listUsers(Pageable pageable, String search, AccountStatus status) {
         return userRepository
-                .findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), normalizeSearch(search), status, pageable)
+                .findUsersByIdentityType(UserIdentityType.STAFF, normalizeSearch(search), status, pageable)
                 .map(this::toSummary);
     }
 
     @Transactional(readOnly = true)
     public UserSummaryResponse getAdminUser(Long userId) {
         return userRepository.findById(userId)
-                .filter(user -> user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))
+                .filter(User::isStaffIdentity)
                 .map(this::toSummary)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
     }
@@ -99,10 +98,9 @@ public class AdminUserService {
     public UserSummaryResponse createUser(AdminUserCreateRequest request, String actorDisplayName) {
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
-        validateRoles(request.roles());
         ensureEmailAvailable(normalizedEmail, null);
         if (normalizedPhone != null) {
-            ensurePhoneAvailable(normalizedPhone, request.roles(), null);
+            ensureStaffPhoneAvailable(normalizedPhone, null);
         }
 
         String unsharedPassword = passwordGenerator.generate();
@@ -114,7 +112,8 @@ public class AdminUserService {
                 request.displayName().trim(),
                 passwordEncoder.encode(unsharedPassword),
                 AccountStatus.PENDING,
-                new LinkedHashSet<>(request.roles()),
+                UserIdentityType.STAFF,
+                Set.of(),
                 createdAt);
         user.setEmail(normalizedEmail);
         user.setCreatedByDisplayName(actorDisplayName);
@@ -147,9 +146,9 @@ public class AdminUserService {
                     "You cannot resend an activation email to your own account");
         }
         if (user.getStatus() != AccountStatus.PENDING || user.getAccountActivationTokenHash() == null
-                || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+                || !user.isStaffIdentity()) {
             throw new ConflictException("ACCOUNT_NOT_PENDING_ACTIVATION",
-                    "An activation email can only be resent for a pending admin or support account");
+                    "An activation email can only be resent for a pending staff account");
         }
 
         Instant now = Instant.now();
@@ -176,9 +175,9 @@ public class AdminUserService {
                     "You cannot send a password reset link to your own account");
         }
         if (user.getStatus() != AccountStatus.ACTIVE
-                || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+                || !user.isStaffIdentity()) {
             throw new ConflictException("ACCOUNT_NOT_ACTIVE",
-                    "A password reset link can only be sent for an active admin or support account");
+                    "A password reset link can only be sent for an active staff account");
         }
 
         Instant now = Instant.now();
@@ -211,9 +210,6 @@ public class AdminUserService {
         if (!normalizedEmail.equals(user.getEmail())) {
             throw new ConflictException("ADMIN_EMAIL_IMMUTABLE", "Admin account email cannot be changed");
         }
-        if (!request.roles().equals(user.getRoles())) {
-            throw new ConflictException("ADMIN_ROLE_IMMUTABLE", "Admin account roles cannot be changed here");
-        }
         if (actorUserId != null && actorUserId.equals(user.getId()) && request.status() != user.getStatus()) {
             throw new ConflictException("SELF_ACCOUNT_STATUS_CHANGE_FORBIDDEN",
                     "You cannot change your own account status");
@@ -228,7 +224,7 @@ public class AdminUserService {
                     "Pending status is controlled by the account activation workflow");
         }
         if (normalizedPhone != null) {
-            ensurePhoneAvailable(normalizedPhone, request.roles(), userId);
+            ensureStaffPhoneAvailable(normalizedPhone, userId);
         }
 
         user.setDisplayName(request.displayName().trim());
@@ -249,25 +245,16 @@ public class AdminUserService {
         });
     }
 
-    private void ensurePhoneAvailable(String normalizedPhone, Set<UserRole> roles, Long currentUserId) {
-        if (userRepository.countByPhoneAndAnyRoleExceptUser(normalizedPhone, roles, currentUserId) > 0) {
-            throw new ConflictException("PHONE_ALREADY_REGISTERED", "That phone number is already registered for this role");
+    private void ensureStaffPhoneAvailable(String normalizedPhone, Long currentUserId) {
+        if (userRepository.countByPhoneAndIdentityTypeExceptUser(
+                normalizedPhone, UserIdentityType.STAFF, currentUserId) > 0) {
+            throw new ConflictException("PHONE_ALREADY_REGISTERED",
+                    "That phone number is already registered for a staff account");
         }
     }
 
     private String normalizeOptionalPhone(String phoneNumber) {
         return phoneNumber == null || phoneNumber.isBlank() ? null : phoneNormalizer.normalize(phoneNumber);
-    }
-
-    private void validateRoles(Set<UserRole> roles) {
-        if (roles == null || roles.isEmpty()) {
-            throw new ConflictException("USER_ROLE_REQUIRED", "At least one role is required");
-        }
-
-        boolean valid = roles.stream().allMatch(role -> role == UserRole.ADMIN || role == UserRole.SUPPORT);
-        if (!valid) {
-            throw new ConflictException("INVALID_USER_ROLE", "Only ADMIN and SUPPORT roles are allowed here");
-        }
     }
 
     private String normalizeEmail(String rawEmail) {
@@ -307,7 +294,11 @@ public class AdminUserService {
                 user.getActivationEmailSentAt(),
                 user.getActivationEmailStatusUpdatedAt(),
                 user.getPasswordResetEmailStatus(),
-                user.getPasswordResetEmailStatusUpdatedAt());
+                user.getPasswordResetEmailStatusUpdatedAt(),
+                user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(),
+                user.getSecurityTokenVersion(),
+                user.getIdentityType());
     }
 
     private void queueActivationEmail(User user, String activationLink) {

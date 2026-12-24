@@ -32,7 +32,7 @@ import org.springframework.http.ResponseEntity;
 
 @RestController
 @RequestMapping("/api/v1/admin/wallet/signup-rewards")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminSignupRewardController {
 
     private final SignupRewardService signupRewardService;
@@ -42,13 +42,13 @@ public class AdminSignupRewardController {
     }
 
     @GetMapping("/settings")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     public SignupRewardSettingsResponse currentSettings() {
         return signupRewardService.currentSettings();
     }
 
     @GetMapping("/settings/history")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     public PageResponse<SignupRewardSettingsResponse> settingsHistory(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean enabled,
@@ -57,34 +57,35 @@ public class AdminSignupRewardController {
     }
 
     @PostMapping("/settings")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     public SignupRewardSettingsResponse updateSettings(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody SignupRewardSettingsRequest request) {
         return signupRewardService.saveSettings(principal, request);
     }
 
     @PutMapping("/settings/{policyId}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     public SignupRewardSettingsResponse updatePolicyStatus(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long policyId, @RequestBody SignupRewardPolicyStatusRequest request) {
         return signupRewardService.setPolicyStatus(principal, policyId, request.enabled());
     }
 
     @GetMapping("/grants")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_GRANT_VIEW')")
     public PageResponse<SignupRewardGrantResponse> grants(@RequestParam(required = false) String query,
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(signupRewardService.listGrants(query, pageable));
     }
 
     @GetMapping("/campaigns")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     public PageResponse<PromotionalRewardCampaignResponse> campaigns(@RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean enabled, @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(signupRewardService.listCampaigns(query, enabled, pageable));
     }
 
     @PostMapping("/campaigns")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     @ResponseStatus(HttpStatus.CREATED)
     public PromotionalRewardCampaignResponse createCampaign(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PromotionalRewardCampaignRequest request) {
@@ -92,7 +93,7 @@ public class AdminSignupRewardController {
     }
 
     @PostMapping("/grants")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('REWARD_CAMPAIGN_MANAGE')")
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<PromotionalRewardGrantResponse> awardManualCampaign(
             @AuthenticationPrincipal BingoUserPrincipal principal,
@@ -104,7 +105,7 @@ public class AdminSignupRewardController {
     }
 
     @GetMapping("/promotional-grants")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('REWARD_GRANT_VIEW')")
     public PageResponse<PromotionalRewardGrantResponse> promotionalGrants(
             @RequestParam(required = false) String query, @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(signupRewardService.listPromotionalGrants(query, pageable));

@@ -26,7 +26,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminWalletAdjustmentController {
 
     private final WalletService walletService;
@@ -38,6 +38,7 @@ public class AdminWalletAdjustmentController {
     }
 
     @PostMapping("/players/{id}/wallet-adjustments")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_REQUEST')")
     public ResponseEntity<WalletAdjustmentResponse> adjust(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletAdjustmentRequest request,
@@ -48,7 +49,7 @@ public class AdminWalletAdjustmentController {
     }
 
     @PostMapping("/players/{id}/wallet-adjustments/requests")
-    @PreAuthorize("hasRole('SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_REQUEST')")
     public ResponseEntity<WalletAdjustmentRequestResponse> submit(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletAdjustmentSubmissionRequest request,
@@ -59,18 +60,19 @@ public class AdminWalletAdjustmentController {
     }
 
     @GetMapping("/players/{id}/wallet-adjustments/requests")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_VIEW')")
     public List<WalletAdjustmentRequestResponse> history(@PathVariable Long id) {
         return adjustmentService.history(id);
     }
 
     @GetMapping("/wallet-adjustment-requests")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_VIEW')")
     public List<WalletAdjustmentRequestResponse> pending() {
         return adjustmentService.pending();
     }
 
     @PostMapping("/wallet-adjustment-requests/{requestId}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_APPROVE')")
     public ResponseEntity<WalletAdjustmentRequestResponse> approve(@PathVariable Long requestId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletAdjustmentReviewRequest request,
@@ -81,7 +83,7 @@ public class AdminWalletAdjustmentController {
     }
 
     @PostMapping("/wallet-adjustment-requests/{requestId}/reject")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('FINANCE_WALLET_ADJUSTMENT_REJECT')")
     public ResponseEntity<WalletAdjustmentRequestResponse> reject(@PathVariable Long requestId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletAdjustmentReviewRequest request,

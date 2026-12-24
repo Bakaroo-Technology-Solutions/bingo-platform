@@ -60,7 +60,7 @@ public class HistoricalClaimRecoveryService {
         this.isolatedSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public List<HistoricalClaimRecoveryAssessmentSummary> assessNextBatch(
             BingoUserPrincipal principal, long afterSessionId, int limit) {
         requireBatchLimit(limit);
@@ -86,12 +86,12 @@ public class HistoricalClaimRecoveryService {
         return List.copyOf(results);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public HistoricalClaimRecoveryAssessmentResponse getAssessment(Long assessmentId) {
         return readAssessment(assessmentId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public HistoricalClaimRecoveryAssessmentResponse processAssessment(
             Long assessmentId, BingoUserPrincipal principal, String expectedReportSha256) {
         if (expectedReportSha256 == null || !expectedReportSha256.matches("[0-9a-f]{64}")) {
@@ -361,12 +361,11 @@ public class HistoricalClaimRecoveryService {
     }
 
     private User requireActor(BingoUserPrincipal principal) {
-        if (principal == null || principal.getUser() == null || !principal.isEnabled()
-                || !principal.getUser().isActive()
-                || !principal.getUser().hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN)) {
+        if (principal == null || principal.getUser() == null || !principal.isEnabled()) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "An active administrator is required for historical claim recovery");
+                    "An active staff account is required for historical claim recovery");
         }
+        principal.requirePermission("GAME_CLAIM_RECOVERY");
         return principal.getUser();
     }
 

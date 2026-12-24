@@ -44,8 +44,17 @@ import {
 } from "react-router-dom";
 import { clearSession, useSession } from "../api/session";
 import { useTranslation } from "react-i18next";
-import { translateAdminRole } from "../i18n";
-import { paymentGatewaySections } from "../features/finance/paymentGatewaySections";
+import {
+  adminNavigationGroups,
+  getAdminRouteMetadata,
+  getNavigationHref,
+  getNavigationItem,
+  getNavigationSearchText,
+  getNavigationTarget,
+  getVisibleNavigationGroups,
+  isNavigationItemVisible,
+  type NavIconName,
+} from "./adminNavigation";
 
 const expandedDrawerWidth = 236;
 const collapsedDrawerWidth = 72;
@@ -54,147 +63,15 @@ const activityEvents = ["click", "keydown", "mousemove", "mousedown", "scroll", 
 const selectedNavigationColor = "#ffc098";
 const selectedNavigationBackground = "rgba(231,106,47,0.16)";
 const navigationIndicatorColor = "#ed7436";
+const emptyPermissions: string[] = [];
 const navGroupAccents: Record<string, { color: string; background: string }> = {
   "nav.overview": { color: "#8fc5ff", background: "rgba(80, 153, 255, 0.18)" },
-  "nav.operations": { color: "#62dec5", background: "rgba(47, 201, 168, 0.16)" },
-  "nav.reviews": { color: "#ffc276", background: "rgba(241, 161, 67, 0.17)" },
-  "nav.accounts": { color: "#c4a4ff", background: "rgba(159, 111, 240, 0.18)" },
+  "nav.gameOperations": { color: "#62dec5", background: "rgba(47, 201, 168, 0.16)" },
+  "nav.playersSupport": { color: "#c4a4ff", background: "rgba(159, 111, 240, 0.18)" },
   "nav.finance": { color: "#74d6ff", background: "rgba(71, 185, 232, 0.17)" },
   "nav.paymentGateways": { color: "#bca6ff", background: "rgba(159, 111, 240, 0.18)" },
   "nav.reports": { color: "#ffbd74", background: "rgba(241, 161, 67, 0.17)" },
   "nav.administration": { color: "#ff9eae", background: "rgba(234, 104, 132, 0.17)" },
-};
-
-const navGroups = [
-  {
-    title: "nav.overview",
-    standalone: true,
-    items: [
-      { to: "/dashboard", label: "nav.dashboard", icon: "dashboard" },
-    ],
-  },
-  {
-    title: "nav.operations",
-    items: [
-      { to: "/sessions", label: "nav.sessions", icon: "sessions" },
-      { to: "/rooms", label: "nav.rooms", icon: "rooms" },
-      { to: "/community", label: "nav.community", icon: "community" },
-    ],
-  },
-  {
-    title: "nav.reviews",
-    items: [
-      { to: "/deposits", label: "nav.deposits", icon: "deposits" },
-      { to: "/claims", label: "nav.claims", icon: "claims" },
-      { to: "/support/tickets", label: "nav.support", icon: "support" },
-    ],
-  },
-  {
-    title: "nav.accounts",
-    items: [
-      { to: "/players", label: "nav.players", icon: "players" },
-      { to: "/player-verifications", label: "nav.verification", icon: "verification" },
-    ],
-  },
-  {
-    title: "nav.finance",
-    items: [
-      { to: "/wallet/promotional-reward", label: "nav.signupReward", icon: "wallet" },
-      { to: "/wallet/promotional-reward/grants", label: "nav.signupRewardGrants", icon: "wallet" },
-      { to: "/wallet/transfer-policy", label: "nav.transferPolicy", icon: "transfers" },
-      { to: "/wallet/deposit-policy", label: "nav.depositPolicy", icon: "wallet" },
-      { to: "/wallet/transfers", label: "nav.walletTransfers", icon: "transfers" },
-      { to: "/wallet/withdrawals", label: "nav.withdrawals", icon: "wallet" },
-      { to: "/finance/ledger", label: "nav.financeLedger", icon: "audit" },
-      { to: "/finance/prize-credit-control", label: "nav.prizeCreditControl", icon: "wallet", adminOnly: true },
-    ],
-  },
-  {
-    title: "nav.paymentGateways",
-    items: paymentGatewaySections.map((section) => ({
-      to: section.to,
-      label: section.label,
-      icon: "analytics" as const,
-      adminOnly: true,
-    })),
-  },
-  {
-    title: "nav.reports",
-    items: [
-      { to: "/reports", label: "nav.reportCatalog", icon: "analytics" },
-      { to: "/reports/saved", label: "nav.savedReports", icon: "audit", adminOnly: true },
-      { to: "/reports/scheduled", label: "nav.scheduledReports", icon: "sessions", adminOnly: true },
-      { to: "/reports/history", label: "nav.executionHistory", icon: "audit", adminOnly: true },
-    ],
-  },
-  {
-    title: "nav.notifications",
-    items: [
-      { to: "/notifications", label: "Overview", icon: "audit" },
-      { to: "/notifications/history", label: "Notification History", icon: "audit" },
-      { to: "/notifications/templates", label: "Templates", icon: "audit" },
-      { to: "/notifications/rules", label: "Notification Rules", icon: "audit" },
-      { to: "/notifications/reminders", label: "Game Reminders", icon: "audit" },
-      { to: "/notifications/broadcasts", label: "Broadcasts", icon: "audit" },
-      { to: "/notifications/failed", label: "Failed Deliveries", icon: "audit" },
-      { to: "/notifications/settings", label: "Settings", icon: "audit" },
-    ],
-  },
-  {
-    title: "nav.administration",
-    items: [
-      { to: "/admin-users", label: "nav.adminUsers", icon: "adminUsers" },
-      { to: "/player-app", label: "nav.playerApp", icon: "adminUsers" },
-      { to: "/game-policy/scheduled-start", label: "nav.scheduledStartPolicy", icon: "sessions" },
-      { to: "/game-policy/private-games", label: "Private game policy", icon: "sessions" },
-      { to: "/game-policy/draw", label: "nav.gameDrawSettings", icon: "sessions" },
-      { to: "/scheduled-processes", label: "nav.scheduledProcesses", icon: "sessions" },
-      { to: "/audit-logs", label: "nav.audit", icon: "audit" },
-    ],
-  },
-] as const;
-
-const supportRestrictedNavPaths = new Set([
-  "/notifications",
-  "/rooms",
-  "/wallet/promotional-reward",
-  "/wallet/transfer-policy",
-  "/wallet/deposit-policy",
-  "/finance/ledger",
-  ...paymentGatewaySections.map((section) => section.to),
-  "/game-policy/scheduled-start",
-  "/finance/prize-credit-control",
-  "/game-policy/private-games",
-  "/game-policy/draw",
-  "/scheduled-processes",
-  "/admin-users",
-  "/player-app",
-  "/audit-logs",
-]);
-
-type NavIconName =
-  | "dashboard"
-  | "sessions"
-  | "rooms"
-  | "community"
-  | "deposits"
-  | "claims"
-  | "support"
-  | "players"
-  | "verification"
-  | "wallet"
-  | "transfers"
-  | "analytics"
-  | "adminUsers"
-  | "audit"
-  | "collapse"
-  | "expand"
-  | "close";
-
-type NavigationGroup = {
-  title: string;
-  standalone?: boolean;
-  items: readonly { to: string; label: string; icon: NavIconName; adminOnly?: boolean }[];
 };
 
 const navIconPaths: Record<NavIconName, string[]> = {
@@ -210,7 +87,15 @@ const navIconPaths: Record<NavIconName, string[]> = {
   wallet: ["M4 6h16v14H4z", "M4 6V4h13", "M16 12h4", "M16 12a2 2 0 1 0 0 4h4v-4z"],
   transfers: ["M7 7h14", "m17 3 4 4-4 4", "M17 17H3", "m7 13-4 4 4 4"],
   analytics: ["M3 3v18h18", "M7 14l4-4 4 3 5-7", "M7 18h.01", "M11 18h.01", "M15 18h.01", "M19 18h.01"],
+  providers: ["M3 21h18", "M5 21V7l7-4 7 4v14", "M9 10h.01", "M15 10h.01", "M9 14h.01", "M15 14h.01", "M10 21v-4h4v4"],
+  accounts: ["M3 8h18", "M5 8V5h14v3", "M5 8v11h14V8", "M8 12h3", "M8 15h6"],
+  devices: ["M7 2h10v20H7z", "M10 5h4", "M11 18h2"],
+  payments: ["M3 6h18v13H3z", "M3 10h18", "M7 15h4"],
+  unmatched: ["M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15", "m16 16 5 5", "m8 8 5 5", "m13 8-5 5"],
+  reconciliation: ["M4 5h16", "M4 12h16", "M4 19h16", "m7 5 1 1 2-2", "m7 12 1 1 2-2", "m7 19 1 1 2-2"],
+  settings: ["M4 6h16", "M4 12h16", "M4 18h16", "M8 4v4", "M15 10v4", "M11 16v4"],
   adminUsers: ["M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M19 8v6", "M16 11h6"],
+  staffRoles: ["M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z", "m9 12 2 2 4-4"],
   audit: ["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"],
   collapse: ["m15 18-6-6 6-6"],
   expand: ["m9 18 6-6-6-6"],
@@ -236,89 +121,6 @@ function NavIcon({ name, size = 20 }: { name: NavIconName; size?: number }) {
   );
 }
 
-function isNavItemActive(pathname: string, itemPath: string) {
-  if (itemPath === "/reports") return pathname === itemPath;
-  if (itemPath === "/sessions" && pathname === "/session-tickets") {
-    return true;
-  }
-  if (
-    itemPath === "/wallet/transfers" &&
-    (pathname === "/wallet/transfer-policy" ||
-      pathname.startsWith("/wallet/transfer-policy/"))
-  ) {
-    return true;
-  }
-  if (itemPath === "/wallet/withdrawals" && pathname === "/wallet/withdrawal-policy") {
-    return true;
-  }
-  return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
-}
-
-const routeTitles: Array<{ match: RegExp; title: string; parent?: string; parentTo?: string }> = [
-  { match: /^\/dashboard$/, title: "nav.dashboard" },
-  { match: /^\/payment-gateways\/devices\/new$/, title: "Register Gateway Device", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
-  { match: /^\/payment-gateways\/devices\/[^/]+$/, title: "Gateway Device Details", parent: "Gateway Devices", parentTo: "/payment-gateways/devices" },
-  { match: /^\/payment-gateways\/providers\/[^/]+$/, title: "Payment Provider Details", parent: "Payment Providers", parentTo: "/payment-gateways/providers" },
-  { match: /^\/payment-gateways\/receiving-accounts\/new$/, title: "Add Receiving Account", parent: "Receiving Accounts", parentTo: "/payment-gateways/receiving-accounts" },
-  { match: /^\/payment-gateways\/receiving-accounts\/[^/]+$/, title: "Receiving Account Details", parent: "Receiving Accounts", parentTo: "/payment-gateways/receiving-accounts" },
-  ...paymentGatewaySections.map((section) => ({
-    match: new RegExp(`^${section.to}/?$`),
-    title: section.label,
-    parent: "nav.paymentGateways",
-    parentTo: "/payment-gateways/overview",
-  })),
-  { match: /^\/payment-gateways(?:\/.*)?$/, title: "Overview", parent: "nav.paymentGateways", parentTo: "/payment-gateways/overview" },
-  { match: /^\/player-app(?:\/[^/]+)?$/, title: "nav.playerApp", parent: "nav.administration" },
-  { match: /^\/notifications(?:\/.*)?$/, title: "nav.notifications" },
-  { match: /^\/sessions\/new$/, title: "Create session", parent: "nav.sessions", parentTo: "/sessions" },
-  { match: /^\/sessions\/[^/]+$/, title: "Session details", parent: "nav.sessions", parentTo: "/sessions" },
-  { match: /^\/session-tickets$/, title: "Session ticket lookup", parent: "nav.sessions", parentTo: "/sessions" },
-  { match: /^\/sessions$/, title: "nav.sessions" },
-  { match: /^\/rooms\/new$/, title: "Create room", parent: "nav.rooms", parentTo: "/rooms" },
-  { match: /^\/rooms\/[^/]+\/edit$/, title: "Edit room", parent: "nav.rooms", parentTo: "/rooms" },
-  { match: /^\/rooms$/, title: "nav.rooms" },
-  { match: /^\/players\/[^/]+$/, title: "Player details", parent: "nav.players", parentTo: "/players" },
-  { match: /^\/players$/, title: "nav.players" },
-  { match: /^\/support\/tickets\/[^/]+$/, title: "Ticket details", parent: "nav.support", parentTo: "/support/tickets" },
-  { match: /^\/support\/tickets$/, title: "nav.support" },
-  { match: /^\/change-password$/, title: "Change password", parent: "Profile", parentTo: "/profile" },
-  { match: /^\/profile$/, title: "Profile" },
-  { match: /^\/community$/, title: "nav.community" },
-  { match: /^\/deposits$/, title: "nav.deposits" },
-  { match: /^\/deposits\/[^/]+$/, title: "Deposit details", parent: "nav.deposits", parentTo: "/deposits" },
-  { match: /^\/claims\/[^/]+$/, title: "Review claim", parent: "nav.claims", parentTo: "/claims" },
-  { match: /^\/claims$/, title: "nav.claims" },
-  { match: /^\/player-verifications$/, title: "nav.verification" },
-  { match: /^\/wallet\/promotional-reward\/new$/, title: "Add promotional campaign", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },
-  { match: /^\/wallet\/promotional-reward\/grants$/, title: "nav.signupRewardGrants", parent: "nav.signupReward", parentTo: "/wallet/promotional-reward" },
-  { match: /^\/wallet\/promotional-reward$/, title: "nav.signupReward" },
-  { match: /^\/wallet\/promotional-reward-grants$/, title: "nav.signupRewardGrants" },
-  { match: /^\/wallet\/transfer-policy\/new$/, title: "Add transfer policy", parent: "nav.transferPolicy", parentTo: "/wallet/transfer-policy" },
-  { match: /^\/wallet\/transfer-policy$/, title: "nav.transferPolicy", parent: "nav.walletTransfers", parentTo: "/wallet/transfers" },
-  { match: /^\/wallet\/withdrawal-policy$/, title: "nav.withdrawals" },
-  { match: /^\/wallet\/deposit-policy$/, title: "nav.depositPolicy" },
-  { match: /^\/wallet\/transfers\/[^/]+$/, title: "Transfer detail", parent: "nav.walletTransfers", parentTo: "/wallet/transfers" },
-  { match: /^\/wallet\/transfers$/, title: "nav.walletTransfers" },
-  { match: /^\/wallet\/withdrawals$/, title: "nav.withdrawals" },
-  { match: /^\/game-policy\/scheduled-start$/, title: "nav.scheduledStartPolicy" },
-  { match: /^\/game-policy\/private-games$/, title: "Private game policy" },
-  { match: /^\/game-policy\/draw$/, title: "nav.gameDrawSettings" },
-  { match: /^\/admin-users$/, title: "nav.adminUsers" },
-  { match: /^\/admin-users\/new$/, title: "Create admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
-  { match: /^\/admin-users\/[^/]+\/edit$/, title: "Edit admin user", parent: "nav.adminUsers", parentTo: "/admin-users" },
-  { match: /^\/audit-logs$/, title: "nav.audit" },
-  { match: /^\/reports\/saved$/, title: "nav.savedReports", parent: "nav.reportCatalog", parentTo: "/reports" },
-  { match: /^\/reports\/scheduled$/, title: "nav.scheduledReports", parent: "nav.reportCatalog", parentTo: "/reports" },
-  { match: /^\/reports\/history$/, title: "nav.executionHistory", parent: "nav.reportCatalog", parentTo: "/reports" },
-  { match: /^\/reports$/, title: "nav.reports" },
-];
-
-function getNavigationHref(to: string, pathname: string, search: string) {
-  const preserveSearch = to.startsWith("/reports") ||
-    (to.startsWith("/payment-gateways/") && pathname.startsWith("/payment-gateways/"));
-  return `${to}${preserveSearch ? search : ""}`;
-}
-
 export function AppShell() {
   const { t } = useTranslation();
   const session = useSession();
@@ -340,7 +142,7 @@ export function AppShell() {
   const navigationCollapsed = !isMobile && desktopNavCollapsed;
   const drawerWidth = navigationCollapsed ? collapsedDrawerWidth : expandedDrawerWidth;
   const pageTrail = useMemo(
-    () => routeTitles.find((route) => route.match.test(location.pathname)),
+    () => getAdminRouteMetadata(location.pathname),
     [location.pathname],
   );
 
@@ -349,46 +151,19 @@ export function AppShell() {
       document.title = `${t(pageTrail.title)} | ${t("brand")}`;
     }
   }, [pageTrail, t]);
-  const supportOnly = Boolean(session?.user.roles.includes("SUPPORT") && !session.user.roles.includes("ADMIN"));
-  const isAdmin = Boolean(session?.user.roles.includes("ADMIN"));
+  const permissions = session?.user.effectivePermissions ?? emptyPermissions;
   const visibleNavGroups = useMemo(
-    () => {
-      let groups: NavigationGroup[] = [...navGroups];
-      if (supportOnly) {
-        groups = groups
-          .map((group) => ({
-            ...group,
-            items: group.items
-              .filter((item) => !supportRestrictedNavPaths.has(item.to) && !item.adminOnly)
-              .map((item) =>
-                item.to === "/wallet/transfers"
-                  ? { ...item, label: "nav.transfers" }
-                  : item,
-              ),
-          }))
-          .map((group) => group.title === "nav.reviews"
-            ? {
-                ...group,
-                items: [...group.items, { to: "/session-tickets", label: "nav.sessionTickets", icon: "sessions" as const }],
-              }
-            : group);
-      }
-      if (isAdmin) {
-        groups = groups.map((group) => ({
-          ...group,
-          items: group.items.filter(
-            (item) =>
-              item.to !== "/wallet/promotional-reward/grants" &&
-              item.to !== "/wallet/transfer-policy",
-          ),
-        }));
-      }
-      return groups.filter((group) => group.items.length > 0);
-    },
-    [isAdmin, supportOnly],
+    () => getVisibleNavigationGroups(permissions),
+    [permissions],
   );
-  const searchablePages = visibleNavGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.title })))
-    .filter((item) => `${t(item.label)} ${t(item.group)}`.toLocaleLowerCase().includes(pageSearch.trim().toLocaleLowerCase()));
+  const searchablePages = useMemo(
+    () => visibleNavGroups
+      .flatMap((group) => group.items.map((item) => ({ item, group })))
+      .filter(({ item, group }) =>
+        getNavigationSearchText(item, group, t).includes(pageSearch.trim().toLocaleLowerCase()),
+      ),
+    [pageSearch, t, visibleNavGroups],
+  );
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -403,20 +178,48 @@ export function AppShell() {
 
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set(
     visibleNavGroups
-      .filter((group) => group.items.some((item) => isNavItemActive(location.pathname, item.to)))
+      .filter((group) => group.items.some((item) => item.id === pageTrail?.navigationId))
       .map((group) => group.title),
   ));
 
   const accountMenuOpen = Boolean(accountMenuAnchor);
 
   const activeGroupTitles = useMemo(
-    () => visibleNavGroups.filter((group) => group.items.some((item) => isNavItemActive(location.pathname, item.to))).map((group) => group.title),
-    [location.pathname, visibleNavGroups],
+    () => visibleNavGroups
+      .filter((group) => group.items.some((item) => item.id === pageTrail?.navigationId))
+      .map((group) => group.title),
+    [pageTrail?.navigationId, visibleNavGroups],
   );
 
   useEffect(() => {
-    setExpandedGroups(new Set(activeGroupTitles));
+    if (activeGroupTitles.length) {
+      setExpandedGroups((current) => new Set([...current, ...activeGroupTitles]));
+    }
   }, [activeGroupTitles]);
+
+  const breadcrumbItems = useMemo(() => {
+    if (!pageTrail) {
+      return [];
+    }
+    const navigationItem = getNavigationItem(pageTrail.navigationId);
+    const group = adminNavigationGroups.find((candidate) => candidate.id === navigationItem?.groupId);
+    const parent = getNavigationItem(pageTrail.parentNavigationId);
+    const items: Array<{ label: string; href?: string }> = [];
+    if (group && group.id !== "overview") {
+      items.push({ label: group.title });
+    }
+    if (parent && isNavigationItemVisible(parent, permissions)) {
+      const parentTo = getNavigationTarget(parent, permissions);
+      if (parentTo !== location.pathname) {
+        items.push({
+          label: parent.label,
+          href: getNavigationHref(parentTo, location.pathname, location.search),
+        });
+      }
+    }
+    items.push({ label: pageTrail.title });
+    return items;
+  }, [location.pathname, location.search, pageTrail, permissions]);
 
   useEffect(() => {
     try {
@@ -486,9 +289,9 @@ export function AppShell() {
         <DialogContent>
           <TextField autoFocus fullWidth label={t("Search pages")} value={pageSearch} onChange={(event) => setPageSearch(event.target.value)} sx={{ mt: 1 }} />
           <List aria-label={t("navigation.primary")} sx={{ maxHeight: "50vh", overflowY: "auto", mt: 1 }}>
-            {searchablePages.map((item) => <ListItemButton component={RouterLink} to={getNavigationHref(item.to, location.pathname, location.search)} key={item.to} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
+            {searchablePages.map(({ item, group }) => <ListItemButton component={RouterLink} to={getNavigationHref(item.to, location.pathname, location.search)} key={item.id} onClick={() => setPageSearchOpen(false)} sx={{ borderRadius: 1 }}>
               <ListItemIcon sx={{ minWidth: 36 }}><NavIcon name={item.icon} size={18} /></ListItemIcon>
-              <ListItemText primary={t(item.label)} secondary={t(item.group)} />
+              <ListItemText primary={t(item.label)} secondary={t(group.title)} />
             </ListItemButton>)}
             {!searchablePages.length ? <Typography color="text.secondary" sx={{ p: 2 }}>{t("No pages found")}</Typography> : null}
           </List>
@@ -559,7 +362,7 @@ export function AppShell() {
                   {session?.user.displayName ?? t("account")}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ lineHeight: 1.2, maxWidth: 160, display: { xs: "none", sm: "block" } }}>
-                  {session?.user.roles.map((role) => translateAdminRole(role, t)).join(", ") ?? t("noRole")}
+                  {session?.user.staffRoles?.join(", ") || t("noRole")}
                 </Typography>
               </Stack>
             </Stack>
@@ -662,10 +465,10 @@ export function AppShell() {
               const activeGroup = activeGroupTitles.includes(group.title);
               const groupId = `nav-group-${group.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
               const groupIcon = group.items[0]?.icon ?? "dashboard";
-              const accent = navGroupAccents[group.title] ?? navGroupAccents["nav.operations"];
+              const accent = navGroupAccents[group.title] ?? navGroupAccents["nav.gameOperations"];
               if ("standalone" in group && group.standalone) {
                 const item = group.items[0];
-                const active = isNavItemActive(location.pathname, item.to);
+                const active = pageTrail?.navigationId === item.id;
                 return (
                   <Tooltip key={group.title} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                     <ListItemButton
@@ -763,8 +566,7 @@ export function AppShell() {
                               fontSize: "0.78rem",
                               letterSpacing: "0.055em",
                               lineHeight: 1.2,
-                              noWrap: true,
-                              sx: { color: "inherit" },
+                              sx: { color: "inherit", whiteSpace: "normal", overflowWrap: "anywhere" },
                             }}
                           />
                           <Typography component="span" variant="caption" aria-hidden="true" sx={{ ml: 0.5, color: "#8fa2c0" }}>
@@ -788,7 +590,7 @@ export function AppShell() {
                       }}
                     >
                       {group.items.map((item) => {
-                        const active = isNavItemActive(location.pathname, item.to);
+                        const active = pageTrail?.navigationId === item.id;
                         return (
                           <Tooltip key={item.to} title={navigationCollapsed ? t(item.label) : ""} placement="right">
                             <ListItemButton
@@ -838,7 +640,7 @@ export function AppShell() {
                                   primaryTypographyProps={{
                                     variant: "body2",
                                     fontWeight: active ? 650 : 450,
-                                    sx: { color: "inherit", fontSize: "0.875rem", lineHeight: 1.35 },
+                                    sx: { color: "inherit", fontSize: "0.875rem", lineHeight: 1.35, whiteSpace: "normal", overflowWrap: "anywhere" },
                                   }}
                                 />
                               ) : null}
@@ -877,14 +679,24 @@ export function AppShell() {
           <Box className="admin-page-content" sx={{ width: "100%", minWidth: 0, mx: "auto" }}>
           {pageTrail ? (
             <Breadcrumbs aria-label={t("Breadcrumbs")} sx={{ py: 1.75, mb: 0, color: "text.secondary", "& .MuiBreadcrumbs-separator": { mx: 1 } }}>
-              {pageTrail.parent && pageTrail.parentTo ? (
-                <Link component={NavLink} to={`${pageTrail.parentTo}${location.search}`} underline="hover" color="inherit" sx={{ fontSize: "0.79rem", fontWeight: 550 }}>
-                  {t(pageTrail.parent)}
-                </Link>
-              ) : null}
-              <Typography color="text.primary" variant="body2" aria-current="page" sx={{ fontWeight: 650 }}>
-                {t(pageTrail.title)}
-              </Typography>
+              {breadcrumbItems.map((item, index) => {
+                const current = index === breadcrumbItems.length - 1;
+                return item.href ? (
+                  <Link key={`${item.label}-${item.href}`} component={NavLink} to={item.href} underline="hover" color="inherit" sx={{ fontSize: "0.79rem", fontWeight: 550 }}>
+                    {t(item.label)}
+                  </Link>
+                ) : (
+                  <Typography
+                    key={`${item.label}-${index}`}
+                    color={current ? "text.primary" : "text.secondary"}
+                    variant="body2"
+                    aria-current={current ? "page" : undefined}
+                    sx={{ fontSize: "0.79rem", fontWeight: current ? 650 : 550 }}
+                  >
+                    {t(item.label)}
+                  </Typography>
+                );
+              })}
             </Breadcrumbs>
           ) : null}
           <Outlet />

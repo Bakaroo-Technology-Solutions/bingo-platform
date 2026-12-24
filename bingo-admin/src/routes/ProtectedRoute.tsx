@@ -2,16 +2,19 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { refreshAdminUserProfile } from "../api/admin";
-import { clearSession, hasRequiredRole, readSession, useSession, writeSession } from "../api/session";
+import { clearSession, hasPermission, readSession, useSession, writeSession } from "../api/session";
 import { StatusState } from "../components/StatusState";
 import { getUserFacingErrorMessage, parseApiError } from "../api/types";
 
 interface ProtectedRouteProps {
-  allowedRoles?: string[];
+  requiredPermission?: string;
   refreshSession?: boolean;
 }
 
-export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = false }: ProtectedRouteProps) {
+export function ProtectedRoute({
+  requiredPermission,
+  refreshSession = false,
+}: ProtectedRouteProps) {
   const { t } = useTranslation();
   const session = useSession();
   const location = useLocation();
@@ -68,11 +71,20 @@ export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = fals
     return <StatusState title={t("Checking access")} loading message={t("Refreshing your account permissions")} />;
   }
 
-  if (!hasRequiredRole(session.user.roles, allowedRoles)) {
+  if (session.user.identityType !== "STAFF") {
     return (
       <StatusState
         title={t("Access denied")}
-        message={t("Your account is authenticated but does not have a required admin role.")}
+        message={t("This area is only available to authenticated staff accounts.")}
+      />
+    );
+  }
+
+  if (requiredPermission && !hasPermission(session.user, requiredPermission)) {
+    return (
+      <StatusState
+        title={t("Access denied")}
+        message={t("Your account does not have the permission required for this page.")}
       />
     );
   }

@@ -31,7 +31,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/finance/ledger")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminFinancialLedgerController {
     private final FinancialLedgerQueryService queryService;
     private final FinancialLedgerBackfillService backfillService;
@@ -45,6 +45,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/journals")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public PageResponse<FinancialLedgerJournalSummary> journals(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String currency,
@@ -59,6 +60,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/journals/{journalId}")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public FinancialLedgerJournalDetailResponse journal(@PathVariable Long journalId,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         var result = queryService.journalDetail(journalId);
@@ -67,6 +69,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/trial-balance")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public FinancialLedgerTrialBalanceResponse trialBalance(@RequestParam String currency,
             @RequestParam(defaultValue = "false") boolean syntheticOnly,
             @RequestParam(required = false) String asOf,
@@ -81,6 +84,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/wallet-reconciliation")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public PageResponse<WalletLedgerReconciliationItem> walletReconciliation(
             @RequestParam(required = false) String currency,
             @AuthenticationPrincipal BingoUserPrincipal principal,
@@ -93,6 +97,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/integrity/unbalanced-journals")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public PageResponse<FinancialLedgerIntegrityItem> unbalancedJournals(
             @RequestParam(required = false) String currency,
             @RequestParam(defaultValue = "false") boolean syntheticOnly,
@@ -106,6 +111,7 @@ public class AdminFinancialLedgerController {
     }
 
     @GetMapping("/backfill/report")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public FinancialLedgerBackfillReport backfillReport(@AuthenticationPrincipal BingoUserPrincipal principal) {
         var result = backfillService.dryRun();
         recordReportExecution(principal, "financial-ledger-backfill-preview", Map.of(
@@ -117,13 +123,14 @@ public class AdminFinancialLedgerController {
     }
 
     @PostMapping("/backfill/plans")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
     public FinancialLedgerBackfillPlanResponse createBackfillPlan(
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return backfillService.createPlan(principal.getUser());
     }
 
     @PostMapping("/backfill/plans/{planId}/approve")
-    @PreAuthorize("hasRole('ADMIN') and hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
     public FinancialLedgerBackfillPlanResponse approveBackfillPlan(@PathVariable String planId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody FinancialLedgerBackfillApprovalRequest request) {
@@ -131,7 +138,7 @@ public class AdminFinancialLedgerController {
     }
 
     @PostMapping("/backfill/apply")
-    @PreAuthorize("hasRole('ADMIN') and hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_BACKFILL_APPLY')")
     public FinancialLedgerBackfillPlanResponse applyBackfill(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody FinancialLedgerBackfillApplyRequest request) {

@@ -13,6 +13,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -93,11 +94,10 @@ public class AdminPlayerVerificationService {
             PlayerVerificationUpdateRequest request) {
         validateReason(request.status(), request.reason());
         User player = userRepository.findByIdForUpdate(playerId)
-                .filter(user -> user.getRoles().equals(Set.of(UserRole.PLAYER)))
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
         User reviewer = userRepository.findById(reviewerUserId)
-                .filter(user -> user.isActive()
-                        && (user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT)))
+                .filter(user -> user.isActive() && user.hasStaffPermission(StaffPermission.PLAYER_VERIFY))
                 .orElseThrow(() -> new NotFoundException("ADMIN_REVIEWER_NOT_FOUND",
                         "An active admin or support reviewer is required"));
 
@@ -151,7 +151,7 @@ public class AdminPlayerVerificationService {
 
     private User requirePlayer(Long playerId) {
         return userRepository.findById(playerId)
-                .filter(user -> user.getRoles().equals(Set.of(UserRole.PLAYER)))
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 

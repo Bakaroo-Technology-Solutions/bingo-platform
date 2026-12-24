@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.common.idempotency.*;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.*;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.community.repository.CommunityRepository;
 import com.bakaroo.bingo.backend.feature.game.dto.*;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
@@ -77,7 +78,7 @@ public class PrivateGameService {
   }
 
   static User player(BingoUserPrincipal p) {
-    if (p == null || !p.isEnabled() || !p.getUser().getRoles().contains(UserRole.PLAYER))
+    if (p == null || !p.isEnabled() || !p.getUser().isPlayerIdentity())
       throw new AccessDeniedException("An active player account is required");
     return p.getUser();
   }
@@ -225,7 +226,7 @@ public class PrivateGameService {
     for (Map.Entry<String, String> phone : normalizedPhones.entrySet()) {
       User invitee =
           users
-              .findByNormalizedPhoneAndRole(phone.getKey(), UserRole.PLAYER)
+              .findByNormalizedPhoneAndIdentityType(phone.getKey(), UserIdentityType.PLAYER)
               .filter(User::isActive)
               .orElse(null);
       if (invitee == null) {
@@ -270,7 +271,7 @@ public class PrivateGameService {
       users
           .findById(playerId)
           .filter(User::isActive)
-          .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+          .filter(User::isPlayerIdentity)
           .orElseThrow(
               () ->
                   new BadRequestException(
@@ -381,7 +382,7 @@ public class PrivateGameService {
           users
               .findById(playerId)
               .filter(User::isActive)
-              .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+              .filter(User::isPlayerIdentity)
               .orElseThrow(
                   () ->
                       new BadRequestException(
@@ -615,7 +616,7 @@ public class PrivateGameService {
     for (String phone : phones) {
       User player =
           users
-              .findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+              .findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.PLAYER)
               .filter(User::isActive)
               .orElseThrow(
                   () ->
@@ -670,7 +671,7 @@ public class PrivateGameService {
   @Transactional
   public void disable(Long id, BingoUserPrincipal principal, Moderation request) {
     if (principal == null
-        || !(principal.getUser().hasRole(UserRole.ADMIN) || principal.getUser().hasRole(UserRole.SUPPORT)))
+    || !principal.getUser().hasStaffPermission(StaffPermission.PLAYER_COMMUNITY_MODERATE))
       throw new AccessDeniedException("Administrator required");
     repo.privateGame(id, true).orElseThrow(PrivateGameService::missing);
     var room = rooms.findById(id).orElseThrow(PrivateGameService::missing);

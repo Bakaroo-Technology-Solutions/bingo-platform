@@ -31,7 +31,7 @@ import java.util.TreeSet;
 
 @RestController
 @RequestMapping("/api/v1/admin/reporting")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class ReportingController {
     private final ReportRegistry registry;
     private final ReportExecutionService executionService;
@@ -49,26 +49,31 @@ public class ReportingController {
     }
 
     @GetMapping("/categories")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public List<ReportCategory> categories(Authentication authentication) {
         return registry.categoriesVisibleTo(authentication);
     }
 
     @GetMapping("/reports")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public List<ReportDefinition> catalog(Authentication authentication) {
         return registry.visibleTo(authentication);
     }
 
     @GetMapping("/reports/{reportId}")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public ReportDefinition metadata(@PathVariable String reportId, Authentication authentication) {
         return registry.getVisible(reportId, authentication);
     }
 
     @GetMapping("/reports/{reportId}/filters")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public List<ReportFilterDefinition> filters(@PathVariable String reportId, Authentication authentication) {
         return registry.getVisible(reportId, authentication).filters();
     }
 
     @PostMapping("/reports/{reportId}/execute")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public ReportExecutionResponse execute(@PathVariable String reportId,
             @Valid @RequestBody ReportExecutionRequest request, Authentication authentication) {
         ReportExecutionResponse result = executionService.execute(reportId, request, authentication);
@@ -77,6 +82,7 @@ public class ReportingController {
     }
 
     @PostMapping(value = "/reports/{reportId}/export")
+    @PreAuthorize("hasAuthority('REPORT_EXPORT')")
     public ResponseEntity<byte[]> export(@PathVariable String reportId,@RequestParam(defaultValue="CSV") String format,
             @Valid @RequestBody ReportExecutionRequest request, Authentication authentication) {
         ReportDefinition definition = registry.getVisible(reportId, authentication);

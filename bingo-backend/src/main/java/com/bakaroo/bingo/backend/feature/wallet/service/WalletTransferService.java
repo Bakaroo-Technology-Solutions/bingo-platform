@@ -18,7 +18,8 @@ import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventS
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.config.BusinessProperties;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.SignupRewardSettingsResponse;
@@ -391,9 +392,9 @@ public class WalletTransferService {
 
     private User findPlayerByPhone(String phoneNumber) {
         String normalizedPhone = phoneNormalizer.normalize(phoneNumber);
-        User user = userRepository.findByNormalizedPhoneAndRole(normalizedPhone, UserRole.PLAYER)
+        User user = userRepository.findByNormalizedPhoneAndIdentityType(normalizedPhone, UserIdentityType.PLAYER)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("NOT_A_PLAYER", "That phone number does not belong to a player account");
         }
         return user;
@@ -417,16 +418,14 @@ public class WalletTransferService {
 
     private User requirePlayer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "This endpoint is available to player accounts only");
         }
         return user;
     }
 
     private void requireAdmin(BingoUserPrincipal principal) {
-        if (!principal.getUser().hasRole(UserRole.ADMIN)) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin accounts only");
-        }
+        principal.requirePermission(StaffPermission.FINANCE_TRANSFER_POLICY_MANAGE.name());
     }
 
     private WalletTransferResponse toTransferResponse(WalletTransfer transfer) {

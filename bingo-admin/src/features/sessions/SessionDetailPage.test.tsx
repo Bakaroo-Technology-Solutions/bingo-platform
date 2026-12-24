@@ -15,7 +15,10 @@ import {
 import { parseApiError } from "../../api/types";
 import { SessionDetailPage } from "./SessionDetailPage";
 
-const sessionState = vi.hoisted(() => ({ roles: ["ADMIN"] as string[] }));
+const sessionState = vi.hoisted(() => ({
+  roles: ["ADMIN"] as string[],
+  permissions: ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"] as string[],
+}));
 
 vi.mock("../../api/admin", () => ({
   postDraw: vi.fn(),
@@ -30,8 +33,10 @@ vi.mock("../../api/admin", () => ({
 vi.mock("../../api/session", () => ({
   useSession: () => ({
     accessToken: "test-token",
-    user: { roles: sessionState.roles },
+    user: { roles: sessionState.roles, effectivePermissions: sessionState.permissions },
   }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
   consumeSessionExpired: () => false,
 }));
 
@@ -70,6 +75,7 @@ describe("SessionDetailPage automatic draws", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionState.roles = ["ADMIN"];
+    sessionState.permissions = ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"];
     vi.mocked(sessionDetail).mockResolvedValue(sessionFixture());
     vi.mocked(sessionDraws).mockResolvedValue([]);
     vi.mocked(sessionSettlementReconciliation).mockResolvedValue({
@@ -374,6 +380,7 @@ describe("SessionDetailPage automatic draws", () => {
 
   it("does not allow SUPPORT users to trigger draws", async () => {
     sessionState.roles = ["SUPPORT"];
+    sessionState.permissions = [];
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>

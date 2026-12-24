@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/dashboard")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class DashboardGameOperationsController {
     private final DashboardGameOperationsService service;
 
@@ -18,6 +18,7 @@ public class DashboardGameOperationsController {
     }
 
     @GetMapping("/game-operations")
+    @PreAuthorize("hasAuthority('DASHBOARD_VIEW')")
     public DashboardGameOperationsResponse gameOperations() {
         return service.get();
     }

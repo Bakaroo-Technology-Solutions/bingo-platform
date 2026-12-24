@@ -44,6 +44,7 @@ import {
 } from "react-router-dom";
 import { listRooms, listSessions, updateSessionState } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { isScheduledStartInFuture } from "./sessionScheduleTime";
@@ -90,6 +91,7 @@ function availableTransitions(session: {
 
 export function SessionsPage() {
   const { t } = useTranslation();
+  const authSession = useSession();
   const formatCurrency = useAdminCurrencyFormatter();
   const isWideScreen = useMediaQuery("(min-width:1200px)");
   const queryClient = useQueryClient();
@@ -228,14 +230,23 @@ export function SessionsPage() {
       </Typography>
     );
   const renderStateActions = (session: (typeof sessions)[number]) => {
-    const transitions = availableTransitions(session);
+    const transitions = availableTransitions(session).filter((nextState) =>
+      hasPermission(
+        authSession?.user,
+        nextState === "STARTED"
+          ? "GAME_SESSION_START"
+          : nextState === "CANCELLED"
+            ? "GAME_SESSION_CANCEL"
+            : "GAME_SESSION_UPDATE",
+      ),
+    );
     const scheduledStartPassed =
       session.state === "OPEN" &&
       !isScheduledStartInFuture(session.scheduledStartAt);
 
     return (
       <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0, display: "contents" }}>
-        {scheduledStartPassed ? (
+        {scheduledStartPassed && hasPermission(authSession?.user, "GAME_SESSION_UPDATE") ? (
           <AdminActionButton
             action="edit"
             component={RouterLink}
@@ -394,9 +405,11 @@ export function SessionsPage() {
               <MenuItem value="PAST">{t("Past")}</MenuItem>
             </TextField>
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-              <Button component={RouterLink} to={`/sessions/new${location.search}`} variant="contained">
-                {t("Create session")}
-              </Button>
+              {hasPermission(authSession?.user, "GAME_SESSION_CREATE") ? (
+                <Button component={RouterLink} to={`/sessions/new${location.search}`} variant="contained">
+                  {t("Create session")}
+                </Button>
+              ) : null}
               <ListRefreshButton
                 refreshing={sessionsQuery.isFetching}
                 onRefresh={() => sessionsQuery.refetch()}

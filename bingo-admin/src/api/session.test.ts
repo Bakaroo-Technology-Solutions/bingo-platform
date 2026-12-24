@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
-import { clearSession, hasRequiredRole, readSession, writeSession } from './session';
+import { clearSession, readSession, writeSession } from './session';
 
 function buildSession(overrides: { accessToken?: string; preferredLanguage?: string; id?: number } = {}) {
   return {
@@ -11,6 +11,7 @@ function buildSession(overrides: { accessToken?: string; preferredLanguage?: str
       displayName: 'Admin',
       phoneNumber: '251911000001',
       roles: ['ADMIN'],
+      identityType: 'STAFF' as const,
       status: 'ACTIVE',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -102,11 +103,5 @@ describe('session helpers', () => {
   it('defaults unsupported saved values to English', () => {
     writeSession(buildSession({ preferredLanguage: 'fr' }));
     expect(i18n.language).toBe('en');
-  });
-
-  it('matches roles using any allowed role', () => {
-    expect(hasRequiredRole(['SUPPORT', 'AUDITOR'], ['ADMIN', 'AUDITOR'])).toBe(true);
-    expect(hasRequiredRole(['PLAYER'], ['ADMIN'])).toBe(false);
-    expect(hasRequiredRole(['PLAYER'], [])).toBe(true);
   });
 });

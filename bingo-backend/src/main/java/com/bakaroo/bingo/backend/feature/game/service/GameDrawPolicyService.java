@@ -15,7 +15,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyValidationRespon
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyVersionResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -94,7 +93,7 @@ public class GameDrawPolicyService {
     @Transactional
     public IdempotentResult<GameDrawPolicyVersionResponse> createDraft(
             BingoUserPrincipal principal, GameDrawPolicyRequest request, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requireGamePolicyPermission(principal);
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(
                 actor.getId(),
@@ -162,7 +161,7 @@ public class GameDrawPolicyService {
     @Transactional
     public IdempotentResult<GameDrawPolicyVersionResponse> activate(
             BingoUserPrincipal principal, long version, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requireGamePolicyPermission(principal);
         String path = POLICY_PATH + "/" + version + "/activate";
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(
@@ -391,13 +390,12 @@ public class GameDrawPolicyService {
                 + pauseCount * (request.periodicPauseIntervalSeconds() - request.standardIntervalSeconds());
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
-        if (principal == null
-                || principal.getUser() == null
-                || !principal.getUser().getRoles().contains(UserRole.ADMIN)) {
+    private User requireGamePolicyPermission(BingoUserPrincipal principal) {
+        if (principal == null || !principal.isEnabled() || principal.getUser() == null) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "Only an administrator can manage game draw policies");
+                    "An active staff account is required to manage game draw policies");
         }
+        principal.requirePermission("GAME_POLICY_MANAGE");
         return principal.getUser();
     }
 

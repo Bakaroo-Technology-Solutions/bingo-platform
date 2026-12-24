@@ -30,24 +30,24 @@ public class DepositBankAccountController {
     public DepositBankAccountController(DepositBankAccountService service) { this.service = service; }
 
     @GetMapping("/admin/deposit-bank-accounts")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_VIEW')")
     public List<DepositBankAccountResponse> all() { return service.allAccounts(); }
 
     @PostMapping("/admin/deposit-bank-accounts")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
     public DepositBankAccountResponse create(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody DepositBankAccountRequest request) {
         return service.create(principal, request);
     }
 
     @GetMapping("/admin/deposit-bank-accounts/telebirr")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_VIEW')")
     public List<TelebirrDepositAccountResponse> telebirrRecipients() {
         return service.telebirrRecipients();
     }
 
     @PostMapping("/admin/deposit-bank-accounts/telebirr")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
     public TelebirrDepositAccountResponse createTelebirrRecipient(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody TelebirrDepositAccountRequest request) {
@@ -55,7 +55,7 @@ public class DepositBankAccountController {
     }
 
     @PutMapping("/admin/deposit-bank-accounts/telebirr/{accountId}/enabled")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_ACTIVATE')")
     public TelebirrDepositAccountResponse setTelebirrRecipientEnabled(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long accountId,
@@ -64,14 +64,14 @@ public class DepositBankAccountController {
     }
 
     @PutMapping("/admin/deposit-bank-accounts/{accountId}/active")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_ACTIVATE')")
     public DepositBankAccountResponse setActive(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long accountId, @RequestParam boolean active) {
         return service.updateActiveStatus(principal, accountId, active);
     }
 
     @PutMapping("/admin/deposit-bank-accounts/{accountId}/player-deposit-eligibility")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
     public DepositBankAccountResponse setPlayerDepositEligibility(
             @AuthenticationPrincipal BingoUserPrincipal principal, @PathVariable Long accountId,
             @RequestParam boolean enabled) {
@@ -79,13 +79,13 @@ public class DepositBankAccountController {
     }
 
     @GetMapping("/admin/payment-gateway/receiving-accounts")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_VIEW')")
     public List<ReceivingAccountManagementResponse> managedAccounts() {
         return service.managedAccounts();
     }
 
     @PostMapping("/admin/payment-gateway/receiving-accounts")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
     public ReceivingAccountManagementResponse createManagedAccount(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody ReceivingAccountCreateRequest request) {
@@ -93,13 +93,13 @@ public class DepositBankAccountController {
     }
 
     @GetMapping("/admin/payment-gateway/receiving-accounts/{accountId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_VIEW')")
     public ReceivingAccountManagementResponse managedAccount(@PathVariable Long accountId) {
         return service.managedAccount(accountId);
     }
 
     @PutMapping("/admin/payment-gateway/receiving-accounts/{accountId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GATEWAY_RECEIVING_ACCOUNT_MANAGE')")
     public ReceivingAccountManagementResponse updateManagedAccount(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable Long accountId,
