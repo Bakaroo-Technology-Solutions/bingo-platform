@@ -305,8 +305,11 @@ export function AdminUserReviewPage() {
   };
 
   return (
-    <AdminTablePage enabled={false}>
-      <Stack spacing={2.5}>
+    <Box className="admin-workspace-panel" sx={{ minWidth: 0, p: { xs: 1, sm: 1.5 } }}>
+      <Stack
+        spacing={1}
+        sx={{ "& .MuiCardContent-root": { p: 1.25, "&:last-child": { pb: 1.25 } } }}
+      >
         <AdminPageHeader
           title={t("Review admin user")}
           actions={
@@ -315,6 +318,41 @@ export function AdminUserReviewPage() {
                 status={user.status}
                 label={translateAdminStatus(user.status, t)}
               />
+              {isPending ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={isEditingOwnAccount || resendMutation.isPending || isSendingActivation}
+                  title={isEditingOwnAccount ? t("You cannot resend an activation email to your own account.") : undefined}
+                  onClick={() => {
+                    setResendError(null);
+                    setActivitySuccess(null);
+                    setResendDialogOpen(true);
+                  }}
+                >
+                  {resendMutation.isPending || isSendingActivation
+                    ? t("Sending...")
+                    : t("Resend activation email")}
+                </Button>
+              ) : null}
+              {isActive ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="warning"
+                  disabled={isEditingOwnAccount || resetPasswordMutation.isPending || isSendingPasswordReset}
+                  title={isEditingOwnAccount ? t("You cannot send a password reset link to your own account.") : undefined}
+                  onClick={() => {
+                    setResetError(null);
+                    setActivitySuccess(null);
+                    setResetDialogOpen(true);
+                  }}
+                >
+                  {resetPasswordMutation.isPending || isSendingPasswordReset
+                    ? t("Sending...")
+                    : t("Reset password")}
+                </Button>
+              ) : null}
               <Button onClick={goBack}>{t("Back to admin users")}</Button>
             </Stack>
           }
@@ -328,14 +366,14 @@ export function AdminUserReviewPage() {
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.4fr) minmax(300px, 1fr)" },
-            gap: 2,
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(300px, 1.25fr)" },
+            gap: 1,
             alignItems: "start",
           }}
         >
           <Card component="section" aria-label={t("Account details")}>
             <CardContent>
-              <Stack spacing={2}>
+              <Stack spacing={1.25}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                   <Typography component="h2" variant="h6">
                     {t("Account details")}
@@ -363,7 +401,7 @@ export function AdminUserReviewPage() {
                 {detailsEditing ? (
                   <Stack
                     component="form"
-                    spacing={2}
+                    spacing={1.25}
                     onSubmit={(event) => {
                       event.preventDefault();
                       saveChanges();
@@ -463,7 +501,7 @@ export function AdminUserReviewPage() {
                     sx={{
                       display: "grid",
                       gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" },
-                      gap: 2,
+                      gap: 1.25,
                       m: 0,
                     }}
                   >
@@ -488,7 +526,7 @@ export function AdminUserReviewPage() {
 
           <Card component="section" aria-label={t("Account information")}>
             <CardContent>
-              <Stack spacing={2}>
+              <Stack spacing={1.25}>
                 <Typography component="h2" variant="h6">{t("Account information")}</Typography>
                 <Detail label={t("Email")} value={user.email} />
                 <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
@@ -502,7 +540,7 @@ export function AdminUserReviewPage() {
                   sx={{
                     display: "grid",
                     gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" },
-                    gap: 2,
+                    gap: 1.25,
                     m: 0,
                   }}
                 >
@@ -516,9 +554,17 @@ export function AdminUserReviewPage() {
           </Card>
         </Box>
 
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.35fr) minmax(280px, 0.65fr)" },
+            gap: 1,
+            alignItems: "start",
+          }}
+        >
         <Card component="section" aria-label={t("Staff roles and permissions")}>
           <CardContent>
-            <Stack spacing={2}>
+            <Stack spacing={1.25}>
               <Box>
                 <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
                 <Typography color="text.secondary" variant="body2">
@@ -529,10 +575,10 @@ export function AdminUserReviewPage() {
                 sx={{
                   display: "grid",
                   gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 1fr)" },
-                  gap: 3,
+                  gap: 1.5,
                 }}
               >
-                <Stack component="section" aria-label={t("Assigned staff roles")} spacing={1.5}>
+                <Stack component="section" aria-label={t("Assigned staff roles")} spacing={0.75}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                     <Typography component="h3" variant="subtitle1" fontWeight={600}>
                       {t("Assigned staff roles")}
@@ -584,7 +630,7 @@ export function AdminUserReviewPage() {
                         {t(getUserFacingErrorMessage(staffRolesQuery.error) ?? "Unable to load staff roles")}
                       </Alert>
                     ) : (
-                      <Stack spacing={1.5}>
+                      <Stack spacing={0.75}>
                         <FormGroup>
                           {(staffRolesQuery.data ?? [])
                             .filter((role) => role.active)
@@ -653,7 +699,7 @@ export function AdminUserReviewPage() {
                   ) : null}
                 </Stack>
 
-                <Stack component="section" aria-label={t("Effective permissions")} spacing={1.5}>
+                <Stack component="section" aria-label={t("Effective permissions")} spacing={0.75}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                     <Typography component="h3" variant="subtitle1" fontWeight={600}>
                       {t("Effective permissions")}
@@ -665,8 +711,8 @@ export function AdminUserReviewPage() {
                   </Typography>
                   {(user.effectivePermissions ?? []).length > 0 ? (
                     <Stack
-                      spacing={1}
-                      sx={{ maxHeight: 360, overflowY: "auto", pr: 1 }}
+                      spacing={0.5}
+                      sx={{ maxHeight: 220, overflowY: "auto", pr: 1 }}
                     >
                       {(user.effectivePermissions ?? []).map((permissionKey) => {
                         const permission = staffPermissionsQuery.data?.find((item) => item.key === permissionKey);
@@ -677,7 +723,7 @@ export function AdminUserReviewPage() {
                             justifyContent="space-between"
                             alignItems="flex-start"
                             gap={1}
-                            sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}
+                            sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 0.5 }}
                           >
                             <Box sx={{ minWidth: 0 }}>
                               <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
@@ -709,18 +755,11 @@ export function AdminUserReviewPage() {
 
         <Card component="section" aria-label={t("Account activity")}>
           <CardContent>
-            <Stack spacing={2}>
+            <Stack spacing={1}>
               <Typography component="h2" variant="h6">{t("Account activity")}</Typography>
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
-                  gap: 2,
-                }}
-              >
               {isPending ? (
-                <Stack spacing={1.5} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2 }}>
-                  <Typography variant="subtitle1" fontWeight={600}>{t("Activation email")}</Typography>
+                <Stack spacing={0.5}>
+                  <Typography variant="subtitle2" fontWeight={600}>{t("Activation email")}</Typography>
                   <Detail
                     label={t("Activation email status")}
                     value={t(
@@ -749,34 +788,11 @@ export function AdminUserReviewPage() {
                       value={formatEthiopianDateTime(user.activationEmailSentAt)}
                     />
                   ) : null}
-                  <Button
-                    variant="outlined"
-                  sx={{ alignSelf: "flex-start" }}
-                    disabled={
-                      isEditingOwnAccount ||
-                      resendMutation.isPending ||
-                      isSendingActivation
-                    }
-                    title={
-                      isEditingOwnAccount
-                        ? t("You cannot resend an activation email to your own account.")
-                        : undefined
-                    }
-                    onClick={() => {
-                      setResendError(null);
-                      setActivitySuccess(null);
-                      setResendDialogOpen(true);
-                    }}
-                  >
-                    {resendMutation.isPending || isSendingActivation
-                      ? t("Sending...")
-                      : t("Resend activation email")}
-                  </Button>
                 </Stack>
               ) : null}
               {isActive ? (
-                <Stack spacing={1.5} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2 }}>
-                  <Typography variant="subtitle1" fontWeight={600}>{t("Password reset")}</Typography>
+                <Stack spacing={0.5}>
+                  <Typography variant="subtitle2" fontWeight={600}>{t("Password reset")}</Typography>
                   <Detail
                     label={t("Password reset email status")}
                     value={t(
@@ -799,33 +815,8 @@ export function AdminUserReviewPage() {
                         : t("Not recorded")
                     }
                   />
-                  <Button
-                    variant="outlined"
-                    color="warning"
-                    sx={{ alignSelf: "flex-start" }}
-                    disabled={
-                      isEditingOwnAccount ||
-                      resetPasswordMutation.isPending ||
-                      isSendingPasswordReset
-                    }
-                    title={
-                      isEditingOwnAccount
-                        ? t("You cannot send a password reset link to your own account.")
-                        : undefined
-                    }
-                    onClick={() => {
-                      setResetError(null);
-                      setActivitySuccess(null);
-                      setResetDialogOpen(true);
-                    }}
-                  >
-                    {resetPasswordMutation.isPending || isSendingPasswordReset
-                      ? t("Sending...")
-                      : t("Reset password")}
-                  </Button>
                 </Stack>
               ) : null}
-              </Box>
               {activitySuccess ? <Alert severity="success" role="status">{t(activitySuccess)}</Alert> : null}
               {!isPending && !isActive ? (
                 <Typography color="text.secondary">
@@ -835,6 +826,7 @@ export function AdminUserReviewPage() {
             </Stack>
           </CardContent>
         </Card>
+        </Box>
         <ConfirmDialog
           open={resendDialogOpen}
           title={t("Resend activation email?")}
@@ -870,7 +862,7 @@ export function AdminUserReviewPage() {
           onConfirm={() => resetPasswordMutation.mutate()}
         />
       </Stack>
-    </AdminTablePage>
+    </Box>
   );
 }
 

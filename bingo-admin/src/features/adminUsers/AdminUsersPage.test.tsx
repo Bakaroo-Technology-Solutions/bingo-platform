@@ -457,7 +457,7 @@ describe("AdminUsersPage", () => {
 
     resendAdminUserActivationMock.mockResolvedValue(undefined);
     await user.click(
-      within(accountActivity).getByRole("button", {
+      screen.getByRole("button", {
         name: "Resend activation email",
       }),
     );
