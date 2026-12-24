@@ -49,7 +49,7 @@ class AppStatusView extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 4),
-              Text(message, textAlign: TextAlign.center),
+              if (message != title) Text(message, textAlign: TextAlign.center),
               if (onAction != null && actionLabel != null) ...[
                 const SizedBox(height: 16),
                 FilledButton(onPressed: onAction, child: Text(actionLabel!)),

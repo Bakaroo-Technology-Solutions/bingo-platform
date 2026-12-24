@@ -1318,10 +1318,6 @@ public class BingoGameService {
             throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
                     "This ticket has not completed the claimed pattern on a drawn number");
         }
-        if (ticketWinningSequence != currentSequence) {
-            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
-                    "The claim window for this winning number has ended");
-        }
         List<WinClaim> alreadyClaimed = acceptedClaims.stream()
                 .filter(WinClaim::isPlayerInitiated)
                 .filter(claim -> claim.getClaimedPattern() == pattern)

@@ -16,7 +16,10 @@ void main() {
     await tester.pumpWidget(_app(repository, const DailyChallengesScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Something went wrong.'), findsOneWidget);
+    expect(
+      find.text('We’re getting things ready. One moment, then try again.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('SELECT secret_column'), findsNothing);
     expect(find.text('Try again'), findsOneWidget);
   });
@@ -46,7 +49,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Claim points'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Something went wrong.'), findsOneWidget);
+    expect(
+      find.text('We’re getting things ready. One moment, then try again.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('SELECT secret_column'), findsNothing);
   });
 
@@ -57,7 +63,10 @@ void main() {
     await tester.pumpWidget(_app(repository, const LeaderboardScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Something went wrong.'), findsOneWidget);
+    expect(
+      find.text('We’re getting things ready. One moment, then try again.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('SELECT secret_column'), findsNothing);
   });
 
@@ -83,7 +92,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Something went wrong.'), findsOneWidget);
+    expect(
+      find.text('We’re getting things ready. One moment, then try again.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('SELECT secret_column'), findsNothing);
   });
 }

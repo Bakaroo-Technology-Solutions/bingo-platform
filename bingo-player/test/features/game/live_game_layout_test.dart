@@ -1985,50 +1985,51 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('ticket cards show purchase position over total owned tickets', (
-    tester,
-  ) async {
-    await mount(tester, count: 0, ownedCount: 3);
+  testWidgets(
+    'ticket cards center the ticket identity without a position count',
+    (tester) async {
+      await mount(tester, count: 0, ownedCount: 3);
 
-    for (var index = 0; index < 3; index++) {
-      final ticketId = 101 + index;
-      final positionFinder = find.byKey(ValueKey('ticket-position-$ticketId'));
-      final position = tester.widget<Text>(positionFinder);
-      final identityFinder = find.byKey(ValueKey('ticket-identity-$ticketId'));
-      final cardFinder = find.byKey(ValueKey('live-ticket-card-$ticketId'));
-      final bingoHeader = find.descendant(
-        of: cardFinder,
-        matching: find.byKey(const ValueKey('bingo-header-B')),
-      );
-      expect(position.data, '${index + 1}/3');
+      for (var index = 0; index < 3; index++) {
+        final ticketId = 101 + index;
+        final identityFinder = find.byKey(
+          ValueKey('ticket-identity-$ticketId'),
+        );
+        final cardFinder = find.byKey(ValueKey('live-ticket-card-$ticketId'));
+        final bingoHeader = find.descendant(
+          of: cardFinder,
+          matching: find.byKey(const ValueKey('bingo-header-B')),
+        );
+        expect(
+          tester.widget<Text>(identityFinder).data,
+          '789-${ticketId.toString().padLeft(3, '0')}',
+        );
+        expect(find.byKey(ValueKey('ticket-position-$ticketId')), findsNothing);
+        expect(
+          tester.getCenter(identityFinder).dx,
+          closeTo(tester.getCenter(cardFinder).dx, 1),
+        );
+        expect(
+          tester.getRect(identityFinder).top - tester.getRect(cardFinder).top,
+          lessThan(18),
+        );
+        expect(
+          tester.getRect(bingoHeader).top,
+          greaterThan(tester.getRect(identityFinder).bottom),
+        );
+      }
       expect(
-        tester.widget<Text>(identityFinder).data,
-        '789-${ticketId.toString().padLeft(3, '0')}',
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              RegExp(r'^\d+/\d+\s+[A-Z ]+$').hasMatch(widget.data ?? ''),
+        ),
+        findsNothing,
       );
-      expect(
-        tester.getRect(identityFinder).top - tester.getRect(cardFinder).top,
-        lessThan(18),
-      );
-      expect(
-        tester.getRect(bingoHeader).top - tester.getRect(positionFinder).bottom,
-        lessThan(60),
-      );
-      expect(
-        tester.getRect(positionFinder).right,
-        closeTo(tester.getRect(cardFinder).right - 9, 1),
-      );
-    }
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            RegExp(r'^\d+/\d+\s+[A-Z ]+$').hasMatch(widget.data ?? ''),
-      ),
-      findsNothing,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('two owned tickets both render before the game starts', (
     tester,
