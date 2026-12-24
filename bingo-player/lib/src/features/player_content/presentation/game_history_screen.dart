@@ -1,6 +1,7 @@
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
 import 'package:bingo_player/src/features/player_content/data/player_content_api.dart';
 import 'package:bingo_player/src/features/player_content/domain/player_content_models.dart';
@@ -145,7 +146,9 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
           final localizations = AppLocalizations.of(context)!;
           return AppStatusView(
             title: localizations.gameHistoryTitle,
-            message: localizations.gameHistoryLoadError,
+            message:
+                userFacingApiError(snapshot.error, localizations) ??
+                localizations.gameHistoryLoadError,
             actionLabel: localizations.retry,
             onAction: _retryHistory,
           );

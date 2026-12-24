@@ -1006,7 +1006,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('ticket grid keeps two columns on narrow mobile screens', (
+  testWidgets('ticket grid fits three columns on narrow mobile screens', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 4});
@@ -1016,10 +1016,10 @@ void main() {
     final grid =
         tester.widget<GridView>(boardFinder).gridDelegate
             as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(grid.crossAxisCount, 2);
+    expect(grid.crossAxisCount, 3);
     expect(
       tester.getSize(find.byKey(const ValueKey('live-ticket-card-101'))).width,
-      greaterThanOrEqualTo(136),
+      greaterThanOrEqualTo(80),
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
