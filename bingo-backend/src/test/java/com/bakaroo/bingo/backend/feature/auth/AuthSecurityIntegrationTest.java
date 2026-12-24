@@ -455,6 +455,22 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 supportUser = saveWithStaffRole(supportUser, "CUSTOMER_SUPPORT");
                 String supportToken = jwtService.generateToken(supportUser);
                 String adminToken = issueTokenFor("0911000001");
+                User financeOfficer = saveWithStaffRole(User.create(
+                                phoneNormalizer.normalize("0911000020"),
+                                "Finance Deposit Reviewer",
+                                passwordEncoder.encode("123456"),
+                                AccountStatus.ACTIVE,
+                                Set.of(UserRole.ADMIN),
+                                Instant.now()), "FINANCE_OFFICER");
+                String financeOfficerToken = jwtService.generateToken(financeOfficer);
+                User financeApprover = saveWithStaffRole(User.create(
+                                phoneNormalizer.normalize("0911000021"),
+                                "Finance Claim Reviewer",
+                                passwordEncoder.encode("123456"),
+                                AccountStatus.ACTIVE,
+                                Set.of(UserRole.ADMIN),
+                                Instant.now()), "FINANCE_APPROVER");
+                String financeApproverToken = jwtService.generateToken(financeApprover);
 
                 mockMvc.perform(get("/api/v1/admin/dashboard/metrics")
                                 .header("Authorization", "Bearer " + supportToken))
@@ -526,12 +542,16 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .content("{\"statementEntryId\":999999}"))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/deposits").header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/deposits").header("Authorization", "Bearer " + financeOfficerToken))
                                 .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/api/v1/admin/win-claims").header("Authorization", "Bearer " + financeApproverToken))
                                 .andExpect(status().isOk());
                 mockMvc.perform(post("/api/v1/admin/deposits/999999/verify")
-                                .header("Authorization", "Bearer " + adminToken)
-                                .header("Idempotency-Key", "admin-missing-deposit-verification")
+                                .header("Authorization", "Bearer " + financeOfficerToken)
+                                .header("Idempotency-Key", "finance-missing-deposit-verification")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"paymentReference\":\"TBR-NOT-FOUND\"}"))
                                 .andExpect(status().isNotFound());

@@ -532,6 +532,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
                 mockMvc.perform(post("/api/v1/admin/rooms/" + room.id() + "/sessions")
                                 .header("Authorization", "Bearer " + supportToken)
+                                .header("Idempotency-Key", "support-create-session-forbidden")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(sessionRequest(GameSessionState.DRAFT))))
                                 .andExpect(status().isForbidden());

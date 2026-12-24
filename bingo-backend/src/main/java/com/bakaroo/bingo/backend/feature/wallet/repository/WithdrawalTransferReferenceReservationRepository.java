@@ -5,8 +5,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** Atomic, provider-scoped reservation of external withdrawal references. */
@@ -41,6 +42,8 @@ public class WithdrawalTransferReferenceReservationRepository {
         } catch (DuplicateKeyException concurrentReservation) {
             // The pre-insert lookup is only an optimization; the unique key is the
             // concurrency authority. Translate the race into the public API code.
+            throw referenceAlreadyUsed();
+        } catch (CannotAcquireLockException concurrentReservation) {
             throw referenceAlreadyUsed();
         }
         Long reservationId = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);

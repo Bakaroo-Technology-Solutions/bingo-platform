@@ -36,7 +36,6 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepo
 import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalRequestRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WithdrawalTransferReferenceReservationRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletWithdrawalPolicyRepository;
-import org.springframework.dao.CannotAcquireLockException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.math.RoundingMode;
@@ -354,9 +353,8 @@ public class WithdrawalService {
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
         String hash = hashes.hash("POST", path, Map.of());
         String operationId = "WITHDRAWAL-" + id + "-COMPLETION";
-        try {
-            return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
-                    HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+        return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
+                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
                     if (request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
                         throw alreadyReviewed();
@@ -384,11 +382,7 @@ public class WithdrawalService {
                             "withdrawal:" + id + ":completed", NotificationPriority.HIGH,
                             Map.of("amount", completed.getAmount(), "currency", completed.getCurrency()));
                     return WithdrawalResponse.from(completed);
-                    });
-        } catch (CannotAcquireLockException exception) {
-            throw new ConflictException("WITHDRAWAL_COMPLETION_CONCURRENT_UPDATE",
-                    "Another completion review is in progress; reload the withdrawal before retrying");
-        }
+                });
     }
 
     @Transactional
