@@ -2,7 +2,7 @@ create table staff_permissions (
     permission_key varchar(80) not null primary key,
     business_domain varchar(50) not null,
     description varchar(255) not null,
-    sensitive boolean not null default false
+    is_sensitive boolean not null default false
 );
 
 create table staff_roles (
@@ -38,7 +38,7 @@ create table user_staff_roles (
 
 create index idx_user_staff_roles_role on user_staff_roles (role_key, user_id);
 
-insert into staff_permissions (permission_key, business_domain, description, sensitive) values
+insert into staff_permissions (permission_key, business_domain, description, is_sensitive) values
     ('DASHBOARD_VIEW', 'Dashboard', 'View operational dashboard', false),
     ('GAME_SESSION_VIEW', 'Game Operations', 'View game sessions', false),
     ('GAME_SESSION_CREATE', 'Game Operations', 'Create game sessions', false),

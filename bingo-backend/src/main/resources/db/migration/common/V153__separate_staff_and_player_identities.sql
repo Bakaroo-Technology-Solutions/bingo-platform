@@ -15,8 +15,9 @@ select user_id, role
 from user_roles
 where role in ('ADMIN', 'SUPPORT', 'LEDGER_APPLY');
 
-update users u
-set identity_type = case
+create temporary table user_identity_migration as
+select u.id as user_id,
+case
     when exists (
         select 1 from user_roles ur
         where ur.user_id = u.id and ur.role = 'PLAYER'
@@ -33,7 +34,14 @@ set identity_type = case
         where ur.user_id = u.id and ur.role = 'PLAYER'
     ) then 'PLAYER'
     else 'MIGRATION_HOLD'
-end;
+end as identity_type
+from users u;
+
+update users u
+join user_identity_migration migration on migration.user_id = u.id
+set u.identity_type = migration.identity_type;
+
+drop temporary table user_identity_migration;
 
 delete from user_roles
 where role in ('ADMIN', 'SUPPORT', 'LEDGER_APPLY');
