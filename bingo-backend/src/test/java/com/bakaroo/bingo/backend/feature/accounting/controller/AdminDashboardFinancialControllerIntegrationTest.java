@@ -50,9 +50,9 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     }
 
     @Test
-    void adminReceivesAggregateOnlyWithoutPlayerOrBankDetails() throws Exception {
+    void financeOfficerReceivesAggregateOnlyWithoutPlayerOrBankDetails() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/finance")
-                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
+                .header("Authorization", tokens.bearerForStaffRole("FINANCE_OFFICER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("ETB"))
                 .andExpect(jsonPath("$.grossGamingRevenue").isString())

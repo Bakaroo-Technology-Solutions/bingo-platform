@@ -93,7 +93,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
     private User admin;
     private User player;
-    private final List<User> additionalPlayers = new ArrayList<>();
+    private User financeOfficer;
+    private User financeApprover;
+    private final List<User> additionalUsers = new ArrayList<>();
     private final List<Long> depositClaimIds = new ArrayList<>();
     private final List<Long> reconciliationReportIds = new ArrayList<>();
     private String adminToken;
@@ -108,6 +110,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     void setUp() {
         admin = saveUser(UserRole.ADMIN, "gateway-admin");
         player = saveUser(UserRole.PLAYER, "gateway-player");
+        financeOfficer = saveStaffUser(UserRole.SUPPORT, "FINANCE_OFFICER", "deposit-maker");
+        financeApprover = saveStaffUser(UserRole.ADMIN, "FINANCE_APPROVER", "deposit-checker");
+        additionalUsers.add(financeOfficer);
+        additionalUsers.add(financeApprover);
         adminToken = "Bearer " + jwtService.generateToken(admin);
         String playerSessionId = jwtService.newPlayerSessionId();
         player.startPlayerSession(playerSessionId, jwtService.tokenExpiresAt());
@@ -313,7 +319,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         if (admin == null) return;
         List<Long> playerIds = new ArrayList<>();
         if (player != null) playerIds.add(player.getId());
-        additionalPlayers.forEach(user -> playerIds.add(user.getId()));
+        additionalUsers.forEach(user -> playerIds.add(user.getId()));
         for (Long playerId : playerIds) {
             jdbc.update("delete from payment_gateway_exceptions where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
@@ -1173,7 +1179,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         assertEquals("MATCHED", matchingStatus(eventId));
 
         User otherPlayer = saveUser(UserRole.PLAYER, "competing-player");
-        additionalPlayers.add(otherPlayer);
+        additionalUsers.add(otherPlayer);
         assertThrows(ConflictException.class, () -> createDeposit(reference, new BigDecimal("25.00"),
                 accountId, otherPlayer, otherPlayer.getNormalizedPhone()));
 
@@ -1189,7 +1195,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                         + "(select id from payment_gateway_events where event_identifier=?)",
                 Integer.class, eventId));
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(
-                claimId, new BingoUserPrincipal(admin),
+                claimId, new BingoUserPrincipal(financeOfficer),
                 new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
                 UUID.randomUUID().toString()));
     }
@@ -1197,7 +1203,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     @Test
     void simultaneousReferenceClaimsCommitOneClaimAndDurableConflictBeforeApprovalCanProceed() throws Exception {
         User secondPlayer = saveUser(UserRole.PLAYER, "parallel-claim-player");
-        additionalPlayers.add(secondPlayer);
+        additionalUsers.add(secondPlayer);
         String reference = "PARALLEL-CLAIM-" + runId;
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -1241,7 +1247,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 + "where normalized_transaction_reference=? and status='OPEN'", Integer.class,
                 com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer.canonicalize(reference)));
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(claimId,
-                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                new BingoUserPrincipal(financeOfficer), new DepositApprovalRequest(reference,
                         DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()));
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
@@ -1283,7 +1289,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
                 player.getNormalizedPhone());
         User competingPlayer = saveUser(UserRole.PLAYER, "approval-conflict-player");
-        additionalPlayers.add(competingPlayer);
+        additionalUsers.add(competingPlayer);
         jdbc.update("""
                 insert into deposit_payment_claim_conflicts
                     (normalized_transaction_reference, existing_deposit_claim_id, competing_player_id,
@@ -1295,7 +1301,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 Timestamp.from(Instant.now()));
 
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(
-                claimId, new BingoUserPrincipal(admin),
+                claimId, new BingoUserPrincipal(financeOfficer),
                 new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
                 UUID.randomUUID().toString()));
         assertEquals("PENDING", jdbc.queryForObject(
@@ -1315,11 +1321,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
         assertEquals("MATCHED", matchingStatus(eventId));
         assertEquals("COMPLETION_PENDING", depositFinancialService.approve(claimId,
-                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                new BingoUserPrincipal(financeOfficer), new DepositApprovalRequest(reference,
                         DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()).body().status());
 
-        User checker = saveUser(UserRole.ADMIN, "sms-only-checker");
-        additionalPlayers.add(checker);
+        User checker = financeApprover;
         ConflictException rejected = assertThrows(ConflictException.class, () ->
                 depositFinancialService.confirmApproval(claimId, new BingoUserPrincipal(checker),
                         UUID.randomUUID().toString()));
@@ -1708,6 +1713,15 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         } else if (role == UserRole.SUPPORT) {
             user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
         }
+        return users.save(user);
+    }
+
+    private User saveStaffUser(UserRole identityRole, String roleKey, String label) {
+        String phone = String.format(java.util.Locale.ROOT, "09%08d",
+                new java.security.SecureRandom().nextInt(100_000_000));
+        User user = User.create(phoneNormalizer.normalize(phone), label,
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(identityRole), Instant.now());
+        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(roleKey))));
         return users.save(user);
     }
 

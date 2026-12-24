@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.service.*;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.community.service.*;
 import com.bakaroo.bingo.backend.feature.game.dto.*;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
@@ -38,6 +39,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
   @Autowired UserRepository users;
+  @Autowired StaffRoleRepository staffRoleRepository;
   @Autowired BingoGameService games;
   @Autowired PrivateGameService privateGames;
   @Autowired PrivateGamePolicyService privateGamePolicy;
@@ -109,8 +111,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
 
   private User user(UserRole role) {
     var user =
-        users.save(
-            User.create(
+        User.create(
                 "2519"
                     + String.format(
                         "%08d", ThreadLocalRandom.current().nextInt(10000000, 99999999)),
@@ -118,7 +119,12 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                 "hash",
                 AccountStatus.ACTIVE,
                 Set.of(role),
-                Instant.now()));
+                Instant.now());
+    if (role == UserRole.ADMIN) {
+      user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
+          Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"))));
+    }
+    user = users.save(user);
     actors.add(user.getId());
     return user;
   }

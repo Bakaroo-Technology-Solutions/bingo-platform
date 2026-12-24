@@ -33,14 +33,23 @@ public final class TestUserTokens {
     }
 
     public String bearerFor(UserRole role) {
+        String staffRoleKey = role == UserRole.ADMIN ? "SYSTEM_ADMIN"
+                : role == UserRole.SUPPORT ? "CUSTOMER_SUPPORT" : null;
+        return bearerFor(role, staffRoleKey == null ? Set.of() : Set.of(staffRoleKey));
+    }
+
+    public String bearerForStaffRole(String roleKey) {
+        return bearerFor(UserRole.ADMIN, Set.of(roleKey));
+    }
+
+    private String bearerFor(UserRole role, Set<String> roleKeys) {
         String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), "Token Test User",
                 passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, Set.of(role), Instant.now());
         if (role == UserRole.PLAYER) {
             user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
-        } else {
-            String roleKey = role == UserRole.ADMIN ? "SYSTEM_ADMIN" : "CUSTOMER_SUPPORT";
-            user.replaceStaffRoles(Set.copyOf(staffRoles.findAllById(Set.of(roleKey))));
+        } else if (!roleKeys.isEmpty()) {
+            user.replaceStaffRoles(Set.copyOf(staffRoles.findAllById(roleKeys)));
         }
         user = users.save(user);
         createdIds.add(user.getId());

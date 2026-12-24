@@ -348,26 +348,18 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void supportCanUseTheRoutesAuthorizedByTheController() throws Exception {
+    void supportCannotUseGatewayAccountManagementRoutes() throws Exception {
         String supportToken = token(support);
-        JsonNode created = createAccount(supportToken);
-        long accountId = created.get("id").asLong();
-
-        assertListedAccount(supportToken, accountId);
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=false")
+        mockMvc.perform(get(ENDPOINT).header("Authorization", bearer(supportToken)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(ENDPOINT)
+                .header("Authorization", bearer(supportToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(REQUEST))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put(ENDPOINT + "/1/active?active=false")
                 .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(false));
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=true")
-                .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(true));
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/player-deposit-eligibility?enabled=true")
-                .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isConflict());
-        assertFalse(jdbc.queryForObject(
-                "select player_deposits_enabled from deposit_receiving_bank_accounts where id=?",
-                Boolean.class, accountId));
+                .andExpect(status().isForbidden());
     }
 
     @Test

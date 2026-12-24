@@ -207,13 +207,14 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
-                adminUser = userRepository.save(User.create(
+                adminUser = User.create(
                                 phoneNormalizer.normalize("0911000201"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN),
-                                now));
+                                now);
+                adminUser = saveWithStaffRoles(adminUser, Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"));
                 jdbcTemplate.update("""
                         update prize_settlement_control
                         set enabled = true, updated_by_user_id = ?, update_reason = 'Integration test fixture'
@@ -252,6 +253,11 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 now);
                 user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
                                 Set.of(role == UserRole.ADMIN ? "FINANCE_APPROVER" : "FINANCE_OFFICER"))));
+                return userRepository.save(user);
+        }
+
+        private User saveWithStaffRoles(User user, Set<String> roleKeys) {
+                user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
                 return userRepository.save(user);
         }
 
@@ -430,13 +436,14 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 java.util.UUID.randomUUID().toString());
                 Ticket ticket = ticketRepository.findBySessionIdAndOwnerIdOrderByPurchasedAtDesc(
                                 session.id(), playerOne.getId()).get(0);
-                User support = userRepository.save(User.create(
+                User support = User.create(
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support User",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                Instant.now()));
+                                Instant.now());
+                support = saveWithStaffRoles(support, Set.of("CUSTOMER_SUPPORT"));
                 String supportToken = jwtService.generateToken(support);
                 String playerToken = loginToken("0911000202", "123456");
 
@@ -491,13 +498,14 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void supportCannotManageRoomsOrCreateSessions() throws Exception {
-                User support = userRepository.save(User.create(
+                User support = User.create(
                                 phoneNormalizer.normalize("0911000208"),
                                 "Room Support User",
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.SUPPORT),
-                                Instant.now()));
+                                Instant.now());
+                support = saveWithStaffRoles(support, Set.of("CUSTOMER_SUPPORT"));
                 String supportToken = jwtService.generateToken(support);
                 var room = bingoGameService.createRoom(roomRequest("Admin Managed Room", 4, 5, true));
 

@@ -11,6 +11,8 @@ import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.admin.dto.PlayerVerificationUpdateRequest;
 import com.bakaroo.bingo.backend.feature.admin.entity.PlayerVerificationReview;
 import com.bakaroo.bingo.backend.feature.admin.repository.PlayerVerificationReviewRepository;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
@@ -57,6 +59,8 @@ class AdminPlayerVerificationServiceTest {
                 Set.of(UserRole.PLAYER), now);
         admin = User.create("251911000001", "Admin User", "hash", AccountStatus.ACTIVE,
                 Set.of(UserRole.ADMIN), now);
+        admin.replaceStaffRoles(Set.of(new StaffRole("SYSTEM_ADMIN", "System administrator", "Verification review",
+                true, Set.of(StaffPermission.PLAYER_VERIFY), now)));
         ReflectionTestUtils.setField(player, "id", 25L);
         ReflectionTestUtils.setField(admin, "id", 1L);
     }
@@ -140,6 +144,8 @@ class AdminPlayerVerificationServiceTest {
     void allowsActiveSupportReviewers() {
         User support = User.create("251911000002", "Support User", "hash", AccountStatus.ACTIVE,
                 Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+        support.replaceStaffRoles(Set.of(new StaffRole("CUSTOMER_SUPPORT", "Customer support", "Verification review",
+                true, Set.of(StaffPermission.PLAYER_VERIFY), Instant.parse("2026-01-01T00:00:00Z"))));
         ReflectionTestUtils.setField(support, "id", 2L);
         when(userRepository.findByIdForUpdate(25L)).thenReturn(Optional.of(player));
         when(userRepository.findById(2L)).thenReturn(Optional.of(support));

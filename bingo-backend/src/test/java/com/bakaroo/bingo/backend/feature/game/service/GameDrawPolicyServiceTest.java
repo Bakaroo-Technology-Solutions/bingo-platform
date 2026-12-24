@@ -80,6 +80,7 @@ class GameDrawPolicyServiceTest {
         when(actor.getId()).thenReturn(7L);
         when(actor.getRoles()).thenReturn(Set.of(UserRole.ADMIN));
         when(actor.isActive()).thenReturn(true);
+        when(actor.isStaffIdentity()).thenReturn(true);
         when(actor.hasRole(UserRole.ADMIN)).thenReturn(true);
         when(actor.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_POLICY_MANAGE"));
         when(hashes.hash(anyString(), anyString(), any())).thenReturn("request-fingerprint");

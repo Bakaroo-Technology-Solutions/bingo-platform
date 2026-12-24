@@ -45,6 +45,8 @@ class StaffRoleTemplateMigrationTest {
     void systemAdminAndCustomerSupportKeepFinancialActionsSeparated() {
         assertThat(StaffRoleTemplate.SYSTEM_ADMIN.permissions())
                 .contains(
+                        StaffPermission.PLAYER_VERIFY,
+                        StaffPermission.PLAYER_STATUS_MANAGE,
                         StaffPermission.GAME_POLICY_MANAGE,
                         StaffPermission.NOTIFICATION_RULE_MANAGE,
                         StaffPermission.REWARD_CAMPAIGN_MANAGE)
@@ -56,6 +58,7 @@ class StaffRoleTemplateMigrationTest {
 
         assertThat(StaffRoleTemplate.CUSTOMER_SUPPORT.permissions())
                 .contains(
+                        StaffPermission.PLAYER_VERIFY,
                         StaffPermission.FINANCE_DEPOSIT_VIEW,
                         StaffPermission.FINANCE_WITHDRAWAL_VIEW,
                         StaffPermission.GAME_CLAIM_REVIEW)
@@ -65,6 +68,16 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_APPLY,
                         StaffPermission.GAME_CLAIM_APPROVE);
+
+        assertThat(StaffRoleTemplate.FINANCE_APPROVER.permissions())
+                .contains(
+                        StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE,
+                        StaffPermission.FINANCE_WITHDRAWAL_POLICY_MANAGE,
+                        StaffPermission.FINANCE_TRANSFER_POLICY_MANAGE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPLY,
+                        StaffPermission.FINANCE_PRIZE_CREDIT_CONTROL)
+                .doesNotContain(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE,
+                        StaffPermission.FINANCE_WITHDRAWAL_PREPARE);
     }
 
     @Test

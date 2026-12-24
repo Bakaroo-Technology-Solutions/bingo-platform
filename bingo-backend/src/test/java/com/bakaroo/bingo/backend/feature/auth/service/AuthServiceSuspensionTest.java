@@ -29,7 +29,7 @@ class AuthServiceSuspensionTest {
                 mock(SignupRewardService.class), mock(SignupRewardDeviceRegistrationService.class), throttle);
         var player = User.create("251911000004", "Player", "hash", AccountStatus.SUSPENDED,
                 Set.of(UserRole.PLAYER), Instant.now());
-        when(users.findByNormalizedPhoneAndRole("251911000004", UserRole.PLAYER))
+        when(users.findByNormalizedPhoneAndIdentityType("251911000004", UserIdentityType.PLAYER))
                 .thenReturn(Optional.of(player));
         when(passwords.matches("123456", "hash")).thenReturn(true);
 

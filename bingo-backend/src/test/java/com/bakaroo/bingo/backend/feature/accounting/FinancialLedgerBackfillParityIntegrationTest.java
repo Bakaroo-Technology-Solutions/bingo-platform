@@ -139,7 +139,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         jdbc.update("delete from audit_log_entries where actor_user_id in (" + actorPlaceholders + ")",
                 actorIds.toArray());
         for (Long financeActorId : financeActorIds) {
-            jdbc.update("delete from user_roles where user_id=?", financeActorId);
+            jdbc.update("delete from user_staff_roles where user_id=?", financeActorId);
             jdbc.update("delete from users where id=?", financeActorId);
         }
         jdbc.update("delete from users where id=?", playerId);
@@ -286,12 +286,12 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         long suffix = Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L);
         Timestamp now = Timestamp.from(Instant.now());
         long id = insertId("""
-                insert into users (normalized_phone, display_name, password_hash, status, referral_code,
+                insert into users (normalized_phone, display_name, password_hash, status, identity_type, referral_code,
                     created_at, updated_at)
-                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
+                values (?, ?, 'integration-test-hash', 'ACTIVE', 'STAFF', ?, ?, ?)
                 """, "+2518" + suffix, "Ledger " + label + " " + fixtureTag, referralCode(), now, now);
-        jdbc.update("insert into user_roles (user_id, role) values (?, 'ADMIN')", id);
-        if (applyPermission) jdbc.update("insert into user_roles (user_id, role) values (?, 'LEDGER_APPLY')", id);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, ?)",
+                id, applyPermission ? "FINANCE_APPROVER" : "FINANCE_OFFICER");
         return id;
     }
 

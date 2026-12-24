@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.feature.game;
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.*;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
@@ -41,6 +42,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService liveDraws;
     @Autowired GameWinnerService winners;
     @Autowired UserRepository users;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired WalletRepository wallets;
     @Autowired BingoRoomRepository rooms;
     @Autowired WalletTransactionRepository transactions;
@@ -90,22 +92,30 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     private User user(UserRole role) {
         String phone = "2519" + String.format("%08d", new java.security.SecureRandom().nextInt(100000000));
-        User u = users.save(User.create(phone, "Readiness " + UUID.randomUUID(), "unused", AccountStatus.ACTIVE, Set.of(role), Instant.now()));
+        User u = User.create(phone, "Readiness " + UUID.randomUUID(), "unused", AccountStatus.ACTIVE,
+                Set.of(role), Instant.now());
+        if (role == UserRole.ADMIN) {
+            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
+                    Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_APPROVER"))));
+        } else if (role == UserRole.SUPPORT) {
+            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+        }
+        User savedUser = users.save(u);
         if (role == UserRole.PLAYER) {
-            Wallet w = Wallet.create(u, "ETB");
+            Wallet w = Wallet.create(savedUser, "ETB");
             w.setAvailableBalance(new BigDecimal("1000.00"));
             wallets.save(w);
             new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                     financialLedgerService.post(new FinancialLedgerPosting(
-                            "TEST_WALLET_FUNDING", u.getId().toString(), "CREDIT",
-                            UUID.randomUUID().toString(), "TEST-WALLET-FUNDING-" + u.getId(), "ETB",
-                            "Integration test wallet opening balance", false, u.getId(), null, Instant.now(),
+                            "TEST_WALLET_FUNDING", savedUser.getId().toString(), "CREDIT",
+                            UUID.randomUUID().toString(), "TEST-WALLET-FUNDING-" + savedUser.getId(), "ETB",
+                            "Integration test wallet opening balance", false, savedUser.getId(), null, Instant.now(),
                             List.of(
                                     FinancialLedgerLine.debit("BANK_CASH_ASSET", null, new BigDecimal("1000.00")),
-                                    FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", u.getId(),
+                                    FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", savedUser.getId(),
                                             new BigDecimal("1000.00"))))));
         }
-        return u;
+        return savedUser;
     }
     private GameSessionRequest request(List<BingoPatternType> patterns, List<BingoPrizeConfigRequest> config) {
         return new GameSessionRequest("Readiness", Instant.now().plusSeconds(3600), GameSessionState.OPEN,
@@ -1028,7 +1038,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void supportCanApproveAClaimAndCreditTheWalletOnce() throws Exception {
+    void supportCannotApproveAClaimButFinanceApproverCanCreditTheWalletOnce() throws Exception {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(5);
@@ -1037,20 +1047,21 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         User support = user(UserRole.SUPPORT);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
-                        new WinClaimReviewRequest("Support cannot reject claims"), false));
-        var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
-                new WinClaimReviewRequest("Verified by support"), true);
+                        new WinClaimReviewRequest("Support cannot approve claims"), true));
+        User financeApprover = user(UserRole.ADMIN);
+        var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(financeApprover),
+                new WinClaimReviewRequest("Verified by finance"), true);
         PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
 
         assertEquals(WinClaimStatus.APPROVED, reviewed.status());
-        assertEquals(support.getId(), reviewed.reviewedBy());
+        assertEquals(financeApprover.getId(), reviewed.reviewedBy());
         assertEquals(PrizeEntitlementStatus.SETTLED, entitlement.getStatus());
-        assertEquals(support.getId(), entitlement.getSettledBy().getId());
+        assertEquals(financeApprover.getId(), entitlement.getSettledBy().getId());
         assertEquals(new BigDecimal("910.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "BINGO_PRIZE", entitlement.getId()).size());
         assertEquals("WIN_CLAIM_ALREADY_REVIEWED", assertThrows(ConflictException.class,
-                () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
+                () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(financeApprover),
                         new WinClaimReviewRequest("Duplicate review"), true)).getCode());
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "BINGO_PRIZE", entitlement.getId()).size());

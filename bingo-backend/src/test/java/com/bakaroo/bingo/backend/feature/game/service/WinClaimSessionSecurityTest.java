@@ -42,7 +42,6 @@ import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.WinClaimRepository;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
@@ -51,6 +50,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.List;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,7 +115,7 @@ class WinClaimSessionSecurityTest {
     @Test
     void playerClaimSubmissionIsEvaluatedAfterIdempotencyAndTicketLookup() {
         User player = mock(User.class);
-        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
+        when(player.isPlayerIdentity()).thenReturn(true);
         when(player.getId()).thenReturn(PLAYER_ID);
         doAnswer(invocation -> {
             Supplier<?> action = invocation.getArgument(6);
@@ -149,7 +149,8 @@ class WinClaimSessionSecurityTest {
     void expiredAndVoidClaimsAreTerminalAndCannotBeReviewedAgain() {
         User admin = mock(User.class);
         when(admin.isActive()).thenReturn(true);
-        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        when(admin.isStaffIdentity()).thenReturn(true);
+        when(admin.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"));
         GameSession locked = mock(GameSession.class);
         when(gameSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(locked));
         when(locked.getState()).thenReturn(GameSessionState.CLOSED);
@@ -169,7 +170,8 @@ class WinClaimSessionSecurityTest {
     void expiryDispositionRefusesToCreateAnotherRecordWhenAnyClaimAlreadyExists() {
         User admin = mock(User.class);
         when(admin.isActive()).thenReturn(true);
-        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        when(admin.isStaffIdentity()).thenReturn(true);
+        when(admin.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"));
         Ticket existingTicket = mock(Ticket.class);
         GameSession ticketSession = mock(GameSession.class);
         when(ticketSession.getId()).thenReturn(SESSION_ID);
@@ -195,7 +197,8 @@ class WinClaimSessionSecurityTest {
     void expiryDispositionCannotForfeitAWinBeforeAutomaticProcessingCompletes() {
         User admin = mock(User.class);
         when(admin.isActive()).thenReturn(true);
-        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        when(admin.isStaffIdentity()).thenReturn(true);
+        when(admin.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"));
         GameSession ticketSession = mock(GameSession.class);
         when(ticketSession.getId()).thenReturn(SESSION_ID);
         Ticket ticket = mock(Ticket.class);
@@ -223,7 +226,8 @@ class WinClaimSessionSecurityTest {
         User admin = mock(User.class);
         when(admin.getId()).thenReturn(700L);
         when(admin.isActive()).thenReturn(true);
-        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        when(admin.isStaffIdentity()).thenReturn(true);
+        when(admin.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"));
         GameSession locked = mock(GameSession.class);
         WinClaim claim = mock(WinClaim.class);
         when(claim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
@@ -248,7 +252,8 @@ class WinClaimSessionSecurityTest {
     void supportCannotRejectClaimsAtTheServiceBoundary() {
         User support = mock(User.class);
         when(support.isActive()).thenReturn(true);
-        when(support.hasRole(UserRole.ADMIN)).thenReturn(false);
+        when(support.isStaffIdentity()).thenReturn(true);
+        when(support.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_REVIEW"));
 
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> service.reviewWinClaim(334L, new BingoUserPrincipal(support),
@@ -261,7 +266,8 @@ class WinClaimSessionSecurityTest {
     void serverValidationFailureCannotBeApproved() {
         User admin = mock(User.class);
         when(admin.isActive()).thenReturn(true);
-        when(admin.hasRole(UserRole.ADMIN)).thenReturn(true);
+        when(admin.isStaffIdentity()).thenReturn(true);
+        when(admin.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_CLAIM_APPROVE", "GAME_CLAIM_REJECT"));
         GameSession locked = mock(GameSession.class);
         WinClaim claim = mock(WinClaim.class);
         when(claim.isServerValidationPassed()).thenReturn(false);

@@ -54,6 +54,7 @@ class WithdrawalServiceTest {
         Long playerId = 42L;
         when(player.getId()).thenReturn(playerId);
         when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
+        when(player.isPlayerIdentity()).thenReturn(true);
         var request = new WithdrawalRequestDto(new BigDecimal("40.00"), "ETB", "TELEBIRR",
                 "Player", "251911000102", null, null);
         var original = new WithdrawalResponse(1L, "original-operation", 42L, null, null,

@@ -243,7 +243,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,
                                 Set.of(UserRole.ADMIN),
-                                now), Set.of("GAME_OPERATOR"));
+                                now), Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"));
                 playerUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player User",

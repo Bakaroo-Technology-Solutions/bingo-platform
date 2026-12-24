@@ -44,6 +44,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -490,20 +491,19 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/wallet/signup-rewards/campaigns")
                                 .header("Authorization", "Bearer " + supportToken))
-                                .andExpect(status().isOk());
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/wallet/signup-rewards/promotional-grants")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/wallet/signup-rewards/grants")
                                 .header("Authorization", "Bearer " + supportToken))
-                                .andExpect(status().isForbidden());
+                                .andExpect(status().isOk());
                 mockMvc.perform(post("/api/v1/admin/wallet/signup-rewards/grants")
                                 .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-missing-promotional-campaign")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"campaignId\":999999,\"playerId\":999999}"))
-                                .andExpect(status().isNotFound())
-                                .andExpect(jsonPath("$.code").value("PROMOTIONAL_REWARD_CAMPAIGN_NOT_FOUND"));
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(get("/api/v1/admin/wallet/transfers/settings")
                                 .header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isForbidden());
@@ -551,7 +551,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void adminCannotChangeSupportRoleAndSuspensionRevokesExistingTokens() throws Exception {
+        void staffRoleChangesUseTheDedicatedEndpointAndSuspensionRevokesExistingTokens() throws Exception {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-role-transition-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(phoneNormalizer.normalize(phone), "Role Transition Target",
@@ -574,16 +574,16 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(put(updateUrl).header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"displayName\":\"Role Transition Target\",\"email\":\"" + email + "\","
-                                                + "\"phoneNumber\":\"" + phone + "\",\"status\":\"ACTIVE\","
-                                                + "\"roles\":[\"ADMIN\"]}"))
-                                .andExpect(status().isConflict());
+                                                + "\"phoneNumber\":\"" + phone + "\",\"status\":\"ACTIVE\"}"))
+                                .andExpect(status().isOk());
+                assertEquals(Set.of("CUSTOMER_SUPPORT"),
+                                userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys());
                 mockMvc.perform(get("/api/v1/admin/users").header("Authorization", "Bearer " + tokenIssuedAsSupport))
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(put(updateUrl).header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"displayName\":\"Role Transition Target\",\"email\":\"" + email + "\","
-                                                + "\"phoneNumber\":\"" + phone + "\",\"status\":\"SUSPENDED\","
-                                                + "\"roles\":[\"SUPPORT\"]}"))
+                                                + "\"phoneNumber\":\"" + phone + "\",\"status\":\"SUSPENDED\"}"))
                                 .andExpect(status().isOk());
                 mockMvc.perform(get("/api/v1/admin/support/tickets").header("Authorization", "Bearer " + tokenIssuedAsSupport))
                                 .andExpect(status().isForbidden());
@@ -596,7 +596,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void concurrentAdminRoleEscalationsAreRejectedWithoutChangingSupportRoles() throws Exception {
+        void concurrentAdminRoleAssignmentsRejectStaleSecurityTokenVersions() throws Exception {
                 String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
                 String email = "qa-concurrent-role-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(
@@ -607,45 +607,45 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 target.setEmail(email);
                 target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
                 String adminToken = issueTokenFor("0911000001");
-                String url = "/api/v1/admin/users/" + target.getId();
-                String promoteToAdmin = "{\"displayName\":\"Concurrent Role Target\",\"email\":\"" + email
-                                + "\",\"phoneNumber\":\"" + phone
-                                + "\",\"status\":\"ACTIVE\",\"roles\":[\"ADMIN\"]}";
-                String addAdminRole = "{\"displayName\":\"Concurrent Role Target\",\"email\":\"" + email
-                                + "\",\"phoneNumber\":\"" + phone
-                                + "\",\"status\":\"ACTIVE\",\"roles\":[\"ADMIN\",\"SUPPORT\"]}";
+                String url = "/api/v1/admin/roles/users/" + target.getId();
+                String roleAssignment = "{\"roleKeys\":[\"SYSTEM_ADMIN\"],\"expectedSecurityTokenVersion\":"
+                                + target.getSecurityTokenVersion()
+                                + ",\"reason\":\"Concurrent role assignment integration test\"}";
                 var executor = Executors.newFixedThreadPool(2);
                 var ready = new CountDownLatch(2);
                 var start = new CountDownLatch(1);
                 try {
-                        var promote = executor.submit(() -> {
+                        var firstAssignment = executor.submit(() -> {
                                 ready.countDown();
                                 start.await();
                                 return mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
-                                                .content(promoteToAdmin)
+                                                .content(roleAssignment)
                                                 .header("Authorization", "Bearer " + adminToken))
                                                 .andReturn().getResponse().getStatus();
                         });
-                        var addRole = executor.submit(() -> {
+                        var secondAssignment = executor.submit(() -> {
                                 ready.countDown();
                                 start.await();
                                 return mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
-                                                .content(addAdminRole)
+                                                .content(roleAssignment)
                                                 .header("Authorization", "Bearer " + adminToken))
                                                 .andReturn().getResponse().getStatus();
                         });
                         org.junit.jupiter.api.Assertions.assertTrue(ready.await(5, TimeUnit.SECONDS));
                         start.countDown();
-                        assertEquals(409, promote.get(20, TimeUnit.SECONDS));
-                        assertEquals(409, addRole.get(20, TimeUnit.SECONDS));
+                        int firstStatus = firstAssignment.get(20, TimeUnit.SECONDS);
+                        int secondStatus = secondAssignment.get(20, TimeUnit.SECONDS);
+                        assertTrue((firstStatus == 200 && secondStatus == 409)
+                                        || (firstStatus == 409 && secondStatus == 200));
                 } finally {
                         executor.shutdownNow();
                 }
 
                 User saved = userRepository.findById(target.getId()).orElseThrow();
                 assertEquals(Set.of(UserRole.SUPPORT), saved.getRoles());
-                assertEquals(2, jdbcTemplate.queryForObject(
-                                "select count(*) from audit_log_entries where action='UPDATE_USER' and target_id=?",
+                assertEquals(Set.of("SYSTEM_ADMIN"), saved.getStaffRoleKeys());
+                assertEquals(1, jdbcTemplate.queryForObject(
+                                "select count(*) from audit_log_entries where action='STAFF_ROLES_ASSIGNED' and target_id=?",
                                 Integer.class, target.getId()));
         }
 
@@ -1087,9 +1087,9 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 org.junit.jupiter.api.Assertions.assertFalse(health.contains("bingo_test"));
 
                 mockMvc.perform(get("/actuator/env"))
-                                .andExpect(status().isUnauthorized());
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(get("/actuator/beans"))
-                                .andExpect(status().isUnauthorized());
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(get("/actuator/env").with(
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("player").roles("PLAYER")))
@@ -1098,19 +1098,15 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("player").roles("PLAYER")))
                                 .andExpect(status().isForbidden());
-                String environment = mockMvc.perform(get("/actuator/env").with(
+                mockMvc.perform(get("/actuator/env").with(
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("admin").roles("ADMIN")))
-                                .andExpect(status().isOk())
-                                .andReturn()
-                                .getResponse()
-                                .getContentAsString();
-                org.junit.jupiter.api.Assertions.assertFalse(environment.contains("test-secret-key-test-secret"));
+                                .andExpect(status().isForbidden());
 
                 mockMvc.perform(get("/actuator/beans").with(
                                 org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                                                 .user("admin").roles("ADMIN")))
-                                .andExpect(status().isOk());
+                                .andExpect(status().isForbidden());
         }
 
         @Test
@@ -1123,7 +1119,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(get("/actuator/env")
                                 .header("Authorization", "Bearer " + adminToken))
-                                .andExpect(status().isOk());
+                                .andExpect(status().isForbidden());
         }
 
         private String issueTokenFor(String phone) {
