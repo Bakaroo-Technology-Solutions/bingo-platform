@@ -17,6 +17,7 @@ class LiveCallPanel extends StatefulWidget {
     required this.connected,
     required this.finished,
     this.drawCount,
+    this.winningPatterns = const [],
     this.completed = false,
     this.isWinner = false,
     this.onShowWinner,
@@ -38,6 +39,7 @@ class LiveCallPanel extends StatefulWidget {
   final bool connected;
   final bool finished;
   final int? drawCount;
+  final List<String> winningPatterns;
   final bool completed;
   final bool isWinner;
   final VoidCallback? onShowWinner;
@@ -116,6 +118,10 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     final colors = Theme.of(context).colorScheme;
     final latest = widget.draws.isEmpty ? null : widget.draws.last;
     final drawCount = widget.drawCount ?? widget.draws.length;
+    final winningPatternText = widget.winningPatterns
+        .map((pattern) => _livePatternLabel(l, pattern))
+        .where((pattern) => pattern.isNotEmpty)
+        .join(' · ');
     final currentBallColor = latest == null
         ? BingoGamePalette.green
         : BingoNumberBoard.columnColors[(latest.numberDrawn - 1) ~/ 15];
@@ -250,31 +256,64 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Semantics(
-                              label: '${l.drawCountLabel}: $drawCount/75',
-                              child: Text(
-                                '$drawCount/75',
-                                key: const ValueKey('current-call-draw-count'),
-                                maxLines: 1,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(
-                                      color:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? BingoGamePalette.blueLight
-                                          : BingoGamePalette.blue,
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w800,
+                        child: Row(
+                          children: [
+                            if (winningPatternText.isNotEmpty)
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Text(
+                                    winningPatternText,
+                                    key: const ValueKey(
+                                      'current-call-winning-pattern',
                                     ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color:
+                                              Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? BingoGamePalette.greenLight
+                                              : BingoGamePalette.green,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                  ),
+                                ),
+                              )
+                            else
+                              const Spacer(),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Semantics(
+                                label: '${l.drawCountLabel}: $drawCount/75',
+                                child: Text(
+                                  '$drawCount/75',
+                                  key: const ValueKey(
+                                    'current-call-draw-count',
+                                  ),
+                                  maxLines: 1,
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color:
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark
+                                            ? BingoGamePalette.blueLight
+                                            : BingoGamePalette.blue,
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ],
@@ -305,6 +344,36 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     );
   }
 }
+
+String _livePatternLabel(AppLocalizations l, String pattern) =>
+    switch (pattern) {
+      'LINE' || 'LINE_ANYWHERE' => l.patternLine,
+      'TWO_LINES' => l.patternTwoLines,
+      'FOUR_CORNERS' => l.patternFourCorners,
+      'FULL_HOUSE' => l.patternFullHouse,
+      'X_SHAPE' => l.patternXShape,
+      'T_SHAPE' => l.patternTShape,
+      'L_SHAPE' => l.patternLShape,
+      'OUTER_FRAME' => l.patternOuterFrame,
+      'POSTAGE_STAMP' => l.patternPostageStamp,
+      'HORIZONTAL_LINE' => l.patternHorizontalLine,
+      'VERTICAL_LINE' => l.patternVerticalLine,
+      'DIAGONAL_LINES' => l.patternDiagonalLines,
+      'BIG_H' => l.patternBigH,
+      'BIG_U' => l.patternBigU,
+      'BIG_Z' => l.patternBigZ,
+      'SMALL_X' => l.patternSmallX,
+      'SMALL_T' => l.patternSmallT,
+      'SMALL_CROSS' => l.patternSmallCross,
+      'SQUARE' => l.patternSquare,
+      'RECTANGLE' => l.patternRectangle,
+      'HALF_HOUSE' => l.patternHalfHouse,
+      'NON_CROSSING_LINES' => l.patternNonCrossingLines,
+      'LINE_TOUCHING_FREE' => l.patternLineTouchingFree,
+      'LINE_NOT_TOUCHING_FREE' => l.patternLineNotTouchingFree,
+      'CORNER_BALLS' => l.patternCornerBalls,
+      _ => pattern.replaceAll('_', ' '),
+    };
 
 String bingoLetter(int number) =>
     const ['B', 'I', 'N', 'G', 'O'][((number - 1) ~/ 15).clamp(0, 4)];

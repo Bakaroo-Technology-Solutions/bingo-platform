@@ -5,6 +5,7 @@ import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
 import 'package:bingo_player/src/features/community/domain/community_models.dart';
+import 'package:bingo_player/src/features/community/presentation/private_pattern_preview.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -1076,45 +1077,165 @@ class _PrivateGameInvitationScreenState
             }
             final invitation = snapshot.data!;
             final game = invitation.game;
-            final scheduledStart = game.scheduledStartAt;
             return ListView(
-              padding: const EdgeInsets.all(PlayerSpacing.lg),
+              padding: const EdgeInsets.fromLTRB(
+                PlayerSpacing.lg,
+                PlayerSpacing.lg,
+                PlayerSpacing.lg,
+                PlayerSpacing.md,
+              ),
               children: [
                 SectionCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.mark_email_unread_outlined,
-                        size: 36,
-                        color: Theme.of(context).colorScheme.primary,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Icon(
+                              Icons.lock_outline_rounded,
+                              color: Theme.of(context).colorScheme.primary,
+                              size: 28,
+                            ),
+                          ),
+                          const SizedBox(width: PlayerSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  game.name,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: PlayerSpacing.xs),
+                                Text(
+                                  l.privateInvitationFrom(
+                                    invitation.hostDisplayName,
+                                  ),
+                                  style: Theme.of(context).textTheme.bodyLarge
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: PlayerSpacing.sm),
-                      Text(
-                        game.name,
-                        style: Theme.of(context).textTheme.headlineSmall,
+                      const Divider(height: 36),
+                      _InvitationDetailRow(
+                        label: l.roomPriceLabel,
+                        value:
+                            '${invitation.ticketPrice.toStringAsFixed(2)} ${invitation.currency}',
+                        prominent: true,
                       ),
-                      const SizedBox(height: PlayerSpacing.xs),
-                      Text(l.privateInvitationFrom(invitation.hostDisplayName)),
-                      const Divider(height: PlayerSpacing.lg),
-                      Text(
-                        '${l.roomPriceLabel}: ${invitation.ticketPrice.toStringAsFixed(2)} ${invitation.currency}',
+                      const SizedBox(height: PlayerSpacing.md),
+                      _InvitationDetailRow(
+                        label: l.privateMaximumPlayers,
+                        value: '${game.capacity}',
                       ),
-                      Text('${l.privateMaximumPlayers}: ${game.capacity}'),
-                      Text(
-                        '${l.privateTicketsPerPlayer}: ${invitation.maxTicketsPerPlayer}',
+                      const SizedBox(height: PlayerSpacing.md),
+                      _InvitationDetailRow(
+                        label: l.privateTicketsPerPlayer,
+                        value: '${invitation.maxTicketsPerPlayer}',
                       ),
                       if (game.startMode.toUpperCase() == 'SCHEDULED' &&
-                          scheduledStart != null)
-                        Text(
-                          '${l.sessionSchedule}: ${EthiopianDateTime.deviceDateTime(scheduledStart, languageCode: Localizations.localeOf(context).languageCode)}',
+                          game.scheduledStartAt != null) ...[
+                        const SizedBox(height: PlayerSpacing.md),
+                        _InvitationDetailRow(
+                          label: l.sessionSchedule,
+                          value: EthiopianDateTime.deviceDateTime(
+                            game.scheduledStartAt!,
+                            languageCode: Localizations.localeOf(
+                              context,
+                            ).languageCode,
+                          ),
                         ),
+                      ],
+                      const Divider(height: 36),
                       if (invitation.winningPatterns.isNotEmpty)
-                        Text(
-                          '${l.gamePatterns}: ${invitation.winningPatterns.map((pattern) => pattern.toString().split('.').last.replaceAll('_', ' ')).join(', ')}',
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final patterns = invitation.winningPatterns;
+                            return Wrap(
+                              spacing: PlayerSpacing.lg,
+                              runSpacing: PlayerSpacing.md,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: constraints.maxWidth > 320 ? 130 : 100,
+                                  child: Text(
+                                    l.winningPatternLabel,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleMedium,
+                                  ),
+                                ),
+                                for (final pattern in patterns)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      PrivatePatternPreviewGrid(
+                                        pattern: pattern,
+                                      ),
+                                      const SizedBox(width: PlayerSpacing.sm),
+                                      SizedBox(
+                                        width: 120,
+                                        child: Text(
+                                          privatePatternLabel(l, pattern),
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            );
+                          },
                         ),
-                      const SizedBox(height: PlayerSpacing.md),
-                      Text(l.privateInvitationInstructions),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: PlayerSpacing.sm),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PlayerSpacing.xs,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: PlayerSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          l.privateInvitationInstructions,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1135,25 +1256,68 @@ class _PrivateGameInvitationScreenState
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(PlayerSpacing.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => _respond(accept: false),
-                  child: Text(l.privateDeclineInvitation),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : () => _respond(accept: false),
+                    child: Text(l.privateDeclineInvitation),
+                  ),
                 ),
-              ),
-              const SizedBox(width: PlayerSpacing.sm),
-              Expanded(
-                child: FilledButton(
-                  onPressed: _busy ? null : () => _respond(accept: true),
-                  child: Text(_busy ? l.loading : l.privateAcceptInvitation),
+                const SizedBox(width: PlayerSpacing.sm),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busy ? null : () => _respond(accept: true),
+                    child: Text(_busy ? l.loading : l.privateAcceptInvitation),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _InvitationDetailRow extends StatelessWidget {
+  const _InvitationDetailRow({
+    required this.label,
+    required this.value,
+    this.prominent = false,
+  });
+
+  final String label;
+  final String value;
+  final bool prominent;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: textTheme.bodyLarge?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: PlayerSpacing.sm),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: prominent
+                ? textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)
+                : textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 }

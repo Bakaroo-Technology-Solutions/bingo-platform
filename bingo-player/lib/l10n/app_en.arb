@@ -297,6 +297,7 @@
   "claimPatternApproved": "Approved",
   "claimPatternRejected": "Rejected",
   "claimPatternFailed": "Server validation failed",
+  "claimPatternDisqualified": "Disqualified",
   "claimTicketStatus": "Ticket {ticket} · {pattern}: {status}",
   "@claimTicketStatus": { "placeholders": { "ticket": { "type": "String" }, "pattern": { "type": "String" }, "status": { "type": "String" } } },
   "sessionTimesTitle": "Session times",

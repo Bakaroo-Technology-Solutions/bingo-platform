@@ -2,6 +2,7 @@ import 'package:bingo_player/src/features/game/presentation/ticket_availability_
 import 'package:bingo_player/src/features/game/presentation/ticket_quantity_dialog.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
+import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
@@ -805,9 +806,10 @@ class _CompletedGameCard extends StatelessWidget {
         .map(
           (claim) => (
             label: localizations.claimTicketStatus(
-              claim.publicTicketCode?.isNotEmpty == true
-                  ? claim.publicTicketCode!
-                  : claim.ticketId.toString(),
+              formatTicketDisplayCode(
+                claim.publicTicketCode ?? '',
+                fallbackId: claim.ticketId,
+              ),
               claim.claimedPattern.replaceAll('_', ' '),
               localizedWinClaimStatus(localizations, claim),
             ),
@@ -939,7 +941,8 @@ _GameStatusTone _claimStatusTone(WinClaimRecord claim) {
       return _GameStatusTone.expired;
   }
   return switch (claim.status.toUpperCase()) {
-    'REJECTED' || 'FAILED_SERVER_VALIDATION' => _GameStatusTone.rejected,
+    'REJECTED' || 'FAILED_SERVER_VALIDATION' || 'DISQUALIFIED' =>
+      _GameStatusTone.rejected,
     'EXPIRED' || 'VOID' => _GameStatusTone.expired,
     'APPROVED' =>
       claim.prizeStatus?.toUpperCase() == 'PENDING'
