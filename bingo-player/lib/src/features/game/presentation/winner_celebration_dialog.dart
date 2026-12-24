@@ -28,8 +28,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
-    final winningTickets = [...tickets]
-      ..sort((a, b) => a.id.compareTo(b.id));
+    final winningTickets = [...tickets]..sort((a, b) => a.id.compareTo(b.id));
     return Dialog(
       key: const ValueKey('winner-celebration-dialog'),
       backgroundColor: colors.surfaceContainerHigh,
@@ -94,9 +93,7 @@ class WinnerCelebrationDialog extends StatelessWidget {
                         ),
                         const SizedBox(height: 20),
                         Text(
-                          l.celebrationWinningTickets(
-                            winningTickets.length,
-                          ),
+                          l.celebrationWinningTickets(winningTickets.length),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: colors.onSurface,
@@ -150,8 +147,12 @@ class WinnerCelebrationDialog extends StatelessWidget {
                                                   .publicTicketCode
                                                   .isEmpty
                                               ? l.celebrationPrize(index + 1)
-                                              : winningTickets[index]
-                                                    .publicTicketCode,
+                                              : formatTicketDisplayCode(
+                                                  winningTickets[index]
+                                                      .publicTicketCode,
+                                                  fallbackId:
+                                                      winningTickets[index].id,
+                                                ),
                                           style: TextStyle(
                                             color: colors.onSurface,
                                             fontSize: 16,

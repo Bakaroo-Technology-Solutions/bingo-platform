@@ -12,6 +12,9 @@ on:
       - deployment/mobile/configure_ios_bundle_id.py
       - deployment/mobile/test_configure_ios_bundle_id.py
       - deployment/mobile/release_provenance.py
+      - deployment/mobile/build-production-apk.sh
+      - deployment/mobile/publish-production-apk.sh
+      - deployment/mobile/verify-android-package.py
       - deployment/mobile/test_release_provenance.py
       - deployment/mobile/test_fastlane_release_policy.rb
       - docs/infrastructure/**

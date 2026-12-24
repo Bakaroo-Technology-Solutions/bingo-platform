@@ -172,6 +172,24 @@ def main():
         require(job["env"].get("MOBILE_API_BASE_URL") == "https://api.bingo.bakaroo.com",
                 f"{name}: production actions must use the production API")
 
+    android_testing = workflows["bingo-player-android-internal-testing.yml"]
+    apk_job = android_testing["jobs"]["build-and-publish-production-apk"]
+    require(apk_job.get("needs") == "upload"
+            and "github.ref == 'refs/heads/release'" in apk_job.get("if", ""),
+            "Android APK publication must follow a successful release Play upload")
+    require(apk_job.get("environment") == "prod",
+            "Android APK publication must use the prod environment")
+    apk_steps = "\n".join(step.get("run", "") for step in apk_job.get("steps", []))
+    require("build-production-apk.sh" in apk_steps,
+            "Android APK publication must use the production APK build script")
+    require("publish-production-apk.sh" in apk_steps and "/opt/bingo-apk" in
+            (ROOT / "deployment/mobile/publish-production-apk.sh").read_text(encoding="utf-8"),
+            "Android APK publication must target the admin-managed production APK storage")
+    require("github.run_id" in apk_job["env"].get("SOURCE_WORKFLOW_RUN_ID", "")
+            and "release_provenance.py verify" in apk_steps
+            and "BINGO_BUILD_NUMBER" in apk_steps,
+            "Android APK publication must use the verified release build's exact version code")
+
     for name, expected_runner in (
         ("bingo-player-ios-testflight.yml", "xcode-27"),
         ("bingo-player-ios-app-store.yml", "macos-15"),
@@ -190,7 +208,13 @@ def main():
         "bingo-player-android-internal-testing.yml": (
             "ANDROID_PACKAGE_NAME",
             {"bingo-player/lib/**", "bingo-player/assets/**", "bingo-player/android/**",
-             "bingo-player/pubspec.yaml", "bingo-player/pubspec.lock", "bingo-player/l10n.yaml"},
+             "bingo-player/pubspec.yaml", "bingo-player/pubspec.lock", "bingo-player/l10n.yaml",
+             "deployment/mobile/build-production-apk.sh", "deployment/mobile/build-packages.sh",
+             "deployment/mobile/prepare-android-signing.py", "deployment/mobile/verify-android-package.py",
+             "deployment/mobile/release_provenance.py", "deployment/mobile/production.json",
+             "deployment/mobile/android-signing-certificates.json", "deployment/mobile/publish-production-apk.sh",
+             "deployment/lib/pinned-ssh-host.sh",
+             ".github/workflows/bingo-player-android-internal-testing.yml"},
         ),
         "bingo-player-ios-testflight.yml": (
             "IOS_BUNDLE_ID",

@@ -21,6 +21,7 @@ String localizedWinClaimStatus(
           : localizations.claimPatternApproved,
     'REJECTED' => localizations.claimPatternRejected,
     'FAILED_SERVER_VALIDATION' => localizations.claimPatternFailed,
+    'DISQUALIFIED' => localizations.claimPatternFailed,
     'EXPIRED' => localizations.prizeExpired,
     'VOID' => localizations.prizeVoid,
     _ => localizations.statusPending,

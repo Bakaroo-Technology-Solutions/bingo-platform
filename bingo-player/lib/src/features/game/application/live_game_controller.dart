@@ -118,8 +118,18 @@ class LiveGameState {
   final String? errorMessage;
   final ApiError? apiError;
 
-  List<WinClaimRecord> get claimRecords =>
-      claims.isNotEmpty ? claims : claimPage?.content ?? const [];
+  List<WinClaimRecord> get claimRecords {
+    final recordsById = <int, WinClaimRecord>{
+      for (final claim in claimPage?.content ?? const <WinClaimRecord>[])
+        claim.id: claim,
+    };
+    // Local submit responses are newer than the last snapshot read. Keep them
+    // when both sources contain the same claim id.
+    for (final claim in claims) {
+      recordsById[claim.id] = claim;
+    }
+    return recordsById.values.toList(growable: false);
+  }
 
   bool get isTerminalSession {
     final state = session?.state.toUpperCase();
@@ -318,7 +328,8 @@ class LiveGameController extends StateNotifier<LiveGameState> {
   }
 
   bool get selectedClaimAlreadySubmitted =>
-      selectedClaim?.serverValidationPassed ?? false;
+      selectedClaim?.serverValidationPassed == true &&
+      selectedClaim?.playerInitiated == true;
 
   Future<void> start() async {
     if (_disposed || _connecting) {
@@ -391,14 +402,6 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         pattern,
         _uuid.v4(),
       );
-      if (!claim.serverValidationPassed) {
-        state = state.copyWith(
-          errorMessage:
-              claim.serverValidationMessage ??
-              'The server could not verify this Bingo claim.',
-        );
-        return null;
-      }
       final currentPage = state.claimPage;
       final wasAlreadyPresent =
           currentPage?.content.any((existing) => existing.id == claim.id) ??
@@ -412,6 +415,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
             .take(pageSize > 0 ? pageSize - 1 : 0),
       ];
       state = state.copyWith(
+        claims: [
+          claim,
+          ...state.claims.where((existing) => existing.id != claim.id),
+        ],
         claimPage: PageResult(
           content: claims,
           page: currentPage?.page ?? 0,
@@ -427,6 +434,9 @@ class LiveGameController extends StateNotifier<LiveGameState> {
           first: currentPage?.first ?? true,
           last: currentPage?.last ?? true,
         ),
+        // Failed validation is a normal claim response. The screen maps its
+        // stable validation code to the player's selected language.
+        errorMessage: null,
       );
       unawaited(_refreshAfterWinClaim(ticket.id));
       return claim;

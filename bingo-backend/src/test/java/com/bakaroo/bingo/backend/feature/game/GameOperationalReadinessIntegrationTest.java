@@ -397,6 +397,96 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void validClaimDoesNotExpireWhenTheCurrentBallTimerPassesAndFirstClaimIsNotTicketIdOrdered() throws Exception {
+        Long first = buy(one), second = buy(two);
+        String winningGrid = "[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]";
+        Ticket firstTicket = tickets.findById(first).orElseThrow();
+        Ticket secondTicket = tickets.findById(second).orElseThrow();
+        firstTicket.setGridJson(winningGrid);
+        secondTicket.setGridJson(winningGrid);
+        tickets.saveAllAndFlush(List.of(firstTicket, secondTicket));
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(false);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(5);
+        closeCurrentClaimWindow();
+
+        WinClaimResponse submitted = claim(second, two);
+
+        assertTrue(submitted.serverValidationPassed());
+        assertTrue(submitted.playerInitiated());
+        assertEquals(5, submitted.winningDrawSequence());
+        assertEquals(1, claims.countBySessionIdAndStatus(session, WinClaimStatus.PENDING_REVIEW));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sameBallTieClaimRemainsValidAfterTimerUntilAnotherBallIsActuallyDrawn() throws Exception {
+        Long first = buy(one), second = buy(two);
+        makeTicketsIdentical(first, second);
+        state(GameSessionState.STARTED);
+        calls(5);
+
+        WinClaimResponse firstClaim = claim(first, one);
+        closeCurrentClaimWindow();
+        WinClaimResponse tiedClaim = claim(second, two);
+
+        assertTrue(firstClaim.serverValidationPassed());
+        assertTrue(tiedClaim.serverValidationPassed());
+        assertEquals(firstClaim.winningDrawSequence(), tiedClaim.winningDrawSequence());
+        assertEquals(2, claims.countBySessionIdAndStatus(session, WinClaimStatus.PENDING_REVIEW));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void onePlayersOtherWinningTicketDoesNotBlockTheirValidBingoClaim() throws Exception {
+        Long first = buy(one), second = buy(one);
+        makeTicketsIdentical(first, second);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(false);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(5);
+        closeCurrentClaimWindow();
+
+        WinClaimResponse submitted = claim(second, one);
+
+        assertTrue(submitted.serverValidationPassed());
+        assertTrue(submitted.playerInitiated());
+        assertEquals(second, submitted.ticketId());
+        assertEquals(5, submitted.winningDrawSequence());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void invalidClaimDisqualifiesOnlyThatTicketAndLeavesPlayersOtherTicketEligible() throws Exception {
+        Long invalidTicket = buy(one), winningTicket = buy(one);
+        String winningGrid = "[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]";
+        Ticket winning = tickets.findById(winningTicket).orElseThrow();
+        winning.setGridJson(winningGrid);
+        tickets.saveAndFlush(winning);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(false);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(5);
+
+        Ticket invalid = tickets.findById(invalidTicket).orElseThrow();
+        invalid.setGridJson("[[6,16,31,46,61],[7,17,32,47,62],[8,18,0,48,63],[9,19,33,49,64],[10,20,35,50,65]]");
+        tickets.saveAndFlush(invalid);
+        WinClaimResponse rejected = games.submitWinClaim(invalidTicket, new BingoUserPrincipal(one),
+                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+        WinClaimResponse accepted = claim(winningTicket, one);
+
+        assertFalse(rejected.serverValidationPassed());
+        assertTrue(accepted.serverValidationPassed());
+        assertEquals(winningTicket, accepted.ticketId());
+        assertEquals(List.of(winningTicket), winners.eligibleWinners(session, BingoPatternType.LINE, true).ticketIds());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void automaticSweepDoesNotClaimAndThePlayerCanSubmitManually() throws Exception {
         long before = claims.count();
         Long first = buy(one), later = buy(two);

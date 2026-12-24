@@ -65,6 +65,15 @@ class ApiError implements Exception {
     if (code == 'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS') {
       return localizations.errorClaimPatternIncomplete;
     }
+    if (code == 'NOT_EARLIEST_WINNER') {
+      return localizations.errorClaimNotEligible;
+    }
+    if (code == 'TICKET_DISQUALIFIED') {
+      return localizations.errorTicketDisqualified;
+    }
+    if (code == 'WIN_ALREADY_CLAIMED') {
+      return localizations.errorPrizeAlreadyClaimed;
+    }
     if (code == 'DUPLICATE_WIN_CLAIM') {
       return localizations.claimAlreadySubmitted;
     }
@@ -73,12 +82,6 @@ class ApiError implements Exception {
     }
     if (code == 'CLAIM_WINDOW_EXPIRED' || code == 'WIN_CLAIM_WINDOW_EXPIRED') {
       return localizations.errorClaimWindowExpired;
-    }
-    if (code == 'WIN_ALREADY_CLAIMED') {
-      return localizations.claimAlreadySubmitted;
-    }
-    if (code == 'NOT_EARLIEST_WINNER') {
-      return localizations.errorNotEarliestWinner;
     }
     if (code == 'TICKET_PRIZE_ALREADY_AWARDED') {
       return localizations.errorTicketPrizeAwarded;
@@ -111,6 +114,9 @@ class ApiError implements Exception {
     }
     if (code == 'SESSION_NOT_DRAWING') return localizations.errorGameNotOpen;
     if (code == 'SESSION_CAPACITY_REACHED') return localizations.errorGameFull;
+    if (code == 'PRIVATE_GAME_CANNOT_CANCEL') {
+      return localizations.privateCancelWarning;
+    }
     if (code == 'SESSION_SALES_CUTOFF_REACHED') {
       return localizations.errorTicketSalesCutoffReached;
     }

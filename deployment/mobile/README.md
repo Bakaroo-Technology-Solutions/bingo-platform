@@ -58,12 +58,15 @@ version and build number. It is a universal production release APK
 suitable for file sharing, not a Play Store AAB. Recipients permit installation
 from the app they use to open the APK. Each successful build increments the
 local, Git-ignored `android-production-build-number` file and uses that value as
-Android's version code; failed builds do not advance it. A fresh checkout starts
+Android's version code; failed builds do not advance it. CI may reserve a unique
+version code with `BINGO_BUILD_NUMBER`. A fresh checkout starts
 from the build number in `bingo-player/pubspec.yaml` unless a previous build
 report is available, so update the committed build number before building from
-a fresh checkout to avoid reusing a production version code. The script only
-builds locally and does not require production SSH credentials. Upload the
-generated APK from **Admin → Player app → Android APK**. A successful upload
+a fresh checkout to avoid reusing a production version code. When run locally,
+the script only builds and does not require production SSH credentials; upload
+that APK from **Admin → Player app → Android APK**. On a release merge, the
+production APK workflow runs the same build script and publishes the verified
+APK to the same storage location. A successful upload
 backs up the previous APK under `/opt/bingo-apk/backups/` before replacing the
 file served at <https://bingo.bakaroo.com/download-apk>; the backend calculates
 the SHA-256 checksum and displays it with the current release details. On the
@@ -403,6 +406,14 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
 - `bingo-player-android-internal-testing.yml` builds/signs an Android App Bundle
   on `develop`/`release` pushes and uploads it to Play internal testing with
   the backend URL selected from the branch.
+- The release job in `bingo-player-android-internal-testing.yml` builds and
+  uploads the production Android App Bundle, then a dependent job reuses its
+  verified version code to build the production APK, verifies the package and
+  pinned signing certificate, and publishes the versioned APK to
+  `/opt/bingo-apk` while atomically updating the stable download link. It keeps
+  the previous APK in `/opt/bingo-apk/backups/`, matching Admin APK upload
+  behavior. Keeping both jobs in this active workflow ensures the APK job runs
+  after each successful release upload.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.
 - `bingo-player-ios-testflight.yml` builds/signs an IPA with the iOS 27 SDK or
